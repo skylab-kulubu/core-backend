@@ -943,6 +943,10 @@
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing. AttendanceSummaryMail is whether the day's\nsummary is planned once the day's last Session is over.",
                         "type": "boolean"
                     },
+                    "clubOverview": {
+                        "description": "ClubOverview is whether core serves GET /v1/club/workspaces; who may\nread it is in the caller's workspace.clubOverview.",
+                        "type": "boolean"
+                    },
                     "competitionCopy": {
                         "description": "CompetitionCopy is whether core serves\nPOST /v1/events/{eventId}/competitions/copy; who may copy is in the\ncaller's competition.manage.",
                         "type": "boolean"
@@ -15514,6 +15518,18 @@
                 },
                 "type": "object"
             },
+            "workspace.ClubAverage": {
+                "properties": {
+                    "attendance": {
+                        "type": "number"
+                    },
+                    "onTime": {
+                        "description": "OnTime is the rate of TaskTally.",
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ClubMembers": {
                 "properties": {
                     "active": {
@@ -16737,6 +16753,10 @@
                     },
                     "attendance": {
                         "$ref": "#/components/schemas/workspace.ReportAttendance"
+                    },
+                    "clubAverage": {
+                        "$ref": "#/components/schemas/workspace.ClubAverage",
+                        "description": "ClubAverage is what the whole Team is compared with over a whole\nSeason; null in a Sub-team's report, with From or To and when it\ncould not be read."
                     },
                     "learning": {
                         "$ref": "#/components/schemas/workspace.ReportLearning"
@@ -22763,7 +22783,7 @@
         },
         "/club/workspaces.csv": {
             "get": {
-                "description": "Kulüp geneli ekip özetinin ekip satırları CSV dosyası olarak, aynı süzgeçlerle ve aynı sırada: Alan, Ekip, Üye, Etkin üye, Toplantı, Devam oranı, Son dört hafta, Önceki dört hafta, Zamanında, Geç, Eksik, Zamanında teslim, Son toplantı, Durum, Durum notu, Durum tarihi, Uyarılar ve haftaların devam oranları; son satır bütün açık ekipler (Kulüp geneli). Kişi adı yazılmaz. Formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Dosya bellekte yapılır, saklanmaz; her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır, kayıt açılamazsa dosya verilmez (503 audit_unavailable). Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Kulüp geneli ekip özetinin ekip satırları CSV dosyası olarak, aynı süzgeçlerle ve aynı sırada: Alan, Ekip, Üye, Etkin üye, Toplantı, Devam oranı, Son dört hafta, Önceki dört hafta, Zamanında, Geç, Eksik, Zamanında teslim, Son toplantı, Durum, Durum notu, Durum tarihi, Uyarılar ve haftaların devam oranları; son satır bütün açık ekipler (Kulüp geneli). Kişi adı sütunu yok (durum notu yazıldığı gibidir). Formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Dosya bellekte yapılır, saklanmaz; her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır, kayıt açılamazsa dosya verilmez (503 audit_unavailable). Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "exportClubWorkspaces",
                 "parameters": [
                     {
@@ -65872,7 +65892,7 @@
         },
         "/workspaces/{groupId}/report": {
             "get": {
-                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. alerts bütün ekibin uyarıları, dönemden bağımsız, şimdiki durum (code: no_recent_meeting, low_attendance, attendance_drop, low_on_time, no_leader, no_status; value, threshold, since; GET /v1/club/workspaces'teki gibi); alt ekip raporunda null. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. alerts bütün ekibin uyarıları, dönemden bağımsız, şimdiki durum (code: no_recent_meeting, low_attendance, attendance_drop, low_on_time, no_leader, no_status; value, threshold, since; GET /v1/club/workspaces'teki gibi); alt ekip raporunda null. clubAverage kulüp ortalaması: dönemin devam (attendance) ve zamanında teslim (onTime) oranı, bütün açık ekipler üzerinden, yüzde birine yuvarlanmış; ekip adı ve ekip sayısı verilmez, en az beş ekibin kaydı yoksa oran null; ikisi de yoksa, alt ekip raporunda ve from ya da to verilince clubAverage null. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceReport",
                 "parameters": [
                     {

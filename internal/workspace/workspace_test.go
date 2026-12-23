@@ -91,6 +91,20 @@ func TestSeasonFor(t *testing.T) {
 	if got := seasonFor(seasons, time.Date(2027, 1, 31, 20, 0, 0, 0, time.UTC)); got == nil || *got != fall {
 		t.Errorf("the last day of a Season is in it: %v", got)
 	}
+	// The last day ends, and the next Season's first begins, at Istanbul's
+	// midnight: 21:00 UTC. No moment between them is in neither.
+	if got := seasonFor(seasons, time.Date(2027, 1, 31, 20, 59, 59, 0, time.UTC)); got == nil || *got != fall {
+		t.Errorf("a second before Istanbul's midnight: %v", got)
+	}
+	if got := seasonFor(seasons, time.Date(2027, 1, 31, 21, 0, 0, 0, time.UTC)); got == nil || *got != spring {
+		t.Errorf("Istanbul's midnight after the last day: %v", got)
+	}
+	if got := seasonFor(seasons[:1], time.Date(2026, 8, 31, 21, 0, 0, 0, time.UTC)); got == nil || *got != fall {
+		t.Errorf("the first day's first moment: %v", got)
+	}
+	if got := seasonFor(seasons[:1], time.Date(2026, 8, 31, 20, 59, 59, 0, time.UTC)); got != nil {
+		t.Errorf("before the first day: %v", got)
+	}
 	if got := seasonFor(seasons, time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)); got == nil || *got != spring {
 		t.Errorf("spring: %v", got)
 	}
@@ -99,6 +113,20 @@ func TestSeasonFor(t *testing.T) {
 	}
 	if got := seasonFor(seasons[:2], time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC)); got != nil {
 		t.Errorf("none at all: %v", got)
+	}
+}
+
+// A series without an end stops at the active Season's last day while that
+// day is not over in Istanbul.
+func TestActiveSeasonEnd(t *testing.T) {
+	t.Parallel()
+	last := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	seasons := []season.Season{{ID: uuid.New(), Active: true, EndDate: &last}}
+	if got := activeSeasonEnd(seasons, time.Date(2027, 1, 31, 20, 59, 59, 0, time.UTC)); got == nil || got.Format(time.DateOnly) != "2027-01-31" {
+		t.Errorf("on the last day: %v", got)
+	}
+	if got := activeSeasonEnd(seasons, time.Date(2027, 1, 31, 21, 0, 0, 0, time.UTC)); got != nil {
+		t.Errorf("once it is over: %v", got)
 	}
 }
 

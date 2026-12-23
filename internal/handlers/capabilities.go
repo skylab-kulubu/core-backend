@@ -52,7 +52,9 @@ type CapabilitiesHandler struct {
 	accessRequests AccessRequestsSource
 	// competitionCopy is whether core serves the Competition copy route.
 	competitionCopy bool
-	logger          *log.Logger
+	// clubOverview is whether core serves the club's Team overview.
+	clubOverview bool
+	logger       *log.Logger
 }
 
 // AccessReviewSource answers the open access review as a reviewer's menu
@@ -112,6 +114,12 @@ func (h *CapabilitiesHandler) WithCompetitionCopy() *CapabilitiesHandler {
 	return h
 }
 
+// WithClubOverview answers that core serves GET /v1/club/workspaces.
+func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
+	h.clubOverview = true
+	return h
+}
+
 // capabilityFeatures says whether core sends what an Event's switches ask
 // for, whether it reviews access, and which routes a client may find missing
 // it serves: the same for every caller, a hint for the panel that decides
@@ -132,6 +140,9 @@ type capabilityFeatures struct {
 	// POST /v1/events/{eventId}/competitions/copy; who may copy is in the
 	// caller's competition.manage.
 	CompetitionCopy bool `json:"competitionCopy"`
+	// ClubOverview is whether core serves GET /v1/club/workspaces; who may
+	// read it is in the caller's workspace.clubOverview.
+	ClubOverview bool `json:"clubOverview"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -317,7 +328,7 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 
 // features reads what is on; what has no source is off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	out := capabilityFeatures{AccessReviews: h.reviews != nil, CompetitionCopy: h.competitionCopy}
+	out := capabilityFeatures{AccessReviews: h.reviews != nil, CompetitionCopy: h.competitionCopy, ClubOverview: h.clubOverview}
 	if h.attendance != nil {
 		out.AttendanceWelcomeMail, out.AttendanceRecordedMail, out.AttendanceSummaryMail = h.attendance.AttendanceMailOn()
 	}
