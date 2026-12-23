@@ -156,8 +156,8 @@ if (!result) notFound();
 - Next answers the first request after the minute with the copy it has and
   reads the new one behind it. So a page nobody opened for a day shows its
   first visitor what it was a day ago, and the next one what it is. Where that
-  is too long, read core on every request: its own memory and the limit below
-  are made for it.
+  is too long, read core on every request: its own memory is made
+  for it, and one server is one client address of the limit above.
 
 A page that reads it in the browser needs its origin in the edge's CORS list;
 core sends no CORS header.
