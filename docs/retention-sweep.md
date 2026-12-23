@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v21)
+## Rules (rule set v22)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -202,6 +202,12 @@ Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule
 | `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied, `person_removed_at` set (v2, rule set v21); the row, its status and score stay as counts |
 | `team_task_comments` | a `team_task_comments` row (the conversation under an assignment, reviews included) | the same | row deleted |
 | `team_task_named_people` | a `team_task_people` row: a person a task named | the same | row deleted |
+
+Team polls ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v22):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_poll_votes` | a `team_poll_votes` row: who gave which vote in a Team's poll | `TeamPollVotePeriod`, 30 days after the poll's `closed_at`; an open poll's votes are never selected, and the workspace job closes every poll at its date, whatever `TEAM_WORKSPACE` says | row deleted; the counts, written at the close, stay |
 
 Problem reports (rule set v18, their screenshots v20)
 

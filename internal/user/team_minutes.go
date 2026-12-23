@@ -9,14 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// clearTeamMinutes applies the free text rule of account erasure
-// (docs/account-erasure-command.md §8) to the team meetings' minutes: the
-// notes, or a decision, that hold one of the person's addresses or their
-// full name are deleted whole; the case and the Turkish letters do not
-// matter, and a name of one word is not looked for. The version is raised, so
-// an editor still open cannot write the text back. It runs before the
-// person's row loses their names.
-func clearTeamMinutes(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string, at time.Time) error {
+// clearTeamTexts applies the free text rule of account erasure
+// (docs/account-erasure-command.md §8) to the team meetings' minutes and the
+// team polls: a field that holds one of the person's addresses or their full
+// name is deleted whole; the case and the Turkish letters do not matter, and
+// a name of one word is not looked for. It runs before the person's row loses
+// their names.
+func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string, at time.Time) error {
 	var first, last string
 	if err := tx.QueryRow(ctx, `SELECT first_name, last_name FROM users WHERE id = $1`, id).Scan(&first, &last); err != nil {
 		return err
@@ -33,6 +32,15 @@ func clearTeamMinutes(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []
 	if len(needles) == 0 {
 		return nil
 	}
+	if err := clearTeamMinutes(ctx, tx, needles, at); err != nil {
+		return err
+	}
+	return clearTeamPolls(ctx, tx, needles)
+}
+
+// clearTeamMinutes clears the notes and the decisions that hold a needle. The
+// version is raised, so an editor still open cannot write the text back.
+func clearTeamMinutes(ctx context.Context, tx pgx.Tx, needles []string, at time.Time) error {
 	_, err := tx.Exec(ctx, `
 		WITH cleared AS (
 			SELECT mn.meeting_id,
