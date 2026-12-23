@@ -65,6 +65,9 @@ var (
 	ErrSeriesOwnerMismatch = errors.New("competition: the event is not of the series' owner team")
 	// ErrSeriesSlugTaken is a slug another Series has.
 	ErrSeriesSlugTaken = errors.New("competition: series slug taken")
+	// ErrSeriesChanged is a list of periods based on a Series that changed
+	// since.
+	ErrSeriesChanged = errors.New("competition: the series changed since it was read")
 	// ErrPeriodNotFound is a period the Series does not have.
 	ErrPeriodNotFound = errors.New("competition: series period not found")
 	// ErrPeriodAndSeason is a leaderboard asked for both.
@@ -470,8 +473,9 @@ type SeriesStore interface {
 	// UpdateSeries changes what in gives and nothing else (SeriesInput.apply);
 	// ErrNotFound for an archived one, ErrSeriesSlugTaken.
 	UpdateSeries(ctx context.Context, id uuid.UUID, in SeriesInput, by audit.Actor) (Series, error)
-	// SetSeriesPeriods makes the list the Series' periods.
-	SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, by audit.Actor) (Series, error)
+	// SetSeriesPeriods makes the list the Series' periods. basedOn, unless
+	// nil, must be the Series' UpdatedAt (ErrSeriesChanged).
+	SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time, by audit.Actor) (Series, error)
 	ArchiveSeries(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	RestoreSeries(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// SeriesHistory is the Series' lifecycle record, latest first.
@@ -598,7 +602,7 @@ func (s *service) UpdateSeries(ctx context.Context, p authz.Principal, id uuid.U
 	return s.ofSeries(p, updated), nil
 }
 
-func (s *service) SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod) (Series, error) {
+func (s *service) SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time) (Series, error) {
 	sr, err := s.loadSeries(ctx, p, id, authz.Delete, false)
 	if err != nil {
 		return Series{}, err
@@ -607,7 +611,7 @@ func (s *service) SetSeriesPeriods(ctx context.Context, p authz.Principal, id uu
 	if err != nil {
 		return Series{}, err
 	}
-	updated, err := s.store.SetSeriesPeriods(ctx, id, clean, s.seriesActor(p, sr))
+	updated, err := s.store.SetSeriesPeriods(ctx, id, clean, basedOn, s.seriesActor(p, sr))
 	if err != nil {
 		return Series{}, err
 	}

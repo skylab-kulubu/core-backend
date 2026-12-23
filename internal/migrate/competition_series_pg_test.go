@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	competitionSeriesVersion = "20261224000000"
-	competitionSeriesDown    = competitionSeriesVersion + "_competition_series.down.sql"
+	competitionSeriesVersion         = "20261224000000"
+	competitionSeriesValidateVersion = "20261224000100"
+	competitionSeriesDown            = competitionSeriesVersion + "_competition_series.down.sql"
 )
 
 // A Series keeps the setting its rule needs and an address of its own; an
@@ -36,13 +37,14 @@ func TestCompetitionSeriesMigration(t *testing.T) {
 	if err := exec(readDown(t, competitionSeriesDown)); err != nil {
 		t.Fatalf("down without a series: %v", err)
 	}
-	if err := exec(`DELETE FROM schema_migrations WHERE version = ` + competitionSeriesVersion); err != nil {
+	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + competitionSeriesVersion + `, ` + competitionSeriesValidateVersion + `)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := exec(`INSERT INTO competition_audit_events (id, kind, data) VALUES (gen_random_uuid(), 'created', '{}')`); err == nil {
 		t.Error("after down an audit row of nothing is accepted")
 	}
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, competitionSeriesVersion) {
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, competitionSeriesVersion) ||
+		!recorded(t, pool, competitionSeriesValidateVersion) {
 		t.Fatalf("up again: %v", err)
 	}
 

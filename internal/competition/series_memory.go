@@ -99,8 +99,11 @@ func (s *MemoryStore) UpdateSeries(_ context.Context, id uuid.UUID, in SeriesInp
 	return s.changeSeries(id, by, in.apply)
 }
 
-func (s *MemoryStore) SetSeriesPeriods(_ context.Context, id uuid.UUID, periods []SeriesPeriod, by audit.Actor) (Series, error) {
+func (s *MemoryStore) SetSeriesPeriods(_ context.Context, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time, by audit.Actor) (Series, error) {
 	return s.changeSeries(id, by, func(sr Series) (Series, []string, error) {
+		if basedOn != nil && !basedOn.Equal(sr.UpdatedAt) {
+			return sr, nil, ErrSeriesChanged
+		}
 		if slices.Equal(sr.Periods, periods) {
 			return sr, nil, nil
 		}

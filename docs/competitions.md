@@ -459,7 +459,7 @@ read, so a new version of a result changes the total at once.
 | `POST /v1/series` | `{ownerTeam, name, slug?, aggregation?, bestN?, rankPoints?, tieRule?, scorePresets?, public?}` | `201`; `409 slug_taken` |
 | `GET /v1/series/{id}` | | `200`; an archived one is `404` |
 | `PATCH /v1/series/{id}` | the same without `ownerTeam`, each optional | `200` |
-| `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}]}`, the whole list | `200` the Series |
+| `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}], basedOn?}`, the whole list | `200` the Series. `basedOn` is the `updatedAt` of the Series the list was made from; changed since, it is `409 series_changed` and nothing is written. Without it nothing is checked |
 | `POST /v1/series/{id}/archive`, `/restore` | | `204`, `200`; a Series is never deleted |
 | `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored` |
 | `POST /v1/series/{id}/competitions` | `{eventId, name?}` | `201` a new draft Competition of the Event, in the Series; its name is the Event's without one |
@@ -584,5 +584,7 @@ migration refuses while a result is published: its address would be lost.
 Migration `20261224000000_competition_series` adds `competition_series`,
 `competition_series_periods` and `competitions.series_id`; an audit row is
 now a Competition's or a Series' (`competition_audit_events.series_id`). Core
-keeps periods apart; the database keeps their slugs and order. The down
+keeps periods apart; the database keeps their slugs and order. Its constraints
+on the older tables come `NOT VALID`;
+`20261224000100_competition_series_validate` validates them. The down
 migration refuses while a Series exists.

@@ -215,6 +215,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
 | 409 | `slug_taken` | | Another Competition, or another Series, has the `slug`. |
 | 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
+| 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
 | 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |

@@ -363,7 +363,7 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 		{Name: "2020 Bahar", StartsOn: "2020-02-01", EndsOn: "2020-06-30"},
 		{Name: "2019 Güz", Slug: "guz", StartsOn: "2019-09-01", EndsOn: "2020-01-31"},
 	}
-	updated, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, periods)
+	updated, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, periods, &sr.UpdatedAt)
 	want := []competition.SeriesPeriod{
 		{Slug: "guz", Name: "2019 Güz", StartsOn: "2019-09-01", EndsOn: "2020-01-31"},
 		{Slug: "2020-bahar", Name: "2020 Bahar", StartsOn: "2020-02-01", EndsOn: "2020-06-30"},
@@ -371,6 +371,12 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 	}
 	if err != nil || !slices.Equal(updated.Periods, want) {
 		t.Fatalf("periods %+v %v", updated.Periods, err)
+	}
+	// The list of someone who read the Series before that would undo it.
+	for _, late := range [][]competition.SeriesPeriod{{periods[1]}, want} {
+		if _, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, late, &sr.UpdatedAt); !errors.Is(err, competition.ErrSeriesChanged) {
+			t.Errorf("based on the series before: %v", err)
+		}
 	}
 	board, got = f.board(t, sr.ID, competition.LeaderboardFilter{Period: "guz"})
 	wantBoard(t, "the last day, late", got, "1 Ada Lovelace 1 1")
@@ -411,18 +417,18 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 		"one shared day": {[]competition.SeriesPeriod{{Name: "b", StartsOn: "2021-01-05", EndsOn: "2021-01-09"}, {Name: "a", StartsOn: "2021-01-01", EndsOn: "2021-01-05"}},
 			1, competition.ErrPeriodOverlap},
 	} {
-		_, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, tt.periods)
+		_, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, tt.periods, nil)
 		var refused *competition.PeriodError
 		if !errors.As(err, &refused) || refused.Index != tt.index || refused.Reason != tt.reason {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	_, err = f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, make([]competition.SeriesPeriod, competition.MaxSeriesPeriods+1))
+	_, err = f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, make([]competition.SeriesPeriod, competition.MaxSeriesPeriods+1), nil)
 	wantInvalidReason(t, err, competition.ErrTooManyPeriods)
 	if got, err := f.svc.GetSeries(ctx, agcLeader, sr.ID); err != nil || !slices.Equal(got.Periods, want) {
 		t.Errorf("a refused list changed the periods: %+v %v", got.Periods, err)
 	}
-	if got, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, nil); err != nil || len(got.Periods) != 0 {
+	if got, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, nil, nil); err != nil || len(got.Periods) != 0 {
 		t.Errorf("an empty list: %+v %v", got.Periods, err)
 	}
 }
@@ -456,7 +462,7 @@ func runSeriesTeamsAndAuthority(t *testing.T, f fixture) {
 		forbidden(who+" creates", err)
 		_, err = f.svc.UpdateSeries(ctx, p, sr.ID, competition.SeriesInput{Name: new("x")})
 		forbidden(who+" edits", err)
-		_, err = f.svc.SetSeriesPeriods(ctx, p, sr.ID, nil)
+		_, err = f.svc.SetSeriesPeriods(ctx, p, sr.ID, nil, nil)
 		forbidden(who+" writes periods", err)
 		forbidden(who+" archives", f.svc.ArchiveSeries(ctx, p, sr.ID))
 		_, err = f.svc.RestoreSeries(ctx, p, sr.ID)
@@ -639,7 +645,7 @@ func runSeriesSettings(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, []competition.SeriesPeriod{{Name: "Güz", StartsOn: "2026-09-01", EndsOn: "2027-01-31"}}); err != nil {
+		if _, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, []competition.SeriesPeriod{{Name: "Güz", StartsOn: "2026-09-01", EndsOn: "2027-01-31"}}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := f.svc.ArchiveSeries(ctx, agcLeader, sr.ID); err != nil {

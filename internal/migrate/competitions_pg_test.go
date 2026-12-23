@@ -227,7 +227,7 @@ func TestCompetitionsDownRefusesWhileCompetitionsExist(t *testing.T) {
 	if _, err := pool.Exec(ctx, string(down)); err != nil {
 		t.Fatalf("down on an empty module: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (20261012140000, 20261223100000, 20261223210000, 20261223230000, 20261224000000)`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (20261012140000, 20261223100000, 20261223210000, 20261223230000, 20261224000000, 20261224000100)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil {

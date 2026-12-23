@@ -3270,6 +3270,11 @@
             },
             "SeriesPeriodsRequest": {
                 "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the updatedAt of the Series the list was made from; the\nwrite is refused when it is another by now. Without it nothing is\nchecked.",
+                        "format": "date-time",
+                        "type": "string"
+                    },
                     "periods": {
                         "items": {
                             "$ref": "#/components/schemas/competition.SeriesPeriod"
@@ -46492,6 +46497,16 @@
                             }
                         },
                         "description": "Seri yok ya da arşivde"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri basedOn okunduktan sonra değişti (series_changed); hiçbir şey yazılmadı"
                     },
                     "413": {
                         "content": {

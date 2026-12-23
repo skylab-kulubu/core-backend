@@ -4,6 +4,9 @@
 --
 -- The release before runs on the new schema: it leaves series_id empty, and
 -- every audit row it writes is a Competition's.
+--
+-- The constraints over the rows there are come NOT VALID, so neither table is
+-- held for a scan; 20261224000100 validates them.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS competition_series (
@@ -58,10 +61,7 @@ CREATE TRIGGER competition_series_require_active_archiver
     BEFORE INSERT OR UPDATE OF archived_by ON competition_series
     FOR EACH ROW EXECUTE FUNCTION public.require_active_account_reference('archived_by');
 
--- squawk-ignore adding-foreign-key-constraint -- the column is new and empty, so there is nothing to scan, and lock_timeout bounds the lock
-ALTER TABLE competitions
-    ADD COLUMN IF NOT EXISTS series_id UUID
-        CONSTRAINT competitions_series_id_fkey REFERENCES competition_series (id);
+ALTER TABLE competitions ADD COLUMN IF NOT EXISTS series_id UUID;
 
 -- squawk-ignore require-concurrent-index-creation -- the table holds the few competitions opened by hand, and the ALTER above already locks it in this transaction
 CREATE INDEX IF NOT EXISTS competitions_series_idx ON competitions (series_id) WHERE series_id IS NOT NULL;
@@ -70,12 +70,37 @@ CREATE INDEX IF NOT EXISTS competitions_series_idx ON competitions (series_id) W
 -- is the one's or the other's.
 -- squawk-ignore ban-drop-not-null -- every reader looks rows up by competition_id, so none meets a Series' row
 ALTER TABLE competition_audit_events ALTER COLUMN competition_id DROP NOT NULL;
--- squawk-ignore adding-foreign-key-constraint -- the column is new and empty, so there is nothing to scan, and lock_timeout bounds the lock
-ALTER TABLE competition_audit_events
-    ADD COLUMN IF NOT EXISTS series_id UUID
-        CONSTRAINT competition_audit_events_series_id_fkey REFERENCES competition_series (id)
-        CONSTRAINT competition_audit_events_subject_check CHECK (num_nonnulls(competition_id, series_id) = 1);
+ALTER TABLE competition_audit_events ADD COLUMN IF NOT EXISTS series_id UUID;
 
 -- squawk-ignore require-concurrent-index-creation -- the table holds the few competitions' changes, and the ALTER above already locks it in this transaction
 CREATE INDEX IF NOT EXISTS competition_audit_events_series_idx
     ON competition_audit_events (series_id, at DESC, id DESC) WHERE series_id IS NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.competitions'::regclass AND conname = 'competitions_series_id_fkey'
+    ) THEN
+        ALTER TABLE competitions
+            ADD CONSTRAINT competitions_series_id_fkey
+            FOREIGN KEY (series_id) REFERENCES competition_series (id) NOT VALID;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.competition_audit_events'::regclass AND conname = 'competition_audit_events_series_id_fkey'
+    ) THEN
+        ALTER TABLE competition_audit_events
+            ADD CONSTRAINT competition_audit_events_series_id_fkey
+            FOREIGN KEY (series_id) REFERENCES competition_series (id) NOT VALID;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.competition_audit_events'::regclass AND conname = 'competition_audit_events_subject_check'
+    ) THEN
+        ALTER TABLE competition_audit_events
+            ADD CONSTRAINT competition_audit_events_subject_check
+            CHECK (num_nonnulls(competition_id, series_id) = 1) NOT VALID;
+    END IF;
+END
+$$;

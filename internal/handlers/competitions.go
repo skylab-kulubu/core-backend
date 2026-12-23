@@ -68,6 +68,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seri bulunamadı ya da arşivde.", "series_not_found")
 	case errors.Is(err, competition.ErrPeriodNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seride böyle bir dönem yok.", "period_not_found")
+	case errors.Is(err, competition.ErrSeriesChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Seri siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "series_changed")
 	case errors.Is(err, competition.ErrPeriodAndSeason):
 		return badQuery(c, "season")
 	case errors.Is(err, competition.ErrSeriesOwnerMismatch):

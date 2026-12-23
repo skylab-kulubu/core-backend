@@ -250,9 +250,9 @@ func (s watchedStore) UpdateSeries(ctx context.Context, id uuid.UUID, in SeriesI
 	return s.Store.UpdateSeries(ctx, id, in, by)
 }
 
-func (s watchedStore) SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, by audit.Actor) (Series, error) {
+func (s watchedStore) SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time, by audit.Actor) (Series, error) {
 	defer s.public.Forget()
-	return s.Store.SetSeriesPeriods(ctx, id, periods, by)
+	return s.Store.SetSeriesPeriods(ctx, id, periods, basedOn, by)
 }
 
 func (s watchedStore) ArchiveSeries(ctx context.Context, id uuid.UUID, by audit.Actor) error {

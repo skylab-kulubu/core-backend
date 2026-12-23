@@ -92,7 +92,7 @@ type Service interface {
 	UpdateSeries(ctx context.Context, p authz.Principal, id uuid.UUID, in SeriesInput) (Series, error)
 	// SetSeriesPeriods replaces the whole list; *PeriodError names a refused
 	// one.
-	SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod) (Series, error)
+	SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time) (Series, error)
 	ArchiveSeries(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	RestoreSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
 	SeriesHistory(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)

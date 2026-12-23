@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -141,8 +142,11 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, id uuid.UUID, in Serie
 	})
 }
 
-func (s *PostgresStore) SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, by audit.Actor) (Series, error) {
+func (s *PostgresStore) SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time, by audit.Actor) (Series, error) {
 	return s.changeSeries(ctx, id, by, func(tx pgx.Tx, old Series) ([]string, error) {
+		if basedOn != nil && !basedOn.Equal(old.UpdatedAt) {
+			return nil, ErrSeriesChanged
+		}
 		if slices.Equal(old.Periods, periods) {
 			return nil, nil
 		}

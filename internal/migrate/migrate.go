@@ -3079,15 +3079,27 @@ $guard$)
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'competition_audit_events' AND column_name = 'competition_id' AND is_nullable = 'YES'
 		  )
-		  AND EXISTS (
-			SELECT 1 FROM pg_constraint
-			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_subject_check'
-		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competitions') AND conname = 'competitions_series_id_fkey')
+			   OR (conrelid = to_regclass('public.competition_audit_events')
+				AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check'))
+		  ) = 3
 		  AND (
 			SELECT count(*) FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_series')
 			  AND tgname IN ('competition_series_require_active_creator', 'competition_series_require_active_archiver')
 		  ) = 2`,
+	// The constraints 20261224000000 added NOT VALID, validated.
+	20261224000100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competitions') AND conname = 'competitions_series_id_fkey')
+				OR (conrelid = to_regclass('public.competition_audit_events')
+					AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check')))
+		  ) = 3`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

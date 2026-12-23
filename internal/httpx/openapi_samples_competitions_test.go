@@ -292,6 +292,7 @@ func TestOpenAPISampleSeries(t *testing.T) {
 	if !strings.Contains(string(refused), `"index":1`) || !strings.Contains(string(refused), `"reason":"period_overlap"`) {
 		t.Errorf("an overlap: %s", refused)
 	}
+	sample(yk, put, "/series/{id}/periods", one+"/periods", `{"periods":[],"basedOn":"2020-01-01T00:00:00Z"}`, fiber.StatusConflict, "series_changed")
 	sample(yk, put, "/series/{id}/periods", one+"/periods", `{}`, fiber.StatusBadRequest, "invalid_body")
 
 	opened := sample(yk, post, "/series/{id}/competitions", one+"/competitions", `{"eventId":"`+eventID+`"}`, fiber.StatusCreated, "")

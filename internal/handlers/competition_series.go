@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -241,6 +242,10 @@ func (h *CompetitionHandler) UpdateSeries(c fiber.Ctx) error {
 // seriesPeriodsBody is PUT /v1/series/{id}/periods's body.
 type seriesPeriodsBody struct {
 	Periods *[]competition.SeriesPeriod `json:"periods"`
+	// BasedOn is the updatedAt of the Series the list was made from; the
+	// write is refused when it is another by now. Without it nothing is
+	// checked.
+	BasedOn *time.Time `json:"basedOn" format:"date-time"`
 } //	@name	SeriesPeriodsRequest
 
 // SetSeriesPeriods is PUT /v1/series/{id}/periods.
@@ -259,6 +264,7 @@ type seriesPeriodsBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Serinin ayarlarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Seri yok ya da arşivde"
+//	@Failure		409		{object}	openapi.Problem	"Seri basedOn okunduktan sonra değişti (series_changed); hiçbir şey yazılmadı"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/series/{id}/periods [put]
 func (h *CompetitionHandler) SetSeriesPeriods(c fiber.Ctx) error {
@@ -267,7 +273,7 @@ func (h *CompetitionHandler) SetSeriesPeriods(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	return h.withSeries(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
-		got, err := h.svc.SetSeriesPeriods(c.Context(), p, id, *body.Periods)
+		got, err := h.svc.SetSeriesPeriods(c.Context(), p, id, *body.Periods, body.BasedOn)
 		return got, fiber.StatusOK, err
 	})
 }
