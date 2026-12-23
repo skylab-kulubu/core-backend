@@ -134,7 +134,6 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, feedbackRules()...)
 	rules = append(rules, trackingRules()...)
 	rules = append(rules, subjectRequestRules()...)
-	rules = append(rules, accessReviewRules()...)
 	rules = append(rules, managementTermRules()...)
 	rules = append(rules, eventChangeNoticeRules()...)
 	rules = append(rules, coOrganizerPeopleRules()...)
@@ -145,6 +144,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamTaskRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
+	rules = append(rules, accessReviewRules()...)
 	return append(rules, auditRules(c)...)
 }
 

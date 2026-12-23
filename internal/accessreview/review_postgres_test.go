@@ -120,6 +120,7 @@ func TestHalfReadDoesNotOpen(t *testing.T) {
 		"a branch is missing": func() { f.dir.lost = true },
 		"a Group fails":       func() { f.dir.broken = f.groups[gamelab].String() },
 		"an app role fails":   func() { f.dir.noRoles = true },
+		"an app is not shown": func() { f.dir.noClient = true },
 	} {
 		f.dir.fail(broken)
 		if err := f.svc.Run(t.Context()); err == nil {
@@ -131,7 +132,7 @@ func TestHalfReadDoesNotOpen(t *testing.T) {
 		if n := f.scalar(t, `SELECT count(*) FROM access_review_items`); n != 0 {
 			t.Fatalf("%s: %d items", name, n)
 		}
-		f.dir.fail(func() { f.dir.lost, f.dir.broken, f.dir.noRoles = false, "", false })
+		f.dir.fail(func() { f.dir.lost, f.dir.broken, f.dir.noRoles, f.dir.noClient = false, "", false, false })
 	}
 	id := f.running(t).ID
 	_, err := f.svc.Decide(t.Context(), f.as(t, "yekta"), id, []accessreview.Answer{{ItemID: uuid.New(), Decision: accessreview.Keep}})
@@ -654,7 +655,9 @@ func TestManualReview(t *testing.T) {
 	}
 	team := accessreview.ScopeTeamMember
 	yekta := f.as(t, "yekta")
-	for _, days := range [][2]string{{"2027-02-01", "2027-02-02"}, {"2027-02-01", "2027-04-02"}, {"2027-01-31", "2027-02-10"}, {"2027-02-10", "2027-02-01"}} {
+	for _, days := range [][2]string{{"2027-02-01", "2027-02-02"}, {"2027-02-01", "2027-04-02"}, {"2027-01-31", "2027-02-10"}, {"2027-02-10", "2027-02-01"},
+		// 31 days ahead: every other review would wait for it.
+		{"2027-03-04", "2027-03-10"}} {
 		_, err := f.svc.Start(t.Context(), yekta, input(days[0], days[1], team))
 		refusal(t, err, 400, accessreview.CodePeriod)
 	}
@@ -688,7 +691,7 @@ func TestManualReview(t *testing.T) {
 	f.run(t)
 
 	// One for later waits for its first day, and is dropped unopened.
-	later, err := f.svc.Start(t.Context(), yekta, input("2027-02-10", "2027-02-20", team))
+	later, err := f.svc.Start(t.Context(), yekta, input("2027-03-03", "2027-03-10", team))
 	if err != nil {
 		t.Fatal(err)
 	}

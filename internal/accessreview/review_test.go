@@ -9,13 +9,16 @@ import (
 
 func TestModeFromEnv(t *testing.T) {
 	t.Parallel()
-	for raw, want := range map[string]Mode{"": ModeOff, " off ": ModeOff, "dry-run": ModeDryRun, "apply": ModeApply} {
+	for raw, want := range map[string]Mode{"": ModeOff, " off ": ModeOff, "dry-run": ModeDryRun} {
 		if got, err := ModeFromEnv(func(string) string { return raw }); err != nil || got != want {
 			t.Errorf("%q = %q %v", raw, got, err)
 		}
 	}
-	if _, err := ModeFromEnv(func(string) string { return "on" }); err == nil {
-		t.Error("on is not a mode")
+	// apply comes with the version that takes people out.
+	for _, raw := range []string{"on", "apply"} {
+		if _, err := ModeFromEnv(func(string) string { return raw }); err == nil {
+			t.Errorf("%s is accepted", raw)
+		}
 	}
 }
 

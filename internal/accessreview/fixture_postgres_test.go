@@ -31,13 +31,18 @@ var (
 
 // realm is the memory directory, with a Keycloak that fails on demand:
 // broken names a Group whose members cannot be read, lost a branch missing
-// from the Group list and noRoles an app whose roles cannot be read.
+// from the Group list, noRoles an app whose roles cannot be read, noClient
+// one whose client is not shown, noGroup a path that answers 404 and hangs
+// one that answers nothing.
 type realm struct {
 	*identity.Memory
-	mu      sync.Mutex
-	broken  string
-	lost    bool
-	noRoles bool
+	mu       sync.Mutex
+	broken   string
+	lost     bool
+	noRoles  bool
+	noClient bool
+	noGroup  string
+	hangs    string
 }
 
 func (r *realm) fail(update func()) {
@@ -64,6 +69,38 @@ func (r *realm) Members(ctx context.Context, groupID string) ([]identity.Person,
 		return nil, errors.New("keycloak is down")
 	}
 	return r.Memory.Members(ctx, groupID)
+}
+
+func (r *realm) GetGroup(ctx context.Context, ref string) (identity.Group, error) {
+	r.mu.Lock()
+	missing, hangs := r.noGroup == ref, r.hangs == ref
+	r.mu.Unlock()
+	if hangs {
+		<-ctx.Done()
+		return identity.Group{}, ctx.Err()
+	}
+	if missing {
+		return identity.Group{}, identity.ErrNotFound
+	}
+	return r.Memory.GetGroup(ctx, ref)
+}
+
+func (r *realm) ClientRolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error) {
+	r.mu.Lock()
+	hidden := r.noClient
+	r.mu.Unlock()
+	if hidden {
+		return nil, identity.ErrIncompleteRoles
+	}
+	out := map[string][]identity.Person{}
+	for _, role := range roles {
+		_, people, err := r.ClientRoleMappings(ctx, clientID, role)
+		if err != nil {
+			return nil, err
+		}
+		out[role] = people
+	}
+	return out, nil
 }
 
 func (r *realm) ClientRoleMappings(ctx context.Context, clientID, role string) ([]identity.Group, []identity.Person, error) {

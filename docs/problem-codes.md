@@ -281,7 +281,7 @@ are none, more than 200, one item twice or an unknown `decision`. With
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `review_period` | | `opensAt` is in the past, or the review would not last 3 to 60 days, both days counted |
+| 400 | `review_period` | | `opensAt` is in the past or more than 30 days ahead, or the review would not last 3 to 60 days, both days counted |
 | 403 | `self_review` | `items` | Among the items is the caller's own membership or assignment. Nothing was written. `items` names every item the caller may not answer, as `itemId` and `code` (`self_review` or `forbidden`) |
 | 403 | `forbidden` | `items` | The caller may not answer one of the items: they do not manage its Team, or they are no Privileged writer. Nothing was written |
 | 409 | `review_not_open` | | The review has no items yet: its first day has not come, or Keycloak could not be read whole |

@@ -78,6 +78,9 @@ type Config struct {
 	Authz     authz.Authorizer
 	Now       func() time.Time
 	Logf      func(string, ...any)
+	// RetryAfter is how soon the job looks again after a look that failed
+	// or found another replica at work; RetryAfter (the constant) when 0.
+	RetryAfter time.Duration
 }
 
 // Service opens and closes the reviews (Run) and serves the routes.
@@ -92,7 +95,9 @@ type Service struct {
 	gauges   gauges
 	failures int64
 	admins   adminsEntry
-	warned   string
+	// pendingOff is until when PendingFor does not try, after it failed.
+	pendingOff time.Time
+	warned     string
 }
 
 // NewService checks config.
@@ -109,6 +114,9 @@ func NewService(config Config) (*Service, error) {
 	}
 	if config.Logf == nil {
 		config.Logf = log.Printf
+	}
+	if config.RetryAfter <= 0 {
+		config.RetryAfter = RetryAfter
 	}
 	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1)}, nil
 }
@@ -193,15 +201,28 @@ func (r reach) shown() []uuid.UUID {
 	return r.teams
 }
 
-// answers reports whether r answers items of t, their own aside. alone says
-// whether an ADMIN item has no other ADMIN member to answer it: a Privileged
-// writer does then.
-func (r reach) answers(t Target, alone bool) bool {
+// admins is what is known of ADMIN when its items are judged. Unread, a
+// Privileged writer outside it answers none of them: whether its members
+// can answer for each other is not known.
+type admins struct {
+	read   bool
+	people []uuid.UUID
+}
+
+// only reports whether person is the only member of ADMIN.
+func (a admins) only(person uuid.UUID) bool {
+	return a.read && len(a.people) == 1 && a.people[0] == person
+}
+
+// answers reports whether r answers items of t, their own aside. only says
+// whether an ADMIN item is of ADMIN's only member, whom a Privileged writer
+// answers for then.
+func (r reach) answers(t Target, only bool) bool {
 	switch t.Scope {
 	case ScopeTeamMember:
 		return r.writer || t.GroupID != nil && slices.Contains(r.teams, *t.GroupID)
 	case ScopeAdmin:
-		return r.writer && (r.admin || alone)
+		return r.writer && (r.admin || only)
 	}
 	return r.writer
 }
@@ -216,24 +237,53 @@ func directoryError(ctx context.Context, err error) error {
 	return fmt.Errorf("%w: %w", ErrDirectory, err)
 }
 
-// adminsTTL is how long a list or a count uses the ADMIN members read last.
-const adminsTTL = time.Minute
+const (
+	// adminsTTL is how long a list or a count uses the ADMIN members read
+	// last.
+	adminsTTL = time.Minute
+	// failureTTL is how long a list or a count takes a failed read as the
+	// answer, rather than wait for Keycloak again.
+	failureTTL = 15 * time.Second
+	// pendingTimeout bounds PendingFor, which every page of the panel waits
+	// for.
+	pendingTimeout = 3 * time.Second
+)
 
 type adminsEntry struct {
 	people  []uuid.UUID
+	err     error
 	expires time.Time
 }
 
+// errNoAdmins: ADMIN was read with nobody in it. The club always has one:
+// Keycloak answered for a Group that was not there, or did not show it all.
+var errNoAdmins = errors.New("accessreview: ADMIN reads empty")
+
 // adminPeople are the people in ADMIN now, each once; fresh reads them
-// again.
+// again. ErrDirectory when they could not be read, or nobody was there.
 func (s *Service) adminPeople(ctx context.Context, fresh bool) ([]uuid.UUID, error) {
 	now := s.now()
 	s.mu.Lock()
 	entry := s.admins
 	s.mu.Unlock()
 	if !fresh && now.Before(entry.expires) {
-		return entry.people, nil
+		return entry.people, entry.err
 	}
+	entry = adminsEntry{expires: now.Add(adminsTTL)}
+	entry.people, entry.err = s.readAdmins(ctx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if entry.err != nil {
+		entry.expires = now.Add(failureTTL)
+	}
+	s.mu.Lock()
+	s.admins = entry
+	s.mu.Unlock()
+	return entry.people, entry.err
+}
+
+func (s *Service) readAdmins(ctx context.Context) ([]uuid.UUID, error) {
 	var people []uuid.UUID
 	for _, root := range s.config.Rules.adminRoots() {
 		ids, err := s.config.Rosters.MemberIDs(ctx, root)
@@ -246,15 +296,22 @@ func (s *Service) adminPeople(ctx context.Context, fresh bool) ([]uuid.UUID, err
 			}
 		}
 	}
-	s.mu.Lock()
-	s.admins = adminsEntry{people: people, expires: now.Add(adminsTTL)}
-	s.mu.Unlock()
+	if len(people) == 0 {
+		return nil, directoryError(ctx, errNoAdmins)
+	}
 	return people, nil
 }
 
-// alone reports whether person is the only one of admins.
-func alone(admins []uuid.UUID, person uuid.UUID) bool {
-	return !slices.ContainsFunc(admins, func(id uuid.UUID) bool { return id != person })
+// adminsFor is what a read's ADMIN items are judged with, for a caller who
+// is not in ADMIN. Keycloak failing makes them items they cannot answer now,
+// and fails nothing else of the read.
+func (s *Service) adminsFor(ctx context.Context) (admins, error) {
+	people, err := s.adminPeople(ctx, false)
+	if errors.Is(err, ErrDirectory) {
+		s.logf("access reviews: WARN ADMIN could not be read: %s", errorCode(err))
+		return admins{}, nil
+	}
+	return admins{read: err == nil, people: people}, err
 }
 
 // ReviewTarget is a target with its counts, as one caller sees it.
@@ -351,15 +408,15 @@ func (s *Service) progress(ctx context.Context, r reach, review Review, open boo
 			t.AppName = app.Name
 		}
 		if undecided := c.Undecided - c.own; open && undecided > 0 {
-			sole := false
+			only := false
 			if t.Scope == ScopeAdmin && r.writer && !r.admin {
-				admins, err := s.adminPeople(ctx, false)
+				known, err := s.adminsFor(ctx)
 				if err != nil {
 					return nil, err
 				}
-				sole = len(admins) <= 1
+				only = known.read && len(known.people) == 1
 			}
-			if r.answers(t.Target, sole) {
+			if r.answers(t.Target, only) {
 				t.Pending = undecided
 			}
 		}
@@ -404,15 +461,18 @@ type ItemView struct {
 	// Since is the last add or assignment core recorded; null when it
 	// recorded none.
 	Since *time.Time `json:"since"`
-	// Decision is null while nobody answered. DecidedBy is null too once
-	// the reviewer's account was erased.
+	// Decision is null while nobody answered, and with DecidedBy and
+	// DecidedAt always on the caller's own item: nobody is shown what was
+	// answered about them, or by whom. DecidedBy is null too once the
+	// reviewer's account was erased.
 	Decision  *Decision  `json:"decision" enums:"keep,remove"`
 	DecidedBy *Decider   `json:"decidedBy"`
 	DecidedAt *time.Time `json:"decidedAt"`
 	// Gone: the membership or the assignment ended meanwhile; there is
 	// nothing left to answer.
 	Gone bool `json:"gone"`
-	// Self: the caller's own, which someone else answers.
+	// Self: the caller's own, which someone else answers. Filters and counts
+	// take it as undecided whatever was answered.
 	Self bool `json:"self"`
 	// CanDecide is whether the caller may answer it now.
 	CanDecide bool `json:"canDecide"`
@@ -434,7 +494,7 @@ func (s *Service) Items(ctx context.Context, p authz.Principal, id uuid.UUID, f 
 	if err != nil {
 		return ItemPage{}, err
 	}
-	q := itemQuery{scope: f.Scope, group: f.GroupID, state: f.State, teams: r.shown(), limit: f.Limit}
+	q := itemQuery{scope: f.Scope, group: f.GroupID, state: f.State, teams: r.shown(), caller: r.caller, limit: f.Limit}
 	if q.limit == 0 {
 		q.limit = DefaultPage
 	}
@@ -515,7 +575,7 @@ func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uu
 	admin := false
 	for _, item := range items {
 		ids[item.UserID] = true
-		if item.DecidedBy != nil {
+		if item.DecidedBy != nil && item.UserID != r.caller {
 			ids[*item.DecidedBy] = true
 		}
 		admin = admin || item.Scope == ScopeAdmin
@@ -531,9 +591,9 @@ func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uu
 	if err != nil {
 		return nil, err
 	}
-	var admins []uuid.UUID
+	var adminNow admins
 	if admin && open && r.writer && !r.admin {
-		if admins, err = s.adminPeople(ctx, false); err != nil {
+		if adminNow, err = s.adminsFor(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -541,7 +601,7 @@ func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uu
 	for _, item := range items {
 		view := ItemView{
 			ID: item.ID, Target: item.Target, Role: item.Role, UserID: item.UserID, Since: since[item.ID],
-			DecidedAt: item.DecidedAt, Gone: item.GoneAt != nil, Self: item.UserID == r.caller,
+			Gone: item.GoneAt != nil, Self: item.UserID == r.caller,
 		}
 		if app, ok := authz.AppOf(s.config.Apps, item.ClientID); ok {
 			view.AppName = app.Name
@@ -556,16 +616,16 @@ func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uu
 			person := known[item.UserID]
 			view.FirstName, view.LastName, view.Email = person.FirstName, person.LastName, masked(person.Email)
 		}
-		if item.Decision != "" {
-			view.Decision = &item.Decision
-		}
-		if item.DecidedBy != nil {
-			view.DecidedBy = &Decider{ID: *item.DecidedBy}
-			if by := accounts[*item.DecidedBy]; by.Stored && !by.Blocked {
-				view.DecidedBy.Name = strings.TrimSpace(by.User.FirstName + " " + by.User.LastName)
+		if item.Decision != "" && !view.Self {
+			view.Decision, view.DecidedAt = &item.Decision, item.DecidedAt
+			if item.DecidedBy != nil {
+				view.DecidedBy = &Decider{ID: *item.DecidedBy}
+				if by := accounts[*item.DecidedBy]; by.Stored && !by.Blocked {
+					view.DecidedBy.Name = strings.TrimSpace(by.User.FirstName + " " + by.User.LastName)
+				}
 			}
 		}
-		view.CanDecide = open && !view.Gone && !view.Self && r.answers(item.Target, alone(admins, item.UserID))
+		view.CanDecide = open && !view.Gone && !view.Self && r.answers(item.Target, adminNow.only(item.UserID))
 		out = append(out, view)
 	}
 	return out, nil
@@ -736,8 +796,7 @@ type rights struct {
 	p      authz.Principal
 	caller uuid.UUID
 	groups map[uuid.UUID]groupRight
-	admins []uuid.UUID
-	read   bool
+	admins admins
 }
 
 // groupRight is one right: code names a refusal, gone says the Group is not
@@ -764,14 +823,14 @@ func (r *rights) to(ctx context.Context, item Item) (groupRight, error) {
 	}
 	allowed := r.s.config.Authz.Allow(r.p, authz.Resource{Type: authz.TypeGroup}, authz.Update)
 	if item.Scope == ScopeAdmin && allowed && !r.s.config.Rules.admin(r.p) {
-		if !r.read {
-			admins, err := r.s.adminPeople(ctx, true)
+		if !r.admins.read {
+			people, err := r.s.adminPeople(ctx, true)
 			if err != nil {
 				return groupRight{}, err
 			}
-			r.admins, r.read = admins, true
+			r.admins = admins{read: true, people: people}
 		}
-		allowed = alone(r.admins, item.UserID)
+		allowed = r.admins.only(item.UserID)
 	}
 	if !allowed {
 		return groupRight{code: CodeForbidden}, nil
@@ -809,8 +868,8 @@ type StartInput struct {
 }
 
 // Start opens a review by hand, for a Privileged writer: MinDays to MaxDays
-// long, one at a time. One whose first day is today opens as soon as
-// Keycloak is read.
+// long, from MaxAhead days from today at the latest, one at a time. One whose
+// first day is today opens as soon as Keycloak is read.
 func (s *Service) Start(ctx context.Context, p authz.Principal, in StartInput) (ReviewView, error) {
 	r, err := s.writer(p)
 	if err != nil {
@@ -822,7 +881,7 @@ func (s *Service) Start(ctx context.Context, p authz.Principal, in StartInput) (
 		return ReviewView{}, ErrInvalid
 	}
 	now := s.now()
-	if n := days(in.Opens, in.Closes); n < MinDays || n > MaxDays || days(now, in.Opens) < 1 {
+	if n, first := days(in.Opens, in.Closes), days(now, in.Opens); n < MinDays || n > MaxDays || first < 1 || first > MaxAhead+1 {
 		return ReviewView{}, errPeriod
 	}
 	opens := startOfDay(in.Opens)
@@ -896,11 +955,29 @@ type Pending struct {
 } //	@name	AccessReviewPending
 
 // PendingFor is the open review as p's capabilities show it; nil when none
-// is open or p answers nothing in it.
+// is open or p answers nothing in it. It takes no longer than
+// pendingTimeout, and for a moment after a failure it is nil without
+// another try.
 func (s *Service) PendingFor(ctx context.Context, p authz.Principal) (*Pending, error) {
 	if !s.On() {
 		return nil, nil
 	}
+	s.mu.Lock()
+	off := s.now().Before(s.pendingOff)
+	s.mu.Unlock()
+	if off {
+		return nil, nil
+	}
+	bounded, cancel := context.WithTimeout(ctx, pendingTimeout)
+	defer cancel()
+	out, err := s.pendingFor(bounded, p)
+	if err != nil && ctx.Err() == nil {
+		s.count(func() { s.pendingOff = s.now().Add(failureTTL) })
+	}
+	return out, err
+}
+
+func (s *Service) pendingFor(ctx context.Context, p authz.Principal) (*Pending, error) {
 	review, err := s.config.Store.Running(ctx)
 	if errors.Is(err, ErrNotFound) || err == nil && review.StatusAt(s.now()) != StatusOpen {
 		return nil, nil

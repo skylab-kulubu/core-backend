@@ -46,9 +46,7 @@ func startAccessReviews(ctx context.Context, getenv func(string) string, deps ac
 	worker("access reviews", reviews.Maintain(ctx, accessreview.CheckInterval))
 	switch mode {
 	case accessreview.ModeOff:
-		logf("access reviews: off (%s is not dry-run or apply)", accessreview.ModeEnv)
-	case accessreview.ModeApply:
-		logf("access reviews: apply (%s); WARN this version sends no mail and takes nobody out: a closed review's answers wait in closing", accessreview.ModeEnv)
+		logf("access reviews: off (%s is not dry-run)", accessreview.ModeEnv)
 	default:
 		logf("access reviews: %s (%s)", mode, accessreview.ModeEnv)
 	}

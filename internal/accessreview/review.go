@@ -7,8 +7,7 @@
 // A review's items are what Keycloak held when it opened, written only when
 // all of it could be read. An answer is keep or remove, the last one counts,
 // and an item without one changes nothing. Taking people out is not this
-// package's yet: a review that may (ACCESS_REVIEWS_MODE=apply) waits in
-// closing.
+// package's yet: every review is a trial (ACCESS_REVIEWS_MODE=dry-run).
 package accessreview
 
 import (
@@ -34,15 +33,16 @@ const (
 	// anyone out.
 	ModeDryRun Mode = "dry-run"
 	// ModeApply: the answers of a review opened in this mode are for
-	// acting on.
+	// acting on. ModeFromEnv refuses it until core can: such a review would
+	// wait in closing and keep every other from starting.
 	ModeApply Mode = "apply"
 )
 
 // ModeEnv names the mode.
 const ModeEnv = "ACCESS_REVIEWS_MODE"
 
-// ModeFromEnv reads ModeEnv; any other value than off, dry-run or apply is
-// an error that names the variable.
+// ModeFromEnv reads ModeEnv; any other value than off or dry-run is an error
+// that names the variable.
 func ModeFromEnv(getenv func(string) string) (Mode, error) {
 	switch raw := strings.TrimSpace(getenv(ModeEnv)); raw {
 	case "", string(ModeOff):
@@ -50,9 +50,9 @@ func ModeFromEnv(getenv func(string) string) (Mode, error) {
 	case string(ModeDryRun):
 		return ModeDryRun, nil
 	case string(ModeApply):
-		return ModeApply, nil
+		return "", fmt.Errorf("%s=apply: this version takes nobody out; use dry-run", ModeEnv)
 	default:
-		return "", fmt.Errorf("%s must be off, dry-run or apply, not %q", ModeEnv, raw)
+		return "", fmt.Errorf("%s must be off or dry-run, not %q", ModeEnv, raw)
 	}
 }
 
@@ -64,6 +64,9 @@ const (
 	// A yearly one is not opened with fewer than MinDays left.
 	MinDays = 3
 	MaxDays = 60
+	// MaxAhead is how many days from today a manual one may begin at the
+	// latest: until it closes no other starts.
+	MaxAhead = 30
 	// MaxDecisions is how many answers one request may carry.
 	MaxDecisions = 200
 	// DefaultPage and MaxPage are how many items a page has.

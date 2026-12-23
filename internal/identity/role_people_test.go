@@ -12,7 +12,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
-// A role the client has whose people answer 404 is not a role nobody holds.
+// A client the realm does not show, or a role the client has whose people
+// answer 404, is not a role nobody holds.
 func TestKeycloakClientRolePeopleRefusesAMissingAnswer(t *testing.T) {
 	t.Parallel()
 	const uuidPath = "/admin/realms/e-skylab/clients/c-forms"
@@ -43,7 +44,7 @@ func TestKeycloakClientRolePeopleRefusesAMissingAnswer(t *testing.T) {
 	if err != nil || len(got) != 1 || len(got["skyforms:access"]) != 1 || got["skyforms:access"][0].ID != ada {
 		t.Fatalf("people = %+v %v", got, err)
 	}
-	if got, err := dir.ClientRolePeople(t.Context(), "no-such-client", roles); err != nil || len(got) != 0 {
+	if got, err := dir.ClientRolePeople(t.Context(), "no-such-client", roles); !errors.Is(err, identity.ErrIncompleteRoles) || got != nil {
 		t.Fatalf("a client the realm does not have = %+v %v", got, err)
 	}
 	missing = true

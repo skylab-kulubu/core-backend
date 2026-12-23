@@ -162,7 +162,7 @@
                     },
                     "decision": {
                         "$ref": "#/components/schemas/accessreview.Decision",
-                        "description": "Decision is null while nobody answered. DecidedBy is null too once\nthe reviewer's account was erased."
+                        "description": "Decision is null while nobody answered, and with DecidedBy and\nDecidedAt always on the caller's own item: nobody is shown what was\nanswered about them, or by whom. DecidedBy is null too once the\nreviewer's account was erased."
                     },
                     "email": {
                         "type": "string"
@@ -194,7 +194,7 @@
                         "$ref": "#/components/schemas/accessreview.Scope"
                     },
                     "self": {
-                        "description": "Self: the caller's own, which someone else answers.",
+                        "description": "Self: the caller's own, which someone else answers. Filters and counts\ntake it as undecided whatever was answered.",
                         "type": "boolean"
                     },
                     "since": {
@@ -14647,7 +14647,7 @@
     "paths": {
         "/access-reviews": {
             "get": {
-                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Rotalar yalnız ACCESS_REVIEWS_MODE dry-run ya da apply iken vardır.",
+                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.",
                 "operationId": "listAccessReviews",
                 "responses": {
                     "200": {
@@ -14715,7 +14715,7 @@
                 ]
             },
             "post": {
-                "description": "opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.",
+                "description": "opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer ve en çok 30 gün sonra başlar. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.",
                 "operationId": "startAccessReview",
                 "requestBody": {
                     "content": {
@@ -14748,7 +14748,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz (invalid_body), ya da opensAt geçmişte veya süre 3–60 gün dışında (review_period)"
+                        "description": "Gövde geçersiz (invalid_body), ya da opensAt geçmişte veya 30 günden ileride, süre 3–60 gün dışında (review_period)"
                     },
                     "401": {
                         "content": {

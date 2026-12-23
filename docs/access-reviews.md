@@ -20,17 +20,19 @@ Code: `internal/accessreview`; routes: `/v1/access-reviews`; tables:
 |---|---|
 | `off`, or unset | nothing: no review opens, no row is written, the routes answer 404 and the capabilities' `accessReview` is `null` |
 | `dry-run` | reviews open and take answers; each is a **trial** (`dryRun`): it closes with its counts and takes nobody out, whatever the mode is by then |
-| `apply` | a review started in this mode is for acting on. This version cannot act: after its last moment it waits in `closing`, core logs a WARN, and no other review can start |
 
-Any other value stops core. Turned off while a review runs, the review stays
-as it is; turned on again, the job takes it up where its dates say.
+Any other value stops core, and so does `apply` for now: it comes with the
+version that takes people out. Without one, such a review would wait in
+`closing` and keep every other from starting. Turned off while a review runs,
+the review stays as it is; turned on again, the job takes it up where its
+dates say.
 
 Turning the switch on opens nothing by itself unless the active season's
 last 30 days have begun. The order to roll out in: a manual three-day review
 on sandbox in `dry-run`, then production in `dry-run` in the months before
-the season's last 30 days, then `apply` **before those 30 days begin**. A
-yearly review that starts in `dry-run` stays a trial, and it is the only one
-that season gets.
+the season's last 30 days, then `apply`, once core has it, **before those 30
+days begin**. A yearly review that starts in `dry-run` stays a trial, and it
+is the only one that season gets.
 
 ## What is reviewed
 
@@ -39,10 +41,12 @@ that season gets.
 | `team_member` | a direct membership of a Team or a Sub-team, its Leader groups aside | whoever may change that membership at that moment: a Privileged writer, or with `TEAM_DELEGATION` a Leader who manages the Team ([team-delegation.md](team-delegation.md)) |
 | `role_group` | a direct membership of a permission package (`/ROLLER/…`) | a Privileged writer |
 | `app_assignment` | one app role given to the person themselves, of the apps core's catalogue lists ([app-assignments.md](app-assignments.md)) | a Privileged writer |
-| `admin` | a direct membership of ADMIN or a Group under it | the other members of ADMIN; when ADMIN has nobody else, any Privileged writer |
+| `admin` | a direct membership of ADMIN or a Group under it | the other members of ADMIN; when ADMIN has nobody else, any Privileged writer. While ADMIN cannot be read, or reads empty, only its own members answer |
 
-- **Nobody answers for themselves.** Their own item is shown to them and
-  left to someone else (`self_review`).
+- **Nobody answers for themselves.** Their own item is shown to them as
+  theirs, for someone else to answer (`self_review`), and never what was
+  answered or by whom: it has no `decision`, and filters and counts take it
+  as undecided.
 - A Privileged reader (DK, `global:read`) reads everything and answers
   nothing. One who also leads a Team answers there, as its Leader.
 - The **management memberships** (YK, DK, the Groups under them, a Team's
@@ -74,21 +78,24 @@ away gets none. Moving a season's end does not move a review already
 started.
 
 **A manual review** is started by a Privileged writer with a first and a last
-day, 3 to 60 days counting both, and its scopes. While one runs, the yearly
-review waits; it starts in the hour after the manual one closes and is that
-much shorter.
+day, 3 to 60 days counting both and at most 30 days ahead, and its scopes.
+While one runs, the yearly review waits; it starts in the hour after the
+manual one closes and is that much shorter.
 
 A Privileged writer may close a review early. That cannot be undone.
 
 **The job** looks once an hour on every replica (`accessreview.CheckInterval`)
-and when a review is started or closed by hand. A session advisory lock lets
-one replica work at a time. Each step is one transaction that looks at the
-row again as it writes, so a run cut short is taken up by the next:
+and when a review is started or closed by hand. A look that failed, or found
+another replica at work, is repeated after a minute, then two, four and so on
+up to the hour. A session advisory lock lets one replica work at a time.
+Each step is one transaction that looks at the row again as it writes, so a
+run cut short is taken up by the next:
 
 1. no review runs, and the yearly one's first day has come: start it;
 2. `opening` and its first day has come: read Keycloak, write the items and
    open it. **All or nothing**: a Group list with a branch missing, a Group
-   or a role that cannot be read leaves the review `opening` with no items,
+   or a role that cannot be read, or an app whose client Keycloak does not
+   show leaves the review `opening` with no items (the log names the app),
    and the next look reads everything again. One whose last moment passes
    first is closed without having opened;
 3. `open`: once a day, compare the items with Keycloak (below);
@@ -136,7 +143,9 @@ fields; refusals are in [problem-codes.md](problem-codes.md#access-reviews).
   ([team-audit.md](team-audit.md)); `null` when core recorded none.
 - `GET /v1/users/me/capabilities` has `accessReview`: the open review, its
   last moment and how many items wait for the caller; `null` when there is
-  none or the caller answers nothing in it.
+  none, the caller answers nothing in it, or it could not be read within
+  three seconds. After such a failure it is `null` for 15 seconds without
+  another try.
 
 ## Data
 

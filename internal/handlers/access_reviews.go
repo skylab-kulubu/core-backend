@@ -32,7 +32,7 @@ func NewAccessReviewsHandler(svc AccessReviews) *AccessReviewsHandler {
 // List answers GET /v1/access-reviews.
 //
 //	@Summary		Erişim gözden geçirmelerini listele
-//	@Description	Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Rotalar yalnız ACCESS_REVIEWS_MODE dry-run ya da apply iken vardır.
+//	@Description	Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.
 //	@ID				listAccessReviews
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -174,7 +174,7 @@ type accessReviewStartBody struct {
 // Start answers POST /v1/access-reviews.
 //
 //	@Summary		Elle gözden geçirme başlat
-//	@Description	opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.
+//	@Description	opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer ve en çok 30 gün sonra başlar. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.
 //	@ID				startAccessReview
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -182,7 +182,7 @@ type accessReviewStartBody struct {
 //	@Produce		json
 //	@Param			body	body		accessReviewStartBody	true	"Günler ve kapsam"
 //	@Success		201		{object}	accessreview.ReviewView
-//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz (invalid_body), ya da opensAt geçmişte veya süre 3–60 gün dışında (review_period)"
+//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz (invalid_body), ya da opensAt geçmişte veya 30 günden ileride, süre 3–60 gün dışında (review_period)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404		{object}	openapi.Problem	"Gözden geçirme sunulmuyor"

@@ -19,7 +19,11 @@ const (
 	// compareEvery is how often an open review's items are compared with
 	// Keycloak: a look a day.
 	compareEvery = 23 * time.Hour
-	runTimeout   = 15 * time.Minute
+	// RetryAfter is how soon the job looks again after a look that failed or
+	// found another replica at work, so that a review started or closed by
+	// hand does not wait an hour. It doubles up to the interval.
+	RetryAfter = time.Minute
+	runTimeout = 15 * time.Minute
 )
 
 // ErrLocked: another replica's job holds the lock.
@@ -33,8 +37,9 @@ func (s *Service) Wake() {
 	}
 }
 
-// Maintain runs the job at start, every interval and when it is woken, until
-// ctx is cancelled; nothing while the mode is off.
+// Maintain runs the job at start, every interval, when it is woken and
+// sooner after a look that did not go through, until ctx is cancelled;
+// nothing while the mode is off.
 func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan struct{} {
 	done := make(chan struct{})
 	if !s.On() {
@@ -45,6 +50,7 @@ func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan s
 		defer close(done)
 		timer := time.NewTimer(0)
 		defer timer.Stop()
+		retry := s.config.RetryAfter
 		for {
 			select {
 			case <-ctx.Done():
@@ -60,7 +66,13 @@ func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan s
 				s.logf("access reviews: run: %s", errorCode(err))
 			}
 			s.Refresh(ctx)
-			timer.Reset(interval)
+			if err == nil {
+				retry = s.config.RetryAfter
+				timer.Reset(interval)
+				continue
+			}
+			timer.Reset(min(retry, interval))
+			retry = min(2*retry, interval)
 		}
 	}()
 	return done
@@ -251,7 +263,11 @@ func (s *Service) rolePeople(ctx context.Context, clientID string, roles []strin
 	if complete, ok := s.config.Directory.(interface {
 		ClientRolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error)
 	}); ok {
-		return complete.ClientRolePeople(ctx, clientID, roles)
+		people, err := complete.ClientRolePeople(ctx, clientID, roles)
+		if errors.Is(err, identity.ErrIncompleteRoles) {
+			s.logf("access reviews: WARN app=%s: Keycloak did not show its client or a role's people", clientID)
+		}
+		return people, err
 	}
 	out := map[string][]identity.Person{}
 	for _, role := range roles {
@@ -282,7 +298,8 @@ func (p presence) lacks(item Item) bool {
 }
 
 // read reads the Groups and the roles of items that are not gone. A Group
-// Keycloak does not have is left unread, for the caller to judge.
+// Keycloak does not have is left unread, for the caller to judge, and so are
+// the roles of a client it does not show.
 func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
 	p := presence{groups: map[uuid.UUID]map[uuid.UUID]bool{}, roles: map[identity.ClientRole]map[uuid.UUID]bool{}, people: map[uuid.UUID]identity.Person{}}
 	set := func(people []identity.Person) map[uuid.UUID]bool {
@@ -319,6 +336,9 @@ func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
 	}
 	for client, roles := range wanted {
 		people, err := s.rolePeople(ctx, client, roles)
+		if errors.Is(err, identity.ErrIncompleteRoles) {
+			continue
+		}
 		if err != nil {
 			return presence{}, err
 		}
@@ -409,6 +429,8 @@ func errorCode(err error) string {
 		return "canceled"
 	case errors.Is(err, identity.ErrIncompleteGroups), errors.Is(err, identity.ErrIncompleteRoles):
 		return "directory_incomplete"
+	case errors.Is(err, errNoAdmins):
+		return "admin_empty"
 	case errors.Is(err, identity.ErrNotFound):
 		return "not_found"
 	}

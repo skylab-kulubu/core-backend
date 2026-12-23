@@ -190,7 +190,10 @@ func markGone(ctx context.Context, db interface {
 	if len(items) == 0 {
 		return nil
 	}
-	_, err := db.Exec(ctx, `UPDATE access_review_items SET gone_at = $2 WHERE id = ANY($1) AND gone_at IS NULL`, items, now)
+	// In Decide's order, or the two could each wait for the other.
+	_, err := db.Exec(ctx, `UPDATE access_review_items i SET gone_at = $2
+		FROM (SELECT id FROM access_review_items WHERE id = ANY($1) AND gone_at IS NULL ORDER BY id FOR UPDATE) AS found
+		WHERE i.id = found.id`, items, now)
 	return err
 }
 
@@ -239,8 +242,10 @@ type itemQuery struct {
 	state State
 	// teams, when not nil, keeps the team members of these Groups only.
 	teams []uuid.UUID
-	after *itemKey
-	limit int
+	// caller's own items are undecided for state, whatever was answered.
+	caller uuid.UUID
+	after  *itemKey
+	limit  int
 }
 
 // itemKey is an item's place in itemOrder.
@@ -275,14 +280,14 @@ func (s *PostgresStore) Items(ctx context.Context, review uuid.UUID, q itemQuery
 		  AND ($2 = '' OR scope = $2)
 		  AND ($3::uuid IS NULL OR group_id = $3)
 		  AND CASE $4 WHEN 'gone' THEN gone_at IS NOT NULL
-				WHEN 'undecided' THEN gone_at IS NULL AND decision IS NULL
-				WHEN 'decided' THEN gone_at IS NULL AND decision IS NOT NULL
+				WHEN 'undecided' THEN gone_at IS NULL AND (decision IS NULL OR user_id = $11)
+				WHEN 'decided' THEN gone_at IS NULL AND decision IS NOT NULL AND user_id <> $11
 				ELSE true END
 		  AND ($5::uuid[] IS NULL OR (scope = 'team_member' AND group_id = ANY($5)))
 		  AND ($6 = '' OR (`+itemOrder+`) > (
 				array_position(ARRAY['team_member', 'role_group', 'app_assignment', 'admin'], $6), $7, $8, $9::uuid))
 		ORDER BY `+itemOrder+` LIMIT $10`,
-		review, string(q.scope), q.group, string(q.state), q.teams, string(after.Scope), after.Of, after.Role, after.ID, limit)
+		review, string(q.scope), q.group, string(q.state), q.teams, string(after.Scope), after.Of, after.Role, after.ID, limit, q.caller)
 	if err != nil {
 		return nil, err
 	}
@@ -315,15 +320,16 @@ type targetProgress struct {
 }
 
 // Progress are the counts of the review's targets, in itemOrder. caller's
-// own undecided items are counted apart; teams narrows as itemQuery's does.
+// own items count as undecided whatever was answered, and apart too; teams
+// narrows as itemQuery's does.
 func (s *PostgresStore) Progress(ctx context.Context, review, caller uuid.UUID, teams []uuid.UUID) ([]targetProgress, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT scope, group_id, COALESCE(group_path, ''), COALESCE(client_id, ''),
-		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'keep'),
-		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'remove'),
-		       count(*) FILTER (WHERE gone_at IS NULL AND decision IS NULL),
+		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'keep' AND user_id <> $2),
+		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'remove' AND user_id <> $2),
+		       count(*) FILTER (WHERE gone_at IS NULL AND (decision IS NULL OR user_id = $2)),
 		       count(*) FILTER (WHERE gone_at IS NOT NULL),
-		       count(*) FILTER (WHERE gone_at IS NULL AND decision IS NULL AND user_id = $2)
+		       count(*) FILTER (WHERE gone_at IS NULL AND user_id = $2)
 		FROM access_review_items
 		WHERE review_id = $1 AND ($3::uuid[] IS NULL OR (scope = 'team_member' AND group_id = ANY($3)))
 		GROUP BY scope, group_id, group_path, client_id
