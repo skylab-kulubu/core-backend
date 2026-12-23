@@ -34,8 +34,10 @@ var sources = map[string]source{
 	PrivilegeNoticeMails: {due: "occurred_at"},
 	ManagementTermMails:  {due: "occurred_at"},
 	TeamInvitations:      {where: "mail_queued_at IS NOT NULL", due: "mail_queued_at"},
-	AccessRequestMails:   {due: "occurred_at"},
-	EventStatusMails:     {where: "done_at IS NULL", due: "created_at"},
+	// An approver's mail waits until 24 hours after their last one.
+	AccessRequestMails: {due: `CASE WHEN recipient_id IS NULL OR notice NOT IN ('new', 'reminder') THEN occurred_at
+		ELSE GREATEST(occurred_at, (SELECT quiet_until FROM access_request_approvers a WHERE a.recipient_id = access_request_mails.recipient_id)) END`},
+	EventStatusMails: {where: "done_at IS NULL", due: "created_at"},
 	// A Ticket's new Notification (a resend, a change of kind) writes
 	// created_at again.
 	TicketNotifications:      {due: "created_at"},

@@ -1,9 +1,11 @@
 package accessrequest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,6 +116,15 @@ func (s *PostgresStore) Waiting(ctx context.Context, now time.Time) ([]Request, 
 	return s.list(ctx, `status = 'pending' AND expires_at >= $1`, now)
 }
 
+// WaitingOf are those of ids that wait at now, the first last day first.
+func (s *PostgresStore) WaitingOf(ctx context.Context, ids []uuid.UUID, now time.Time) ([]Request, error) {
+	out, err := s.list(ctx, `status = 'pending' AND expires_at >= $1 AND id = ANY($2)`, now, ids)
+	slices.SortFunc(out, func(a, b Request) int {
+		return cmp.Or(a.ExpiresAt.Compare(b.ExpiresAt), a.CreatedAt.Compare(b.CreatedAt))
+	})
+	return out, err
+}
+
 // Of are the requests of a person that wait or finished since.
 func (s *PostgresStore) Of(ctx context.Context, person uuid.UUID, since time.Time) ([]Request, error) {
 	return s.list(ctx, `requester_id = $1 AND (status = 'pending' OR finished_at > $2)`, person, since)
@@ -173,44 +184,143 @@ func (s *PostgresStore) Remind(ctx context.Context, now, before time.Time) (int,
 	return int(tag.RowsAffected()), err
 }
 
-// ClaimMail leases the mail that is due first; nil when none is.
+// claimTries is how often ClaimMail looks again when another worker was
+// faster.
+const claimTries = 5
+
+// ClaimMail leases the mail that is due first; nil when none is. One to an
+// approver has every row that is due for them, and leases their turn.
 func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time.Duration) (*Mail, error) {
-	var m Mail
-	err := s.pool.QueryRow(ctx, `UPDATE access_request_mails SET next_attempt_at = $2, claimed_at = $1
-		WHERE id = (
-			SELECT id FROM access_request_mails WHERE next_attempt_at <= $1
-			ORDER BY next_attempt_at, occurred_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, request_id, recipient_id, notice, attempts, claimed_at`, now, now.Add(lease)).
-		Scan(&m.ID, &m.RequestID, &m.RecipientID, &m.Notice, &m.Attempts, &m.ClaimedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+	for range claimTries {
+		var id uuid.UUID
+		var approver *uuid.UUID
+		err := s.pool.QueryRow(ctx, `SELECT id, CASE WHEN notice IN ('new', 'reminder') THEN recipient_id END
+			FROM access_request_mails m
+			WHERE next_attempt_at <= $1 AND NOT (notice IN ('new', 'reminder') AND EXISTS (
+				SELECT 1 FROM access_request_approvers a
+				WHERE a.recipient_id = m.recipient_id AND GREATEST(a.quiet_until, a.claimed_until) > $1))
+			ORDER BY next_attempt_at, occurred_at, id LIMIT 1`, now).Scan(&id, &approver)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		m := &Mail{}
+		if approver == nil {
+			err = m.scan(s.pool.Query(ctx, `UPDATE access_request_mails SET next_attempt_at = $3, claimed_at = $2
+				WHERE id = $1 AND next_attempt_at <= $2
+				RETURNING `+mailColumns, id, now, now.Add(lease)))
+		} else {
+			err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error { return claimDigest(ctx, tx, m, *approver, now, now.Add(lease)) })
+		}
+		if err == nil {
+			return m, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
 	}
+	return nil, nil
+}
+
+// claimDigest takes approver's turn, then the rows due for them;
+// pgx.ErrNoRows when another worker has either. A try that failed keeps its
+// rows and so its key: those queued since wait for the next mail.
+func claimDigest(ctx context.Context, tx pgx.Tx, m *Mail, approver uuid.UUID, now, until time.Time) error {
+	var turn time.Time
+	if err := tx.QueryRow(ctx, `INSERT INTO access_request_approvers (recipient_id, quiet_until, claimed_until) VALUES ($1, $2, $3)
+		ON CONFLICT (recipient_id) DO UPDATE SET claimed_until = EXCLUDED.claimed_until
+		WHERE GREATEST(access_request_approvers.quiet_until, access_request_approvers.claimed_until) <= $2
+		RETURNING claimed_until`, approver, now, until).Scan(&turn); err != nil {
+		return err
+	}
+	const due = `recipient_id = $1 AND notice IN ('new', 'reminder') AND next_attempt_at <= $2`
+	err := m.scan(tx.Query(ctx, `UPDATE access_request_mails SET next_attempt_at = $3, claimed_at = $2
+		WHERE `+due+` AND attempts = (SELECT max(attempts) FROM access_request_mails WHERE `+due+`)
+		RETURNING `+mailColumns, approver, now, until))
+	m.turn = &turn
+	return err
+}
+
+const mailColumns = `id, request_id, recipient_id, notice, attempts, claimed_at`
+
+// scan reads the rows of one mail; pgx.ErrNoRows when there is none.
+func (m *Mail) scan(rows pgx.Rows, err error) error {
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return &m, nil
+	defer rows.Close()
+	for rows.Next() {
+		var row MailRow
+		if err := rows.Scan(&row.ID, &row.RequestID, &m.RecipientID, &row.Notice, &m.Attempts, &m.ClaimedAt); err != nil {
+			return err
+		}
+		m.Rows = append(m.Rows, row)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(m.Rows) == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (m Mail) ids() []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(m.Rows))
+	for _, row := range m.Rows {
+		out = append(out, row.ID)
+	}
+	return out
+}
+
+// giveTurn ends m's hold of its approver's turn, before anything is written
+// to its rows; false when the lease ran out and another worker has it.
+func (m Mail) giveTurn(ctx context.Context, tx pgx.Tx, quiet, claimed time.Time) (bool, error) {
+	if m.turn == nil {
+		return true, nil
+	}
+	tag, err := tx.Exec(ctx, `UPDATE access_request_approvers SET quiet_until = GREATEST(quiet_until, $3), claimed_until = $4
+		WHERE recipient_id = $1 AND claimed_until = $2`, m.RecipientID, m.turn, quiet, claimed)
+	return tag.RowsAffected() == 1, err
 }
 
 // CompleteMail deletes m, and puts a row for each of recipients in its place.
-func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, recipients []uuid.UUID, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `WITH done AS (
-			DELETE FROM access_request_mails WHERE id = $1 AND claimed_at = $2 RETURNING request_id, notice, occurred_at
-		)
-		INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
-		SELECT gen_random_uuid(), request_id, recipient, notice, occurred_at, $4 FROM done, unnest($3::uuid[]) recipient`,
-		m.ID, m.ClaimedAt, recipients, now)
-	return err
+// An approver who was written to is left alone until quiet.
+func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, recipients []uuid.UUID, now, quiet time.Time) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if held, err := m.giveTurn(ctx, tx, quiet, now); err != nil || !held {
+			return err
+		}
+		_, err := tx.Exec(ctx, `WITH done AS (
+				DELETE FROM access_request_mails WHERE id = ANY($1) AND claimed_at = $2 RETURNING request_id, notice, occurred_at
+			)
+			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+			SELECT gen_random_uuid(), request_id, recipient, notice, occurred_at, $4 FROM done, unnest($3::uuid[]) recipient`,
+			m.ids(), m.ClaimedAt, recipients, now)
+		return err
+	})
 }
 
 // RetryMail gives m back until at.
 func (s *PostgresStore) RetryMail(ctx context.Context, m Mail, at time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE access_request_mails SET attempts = attempts + 1, next_attempt_at = $3, claimed_at = NULL
-		WHERE id = $1 AND claimed_at = $2`, m.ID, m.ClaimedAt, at)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if held, err := m.giveTurn(ctx, tx, time.Time{}, at); err != nil || !held {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE access_request_mails SET attempts = attempts + 1, next_attempt_at = $3, claimed_at = NULL
+			WHERE id = ANY($1) AND claimed_at = $2`, m.ids(), m.ClaimedAt, at)
+		return err
+	})
 }
 
-// DropMailsBefore gives up on the mails queued before.
-func (s *PostgresStore) DropMailsBefore(ctx context.Context, before time.Time) (int, error) {
+// DropMailsBefore gives up on the mails queued before, and forgets the
+// approvers' turns that are over at now.
+func (s *PostgresStore) DropMailsBefore(ctx context.Context, before, now time.Time) (int, error) {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM access_request_approvers WHERE GREATEST(quiet_until, claimed_until) <= $1`, now); err != nil {
+		return 0, err
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM access_request_mails WHERE occurred_at < $1`, before)
 	return int(tag.RowsAffected()), err
 }

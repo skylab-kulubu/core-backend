@@ -27,6 +27,9 @@ type AccessRequest struct {
 	// approver's; both may be empty.
 	RequesterName, ExpiresAt string
 	TeamName                 string
+	// Waiting is how many requests an approver's mail is about; the names
+	// and the day are those of the one whose last day comes first.
+	Waiting int
 	// RequestsURL may be empty; the template then has no button.
 	RequestsURL string
 }
@@ -42,14 +45,20 @@ func (s *SkyNotify) AccessRequest(ctx context.Context, idempotencyKey, recipient
 	if err != nil || token == "" {
 		return &SendError{}
 	}
+	variables := map[string]any{
+		"Notice": in.Notice, "RequesterName": in.RequesterName, "TeamName": in.TeamName,
+		"RequestsUrl": in.RequestsURL, "ExpiresAt": in.ExpiresAt,
+	}
+	// Only when the names alone would not tell all of it: a template that
+	// does not know the count yet still says one of them.
+	if in.Waiting > 1 {
+		variables["WaitingCount"] = in.Waiting
+	}
 	status, _, code := s.postTask(ctx, kindAccessRequest, token, idempotencyKey, map[string]any{
 		"template_key":        strings.TrimSpace(s.AccessRequestTemplateKey),
 		"recipient_email":     recipient,
 		"recipient_full_name": fullName,
-		"body_variables": map[string]any{
-			"Notice": in.Notice, "RequesterName": in.RequesterName, "TeamName": in.TeamName,
-			"RequestsUrl": in.RequestsURL, "ExpiresAt": in.ExpiresAt,
-		},
+		"body_variables":      variables,
 	})
 	if succeeded(status) {
 		return nil

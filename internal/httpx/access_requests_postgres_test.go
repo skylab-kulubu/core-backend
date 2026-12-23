@@ -504,58 +504,67 @@ func TestAccessRequestMails(t *testing.T) {
 	const web, mob = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/MOBILAB"
 	e.put(identity.Group{Name: "BACK", Path: web + "/BACK"})
 	e.put(identity.Group{Name: "BOSLAB", Path: "/UYELER/ARGE/BOSLAB", Attributes: map[string]string{"public_listing": "true"}})
+	// Here every approver was last written to long ago; TestAccessRequestDigest
+	// has the 24 hours.
+	mails := func(wait time.Duration) map[string]mail.AccessRequest {
+		t.Helper()
+		if _, err := e.pool.Exec(t.Context(), `DELETE FROM access_request_approvers`); err != nil {
+			t.Fatal(err)
+		}
+		return e.mails(wait)
+	}
 
 	// The Team's own Leaders, at once and only once. The justification is
 	// not in the mail.
 	asked := e.now
 	id := e.asked("newcomer", web, "neden")
 	day := asked.In(time.FixedZone("Istanbul", 3*60*60)).AddDate(0, 0, 14).Format("02.01.2006")
-	got := e.mails(0)
+	got := mails(0)
 	e.wantMails("a Team's own Leaders", got, "webleader new", "webcoord new")
-	if want := (mail.AccessRequest{Notice: "new", RequesterName: "newcomer Kişi", TeamName: "WEBLAB · Ekip", RequestsURL: "https://panel.test/my-teams/requests", ExpiresAt: day}); got["webleader new"] != want {
+	if want := (mail.AccessRequest{Notice: "new", RequesterName: "newcomer Kişi", TeamName: "WEBLAB · Ekip", RequestsURL: "https://panel.test/my-teams/requests", ExpiresAt: day, Waiting: 1}); got["webleader new"] != want {
 		t.Errorf("new: %+v, want %+v", got["webleader new"], want)
 	}
-	e.wantMails("again", e.mails(time.Hour))
+	e.wantMails("again", mails(time.Hour))
 
 	// Nobody leads the Sub-team: the Leaders above it. Nobody leads the
 	// Team, or its Leader's account is closed: the board.
 	e.asked("newcomer", web+"/BACK", "")
-	e.wantMails("the Leaders above", e.mails(0), "webleader new", "webcoord new")
+	e.wantMails("the Leaders above", mails(0), "webleader new", "webcoord new")
 	e.asked("outsider", "/UYELER/ARGE/BOSLAB", "")
-	e.wantMails("the board", e.mails(0), "yk new")
+	e.wantMails("the board", mails(0), "yk new")
 	if err := e.dir.DisableUser(t.Context(), e.people["mobLeader"]); err != nil {
 		t.Fatal(err)
 	}
 	e.asked("outsider", mob, "")
-	e.wantMails("a closed Leader", e.mails(0), "yk new")
+	e.wantMails("a closed Leader", mails(0), "yk new")
 
 	// The Leaders cannot be read: tried again, then the board.
 	e.leaders.down = true
 	late := e.asked("exLeader", web, "")
 	for range 3 {
-		e.wantMails("unread Leaders", e.mails(time.Hour))
+		e.wantMails("unread Leaders", mails(time.Hour))
 	}
-	e.wantMails("unread Leaders for the fourth time", e.mails(time.Hour), "yk new")
+	e.wantMails("unread Leaders for the fourth time", mails(time.Hour), "yk new")
 	e.leaders.down = false
 
 	// A failed send is tried again under the same key; a refused one is not.
 	e.asked("exLeader", mob, "")
 	e.post.err, e.post.keys = &mail.SendError{Status: 503}, nil
-	e.wantMails("a failed one", e.mails(0))
-	e.wantMails("tried again", e.mails(time.Hour), "yk new")
+	e.wantMails("a failed one", mails(0))
+	e.wantMails("tried again", mails(time.Hour), "yk new")
 	if len(e.post.keys) != 2 || e.post.keys[0] != e.post.keys[1] {
 		t.Errorf("keys %v", e.post.keys)
 	}
 	cancelled := e.asked("frontMember", mob, "")
 	e.post.err = &mail.SendError{Status: 422}
-	e.wantMails("a refused one", e.mails(0))
-	e.wantMails("a refused one again", e.mails(time.Hour))
+	e.wantMails("a refused one", mails(0))
+	e.wantMails("a refused one again", mails(time.Hour))
 
 	// Over before its mail went: none.
 	wantStatus(t, "cancel", e.send(e.token("frontMember"), fiber.MethodDelete, myRequests+"/"+cancelled, ""), 204, "")
 	cancelled = e.asked("frontMember", mob, "")
 	wantStatus(t, "cancel", e.send(e.token("frontMember"), fiber.MethodDelete, myRequests+"/"+cancelled, ""), 204, "")
-	e.wantMails("a cancelled one", e.mails(0))
+	e.wantMails("a cancelled one", mails(0))
 
 	// Joined another way before the mail went: none, and none about a denial.
 	joined := e.asked("member", mob, "")
@@ -566,12 +575,12 @@ func TestAccessRequestMails(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	e.wantMails("those who joined", e.mails(0))
+	e.wantMails("those who joined", mails(0))
 	e.row(joined, accessrequest.StatusApproved, "")
 
 	// The person learns of a denial, not who denied it.
 	wantStatus(t, "deny", e.decide("webLeader", late, "deny"), 200, "")
-	got = e.mails(0)
+	got = mails(0)
 	e.wantMails("a denial", got, "exleader denied")
 	if want := (mail.AccessRequest{Notice: "denied", TeamName: "WEBLAB · Ekip", RequestsURL: "https://my.test/permissions"}); got["exleader denied"] != want {
 		t.Errorf("denied: %+v", got["exleader denied"])
@@ -584,29 +593,29 @@ func TestAccessRequestMails(t *testing.T) {
 	}
 	e.now = asked.Add(accessrequest.ReminderAfter - time.Minute)
 	e.svc.Sweep(t.Context())
-	e.wantMails("before the seventh day", e.mails(0))
+	e.wantMails("before the seventh day", mails(0))
 	e.now = asked.Add(accessrequest.ReminderAfter)
 	for range 2 {
 		e.svc.Sweep(t.Context())
 	}
-	got = e.mails(0)
+	got = mails(0)
 	e.wantMails("the seventh day", got, "webleader reminder", "webcoord reminder")
 	if got["webcoord reminder"].ExpiresAt != day {
 		t.Errorf("reminder: %+v", got["webcoord reminder"])
 	}
 	e.now = e.now.Add(24 * time.Hour)
 	e.svc.Sweep(t.Context())
-	e.wantMails("the eighth day", e.mails(0))
+	e.wantMails("the eighth day", mails(0))
 	e.now = asked.Add(15 * 24 * time.Hour)
 	e.svc.Sweep(t.Context())
 	e.row(id, accessrequest.StatusExpired, "")
-	e.wantMails("the last day", e.mails(0), "newcomer expired")
+	e.wantMails("the last day", mails(0), "newcomer expired")
 
 	// Given up on after 72 hours.
 	e.asked("newcomer", web, "")
 	e.now = e.now.Add(73 * time.Hour)
 	e.svc.Sweep(t.Context())
-	e.wantMails("an old one", e.mails(0))
+	e.wantMails("an old one", mails(0))
 	var queued int
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_request_mails`).Scan(&queued); err != nil || queued != 0 {
 		t.Errorf("%d mails left: %v", queued, err)
@@ -626,4 +635,99 @@ func TestAccessRequestMails(t *testing.T) {
 			t.Errorf("a log line holds %q:\n%s", private, e.logs.String())
 		}
 	}
+}
+
+// An approver has one mail in 24 hours, about all that still waits then.
+func TestAccessRequestDigest(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, mob, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/MOBILAB", "/UYELER/ARGE/BOSLAB"
+	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
+	cancel := func(who, id string) {
+		t.Helper()
+		wantStatus(t, "cancel", e.send(e.token(who), fiber.MethodDelete, myRequests+"/"+id, ""), 204, "")
+	}
+	count := func(what string, got map[string]mail.AccessRequest, key string, waiting int, requester string) {
+		t.Helper()
+		if got[key].Waiting != waiting || got[key].RequesterName != requester+" Kişi" {
+			t.Errorf("%s: %s %+v, want %d and %s", what, key, got[key], waiting, requester)
+		}
+	}
+
+	// The first at once. The next ones wait, however often they are taken
+	// back and sent again, and go together a day after it.
+	first := e.asked("newcomer", web, "")
+	e.wantMails("the first", e.mails(0), "webleader new", "webcoord new")
+	cancel("newcomer", first)
+	cancel("newcomer", e.asked("newcomer", web, ""))
+	e.asked("newcomer", web, "")
+	e.wantMails("the same person again", e.mails(time.Hour))
+	e.asked("outsider", web, "")
+	e.asked("exLeader", web, "")
+	closed := e.asked("mobMember", web, "")
+	e.wantMails("others", e.mails(time.Hour))
+	if err := e.dir.AddMember(t.Context(), e.ids[web], e.people["mobMember"]); err != nil {
+		t.Fatal(err)
+	}
+	e.wantMails("within the day", e.mails(21*time.Hour))
+	got := e.mails(time.Hour)
+	e.wantMails("a day after the first", got, "webleader new", "webcoord new")
+	count("a day after the first", got, "webleader new", 3, "newcomer")
+	e.row(closed, accessrequest.StatusApproved, "")
+	e.wantMails("again", e.mails(time.Hour))
+
+	// Nothing waits any more when the day is over: no mail, and the next
+	// request has one at once.
+	late := e.asked("dk", web, "")
+	e.wantMails("a late one", e.mails(0))
+	cancel("dk", late)
+	e.wantMails("nothing waits", e.mails(24*time.Hour))
+	e.asked("dk", web, "")
+	got = e.mails(0)
+	e.wantMails("the next one", got, "webleader new", "webcoord new")
+	count("the next one", got, "webcoord new", 1, "dk")
+
+	// The board is written to the same way. A failed mail is tried again as
+	// it was: what came since has the next one.
+	e.asked("newcomer", empty, "")
+	e.asked("outsider", empty, "")
+	e.post.err, e.post.keys = &mail.SendError{Status: 503}, nil
+	e.wantMails("a failed one", e.mails(0))
+	e.asked("exLeader", empty, "")
+	got = e.mails(time.Hour)
+	e.wantMails("tried again", got, "yk new")
+	count("tried again", got, "yk new", 2, "newcomer")
+	if len(e.post.keys) != 2 || e.post.keys[0] != e.post.keys[1] {
+		t.Errorf("keys %v", e.post.keys)
+	}
+	e.wantMails("within the board's day", e.mails(22*time.Hour))
+	got = e.mails(2 * time.Hour)
+	e.wantMails("the board's next day", got, "yk new")
+	count("the board's next day", got, "yk new", 1, "exLeader")
+
+	// One reminder for all that waits.
+	e.now = e.now.Add(accessrequest.ReminderAfter)
+	e.svc.Sweep(t.Context())
+	got = e.mails(0)
+	e.wantMails("the reminders", got, "webleader reminder", "webcoord reminder", "yk reminder")
+	count("the reminders", got, "webleader reminder", 4, "newcomer")
+	count("the reminders", got, "yk reminder", 3, "newcomer")
+	var turns int
+	e.now = e.now.Add(24 * time.Hour)
+	e.svc.Sweep(t.Context())
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_request_approvers`).Scan(&turns); err != nil || turns != 0 {
+		t.Errorf("%d turns kept past their day: %v", turns, err)
+	}
+
+	// Those whose day has passed are told to ask again, unless the Team
+	// takes no request any more.
+	if err := e.dir.DeleteGroup(t.Context(), e.ids[empty]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	e.asked("newcomer", mob, "")
+	e.now = e.now.Add(15 * 24 * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.put(identity.Group{Name: "WEBLAB", Path: web, Attributes: map[string]string{"public_listing": "false"}})
+	e.delegation.ForgetAll()
+	e.wantMails("expired", e.mails(0), "newcomer expired")
 }

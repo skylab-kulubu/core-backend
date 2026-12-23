@@ -805,7 +805,9 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_invitations SET accepted_user_id = NULL WHERE accepted_user_id = $1`,
 		// Access requests (docs/access-requests.md): the person's own go,
 		// with their mails; those they decided forget them, and no mail to
-		// them stays.
+		// them stays. Their turn goes before their mails, the order the
+		// worker holds them in.
+		`DELETE FROM access_request_approvers WHERE recipient_id = $1`,
 		`DELETE FROM access_requests WHERE requester_id = $1`,
 		`UPDATE access_requests SET decided_by = NULL WHERE decided_by = $1`,
 		`DELETE FROM access_request_mails WHERE recipient_id = $1`,

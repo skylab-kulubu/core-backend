@@ -1,6 +1,7 @@
 package accessrequest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -21,7 +23,10 @@ const (
 	ReminderAfter = 7 * 24 * time.Hour
 
 	// The queue's times are the membership mail's (internal/teammail).
-	giveUpAfter  = teammail.GiveUpAfter
+	giveUpAfter = teammail.GiveUpAfter
+	// digestEvery is how long an approver is left alone after a mail; what
+	// comes meanwhile goes together in the next one.
+	digestEvery  = 24 * time.Hour
 	lease        = 2 * time.Minute
 	retryFirst   = teammail.RetryFirst
 	retryMax     = 30 * time.Minute
@@ -51,14 +56,22 @@ const (
 	noticeExpired  = "expired"
 )
 
-// Mail is a mail of access_request_mails.
+// Mail is one mail and its rows of access_request_mails: to an approver, all
+// that are due for them; else one row.
 type Mail struct {
-	ID, RequestID uuid.UUID
+	Rows []MailRow
 	// RecipientID is nil until the approvers have been found.
 	RecipientID *uuid.UUID
-	Notice      string
 	Attempts    int
 	ClaimedAt   time.Time
+	// turn is the lease of an approver's turn, nil for any other mail.
+	turn *time.Time
+}
+
+// MailRow is one request of a mail.
+type MailRow struct {
+	ID, RequestID uuid.UUID
+	Notice        string
 }
 
 // Mailer posts the mails (mail.SkyNotify).
@@ -111,7 +124,7 @@ func backoff(failures int) time.Duration {
 // are off, and queues the reminders that are due while they are on.
 func (s *Service) maintainMails(ctx context.Context) error {
 	now := s.now()
-	dropped, err := s.config.Store.DropMailsBefore(ctx, now.Add(-giveUpAfter))
+	dropped, err := s.config.Store.DropMailsBefore(ctx, now.Add(-giveUpAfter), now)
 	if err != nil {
 		return err
 	}
@@ -165,7 +178,11 @@ func (s *Service) Pass(ctx context.Context) error {
 		if result == mailFailed {
 			err = store.RetryMail(writeCtx, *m, s.now().Add(backoff(m.Attempts+1)))
 		} else {
-			err = store.CompleteMail(writeCtx, *m, recipients, s.now())
+			now, quiet := s.now(), time.Time{}
+			if result == mailSent {
+				quiet = now.Add(digestEvery)
+			}
+			err = store.CompleteMail(writeCtx, *m, recipients, now, quiet)
 		}
 		cancel()
 		if err != nil {
@@ -180,47 +197,27 @@ func (s *Service) Pass(ctx context.Context) error {
 func (s *Service) handle(ctx context.Context, m Mail) (result string, recipients []uuid.UUID, err error) {
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	r, err := s.config.Store.Get(ctx, m.RequestID)
-	if errors.Is(err, ErrNotFound) {
-		return mailSkippedClosed, nil, nil
+	if m.turn != nil {
+		result, err = s.digest(ctx, m)
+		return result, nil, err
 	}
-	if err != nil {
-		return "", nil, err
-	}
-	want := map[string]Status{noticeNew: StatusPending, noticeReminder: StatusPending, noticeDenied: StatusDenied, noticeExpired: StatusExpired}[m.Notice]
-	if r.StatusAt(s.now()) != want {
-		return mailSkippedClosed, nil, nil
-	}
-	var groups []identity.Group
-	if m.RecipientID == nil || want != StatusPending {
-		// Who has joined the Team another way needs no answer, nor do its
-		// approvers.
-		groups, err = s.config.Groups.GroupsForUser(ctx, r.RequesterID)
-		if err != nil && !errors.Is(err, identity.ErrNotFound) {
-			return "", nil, err
-		}
-	}
+	row := m.Rows[0]
 	if m.RecipientID != nil {
-		if directlyIn(groups, r) {
-			return mailSkippedClosed, nil, nil
-		}
-		result, err = s.send(ctx, m, r)
+		result, err = s.answer(ctx, m, row)
 		return result, nil, err
 	}
 	teams, err := s.teams(ctx)
 	if err != nil {
 		return "", nil, err
 	}
-	if r, err = s.current(ctx, r, teams, groups); err != nil {
-		return "", nil, err
-	}
-	accounts, err := s.config.Accounts.Accounts(ctx, []uuid.UUID{r.RequesterID})
+	waiting, err := s.waiting(ctx, m.Rows, teams)
 	if err != nil {
 		return "", nil, err
 	}
-	if r.Status != StatusPending || !isActive(accounts[r.RequesterID]) {
+	if len(waiting) == 0 {
 		return mailSkippedClosed, nil, nil
 	}
+	r := waiting[0]
 	recipients, found, err := s.approvers(ctx, r, teams, m.Attempts >= leaderTries)
 	if err != nil {
 		return "", nil, err
@@ -232,7 +229,117 @@ func (s *Service) handle(ctx context.Context, m Mail) (result string, recipients
 	return mailExpanded, recipients, nil
 }
 
-func (s *Service) send(ctx context.Context, m Mail, r Request) (string, error) {
+// waiting are the requests of rows that still want an answer, the one whose
+// last day comes first first: not those that ended, whose person has joined
+// another way or whose account is not active, nor those whose Team is
+// protected now or gone.
+func (s *Service) waiting(ctx context.Context, rows []MailRow, teams map[string]identity.RequestTeam) ([]Request, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.RequestID)
+	}
+	open, err := s.config.Store.WaitingOf(ctx, ids, s.now())
+	if err != nil || len(open) == 0 {
+		return nil, err
+	}
+	accounts, err := s.config.Accounts.Accounts(ctx, requesters(open))
+	if err != nil {
+		return nil, err
+	}
+	open = slices.DeleteFunc(open, func(r Request) bool { return !isActive(accounts[r.RequesterID]) })
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(groupReads)
+	for i := range open {
+		reads.Go(func() error {
+			groups, err := s.groupsOf(readCtx, open[i].RequesterID)
+			if err == nil {
+				open[i], err = s.current(readCtx, open[i], teams, groups)
+			}
+			return err
+		})
+	}
+	if err := reads.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(open, func(r Request) bool { return r.Status != StatusPending }), nil
+}
+
+// groupsOf are the Groups a person is directly in, none for one the
+// directory does not know.
+func (s *Service) groupsOf(ctx context.Context, id uuid.UUID) ([]identity.Group, error) {
+	groups, err := s.config.Groups.GroupsForUser(ctx, id)
+	if errors.Is(err, identity.ErrNotFound) {
+		return nil, nil
+	}
+	return groups, err
+}
+
+// digest writes to an approver about every request that waits for them.
+func (s *Service) digest(ctx context.Context, m Mail) (string, error) {
+	teams, err := s.teams(ctx)
+	if err != nil {
+		return "", err
+	}
+	waiting, err := s.waiting(ctx, m.Rows, teams)
+	if err != nil {
+		return "", err
+	}
+	if len(waiting) == 0 {
+		return mailSkippedClosed, nil
+	}
+	first := waiting[0]
+	in := mail.AccessRequest{Notice: noticeReminder, Waiting: len(waiting),
+		RequesterName: s.config.Mail.People.DisplayName(ctx, first.RequesterID), ExpiresAt: first.ExpiresAt.In(istanbul).Format(dateLayout)}
+	if slices.ContainsFunc(m.Rows, func(row MailRow) bool {
+		return row.Notice == noticeNew && slices.ContainsFunc(waiting, func(r Request) bool { return r.ID == row.RequestID })
+	}) {
+		in.Notice = noticeNew
+	}
+	if s.config.Mail.PanelURL != "" {
+		in.RequestsURL = s.config.Mail.PanelURL + panelPath
+	}
+	return s.send(ctx, m, first, in)
+}
+
+// answer tells the person that their request was denied or has expired.
+// Neither goes to one who has joined the Team another way, nor the second
+// when the Team takes no request any more: it says to ask again.
+func (s *Service) answer(ctx context.Context, m Mail, row MailRow) (string, error) {
+	r, err := s.config.Store.Get(ctx, row.RequestID)
+	if errors.Is(err, ErrNotFound) {
+		return mailSkippedClosed, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	groups, err := s.groupsOf(ctx, r.RequesterID)
+	if err != nil {
+		return "", err
+	}
+	if directlyIn(groups, r) {
+		return mailSkippedClosed, nil
+	}
+	if row.Notice == noticeExpired {
+		teams, err := s.teams(ctx)
+		if err != nil {
+			return "", err
+		}
+		team, known := teams[r.GroupID.String()]
+		closed := !team.Listed || team.Protected
+		if !known {
+			if closed, err = s.config.Teams.WorkspaceGroupGone(ctx, r.GroupID.String()); err != nil {
+				return "", err
+			}
+		}
+		if closed {
+			return mailSkippedClosed, nil
+		}
+	}
+	return s.send(ctx, m, r, mail.AccessRequest{Notice: row.Notice, RequestsURL: s.config.Mail.AccountCenterURL + centerPath})
+}
+
+// send posts in to m's recipient, naming r's Team.
+func (s *Service) send(ctx context.Context, m Mail, r Request, in mail.AccessRequest) (string, error) {
 	config := s.config.Mail
 	to, skip, err := config.People.Recipient(ctx, *m.RecipientID)
 	switch {
@@ -250,14 +357,8 @@ func (s *Service) send(ctx context.Context, m Mail, r Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	in := mail.AccessRequest{Notice: m.Notice, TeamName: teammail.GroupName(group), RequestsURL: config.AccountCenterURL + centerPath}
-	if r.Status == StatusPending {
-		in.RequesterName, in.ExpiresAt, in.RequestsURL = config.People.DisplayName(ctx, r.RequesterID), r.ExpiresAt.In(istanbul).Format(dateLayout), ""
-		if config.PanelURL != "" {
-			in.RequestsURL = config.PanelURL + panelPath
-		}
-	}
-	err = config.Mailer.AccessRequest(ctx, "core:access-request:"+m.ID.String()+":v1", to.Email, to.FullName, in)
+	in.TeamName = teammail.GroupName(group)
+	err = config.Mailer.AccessRequest(ctx, "core:access-request:"+m.key()+":v1", to.Email, to.FullName, in)
 	var refused *mail.SendError
 	switch {
 	case err == nil, errors.As(err, &refused) && refused.KeyReused():
@@ -268,6 +369,20 @@ func (s *Service) send(ctx context.Context, m Mail, r Request) (string, error) {
 		return mailRejected, nil
 	}
 	return "", err
+}
+
+// key names m by its rows, so that every try has the same one.
+func (m Mail) key() string {
+	ids := m.ids()
+	if len(ids) == 1 {
+		return ids[0].String()
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	var all []byte
+	for _, id := range ids {
+		all = append(all, id[:]...)
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, all).String()
 }
 
 // approvers are the people r's mail goes to and which of approverResults they

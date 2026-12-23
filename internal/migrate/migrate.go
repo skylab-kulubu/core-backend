@@ -2963,11 +2963,12 @@ $guard$)
 			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.access_requests')
 			  AND tgname IN ('access_requests_requester', 'access_requests_decided')
 		  ) = 2`,
-	// The access request mails and the reminder's mark
+	// The access request mails, the approvers' turns and the reminder's mark
 	// (docs/access-requests.md).
 	20261223201000: `
 		SELECT 1 FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'access_requests' AND column_name = 'reminded_at'
+		  AND to_regclass('public.access_request_approvers') IS NOT NULL
 		  AND to_regclass('public.access_request_mails_due_idx') IS NOT NULL
 		  AND to_regclass('public.access_request_mails_request_idx') IS NOT NULL
 		  AND to_regclass('public.access_request_mails_recipient_idx') IS NOT NULL`,

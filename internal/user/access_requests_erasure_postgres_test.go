@@ -44,6 +44,9 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 		UNION ALL SELECT gen_random_uuid(), id, $2::uuid, 'reminder', now(), now() FROM access_requests WHERE status = 'pending'`, person, other); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO access_request_approvers VALUES ($1, now(), now()), ($2, now(), now())`, person, other); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +59,11 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE m.recipient_id = $1 AND r.requester_id = $1)
 		FROM access_request_mails m JOIN access_requests r ON r.id = m.request_id`, other).Scan(&mails, &theirs); err != nil || mails != 1 || theirs != 1 {
 		t.Fatalf("%d mails left, %d the other's own: %v", mails, theirs, err)
+	}
+	var turns, theirTurn int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE recipient_id = $1) FROM access_request_approvers`, other).
+		Scan(&turns, &theirTurn); err != nil || turns != 1 || theirTurn != 1 {
+		t.Fatalf("%d turns left, %d the other's: %v", turns, theirTurn, err)
 	}
 	var left, others, waiting, named int
 	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE requester_id = $1), count(justification), count(decided_by) FROM access_requests`, other).

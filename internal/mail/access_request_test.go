@@ -41,6 +41,16 @@ func TestSkyNotifyAccessRequest(t *testing.T) {
 		t.Fatalf("%s %s %v", path, key, payload)
 	}
 
+	// The count goes only when there is more than one.
+	for waiting, want := range map[int]any{1: nil, 3: 3.0} {
+		if err := sky.AccessRequest(t.Context(), "core:key", "ada@example.test", "Ada Yılmaz", AccessRequest{Notice: "new", Waiting: waiting}); err != nil {
+			t.Fatal(err)
+		}
+		if got := payload["body_variables"].(map[string]any)["WaitingCount"]; got != want {
+			t.Errorf("%d waiting: %v", waiting, got)
+		}
+	}
+
 	status = http.StatusUnprocessableEntity
 	var refused *SendError
 	if err := sky.AccessRequest(t.Context(), "core:key", "ada@example.test", "Ada Yılmaz", in); !errors.As(err, &refused) || !refused.Permanent() {
