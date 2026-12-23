@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"slices"
 	"strings"
@@ -13,9 +14,23 @@ import (
 // StrategyProblems is the key of Problems.
 const StrategyProblems = "problems"
 
-// PresetFixed gives each Item its own points, and ranks equal scores by the
-// earlier last accepted submission.
-const PresetFixed = "fixed"
+// Presets of Problems.
+const (
+	// PresetFixed gives each Item its own points, and ranks equal scores by
+	// the earlier last accepted submission.
+	PresetFixed = "fixed"
+	// PresetICPC gives every Item 1, and ranks equal scores by the lower
+	// penalty time, then by the earlier last accepted submission: the ICPC
+	// rules, sources in docs/competitions.md "The ICPC rules".
+	PresetICPC = "icpc"
+)
+
+const (
+	defaultPenaltyMinutes = 20
+	maxPenaltyMinutes     = 1000
+)
+
+var errNoStart = errors.New("scoring: an icpc Stage has no start to count from")
 
 // Problems scores the verdicts on the Stage's Items (docs/competitions.md
 // "Questions and verdicts"): the first accepted submission to an Item gives
@@ -31,6 +46,7 @@ func (Problems) Describe() Description {
 		Title: "Sorular",
 		Presets: []Preset{
 			{Key: PresetFixed, Title: "Sabit puan", Config: json.RawMessage(`{"preset": "fixed", "tieChain": ["last_accepted"]}`)},
+			{Key: PresetICPC, Title: "ICPC", Config: json.RawMessage(`{"preset": "icpc", "penaltyMinutes": 20, "compileErrorPenalty": false, "tieChain": ["penalty_time", "last_accepted"]}`)},
 		},
 		ConfigSchema: json.RawMessage(`{
 			"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -40,7 +56,20 @@ func (Problems) Describe() Description {
 			"properties": {
 				"preset": {
 					"title": "Puanlama kuralı",
-					"oneOf": [{"const": "fixed", "title": "Sabit puan"}]
+					"oneOf": [{"const": "fixed", "title": "Sabit puan"}, {"const": "icpc", "title": "ICPC"}]
+				},
+				"penaltyMinutes": {
+					"title": "Reddedilen deneme başına ceza (dakika)",
+					"description": "Çözülen soruda, kabulden önceki her ret için ceza süresine eklenir.",
+					"type": "integer",
+					"minimum": 0,
+					"maximum": 1000,
+					"default": 20
+				},
+				"compileErrorPenalty": {
+					"title": "Derleme hatası ret sayılsın",
+					"type": "boolean",
+					"default": false
 				},
 				"tieChain": {
 					"title": "Eşitlik",
@@ -48,11 +77,18 @@ func (Problems) Describe() Description {
 					"type": "array",
 					"uniqueItems": true,
 					"items": {"oneOf": [
+						{"const": "penalty_time", "title": "Ceza süresi daha az olan önde"},
 						{"const": "last_accepted", "title": "Son kabulü daha erken olan önde"},
 						{"const": "shared", "title": "Eşitler aynı dereceyi paylaşır"}
 					]}
 				}
-			}
+			},
+			"if": {"properties": {"preset": {"const": "fixed"}}},
+			"then": {"properties": {
+				"penaltyMinutes": false,
+				"compileErrorPenalty": false,
+				"tieChain": {"items": {"enum": ["last_accepted", "shared"]}}
+			}}
 		}`),
 		ItemSchema: json.RawMessage(`{
 			"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -61,6 +97,7 @@ func (Problems) Describe() Description {
 			"properties": {
 				"points": {
 					"title": "Puan",
+					"description": "Sabit puan kuralında verilir. ICPC kuralında her soru 1 sayılır, puan verilmez.",
 					"type": "number",
 					"exclusiveMinimum": 0,
 					"maximum": 1000000000,
@@ -76,6 +113,11 @@ func (Problems) Describe() Description {
 type problemsConfig struct {
 	preset string
 	chain  []TieRule
+	// penaltyMinutes is what a rejected submission before the accepted one
+	// costs, compileErrors whether one that never ran is rejected too; only
+	// icpc has them.
+	penaltyMinutes int64
+	compileErrors  bool
 }
 
 func readProblems(config json.RawMessage) (problemsConfig, error) {
@@ -85,14 +127,31 @@ func readProblems(config json.RawMessage) (problemsConfig, error) {
 	}
 	var bad []string
 	var c problemsConfig
-	if !readSetting(all, "preset", &c.preset) || c.preset != PresetFixed {
+	if !readSetting(all, "preset", &c.preset) || c.preset != PresetFixed && c.preset != PresetICPC {
 		bad = append(bad, "preset")
 	}
+	known, rules := []string{"preset", "tieChain"}, []TieRule{LastAccepted, Shared}
 	c.chain = []TieRule{LastAccepted}
-	if !readSetting(all, "tieChain", &c.chain) || !validChain(c.chain, LastAccepted, Shared) {
+	if c.preset == PresetICPC {
+		known, rules = append(known, "penaltyMinutes", "compileErrorPenalty"), append(rules, PenaltyTime)
+		c.chain = []TieRule{PenaltyTime, LastAccepted}
+		c.penaltyMinutes = defaultPenaltyMinutes
+		if !readSetting(all, "penaltyMinutes", &c.penaltyMinutes) || c.penaltyMinutes < 0 || c.penaltyMinutes > maxPenaltyMinutes {
+			bad = append(bad, "penaltyMinutes")
+		}
+		if !readSetting(all, "compileErrorPenalty", &c.compileErrors) {
+			bad = append(bad, "compileErrorPenalty")
+		}
+	}
+	if !readSetting(all, "tieChain", &c.chain) || !validChain(c.chain, rules...) {
 		bad = append(bad, "tieChain")
 	}
-	return c, checkSettings(all, bad, "preset", "tieChain")
+	return c, checkSettings(all, bad, known...)
+}
+
+// rejects reports whether v is an attempt that did not solve the Item.
+func (c problemsConfig) rejects(v Verdict) bool {
+	return v == Rejected || v == CompileError && c.compileErrors
 }
 
 func (Problems) Validate(config json.RawMessage) error {
@@ -105,13 +164,23 @@ func (Problems) TieChain(config json.RawMessage) ([]TieRule, error) {
 	return c.chain, err
 }
 
-// itemPoints are what an Item gives: 1 unless its setting says.
-func itemPoints(config json.RawMessage) (Points, error) {
-	all, err := settings(config)
+// NeedsStart is icpc's: the penalty time runs from the Stage's start.
+func (Problems) NeedsStart(config json.RawMessage) bool {
+	c, err := readProblems(config)
+	return err == nil && c.preset == PresetICPC
+}
+
+// itemPoints are what an Item gives: 1 unless its setting says, and icpc has
+// no such setting.
+func (c problemsConfig) itemPoints(item json.RawMessage) (Points, error) {
+	all, err := settings(item)
 	if err != nil {
 		return 0, err
 	}
 	points := Points(Scale)
+	if c.preset == PresetICPC {
+		return points, checkSettings(all, nil)
+	}
 	var bad []string
 	if !readSetting(all, "points", &points) || points <= 0 {
 		bad = append(bad, "points")
@@ -120,10 +189,11 @@ func itemPoints(config json.RawMessage) (Points, error) {
 }
 
 func (Problems) ValidateItem(config, item json.RawMessage) error {
-	if _, err := readProblems(config); err != nil {
+	c, err := readProblems(config)
+	if err != nil {
 		return err
 	}
-	_, err := itemPoints(item)
+	_, err = c.itemPoints(item)
 	return err
 }
 
@@ -140,7 +210,7 @@ type attempts struct {
 
 // attemptsOn reads the verdicts that count, whatever their order: by Entrant
 // and Item, for every Entrant with one.
-func (in Input) attemptsOn(points map[uuid.UUID]Points) map[uuid.UUID]map[uuid.UUID]attempts {
+func (c problemsConfig) attemptsOn(in Input, points map[uuid.UUID]Points) map[uuid.UUID]map[uuid.UUID]attempts {
 	active := in.activeEntrants()
 	var verdicts []Entry
 	for _, e := range in.Entries {
@@ -162,7 +232,7 @@ func (in Input) attemptsOn(points map[uuid.UUID]Points) map[uuid.UUID]map[uuid.U
 	}
 	for _, e := range verdicts {
 		a := out[e.EntrantID][e.ItemID]
-		if e.Verdict == Rejected && (a.accepted == nil || !e.OccurredAt.After(*a.accepted)) {
+		if c.rejects(e.Verdict) && (a.accepted == nil || !e.OccurredAt.After(*a.accepted)) {
 			a.rejected++
 			out[e.EntrantID][e.ItemID] = a
 		}
@@ -171,12 +241,17 @@ func (in Input) attemptsOn(points map[uuid.UUID]Points) map[uuid.UUID]map[uuid.U
 }
 
 func (Problems) Standings(in Input) ([]Standing, error) {
-	if _, err := readProblems(in.Config); err != nil {
+	c, err := readProblems(in.Config)
+	if err != nil {
 		return nil, err
+	}
+	icpc := c.preset == PresetICPC
+	if icpc && in.StartsAt.IsZero() && len(in.Entries) > 0 {
+		return nil, errNoStart
 	}
 	points := make(map[uuid.UUID]Points, len(in.Items))
 	for _, item := range in.Items {
-		p, err := itemPoints(item.Config)
+		p, err := c.itemPoints(item.Config)
 		if err != nil {
 			return nil, err
 		}
@@ -184,19 +259,24 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 	}
 	scores := map[uuid.UUID]Points{}
 	var out []Standing
-	for entrant, on := range in.attemptsOn(points) {
+	for entrant, on := range c.attemptsOn(in, points) {
 		// Who solved nothing comes after who did.
-		last := int64(math.MaxInt64)
+		last, penalty := int64(math.MaxInt64), int64(0)
 		s := Standing{EntrantID: entrant, Items: make([]ItemResult, 0, len(in.Items))}
 		for _, item := range in.Items {
 			a := on[item.ID]
 			r := ItemResult{ItemID: item.ID, Key: item.Key, Attempts: a.rejected}
 			if a.accepted != nil {
 				r.Solved, r.Attempts, r.Points, r.AcceptedAt = true, a.rejected+1, points[item.ID], a.accepted
+				at := a.accepted.UnixMicro()
 				if !in.StartsAt.IsZero() {
 					r.Minute = new(int64(max(0, a.accepted.Sub(in.StartsAt)) / time.Minute))
 				}
-				if at := a.accepted.UnixMicro(); last == math.MaxInt64 || at > last {
+				if icpc {
+					at = *r.Minute // its times are whole minutes
+					penalty += at + int64(a.rejected)*c.penaltyMinutes
+				}
+				if last == math.MaxInt64 || at > last {
 					last = at
 				}
 				sum, ok := add(s.Score, r.Points)
@@ -208,6 +288,9 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 			s.Items = append(s.Items, r)
 		}
 		s.TieKeys = map[TieRule]int64{LastAccepted: last}
+		if icpc {
+			s.TieKeys[PenaltyTime], s.PenaltyTime = penalty, &penalty
+		}
 		scores[entrant] = s.Score
 		out = append(out, s)
 	}

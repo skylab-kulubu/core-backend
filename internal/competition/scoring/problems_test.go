@@ -1,8 +1,10 @@
 package scoring
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"reflect"
@@ -89,8 +91,9 @@ func (c contest) ranked(t *testing.T, in Input) []Ranked {
 }
 
 type goldenRow struct {
-	rank  int
-	name  string
+	rank int
+	name string
+	// score is "3 160" with a penalty time.
 	score string
 	// items are one word per question: "+2@90" solved with the second
 	// submission in the 90th minute, "-2" two rejected ones, "." none.
@@ -108,8 +111,16 @@ func (c contest) want(t *testing.T, golden []goldenRow) {
 	if len(got) != len(golden) {
 		t.Errorf("%d rows, want %d", len(got), len(golden))
 	}
-	for i, r := range got {
+	// The golden table lists a shared place by name, core by id.
+	byName := slices.Clone(got)
+	slices.SortStableFunc(byName, func(a, b Ranked) int {
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), strings.Compare(names[a.EntrantID], names[b.EntrantID]))
+	})
+	for i, r := range byName {
 		row := goldenRow{rank: r.Rank, name: names[r.EntrantID], score: r.Score.String(), items: words(r.Items)}
+		if r.PenaltyTime != nil {
+			row.score += fmt.Sprintf(" %d", *r.PenaltyTime)
+		}
 		if i < len(golden) && row != golden[i] {
 			t.Errorf("row %d = %+v, want %+v", i+1, row, golden[i])
 		}
@@ -158,8 +169,7 @@ func words(items []ItemResult) string {
 //	       first accepted one change nothing
 //	fulya  C = 300 and a bonus of 100; the last one in minute 2
 //	deniz  A+C = 400, the last one in 110:00
-//	ece    A+C = 400, the last one in 110:00 too: shares deniz's place, after
-//	       it by id
+//	ece    A+C = 400, the last one in 110:00 too: shares deniz's place
 //	gizem  A = 100, less a penalty of 100
 //	hakan  two rejected runs and a compile error: 0. Nothing accepted comes
 //	       after something accepted, at the same score.
@@ -203,7 +213,94 @@ func TestProblemsFixedSharesWithoutTheTieRule(t *testing.T) {
 		entrants:  []string{"ada", "bora"},
 		runs:      []string{"ada A + 10:00", "bora B - 5:00", "bora B + 90:00"},
 		noStart:   true,
-	}.want(t, []goldenRow{{1, "bora", "1", ". +2"}, {1, "ada", "1", "+1 ."}}) // in a shared place by id
+	}.want(t, []goldenRow{{1, "ada", "1", "+1 ."}, {1, "bora", "1", ". +2"}})
+}
+
+// Worked out by hand from the ICPC rules (docs/competitions.md "The ICPC
+// rules"): the minutes of the solved questions, and 20 for each rejected run
+// before the accepted one.
+//
+//	cem    3 solved: 6, 15 + 2x20 and 99 = 160, the last one in minute 99
+//	ada    3 solved: 10, 30 + 20 and 100 = 160, the last one in minute 100:
+//	       after cem
+//	bora   3 solved: 20, 40 and 100 = 160, the last one in minute 100 too,
+//	       half a minute later: the rules count whole minutes, so a tie
+//	deniz  3 solved: 50, 55 and 60 = 165: behind, although it was done first
+//	jale   1 solved in minute 0 and a bonus of 1: 2 and no penalty
+//	ece    2 solved: 1 and 2 = 3. Five rejected runs of C, which it never
+//	       solved, and a compile error cost nothing.
+//	fulya  2 solved: 1 and 2 = 3; what it sent to A after it was accepted
+//	       changes nothing. A tie with ece.
+//	gizem  nothing solved: 0, and no penalty for its rejected runs
+//	hakan  nothing solved, a compile error only: 0 as well
+//	irem   no run: no score, not in the table
+func TestProblemsICPCGoldenTable(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "icpc"}`,
+		questions: []string{"A", "B", "C"},
+		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya", "gizem", "hakan", "irem", "jale"},
+		runs: []string{
+			"ada A + 10:59", "ada B - 20:00", "ada B + 30:00", "ada C + 100:00",
+			"bora A + 20:00", "bora B + 40:00", "bora C + 100:30",
+			"cem A + 6:00", "cem B - 7:00", "cem B - 14:59", "cem B + 15:00", "cem C + 99:59",
+			"deniz A + 50:00", "deniz B + 55:00", "deniz C + 60:00",
+			"ece A ! 0:30", "ece A + 1:00", "ece B + 2:00", "ece C - 10:00", "ece C - 20:00", "ece C - 30:00", "ece C - 40:00", "ece C - 50:00",
+			"fulya A + 1:00", "fulya A - 1:30", "fulya A - 1:40", "fulya B + 2:59", "fulya A + 200:00",
+			"gizem A - 1:00", "gizem A - 2:00", "gizem B ! 3:00",
+			"hakan A ! 299:00",
+			"jale A + 0:59",
+		},
+		bonus: map[string]Points{"jale": 1_000},
+	}.want(t, []goldenRow{
+		{1, "cem", "3 160", "+1@6 +3@15 +1@99"},
+		{2, "ada", "3 160", "+1@10 +2@30 +1@100"},
+		{2, "bora", "3 160", "+1@20 +1@40 +1@100"},
+		{4, "deniz", "3 165", "+1@50 +1@55 +1@60"},
+		{5, "jale", "2 0", "+1@0 . ."},
+		{6, "ece", "2 3", "+1@1 +1@2 -5"},
+		{6, "fulya", "2 3", "+1@1 +1@2 ."},
+		{8, "gizem", "0 0", "-2 . ."},
+		{8, "hakan", "0 0", ". . ."},
+	})
+}
+
+// The same three with other settings: 5 minutes a rejected run, a compile
+// error is one, and only the penalty time breaks a tie.
+//
+//	ada   A 10 + 5 (the compile error), B 20 = 35
+//	bora  A 5, B 20 + 2x5 = 35: a tie, although the last one was earlier
+//	cem   A 1, B 30 = 31
+func TestProblemsICPCSettings(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "icpc", "penaltyMinutes": 5, "compileErrorPenalty": true, "tieChain": ["penalty_time"]}`,
+		questions: []string{"A", "B"},
+		entrants:  []string{"ada", "bora", "cem"},
+		runs: []string{
+			"ada A ! 9:00", "ada A + 10:00", "ada B + 20:59", "ada B ! 21:00",
+			"bora A + 5:00", "bora B - 6:00", "bora B - 7:00", "bora B + 20:00",
+			"cem A + 1:00", "cem B + 30:00",
+		},
+	}.want(t, []goldenRow{
+		{1, "cem", "2 31", "+1@1 +1@30"},
+		{2, "ada", "2 35", "+2@10 +1@20"},
+		{2, "bora", "2 35", "+1@5 +3@20"},
+	})
+}
+
+// Without a start there is nothing to count the minutes from.
+func TestProblemsICPCNeedsAStart(t *testing.T) {
+	t.Parallel()
+	c := contest{config: `{"preset": "icpc"}`, questions: []string{"A"}, entrants: []string{"ada"}, runs: []string{"ada A + 10:00"}, noStart: true}
+	if _, err := (Problems{}).Standings(c.input(t)); err == nil {
+		t.Error("a penalty time without a start")
+	}
+	for config, want := range map[string]bool{`{"preset":"icpc"}`: true, `{"preset":"fixed"}`: false, `{}`: false} {
+		if got := (Problems{}).NeedsStart(json.RawMessage(config)); got != want {
+			t.Errorf("NeedsStart(%s) = %t", config, got)
+		}
+	}
 }
 
 // The rejected run of the accepted one's own moment came before it; the next
@@ -273,7 +370,8 @@ func refusedSettings(t *testing.T, err error) []string {
 
 func TestProblemsValidate(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []string{`{"preset":"fixed"}`, `{"preset":"fixed","tieChain":[]}`, `{"preset":"fixed","tieChain":["last_accepted","shared"]}`} {
+	for _, ok := range []string{`{"preset":"fixed"}`, `{"preset":"fixed","tieChain":[]}`, `{"preset":"fixed","tieChain":["last_accepted","shared"]}`,
+		`{"preset":"icpc"}`, `{"preset":"icpc","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["last_accepted","penalty_time","shared"]}`, `{"preset":"icpc","penaltyMinutes":1000}`} {
 		if err := (Problems{}).Validate(json.RawMessage(ok)); err != nil {
 			t.Errorf("Validate(%s) = %v", ok, err)
 		}
@@ -291,6 +389,14 @@ func TestProblemsValidate(t *testing.T) {
 		`{"preset":"fixed","tieChain":["fewer_submissions"]}`:             {"tieChain"},
 		`{"preset":"fixed","tieChain":["shared","last_accepted"]}`:        {"tieChain"},
 		`{"preset":"fixed","tieChain":["last_accepted","last_accepted"]}`: {"tieChain"},
+		`{"preset":"fixed","tieChain":["penalty_time"]}`:                  {"tieChain"},
+		`{"preset":"fixed","penaltyMinutes":20}`:                          {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":-1}`:                           {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":1001}`:                         {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":2.5}`:                          {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":null}`:                         {"penaltyMinutes"},
+		`{"preset":"icpc","compileErrorPenalty":1}`:                       {"compileErrorPenalty"},
+		`{"preset":"icpc","tieChain":["higher_item"]}`:                    {"tieChain"},
 		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                    {"preset", "tieChain", "a", "b"},
 	} {
 		if got := refusedSettings(t, (Problems{}).Validate(json.RawMessage(bad))); !slices.Equal(got, fields) {
@@ -320,6 +426,18 @@ func TestProblemsValidateItem(t *testing.T) {
 		if got := refusedSettings(t, (Problems{}).ValidateItem(fixed, json.RawMessage(bad))); !slices.Equal(got, fields) {
 			t.Errorf("ValidateItem(%s) names %v, want %v", bad, got, fields)
 		}
+	}
+}
+
+// An ICPC question is worth what any other is.
+func TestProblemsICPCItemsHaveNoPoints(t *testing.T) {
+	t.Parallel()
+	icpc := json.RawMessage(`{"preset":"icpc"}`)
+	if err := (Problems{}).ValidateItem(icpc, json.RawMessage(`{}`)); err != nil {
+		t.Error(err)
+	}
+	if got := refusedSettings(t, (Problems{}).ValidateItem(icpc, json.RawMessage(`{"points":1}`))); !slices.Equal(got, []string{"points"}) {
+		t.Errorf("points in icpc name %v", got)
 	}
 }
 

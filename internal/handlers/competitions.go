@@ -1387,7 +1387,7 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1553,6 +1553,10 @@ type competitionLeaderboardRowDoc struct {
 	// EntryID is the Entrant's live manual score in the Stage; null in a
 	// Stage scored by verdicts.
 	EntryID *uuid.UUID `json:"entryId"`
+	// PenaltyTime is the minutes the solved Items took and their rejected
+	// submissions cost, by the ICPC rules; absent under any other, and
+	// without a score. It is no part of the score.
+	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`

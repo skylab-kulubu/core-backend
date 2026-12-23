@@ -379,6 +379,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `strategy_unknown` | Stage | `strategy` is not a known way to score. |
 | `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
+| `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`) and there is no `startsAt`. |
 | `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
 | `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |

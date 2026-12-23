@@ -268,7 +268,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
 | `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
@@ -438,22 +438,65 @@ to one Item:
 | `rejected` | a wrong answer, a run that failed, was too slow, and the like |
 | `compile_error` | a submission that never ran; it is not an attempt |
 
-Under `fixed`, the only preset for now:
+| `preset` | A solved Item gives | Equal scores |
+|---|---|---|
+| `fixed` | its `points` (in the Item's `config`, `1` without them) | `last_accepted`: whose last accepted submission that counted came earlier is ahead |
+| `icpc` | `1`; an Item takes no `points` | `penalty_time`, then `last_accepted` in whole minutes. See **The ICPC rules** below |
 
-- The first accepted submission to an Item gives its `points` (in the Item's
-  `config`, `1` without them). Whatever is submitted to it later changes
-  nothing.
+- The first accepted submission solves an Item. Whatever is submitted to it
+  later changes nothing.
 - The score is what the solved Items gave, plus the Entrant's bonuses, minus
-  its penalties. Rejected submissions cost nothing.
-- Equal scores are ordered by `last_accepted`: whose last accepted submission
-  that counted came earlier is ahead. `"tieChain": ["shared"]` lets them share
-  the rank instead.
+  its penalties. A rejected submission takes nothing off it.
+- `tieChain` in the `config` sets another order of the rules, or fewer:
+  `["shared"]` lets equal scores share the rank. A preset's own `config` in
+  `GET /v1/competition-strategies` has every setting it takes, with its
+  default.
 - An Entrant without a verdict on any live Item is unscored, as one without a
   score is; with rejected ones only, its score is 0 and it is ranked.
 - The order the rows were written in has no say, only `occurredAt`: the time
   of the submission, now without one. A rejected submission of the very same
   moment as the accepted one counts as before it. A time before `startsAt` or
   after `endsAt` is `verdict_outside_stage`.
+
+#### The ICPC rules
+
+`{"preset": "icpc", "penaltyMinutes": 20, "compileErrorPenalty": false}` is
+the scoring of the ICPC World Finals; the two settings are its values when
+left out:
+
+1. Most solved questions first.
+2. Then the lower penalty time: for every solved question the whole minutes
+   from the contest's start to its first accepted submission, plus
+   `penaltyMinutes` (0–1000) for each rejected submission to it before that.
+   A question that is not solved costs nothing, whatever was tried, and
+   neither does a compile error, unless `compileErrorPenalty` is `true`: then
+   it is a rejected submission.
+3. Then the earlier last accepted submission, in whole minutes as well.
+4. What is still equal shares the rank.
+
+A minute is rounded down: 59.99 seconds after the start is minute 0. So the
+Stage needs its `startsAt` (`400 competition_invalid`,
+`reason: stage_start_required`), and a new `startsAt` computes every penalty
+time again. Each row with a score has `penaltyTime`, in minutes, next to its
+`items`. An organizer's penalty or bonus (`…/adjustments`) is points, as
+everywhere: a bonus of 1 counts as a solved question and leaves the penalty
+time alone.
+
+Sources, read on 2026-12-23:
+
+- [ICPC World Finals 2026, "Scoring of the Finals"](https://worldfinals.icpc.global/2026/about/)
+  and its [judging notes](https://image.icpc.global/wf2026/doc/Judging-Notes.pdf):
+  the order of the rules, 20 minutes for each rejected run before the
+  accepted one, none for a compile error or an unsolved problem.
+- [Contest Control System Requirements 2023-06](https://ccs-specs.icpc.io/2023-06/ccs_system_requirements):
+  whole minutes, rounded down, for the penalty time and the last accepted
+  submission, and shared ranks.
+- [DOMjudge, "Scoring"](https://www.domjudge.org/docs/manual/main/scoring.html)
+  and its [team manual](https://www.domjudge.org/docs/manual/main/team.html):
+  the same computation, with the penalty and whether a compile error costs one
+  as settings.
+
+#### Verdicts
 
 A verdict is a ledger row with the ledger's rules: who writes it and on what
 `basis`, never for one's own Entrant (`403 own_entrant`), in every status but
@@ -472,7 +515,9 @@ without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
 rounded down; absent without a `startsAt`. A published version keeps the
 `items` it was published with. The public pages do not show them.
 
-**Changing how a Stage is scored** is a new computation over the same ledger:
+#### Changing how a Stage is scored
+
+It is a new computation over the same ledger:
 
 - `strategy`, `config`, the dates, an Item's `config` and archiving an Item
   (or taking it back) need a `reason` once the Competition is `running` or
@@ -593,10 +638,11 @@ adjustment the organizer means to write; core stores only its digest.
 The rank is decided in this order, the same for every strategy:
 
 1. the score, the highest first;
-2. the Stage's `tieChain` (in its `config`): `last_accepted`, `higher_item`,
-   `fewer_submissions`, `shared`. Each strategy takes only the rules it has a
+2. the Stage's `tieChain` (in its `config`): `penalty_time`, `last_accepted`,
+   `higher_item`, `fewer_submissions`, `shared`. Each strategy takes only the rules it has a
    value for: `manual` has none, so it takes an empty chain or `shared`;
-   `problems` takes `last_accepted` (its chain without one) or `shared`;
+   `problems` takes `last_accepted` and `shared`, and under `icpc`
+   `penalty_time`;
 3. the tiebreaks;
 4. what is still equal shares the rank: 1, 1, 3.
 
@@ -678,8 +724,8 @@ two publications at once one is written. In this order:
 
 - Publishing a `running` Competition closes it in the same transaction, with
   a `status` row of its own in the history.
-- What counts as a change is a place, a score, an award, a name, who is in a team or what an
-  Entrant did on a question (`items`). So a corrected name
+- What counts as a change is a place, a score, an award, a name, who is in a
+  team, a penalty time or what an Entrant did on a question (`items`). So a corrected name
   is published as a new version. An erased or hidden name is no change, and
   neither are a penalty and a bonus that cancel out. `basedOn` does not cover
   names: a version takes them as they are when it is written.
@@ -689,10 +735,10 @@ two publications at once one is written. In this order:
 - A later version may be empty: it takes back a result whose Entrants are all
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
-  Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`, `displayName`,
-  `nameState` and `awards` (`[{id, title}]`, empty without one); a team's also
-  `teamName` and `members`, each with `ticketId`, `displayName` and `nameState`
-  of their own.
+  Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`,
+  `penaltyTime`, `displayName`, `nameState` and `awards` (`[{id, title}]`,
+  empty without one); a team's also `teamName` and `members`, each with
+  `ticketId`, `displayName` and `nameState` of their own.
 
 A name goes from every version at once and for good; the place and score stay:
 

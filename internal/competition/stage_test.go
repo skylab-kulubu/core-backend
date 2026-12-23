@@ -351,6 +351,71 @@ func runRescore(t *testing.T, f fixture) {
 	}
 }
 
+func TestServiceICPC(t *testing.T) {
+	t.Parallel()
+	runICPC(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresICPC(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runICPC(t, f)
+}
+
+// The ICPC preset end to end: what it asks of the Stage, and a penalty time
+// that is published and is news when it changes.
+func runICPC(t *testing.T, f fixture) {
+	ctx := t.Context()
+	pr := f.problems(t, 2)
+	icpc := json.RawMessage(`{"preset":"icpc"}`)
+	_, err := pr.set(t, competition.StageInput{Config: icpc, StartsAt: sent(nil)})
+	wantFields(t, err, competition.ErrStageNeedsStart, "startsAt")
+	_, err = pr.set(t, competition.StageInput{Config: icpc})
+	wantFields(t, err, competition.ErrItemConfig, "items.A.config.points")
+	for _, item := range []competition.Item{pr.a, pr.b} {
+		if _, err := pr.edit(t, item.ID, competition.ItemInput{Config: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pr.set(t, competition.StageInput{Config: icpc}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = pr.set(t, competition.StageInput{StartsAt: sent(nil)})
+	wantFields(t, err, competition.ErrStageNeedsStart, "startsAt")
+
+	pr.verdict(t, 0, pr.a, scoring.Rejected, 5)
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 30) // 30 + 20
+	pr.verdict(t, 1, pr.a, scoring.Accepted, 40)
+	wantTable(t, "less penalty time", pr.table(t), "2 1 A2", "1 1 A1")
+	penalties := func(rows []competition.ResultRow) []int64 {
+		var out []int64
+		for _, row := range rows {
+			out = append(out, *row.PenaltyTime)
+		}
+		return out
+	}
+	f.run(t, f.get(t, pr.id))
+	if got := penalties(f.publish(t, pr.id, "").Rows); !slices.Equal(got, []int64{40, 50}) {
+		t.Errorf("penalty times %v", got)
+	}
+	// Another cost of a rejected submission, and nobody moves.
+	if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"icpc","penaltyMinutes":25}`), Reason: "Kural 25 dakika"}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.get(t, pr.id).UnpublishedChanges {
+		t.Error("another penalty time is no change")
+	}
+	if got := penalties(f.publish(t, pr.id, "Ceza süresi düzeltildi").Rows); !slices.Equal(got, []int64{40, 55}) {
+		t.Errorf("penalty times %v", got)
+	}
+	if got := penalties(f.result(t, pr.id, 1).Rows); !slices.Equal(got, []int64{40, 50}) {
+		t.Errorf("the first version's penalty times %v", got)
+	}
+	board, err := f.svc.Leaderboard(ctx, agcLeader, pr.id)
+	if err != nil || *board.Rows[1].PenaltyTime != 55 {
+		t.Errorf("board %+v %v", board.Rows, err)
+	}
+}
+
 func TestServiceStageRefusals(t *testing.T) {
 	t.Parallel()
 	runStageRefusals(t, newFixture(t, memoryStore))
@@ -725,7 +790,8 @@ func TestPostgresManualResultsAreAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(map[string]any{"board": board.Rows[0], "entry": entries[0]})
-	if err != nil || strings.Contains(string(raw), "items") || strings.Contains(string(raw), "itemId") || strings.Contains(string(raw), "verdict") {
+	if err != nil || strings.Contains(string(raw), "items") || strings.Contains(string(raw), "itemId") || strings.Contains(string(raw), "verdict") ||
+		strings.Contains(string(raw), "penaltyTime") {
 		t.Errorf("a manual answer has the questions' fields: %s %v", raw, err)
 	}
 }
