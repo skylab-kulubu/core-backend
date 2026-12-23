@@ -9,8 +9,11 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestSkyNotifyTeamMembershipPostsByKey(t *testing.T) {
@@ -196,5 +199,105 @@ func TestSkyNotifyMembershipKindOffWithoutItsKey(t *testing.T) {
 	var nilSky *SkyNotify
 	if nilSky.MembershipConfigured(MembershipTeam) {
 		t.Fatal("nil SkyNotify configured")
+	}
+}
+
+// By address, the request is this one to the byte, with no Idempotency-Key.
+func TestSkyNotifyMembershipByAddressRequest(t *testing.T) {
+	t.Parallel()
+	var body, key string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body, key = r.URL.Path+" "+strings.TrimSpace(string(raw)), r.Header.Get("Idempotency-Key")
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	sky := &SkyNotify{BaseURL: srv.URL, TeamMembershipTemplateKey: DefaultTeamMembershipTemplateKey, Tokens: StaticToken("tok"), HTTP: srv.Client()}
+	if err := sky.Membership(t.Context(), MembershipTeam, "ada@example.test", "Ada Lovelace", map[string]string{"TeamName": "WEBLAB", "Role": "member"}); err != nil {
+		t.Fatal(err)
+	}
+	want := `/v1/mail_tasks/single {"body_variables":{"Role":"member","TeamName":"WEBLAB"},"recipient_email":"ada@example.test","recipient_full_name":"Ada Lovelace","template_key":"club.team-membership"}`
+	if body != want || key != "" {
+		t.Fatalf("sent %s (key %q)\nwant %s", body, key, want)
+	}
+}
+
+// As a Notification, the type is the kind's template key, the recipient the
+// person's subject, and the source and the Idempotency-Key name the change. A
+// person without an address has no email field.
+func TestSkyNotifyMembershipNotification(t *testing.T) {
+	t.Parallel()
+	var path, key string
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, key, got = r.URL.Path, r.Header.Get("Idempotency-Key"), nil
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(srv.Close)
+	sky := &SkyNotify{
+		BaseURL: srv.URL, TeamMembershipTemplateKey: DefaultTeamMembershipTemplateKey, RoleMembershipTemplateKey: DefaultRoleMembershipTemplateKey,
+		GroupMembershipTemplateKey: DefaultGroupMembershipTemplateKey, Tokens: StaticToken("tok"), HTTP: srv.Client(),
+	}
+	sub, change := uuid.New(), uuid.New()
+	for kind, typ := range map[MembershipKind]string{
+		MembershipTeam: "club.team-membership", MembershipRole: "club.role-membership", MembershipGroup: "club.group-membership",
+	} {
+		for _, email := range []string{"ada@example.test", ""} {
+			err := sky.MembershipNotification(t.Context(), kind, change, MembershipRecipient{Sub: sub, Email: email, FullName: "Ada Lovelace"},
+				map[string]string{"Action": "added", "ActorName": ""})
+			if err != nil {
+				t.Fatal(err)
+			}
+			to := map[string]any{"sub": sub.String(), "name": "Ada Lovelace"}
+			if email != "" {
+				to["email"] = email
+			}
+			want := map[string]any{
+				"type": typ, "recipients": []any{to},
+				"variables": map[string]any{"Action": "added", "ActorName": ""},
+				"source":    map[string]any{"kind": "membership", "ref": change.String()},
+			}
+			if path != "/v1/notifications" || key != "core:membership:"+change.String()+":v1" || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s: %s %s %v\nwant %v", kind, path, key, got, want)
+			}
+		}
+	}
+	sky.RoleMembershipTemplateKey = ""
+	if err := sky.MembershipNotification(t.Context(), MembershipRole, change, MembershipRecipient{Sub: sub}, nil); !errors.Is(err, ErrTemplateUnconfigured) {
+		t.Errorf("a kind that is off: %v", err)
+	}
+}
+
+func TestSkyNotifyMembershipNotificationReportsRefusals(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status            int
+		code              string
+		permanent, reused bool
+	}{
+		{http.StatusUnprocessableEntity, "notification.type_unknown", false, false},
+		{http.StatusUnprocessableEntity, "notification.idempotency_key_reused", true, true},
+		{http.StatusConflict, "notification.inbox_variant_missing", false, false},
+		{http.StatusServiceUnavailable, "notification.directory_unavailable", false, false},
+		{http.StatusBadRequest, "validation.error", true, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, `{"code":"`+tc.code+`"}`)
+		}))
+		var logs bytes.Buffer
+		sky := &SkyNotify{BaseURL: srv.URL, GroupMembershipTemplateKey: DefaultGroupMembershipTemplateKey, Tokens: StaticToken("tok"), HTTP: srv.Client(), Logger: log.New(&logs, "", 0)}
+		err := sky.MembershipNotification(t.Context(), MembershipGroup, uuid.New(), MembershipRecipient{Sub: uuid.New(), Email: "ada@example.test", FullName: "Ada"}, nil)
+		srv.Close()
+		var refused *SendError
+		if !errors.As(err, &refused) || refused.Permanent() != tc.permanent || refused.KeyReused() != tc.reused {
+			t.Errorf("%s: %+v", tc.code, err)
+		}
+		if !strings.Contains(logs.String(), `"kind":"group_membership"`) || strings.Contains(logs.String(), "ada@") {
+			t.Errorf("%s: log %q", tc.code, logs.String())
+		}
 	}
 }

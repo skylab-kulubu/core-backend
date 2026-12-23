@@ -38,6 +38,7 @@ var sources = map[string]source{
 	// created_at again.
 	TicketNotifications:      {due: "created_at"},
 	EventUpdateNotifications: {due: "created_at + make_interval(secs => $2::float8)"},
+	EventMessages:            {where: "status IN ('queued', 'sending')", due: "due_at"},
 	// A request mail waits for the person's day to end and may be pushed
 	// later; core keeps no first due time. Untried: its planned time. Tried
 	// and failed: since it was queued (an upper bound).
@@ -54,7 +55,10 @@ var sources = map[string]source{
 	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
 	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
 	MediaCDNPurges:   {due: "queued_at"},
-	MailOutbox:       {where: "done_at IS NULL", due: "created_at"},
+	// A problem report team notice is written due up to an hour later, a
+	// task's notice two minutes later: each counts from then, or from its
+	// first try.
+	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
 	// A Welcome mail whose try may have reached SkyNotify and is not
 	// answered for good yet; one owed and never tried is the user sync's
 	// to find, not a row's.

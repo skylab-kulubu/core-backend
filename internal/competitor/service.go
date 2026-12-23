@@ -131,7 +131,7 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Com
 
 func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput) (Competitor, error) {
 	if in.UserID == uuid.Nil || in.EventID == uuid.Nil {
-		return Competitor{}, ErrInvalid
+		return Competitor{}, ErrCreateFieldsRequired
 	}
 	ev, err := s.visibleEvent(ctx, p, in.EventID)
 	if err != nil {
@@ -150,7 +150,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		return Competitor{}, err
 	}
 	if exists {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrCompetitorExists
 	}
 	// Who enters themselves gives themselves no score and no win: the
 	// Event's organizers set both (Update).
@@ -232,7 +232,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			return Competitor{}, err
 		}
 		if exists {
-			return Competitor{}, ErrConflict
+			return Competitor{}, ErrCompetitorExists
 		}
 	}
 	existing.UserID = in.UserID
@@ -287,7 +287,7 @@ func (s *service) Reinstate(ctx context.Context, p authz.Principal, id uuid.UUID
 		return Competitor{}, ErrForbidden
 	}
 	if ev.ArchivedAt != nil {
-		return Competitor{}, ErrConflict
+		return Competitor{}, ErrEventArchived
 	}
 	if err := ev.StatusError(); err != nil {
 		return Competitor{}, fmt.Errorf("%w: %w", ErrConflict, err)

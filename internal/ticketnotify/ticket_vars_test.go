@@ -1,17 +1,22 @@
 package ticketnotify_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketnotify"
@@ -109,7 +114,8 @@ func TestTicketCreatedBodiesSnapshot(t *testing.T) {
 	withKeys(e, m.ID, memberKey, "K7M2-QX9F")
 	g := e.guest("can@example.com")
 	withKeys(e, g.ID, guestKey, "AB12-CD34")
-	sky := &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("tok"), HTTP: srv.Client()}
+	prefs := commpref.NewService(commpref.Config{}, commpref.NewMemoryStore(), nil, nil)
+	sky := &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("tok"), HTTP: srv.Client(), EventChannels: prefs.NotificationChannels}
 	worker := pageWorker(t, e, sky, "https://yildizskylab.com/bilet/{key}")
 	report, err := worker.Pass(t.Context())
 	if err != nil || report.Sent != 2 {
@@ -120,7 +126,7 @@ func TestTicketCreatedBodiesSnapshot(t *testing.T) {
 	got, _ := json.Marshal(map[string]any{"type": member["type"], "recipients": member["recipients"], "variables": member["variables"], "source": member["source"]})
 	want, _ := json.Marshal(map[string]any{
 		"type":       "event.ticket-created",
-		"recipients": []any{map[string]any{"sub": m.OwnerID.String()}},
+		"recipients": []any{map[string]any{"sub": m.OwnerID.String(), "allowed_channels": []string{"email", "push"}}},
 		"variables": map[string]any{
 			"EventId": e.ev.ID.String(), "EventName": "Kodlama Gecesi", "EventDate": "10.11.2026 18:30", "Venue": "D-Blok", "OwnerTeam": "WEBLAB", "CoOrganizers": "",
 			"TicketNote": "", "TicketNoteParts": []any{}, "TicketNoteLink": "", "TicketNoteWhatsApp": "", "MapUrl": "",
@@ -150,5 +156,71 @@ func TestTicketCreatedBodiesSnapshot(t *testing.T) {
 	}
 	if keys["/v1/notifications"] != "core:event.ticket-created:"+m.ID.String()+":v1" {
 		t.Fatalf("member key %q", keys["/v1/notifications"])
+	}
+}
+
+// A preference read failure must hold the row. A retry after a lost reply
+// reads the new preference under the same key. If SkyNotify took the first
+// body, the worker must not try a third time without the PDF.
+func TestTicketRetryReadsPreferencesAndKeepsThePDF(t *testing.T) {
+	e := newEnv(t)
+	ticket := e.member(user.AccountActive)
+	withKeys(e, ticket.ID, memberKey, "K7M2-QX9F")
+	store := commpref.NewMemoryStore()
+	prefs := commpref.NewService(commpref.Config{}, store, nil, nil)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempt := calls.Add(1)
+		var body mail.Notification
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if r.Header.Get("Idempotency-Key") != ticketnotify.IdempotencyKey(ticket.ID) || len(body.Attachments) != 1 {
+			t.Error("expected the original key and PDF")
+		}
+		want := []string{"email"}
+		if attempt == 1 {
+			want = append(want, "push")
+		}
+		if got := body.Recipients[0].AllowedChannels; got == nil || !slices.Equal(*got, want) {
+			t.Errorf("attempt %d: got %v, want %v", attempt, got, want)
+		}
+		if attempt == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"code":"notification.idempotency_key_reused"}`))
+	}))
+	defer srv.Close()
+	sky := &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("tok"), HTTP: srv.Client()}
+	sky.EventChannels = func(context.Context, string, []uuid.UUID) (map[uuid.UUID][]string, error) {
+		return nil, errors.New("preferences unavailable")
+	}
+	var err error
+	e.worker, err = ticketnotify.NewService(ticketnotify.Config{
+		Queue: e.queue, Tickets: e.tickets, Events: e.events, Users: e.users, Mail: sky,
+		PDF: &fakePDF{data: aPDF}, Now: func() time.Time { return e.now }, Logger: log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := e.pass(t); r.Retried != 1 || calls.Load() != 0 || e.queue.len() != 1 {
+		t.Fatalf("preferences unavailable: %+v, calls %d", r, calls.Load())
+	}
+	sky.EventChannels = prefs.NotificationChannels
+	e.now = e.now.Add(ticketnotify.RetryFirst)
+	if r := e.pass(t); r.Retried != 1 || calls.Load() != 1 || e.queue.len() != 1 {
+		t.Fatalf("lost answer: %+v, calls %d", r, calls.Load())
+	}
+	off := false
+	change := commpref.Change{Channel: commpref.ChannelPush, Category: commpref.Event(commpref.KindUpdates), Enabled: &off}
+	if err := store.Apply(t.Context(), *ticket.OwnerID, []commpref.Change{change}, commpref.SourceAccountCenter, e.now); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(2 * ticketnotify.RetryFirst)
+	if r := e.pass(t); r.Sent != 1 || r.PDFSkipped != 0 || calls.Load() != 2 || e.queue.len() != 0 {
+		t.Fatalf("key reused: %+v, calls %d", r, calls.Load())
 	}
 }

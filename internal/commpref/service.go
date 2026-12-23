@@ -140,10 +140,14 @@ type Cell struct {
 // ChannelCells is one category's switch on every channel ({"email": …}).
 type ChannelCells map[Channel]Cell
 
-// KindCells is a source's two categories (Karar D6).
+// KindCells is a source's two News categories (Karar D6) and, on the
+// person's own top teams, the Team's work.
 type KindCells struct {
 	Duyuru ChannelCells `json:"duyuru"`
 	Haber  ChannelCells `json:"haber"`
+	// Calisma is the Team's work (its tasks): no News, so the master switch
+	// leaves it alone. Absent on every other row.
+	Calisma ChannelCells `json:"calisma,omitempty"`
 }
 
 // TeamRow is a team on the screen, with its sub-teams.
@@ -268,6 +272,9 @@ func screen(tree *Tree, m Membership, settings []Setting) Screen {
 			Kinds:    kinds(Category{Scope: ScopeTeam, GroupID: id}),
 			Children: []TeamRow{},
 		}
+		if tree.hasTeamWork(m, id) {
+			r.Kinds.Calisma = teamWorkCells(settings, id)
+		}
 		for _, child := range node.Children {
 			// A hidden sub-team the person is not in stays out (O2).
 			if tree.seen(m, child) {
@@ -292,7 +299,7 @@ func screen(tree *Tree, m Membership, settings []Setting) Screen {
 	var chosen []string
 	for _, setting := range settings {
 		c := setting.Category
-		if _, ok := tree.teams[c.GroupID]; ok && c.Scope == ScopeTeam && !shown[c.GroupID] && !slices.Contains(chosen, c.GroupID) {
+		if _, ok := tree.teams[c.GroupID]; ok && c.Scope == ScopeTeam && c.Kind.valid() && !shown[c.GroupID] && !slices.Contains(chosen, c.GroupID) {
 			chosen = append(chosen, c.GroupID)
 		}
 	}
@@ -359,7 +366,8 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	}
 	seen := map[key]bool{}
 	news := make([]Change, 0, len(changes))
-	// teams is whether a change needs the team tree: every News switch does.
+	// teams is whether a change needs the team tree: every News switch and
+	// a Team's work does.
 	teams := false
 	for _, change := range changes {
 		k := key{change.Channel, change.Category}
@@ -371,7 +379,7 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 			continue
 		}
 		event := eventSwitch(change.Channel, change.Category)
-		if (!event && (!change.Channel.valid() || !change.Category.Valid())) || seen[k] {
+		if (!event && !teamWorkSwitch(change.Channel, change.Category) && (!change.Channel.valid() || !change.Category.Valid())) || seen[k] {
 			return Screen{}, ErrInvalid
 		}
 		teams = teams || !event
@@ -412,6 +420,13 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 		// exist, on or off, so the answer tells nothing of it (D1).
 		if _, ok := tree.teams[c.GroupID]; !ok || !tree.seen(m, c.GroupID) {
 			return Screen{}, ErrUnknownTeam
+		}
+		// A Team's work is its own people's: nobody follows it.
+		if c.Kind == KindTeamWork {
+			if !tree.hasTeamWork(m, c.GroupID) {
+				return Screen{}, ErrUnknownTeam
+			}
+			continue
 		}
 		// Following is a Member's (Karar D7): someone in no /UYELER
 		// Group cannot turn a team on. A follower who is no Member would

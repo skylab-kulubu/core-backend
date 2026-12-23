@@ -55,8 +55,40 @@ func TestService_SelfRegisterThenListMine(t *testing.T) {
 	}
 
 	_, err = svc.Create(ctx, p, competitor.CreateInput{UserID: userID, EventID: ev.ID})
-	if !errors.Is(err, competitor.ErrConflict) {
+	if !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrCompetitorExists) {
 		t.Fatalf("dup: %v", err)
+	}
+}
+
+func TestService_CompetitorRefusals(t *testing.T) {
+	t.Parallel()
+	events, svc := setup(t)
+	ctx := t.Context()
+	ev := seedEvent(t, events, "WEBLAB", event.StatusPublished)
+	leader := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
+	for _, in := range []competitor.CreateInput{{UserID: uuid.New()}, {EventID: ev.ID}} {
+		if _, err := svc.Create(ctx, leader, in); !errors.Is(err, competitor.ErrInvalid) || !errors.Is(err, competitor.ErrCreateFieldsRequired) {
+			t.Fatalf("missing ids: %v", err)
+		}
+	}
+	register := func() competitor.Competitor {
+		t.Helper()
+		c, err := svc.Create(ctx, leader, competitor.CreateInput{UserID: uuid.New(), EventID: ev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	first, other := register(), register()
+	if err := svc.Delete(ctx, leader, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Withdrawing keeps the person's entry, so a move cannot take it.
+	if _, err := svc.Update(ctx, leader, first.ID, competitor.UpdateInput{UserID: other.UserID}); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrCompetitorExists) {
+		t.Fatalf("duplicate on update: %v", err)
+	}
+	if got, err := svc.Get(ctx, leader, first.ID); err != nil || got.UserID != first.UserID {
+		t.Fatalf("entry after refusal: %+v %v", got, err)
 	}
 }
 
@@ -410,7 +442,7 @@ func TestService_WithdrawAndReinstateAreIdempotent(t *testing.T) {
 	if err := events.Archive(ctx, ev.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Reinstate(ctx, p, created.ID); !errors.Is(err, competitor.ErrConflict) {
+	if _, err := svc.Reinstate(ctx, p, created.ID); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrEventArchived) {
 		t.Fatalf("reinstate under archived event = %v", err)
 	}
 }

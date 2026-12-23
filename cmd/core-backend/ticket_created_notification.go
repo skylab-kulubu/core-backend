@@ -32,6 +32,13 @@ func certificatePDFAttachmentOn(getenv func(string) string) (bool, error) {
 	return onOff(getenv, "CERTIFICATE_PDF_ATTACHMENT")
 }
 
+// certificateNotificationOn reads CERTIFICATE_NOTIFICATION
+// (docs/certificate-mail.md, "To the inbox"): on, an account's certificate
+// mail goes as a Notification; unset or off, by address.
+func certificateNotificationOn(getenv func(string) string) (bool, error) {
+	return onOff(getenv, "CERTIFICATE_NOTIFICATION")
+}
+
 // coOrganizersWriteOn reads EVENT_CO_ORGANIZERS_WRITE
 // (docs/co-organizers.md): on, PUT /v1/events/{id}/organizers writes;
 // unset or off, it is refused (co_organizers_disabled) and the lists stay

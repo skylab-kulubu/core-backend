@@ -153,6 +153,34 @@ func startDatabase(t testing.TB, serverURL string) *pgxpool.Pool {
 	return pool
 }
 
+// TablesHolding names the public tables with a row that has text in any of
+// its columns, in order.
+func TablesHolding(t testing.TB, pool *pgxpool.Pool, text string) []string {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := pool.Query(ctx, `
+		SELECT oid::regclass::text FROM pg_class
+		WHERE relkind IN ('r', 'p') AND relnamespace = 'public'::regnamespace ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var holding []string
+	for _, table := range tables {
+		var found bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM `+table+` x WHERE position($1 IN x::text) > 0)`, text).Scan(&found); err != nil {
+			t.Fatal(err)
+		}
+		if found {
+			holding = append(holding, table)
+		}
+	}
+	return holding
+}
+
 // WaitForBlockedQuery waits until another connection is blocked on a lock
 // while executing SQL containing fragment. It makes database race tests
 // deterministic without sleeps tied to machine speed.

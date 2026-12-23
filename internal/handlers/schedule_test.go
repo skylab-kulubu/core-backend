@@ -509,3 +509,16 @@ func TestUpdateSessionKeepsCancelledWhenBodyOmitsIt(t *testing.T) {
 		t.Fatal("update with cancelled=true did not cancel")
 	}
 }
+
+// POST and PUT /v1/sessions name a malformed path id and an undecodable body.
+func TestSessionRequestProblems(t *testing.T) {
+	t.Parallel()
+	app := scheduleApp(t, weblabLeader(), event.NewMemoryStore(), season.NewMemoryStore())
+	wantCode(t, "create body", callCoded(t, app, fiber.MethodPost, "/v1/sessions", `{"title":1}`), fiber.StatusBadRequest, "invalid_body")
+	got := callCoded(t, app, fiber.MethodPut, "/v1/sessions/not-a-uuid", `{"title":"Açılış"}`)
+	wantCode(t, "update id", got, fiber.StatusBadRequest, "invalid_id")
+	if got.body["param"] != "id" {
+		t.Fatalf("update id: %s", got.raw)
+	}
+	wantCode(t, "update body", callCoded(t, app, fiber.MethodPut, "/v1/sessions/"+uuid.NewString(), `{"title":1}`), fiber.StatusBadRequest, "invalid_body")
+}

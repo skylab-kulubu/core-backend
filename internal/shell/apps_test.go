@@ -283,7 +283,7 @@ func TestLauncherFailureAndCache(t *testing.T) {
 		t.Errorf("the error names the person: %v", err)
 	}
 	got, remembered, err = l.For(context.Background(), id)
-	if err != nil || !remembered || ids(got) != "admin,forms,notify,account" {
+	if !errors.Is(err, ErrUnavailable) || !remembered || ids(got) != "admin,forms,notify,account" {
 		t.Fatalf("within ten seconds: %s %v %v", ids(got), remembered, err)
 	}
 	kc.mu.Lock()
@@ -295,7 +295,7 @@ func TestLauncherFailureAndCache(t *testing.T) {
 		t.Fatalf("after ten seconds: %s %v %v", ids(got), remembered, err)
 	}
 	advance(59 * time.Second)
-	if _, remembered, _ := l.For(context.Background(), id); !remembered {
+	if _, remembered, err := l.For(context.Background(), id); !remembered || err != nil {
 		t.Error("a good answer is not kept a minute")
 	}
 	advance(2 * time.Second)

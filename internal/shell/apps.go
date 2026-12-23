@@ -65,7 +65,9 @@ type Options struct {
 	// LeaderSubgroups name a Team's Leader groups (authz.Policy's); empty
 	// is authz.DefaultLeaderSubgroups.
 	LeaderSubgroups []string
-	Now             func() time.Time
+	// Modules pin the versions of the apps' runtime modules; nil is none.
+	Modules *ModulePins
+	Now     func() time.Time
 }
 
 // Launcher answers the apps of the catalogue on one deployment a person may
@@ -78,7 +80,11 @@ type Options struct {
 // An answer is kept a minute per person (`sub`); one with a failure is kept
 // ten seconds. Requests of one person that arrive while their apps are being
 // read share that read. An app whose rule cannot be read is left out and the
-// answer carries ErrUnavailable.
+// answer carries ErrUnavailable, a remembered one too.
+//
+// An app of the answer carries its runtime module as pinned now
+// (Options.Modules), a remembered answer too: the module is no part of what
+// is kept per person.
 type Launcher struct {
 	apps       []entry
 	dir        Directory
@@ -88,6 +94,7 @@ type Launcher struct {
 	timeout    time.Duration
 	readFor    time.Duration
 	leaders    []string
+	modules    *ModulePins
 	now        func() time.Time
 
 	mu      sync.Mutex
@@ -96,7 +103,7 @@ type Launcher struct {
 }
 
 type cached struct {
-	apps    []App
+	answer
 	expires time.Time
 }
 
@@ -118,6 +125,7 @@ func New(catalogue Catalogue, env Environment, dir Directory, panel PanelRule, o
 		timeout:    options.Timeout,
 		readFor:    options.ReadTimeout,
 		leaders:    options.LeaderSubgroups,
+		modules:    options.Modules,
 		now:        options.Now,
 		entries:    map[uuid.UUID]cached{},
 	}
@@ -161,10 +169,22 @@ func (l *Launcher) For(ctx context.Context, userID uuid.UUID) (apps []App, remem
 	if l == nil {
 		return []App{}, false, nil
 	}
+	apps, remembered, err = l.appsOf(ctx, userID)
+	modules := l.modules.current(ctx)
+	for i := range apps {
+		if m, ok := modules[apps[i].ID]; ok {
+			apps[i].Module = &m
+		}
+	}
+	return apps, remembered, err
+}
+
+// appsOf is For without the runtime modules. The slice is the caller's own.
+func (l *Launcher) appsOf(ctx context.Context, userID uuid.UUID) ([]App, bool, error) {
 	l.mu.Lock()
 	if e, ok := l.entries[userID]; ok && l.now().Before(e.expires) {
 		l.mu.Unlock()
-		return slices.Clone(e.apps), true, nil
+		return slices.Clone(e.apps), true, e.err
 	}
 	l.mu.Unlock()
 
@@ -246,7 +266,7 @@ func (l *Launcher) read(userID uuid.UUID) answer {
 			}
 		}
 	}
-	l.entries[userID] = cached{apps: out, expires: l.now().Add(ttl)}
+	l.entries[userID] = cached{answer: a, expires: l.now().Add(ttl)}
 	return a
 }
 

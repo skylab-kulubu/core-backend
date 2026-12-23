@@ -2,7 +2,9 @@
 
 Core sends two mails through SkyNotify: the welcome mail a new account receives
 and the certificate mail that follows an issued certificate. Both are posted to
-`/v1/mail_tasks/single`. The certificate mail goes through core's queue,
+`/v1/mail_tasks/single`; an account's certificate mail goes as a Notification
+once `CERTIFICATE_NOTIFICATION=on`, so it lands in the inbox too
+([certificate-mail.md](certificate-mail.md#to-the-inbox)). The certificate mail goes through core's queue,
 which reads SkyNotify's answer and tries again under one Idempotency-Key
 ([certificate-mail.md](certificate-mail.md)); it never fails the issuance
 that produced it. The welcome
@@ -64,7 +66,9 @@ that reads SkyNotify's answer and retries, so a SkyNotify outage delays it inste
 of losing it. Each is addressed by key alone,
 `SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY`, `SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY`
 and `SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY` (unset: the key above; empty: that
-kind off). See [team-membership-mail.md](team-membership-mail.md).
+kind off). Each goes as a Notification once `MEMBERSHIP_NOTIFICATION=on`, so it
+lands in the inbox too. See
+[team-membership-mail.md](team-membership-mail.md#to-the-inbox).
 
 A fifth, the privilege notice `club.privilege-change`, rides the same worker
 on a queue of its own: a Group's role mapping changed tells ADMIN, and a
@@ -103,6 +107,12 @@ same way, off until `CO_ORGANIZER_MAIL=on`: a person, or a team's Leaders,
 added to or removed from an Event's Co-organizers. See
 [co-organizers.md](co-organizers.md#mails).
 
+`team.task.assigned`, `team.task.returned` and `team.task.reviewed` go the
+same way, off until `TEAM_TASK_NOTIFICATION=on`: a team workspace's task
+assigned to a person, their submission returned, or accepted. They are
+optional types: every recipient carries `allowed_channels`. See
+[team-workspace.md](team-workspace.md#task-notifications).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most
@@ -138,6 +148,13 @@ The account deletion notices, `account.deletion-requested` and
 (`SKYNOTIFY_ACCOUNT_DELETION_RECEIVED_TEMPLATE_KEY`,
 `SKYNOTIFY_ACCOUNT_DELETION_COMPLETED_TEMPLATE_KEY`; unset: the key above;
 empty: off). See [account-lifecycle.md](account-lifecycle.md#deletion-notices).
+
+The account security notices, `account.security-alert` and
+`account.primary-email-changed`, are Notifications too, off until
+`SECURITY_NOTIFICATION=on`; a closed account's goes by the same key to
+`/v1/mail_tasks/single`. Their keys are fixed: a notice of a changed password has
+no setting of its own that turns it off. See
+[account-security-notices.md](account-security-notices.md).
 
 ## Configuration
 

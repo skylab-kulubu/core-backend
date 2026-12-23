@@ -19,6 +19,9 @@ func TestDirectoryPeopleRecipient(t *testing.T) {
 	people := DirectoryPeople{Directory: dir, Accounts: store}
 
 	active, keycloakOnly, noMail, disabled, pending, gone := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	client, clientByName := uuid.New(), uuid.New()
+	dir.PutUser(identity.Person{ID: client, Username: "robot", ServiceAccount: true})
+	dir.PutUser(identity.Person{ID: clientByName, Username: "service-account-core"})
 	dir.PutUser(identity.Person{ID: active, Email: "ada@example.test", FirstName: "Ada", LastName: "L"})
 	if _, _, err := users.Ensure(ctx, active, user.Profile{Email: "ada@example.test", FirstName: "Ada", LastName: "Lovelace"}); err != nil {
 		t.Fatal(err)
@@ -45,7 +48,10 @@ func TestDirectoryPeopleRecipient(t *testing.T) {
 		// core's profile names the person, as every other read does.
 		{id: active, want: Recipient{Email: "ada@example.test", FullName: "Ada Lovelace", FirstName: "Ada"}},
 		{id: keycloakOnly, want: Recipient{Email: "grace@example.test", FullName: "Grace Hopper", FirstName: "Grace"}},
-		{id: noMail, skip: SkipNoEmail},
+		// Named without an address: a Notification reaches the inbox.
+		{id: noMail, want: Recipient{FullName: "No Mail", FirstName: "No"}, skip: SkipNoEmail},
+		{id: client, want: Recipient{ServiceAccount: true}, skip: SkipNoEmail},
+		{id: clientByName, want: Recipient{ServiceAccount: true}, skip: SkipNoEmail},
 		{id: disabled, skip: SkipInactive},
 		{id: pending, skip: SkipInactive},
 		{id: gone, skip: SkipInactive},

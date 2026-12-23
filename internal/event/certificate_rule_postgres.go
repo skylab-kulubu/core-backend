@@ -44,7 +44,7 @@ func (s *PostgresStore) SetCertificateRule(ctx context.Context, eventID uuid.UUI
 			return err
 		}
 		if tag.RowsAffected() != int64(len(flags)) {
-			return ErrInvalid
+			return invalidCertificateInput("session_list_invalid", "invalid_session")
 		}
 	}
 	return tx.Commit(ctx)
@@ -61,11 +61,11 @@ func (s *MemoryStore) SetCertificateRule(_ context.Context, eventID uuid.UUID, r
 	for _, f := range flags {
 		sess, ok := s.sessions[f.ID]
 		if !ok || sess.ArchivedAt != nil {
-			return ErrInvalid
+			return invalidCertificateInput("session_list_invalid", "invalid_session")
 		}
 		day, ok := s.days[sess.EventDayID]
 		if !ok || day.EventID != eventID || day.ArchivedAt != nil {
-			return ErrInvalid
+			return invalidCertificateInput("session_list_invalid", "invalid_session")
 		}
 	}
 	e.AttendanceRule, e.AttendanceMinCount, e.AttendanceRatio = attendanceRule(rule), minCount, nil

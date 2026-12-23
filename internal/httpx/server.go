@@ -2,7 +2,9 @@ package httpx
 
 import (
 	"context"
+	"errors"
 	"log"
+	"reflect"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -34,6 +36,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
@@ -87,6 +90,9 @@ type Deps struct {
 	// /v1/events/{id}/respondents (docs/form-respondents.md); nil leaves
 	// them out.
 	FormRespondents handlers.FormRespondents
+	// EventMessages serves the organizer and Ticket holder views. Nil
+	// while EVENT_MESSAGES is off or the worker is unavailable.
+	EventMessages handlers.EventMessages
 	// Raffles serves an Event's raffles under /v1/events/{id}/raffles
 	// (docs/raffle.md); nil leaves them out.
 	Raffles                handlers.Raffles
@@ -255,6 +261,15 @@ type Deps struct {
 	// (docs/subject-requests.md). Nil leaves /v1/subject-requests unserved.
 	SubjectRequests subjectrequest.Service
 
+	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
+	ProblemReports *problemreport.Service
+	// ProblemReportTeams shares the same switch. It also supplies the
+	// panel's two problemReport keys in the capabilities answer.
+	ProblemReportTeams handlers.ProblemReportTeams
+	// ProblemReportImages is provided only when reports can accept private
+	// screenshots and the record-scoped reader is ready.
+	ProblemReportImages handlers.ProblemReportImages
+
 	// Consents keeps contact consents (docs/contact-consents.md). Nil or
 	// off (CONTACT_CONSENT_KEY unset) answers its routes 503 and records
 	// no Guest apply consent.
@@ -342,6 +357,56 @@ type Deps struct {
 	// /v1/openapi.json names it in the OAuth addresses. Empty leaves the
 	// production realm the document was built with.
 	OpenAPIIssuer string
+}
+
+// A nil concrete service can still be carried by a non-nil interface.
+// Enable upload, submission and reading together or leave all three off.
+func problemReportUploads(deps Deps) (handlers.ProblemReportUploads, error) {
+	nilDep := func(dep any) bool {
+		value := reflect.ValueOf(dep)
+		switch value.Kind() {
+		case reflect.Invalid:
+			return true
+		case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
+			return value.IsNil()
+		}
+		return false
+	}
+	if deps.ProblemReports == nil {
+		return nil, errors.New("PROBLEM_REPORTS is off")
+	}
+	if !deps.ProblemReports.ImagesEnabled() {
+		return nil, errors.New("the report service takes no screenshots")
+	}
+	if nilDep(deps.ProblemReportImages) || !deps.ProblemReportImages.ImagesEnabled() {
+		return nil, errors.New("the team report reader is not ready: it needs the directory's team reads")
+	}
+	uploads, ok := deps.Media.(handlers.ProblemReportUploads)
+	if !ok || nilDep(uploads) {
+		return nil, errors.New("the media service cannot take them")
+	}
+	if ready, ok := uploads.(interface{ ProblemReportImagesReadiness() error }); ok {
+		switch err := ready.ProblemReportImagesReadiness(); {
+		case errors.Is(err, media.ErrPurposeUnknown):
+			return nil, errors.New("the media service has the switch off")
+		case errors.Is(err, media.ErrPurposeNeedsScanner), errors.Is(err, media.ErrPrivateMediaDisabled):
+			return nil, err
+		case err != nil:
+			return nil, errors.New("the media service cannot check who uploads")
+		}
+	}
+	if !uploads.ProblemReportImagesEnabled() {
+		return nil, errors.New("the media service is not ready")
+	}
+	return uploads, nil
+}
+
+// ProblemReportImageRoutes is nil when New serves the screenshot routes
+// (docs/problem-reports.md "Screenshots"), otherwise why it does not: the
+// same decision, for core's startup log.
+func ProblemReportImageRoutes(deps Deps) error {
+	_, err := problemReportUploads(deps)
+	return err
 }
 
 func New(deps Deps) *fiber.App {
@@ -632,6 +697,13 @@ func New(deps Deps) *fiber.App {
 	// the permission (docs/media-lifecycle.md). The budget follows the
 	// opener's address, like the public certificate routes.
 	app.Get("/v1/media/:id/content", perClientLimit(trustedProxies), mediaH.Content)
+	reportUploads, _ := problemReportUploads(deps)
+	if reportUploads != nil {
+		// Remove the query before even a failed bearer or account check.
+		app.Use("/v1/problem-reports/:reportId/images", handlers.ProtectProblemReportImages)
+		app.Use("/v1/problem-reports/images/:mediaId/status", handlers.ProtectProblemReportImages)
+		mediaH.EnableProblemReportImages()
+	}
 	app.Use(middlewares.Bearer(parseToken))
 	app.Use(middlewares.AccountAccessGate(deps.AccountAccessGate, deps.AccountAccessMetrics))
 	// The routes another service calls with an application permission: a
@@ -719,6 +791,36 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/dashboard/github-activity", handlers.NewGithubActivityHandler(deps.GithubActivity).Get)
 	}
 
+	if deps.ProblemReports != nil {
+		personal := deps.ProblemReports
+		if reportUploads == nil {
+			// Without the whole screenshot flow a report takes no mediaIds,
+			// refused with its other invalid fields as with the switch off.
+			personal = personal.WithoutImages()
+		}
+		reports := handlers.NewProblemReportHandler(personal, deps.ProblemReportTeams)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
+		// A 2000-character description can exceed 16 KiB in escaped JSON.
+		app.Post("/v1/problem-reports", noStore, body256K, reports.Create)
+		// Keep the personal list ahead of /:id.
+		app.Get("/v1/problem-reports/me", noStore, reports.Mine)
+		if reportUploads != nil {
+			images := handlers.NewProblemReportImageHandler(deps.ProblemReportImages, reportUploads, trustedProxies)
+			// Each answer reads the person from Keycloak: a budget per person.
+			app.Get("/v1/problem-reports/images/:mediaId/status", handlers.ProblemReportImageStatusLimit(), images.Status)
+			app.Post("/v1/problem-reports/:reportId/images/links", body16K, images.Links)
+			app.Get("/v1/problem-reports/:reportId/images/:mediaId/content", images.Content)
+		}
+		if deps.ProblemReportTeams != nil {
+			app.Get("/v1/problem-reports", noStore, reports.List)
+			app.Get("/v1/problem-reports/:id", noStore, reports.Detail)
+			app.Patch("/v1/problem-reports/:id", noStore, body1M, reports.Patch)
+		}
+	}
+
 	if deps.SubjectRequests != nil {
 		requests := handlers.NewSubjectRequestHandler(deps.SubjectRequests)
 		app.Get("/v1/subject-requests", requests.List)
@@ -750,6 +852,9 @@ func New(deps Deps) *fiber.App {
 	app.Patch("/v1/users/me", body16K, me.PatchMe)
 	if deps.Authz != nil {
 		capabilities := handlers.NewCapabilitiesHandler(deps.Authz, editableSitesSource(deps.EditableSites))
+		if deps.ProblemReports != nil && deps.ProblemReportTeams != nil {
+			capabilities.WithProblemReports(deps.ProblemReportTeams)
+		}
 		if deps.ManagedTeams != nil {
 			capabilities.WithManagedTeams(deps.ManagedTeams)
 		}
@@ -1003,6 +1108,16 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/events/:id/forms/:formId/mapping", formMappings.Get)
 		app.Put("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Put)
 		app.Delete("/v1/events/:id/forms/:formId/mapping", body16K, formMappings.Delete)
+	}
+	if deps.EventMessages != nil {
+		messages := handlers.NewEventMessageHandler(deps.EventMessages)
+		noStore := func(c fiber.Ctx) error {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			return c.Next()
+		}
+		app.Get("/v1/events/:eventId/messages", messages.List)
+		app.Post("/v1/events/:eventId/messages", noStore, body16K, messages.Send)
+		app.Post("/v1/events/:eventId/messages/:messageId/cancel", noStore, body16K, messages.Cancel)
 	}
 	if deps.Raffles != nil {
 		raffles := handlers.NewRaffleHandler(deps.Raffles)

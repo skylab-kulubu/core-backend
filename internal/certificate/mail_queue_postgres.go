@@ -23,9 +23,16 @@ func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
 	return tag.RowsAffected() == 1, nil
 }
 
-// ClaimMails takes due rows whose lease is free, counts the try and reads
-// each one's certificate in the same statement.
-func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Duration) ([]Mail, error) {
+// ClaimMails takes due rows whose lease is free, counts the try, decides how
+// a row tried for the first time goes and reads each one's certificate in the
+// same statement.
+//
+// A row's way (via_notification) changes after its first claim in one case:
+// SkyNotify answered its Notification with 409 or 422 and it waits (no type
+// or no text yet), so SkyNotify holds nothing under its key. claim_token is
+// what tells that answer from an older one: a settled try clears it, a claim
+// that died leaves it.
+func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -44,12 +51,20 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 		)
 		UPDATE certificate_mails m
 		SET attempts = m.attempts + 1, claimed_until = now() + make_interval(secs => $2),
-			claim_token = $3, updated_at = now(), first_tried_at = COALESCE(m.first_tried_at, now())
-		FROM picked, certificates c
-		WHERE m.id = picked.id AND c.id = m.certificate_id
-		RETURNING m.id, m.certificate_id, m.event_id, m.reason, m.attempts, m.first_tried_at,
-			c.serial, c.recipient_name, c.recipient_email, c.event_name, c.owner_team, c.verify_url, c.revoked_at`,
-		limit, lease.Seconds(), token)
+			claim_token = $3, updated_at = now(), first_tried_at = COALESCE(m.first_tried_at, now()),
+			via_notification = CASE
+				WHEN m.first_tried_at IS NULL
+					OR (m.via_notification AND m.claim_token IS NULL AND m.error_code IN ('skynotify_409', 'skynotify_422'))
+				THEN $4 AND c.owner_id IS NOT NULL AND t.ticket_type <> 'GUEST'
+					AND (COALESCE(m.resend_scope, 'one') = 'one' OR NOT EXISTS (
+						SELECT 1 FROM certificate_mails earlier
+						WHERE earlier.certificate_id = m.certificate_id AND earlier.via_notification AND earlier.status = 'sent'))
+				ELSE m.via_notification END
+		FROM picked, certificates c, tickets t
+		WHERE m.id = picked.id AND c.id = m.certificate_id AND t.id = c.ticket_id
+		RETURNING m.id, m.certificate_id, m.event_id, m.reason, m.attempts, m.first_tried_at, m.via_notification,
+			c.owner_id, c.serial, c.recipient_name, c.recipient_email, c.event_name, c.owner_team, c.verify_url, c.revoked_at`,
+		limit, lease.Seconds(), token, notify)
 	if err != nil {
 		return nil, err
 	}
@@ -58,8 +73,8 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 	for rows.Next() {
 		m := Mail{Status: MailQueued, ClaimToken: token}
 		c := &m.Certificate
-		if err := rows.Scan(&m.ID, &m.CertificateID, &m.EventID, &m.Reason, &m.Attempts, &m.FirstTriedAt,
-			&c.Serial, &c.RecipientName, &c.RecipientEmail, &c.EventName, &c.OwnerTeam, &c.VerifyURL, &c.RevokedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.CertificateID, &m.EventID, &m.Reason, &m.Attempts, &m.FirstTriedAt, &m.ViaNotification,
+			&c.OwnerID, &c.Serial, &c.RecipientName, &c.RecipientEmail, &c.EventName, &c.OwnerTeam, &c.VerifyURL, &c.RevokedAt); err != nil {
 			return nil, err
 		}
 		c.ID, c.EventID = m.CertificateID, m.EventID

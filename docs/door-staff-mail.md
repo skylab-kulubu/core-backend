@@ -17,8 +17,8 @@ text. Off until `DOOR_STAFF_MAIL=on`.
 | Taken off and added again later | told again (a new row) |
 
 Only a person with a `users` row is queued (door staff are members). It is a
-transactional mail about their own task: a required type, SkyNotify's
-`system` lane, no preferences, no unsubscribe link.
+transactional mail about their own task. E-mail goes through SkyNotify's
+`system` lane without an unsubscribe link. Push follows the person's preference.
 
 ## How
 
@@ -38,7 +38,7 @@ Event write ──(same transaction)──▶ door_staff_notifications ──(2 
   Idempotency-Key: core:event.door-staff-added:<rowId>:v1
 
   {"type": "event.door-staff-added",
-   "recipients": [{"sub": "<userId>"}],
+   "recipients": [{"sub": "<userId>", "allowed_channels": ["email", "push"]}],
    "variables": {"FirstName": "Ada", "EventId": "…", "EventName": "…",
                  "StartsAt": "04.12.2026 18:00", "EndsAt": "04.12.2026 21:00",
                  "Venue": "…", "DoorUrl": "https://…/events/<id>/door"},
@@ -53,7 +53,9 @@ Event write ──(same transaction)──▶ door_staff_notifications ──(2 
 
 ## Retries
 
-`400` and `422` are permanent (the row is done with, `refused`), except
+`422 notification.idempotency_key_reused` counts as sent, for example after
+a change to [`event:updates`](communication-preferences.md#event-notifications).
+Other `400` and `422` responses are permanent refusals except
 `notification.type_unknown` (the type not seeded yet). That, and anything
 else (SkyNotify down, `401`, `403`, `409`), keeps the row, tried again 30
 seconds later, doubling to 30 minutes, until 30 days after the person was

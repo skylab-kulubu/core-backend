@@ -71,7 +71,7 @@ func (s *SkyNotify) EventStatus(ctx context.Context, kind EventStatusKind, idemp
 			variables[name] = value
 		}
 		variables["EventId"] = eventID.String()
-		return s.Notify(ctx, "event_"+string(kind), idempotencyKey, Notification{
+		return s.notify(ctx, "event_"+string(kind), idempotencyKey, Notification{
 			Type:       key,
 			Recipients: []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
 			Variables:  variables,

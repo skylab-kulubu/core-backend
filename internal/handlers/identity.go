@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 
@@ -80,10 +81,27 @@ type teamMoveBody struct {
 	ParentID string `json:"parentId" validate:"required" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	TeamMove
 
+// A duplicate choice is ambiguous, and null must not silently keep the
+// old value in a request that changes several settings.
+type reportAccessChoice struct{ value *string }
+
+func (choice *reportAccessChoice) UnmarshalJSON(raw []byte) error {
+	if choice.value != nil {
+		return identity.ErrInvalid
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	choice.value = &value
+	return nil
+}
+
 // teamSettingsBody is PUT /v1/groups/{groupId}/settings's body, for the
 // document: a field left out keeps its value.
 type teamSettingsBody struct {
 	CompetitionManagers  *string `json:"competitionManagers" enums:"leaders,members"`
+	ProblemReportAccess  *string `json:"problemReportAccess" enums:"leaders,members"`
 	NewsMemberAuthoring  *string `json:"newsMemberAuthoring" enums:"leaders,members"`
 	MeetingLateMinutes   *int    `json:"meetingLateMinutes" minimum:"0" maximum:"240"`
 	AbsenceNoticeExcused *bool   `json:"absenceNoticeExcused"`
@@ -220,6 +238,11 @@ func identityError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusConflict, "Conflict", ytuManagedCode)
 	case errors.Is(err, user.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, identity.ErrProblemReportOwnerUnverified):
+		// Nothing was written. The owner may be readable on the next try.
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		c.Set(fiber.HeaderRetryAfter, "1")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "problem_report_unavailable")
 	case errors.Is(err, teamaudit.ErrUnavailable), errors.Is(err, teamcode.ErrUnavailable):
 		// The change was not made: without its audit row there is none.
 		c.Set(fiber.HeaderCacheControl, "no-store")
@@ -375,7 +398,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -415,7 +438,7 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 // DeleteGroup answers DELETE /v1/groups/{groupId}.
 //
 //	@Summary		Grubu sil
-//	@Description	Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları ya da sorun bildirimi uygulama kaydı kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font, problem_report_app). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				deleteGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -491,7 +514,7 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 // (docs/team-delegation.md "Team structure").
 //
 //	@Summary		Ekibin kodunu değiştir
-//	@Description	Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				changeTeamCode
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -767,7 +790,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 // the retired membersManageCompetitors (2026-11-23).
 //
 //	@Summary		Ekibin ayarlarını yaz
-//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar ve hepsini döner. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				setTeamSettings
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -783,7 +806,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 //	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
-//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable), koruma doğrulanamadı (protection_unverified) ya da sorun bildirimi sahibi ekip okunamadı (problem_report_unavailable)"
 //	@Router			/groups/{groupId}/settings [put]
 func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -791,18 +814,20 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 		return identityError(c, err)
 	}
 	var body struct {
-		CompetitionManagers  *string `json:"competitionManagers"`
-		NewsMemberAuthoring  *string `json:"newsMemberAuthoring"`
-		MeetingLateMinutes   *int    `json:"meetingLateMinutes"`
-		AbsenceNoticeExcused *bool   `json:"absenceNoticeExcused"`
+		CompetitionManagers  *string            `json:"competitionManagers"`
+		ProblemReportAccess  reportAccessChoice `json:"problemReportAccess"`
+		NewsMemberAuthoring  *string            `json:"newsMemberAuthoring"`
+		MeetingLateMinutes   *int               `json:"meetingLateMinutes"`
+		AbsenceNoticeExcused *bool              `json:"absenceNoticeExcused"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.More() ||
-		body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
+		body.ProblemReportAccess.value == nil && body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
 	settings, err := h.svc.SetTeamSettings(auditContext(c, p), p, c.Params("groupId"), identity.TeamSettingsChange{
+		ProblemReportAccess: body.ProblemReportAccess.value,
 		CompetitionManagers: body.CompetitionManagers, NewsMemberAuthoring: body.NewsMemberAuthoring,
 		MeetingLateMinutes:   body.MeetingLateMinutes,
 		AbsenceNoticeExcused: body.AbsenceNoticeExcused,

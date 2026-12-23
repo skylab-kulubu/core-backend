@@ -58,6 +58,9 @@ package openapi
 //	@tag.name			Veri sahibi başvuruları
 //	@tag.description	KVKK md. 11 veri sahibi başvurularının defteri.
 
+//	@tag.name			Sorun bildirimleri
+//	@tag.description	Kişinin uygulamadaki bir sorunu bildirmesi ve kendi bildirimlerini görmesi.
+
 //	@tag.name			Hesap silme
 //	@tag.description	Kişinin kendi hesabını silmesi ve silmenin durumu.
 
@@ -189,6 +192,12 @@ var nullableProperties = map[string][]string{
 	"MyShell": {"profilePicture"},
 	// GET /v1/client-config: a store the app is not in (docs/client-config.md).
 	"ClientStoreURLs": {"ios", "android"},
+	// A new report has no answer yet.
+	"ProblemReportReceipt":     {"answer"},
+	"problemreport.TeamDetail": {"answer"},
+	"problemreport.Report":     {"answer"},
+	// An erased Event message author has no subject id.
+	"eventmessage.Creator": {"id"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,
@@ -271,6 +280,12 @@ func Build(swag []byte) ([]byte, error) {
 	if schemas, ok := components["schemas"].(map[string]any); ok {
 		if problem, ok := schemas["Problem"].(map[string]any); ok {
 			problem["additionalProperties"] = true
+		}
+		// Beyond the required updatedAt, at least one known change
+		// (answer or status) must be present.
+		if patch, ok := schemas["ProblemReportPatch"].(map[string]any); ok {
+			patch["minProperties"] = 2
+			patch["additionalProperties"] = false
 		}
 		nullable(schemas)
 	}

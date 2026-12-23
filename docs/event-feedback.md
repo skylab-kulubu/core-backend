@@ -102,14 +102,14 @@ POST /v1/notifications
 Idempotency-Key: core:feedback-request:<hash of the mail>
 
 {"type": "core.feedback-request",
- "recipients": [{"sub": "<ownerId>", "email": "<the address core read>", "name": "Ada Lovelace"}],
+ "recipients": [{"sub": "<ownerId>", "email": "<the address core read>", "name": "Ada Lovelace", "allowed_channels": ["email", "push"]}],
  "variables": {"FirstName": "Ada", "EventName": "Gecekodu", "EventId": "…", "Items": [{"Title": "Açılış", "URL": "https://forms.yildizskylab.com/<formId>?davet=<code>"}]},
  "source": {"kind": "event", "ref": "<eventId>"}}
 ```
 
 - **The type is the template's key** (`SKYNOTIFY_FEEDBACK_REQUEST_TEMPLATE_KEY`, `SKYNOTIFY_FEEDBACK_REMINDER_TEMPLATE_KEY`): a type's e-mail text is the template of the same key. skynotify-frontend's seed writes both types: required (a service mail about an Event the person attended, not an announcement), `system` lane, e-mail and inbox. The inbox item names the Event and lists the forms' titles; its link is `/events/{{.EventId}}`: the personal links stay in the mail.
 - **Who.** A mail whose address is a member's (the member's own Ticket, or the member's and a guest Ticket under the same address, joined as above) goes to that member's subject, with the address and name core read, so SkyNotify does not look them up. A guest-only address has no subject SkyNotify could take: it stays the template by address (`/v1/mail_tasks/single`), as every mail does while the switch is off. `EventId` is sent either way.
-- **Retries.** The key is a hash of the mail's queue rows, its recipient and its links: the same on every try (the invite codes do not change), so a try after a lost answer is SkyNotify's replay. A mail whose links changed meanwhile (a target dropped) is another body under another key, since SkyNotify refuses another body under a key it has seen. `400` and `422` are done with, unsent; a type SkyNotify does not know yet (`422 notification.type_unknown`) is not: it waits for the seed like anything else (SkyNotify down, `403` before Keycloak gives core `skynotify:notifications:send`) is tried again as before.
+- **Retries.** The key is a hash of the mail's queue rows, its recipient and its links. Changed links get a new key. A change to [`event:reminders`](communication-preferences.md#event-notifications) keeps the key. SkyNotify's replay and `422 notification.idempotency_key_reused` both count as sent. A missing type (`422 notification.type_unknown`) waits for the seed. Other `400` and `422` responses count as refused.
 - **Before turning it on:** skynotify-frontend's seed has written the two types, and core's service account has `skynotify:access` and `skynotify:notifications:send` (iletişim-servisi 04).
 
 ## In the holder's tickets

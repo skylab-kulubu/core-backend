@@ -1,8 +1,7 @@
 package certificate
 
 // InvalidError is an ErrInvalid that says why, as the problem code the API
-// answers (docs/certificate-template-errors.md): the panel tells the
-// designer what to change instead of a bare 400.
+// answers (docs/problem-codes.md and docs/certificate-template-errors.md).
 type InvalidError struct{ Code string }
 
 func (e *InvalidError) Error() string { return "certificate: invalid: " + e.Code }
@@ -10,6 +9,19 @@ func (e *InvalidError) Error() string { return "certificate: invalid: " + e.Code
 func (e *InvalidError) Is(target error) bool { return target == ErrInvalid }
 
 func invalid(code string) error { return &InvalidError{Code: code} }
+
+// Issuance, mail and template selection. These codes carry no information about
+// the owner or Event of a Ticket or template.
+const (
+	CodeTicketInvalid          = "ticket_invalid"
+	CodeAttendanceRuleRequired = "attendance_rule_required"
+	CodeTemplateFromInvalid    = "template_from_invalid"
+	CodeTemplateIDRequired     = "template_id_required"
+	CodeBindingScopeInvalid    = "binding_scope_invalid"
+	CodeBindingScopeKeyInvalid = "binding_scope_key_invalid"
+	CodeTemplateBindingInvalid = "template_binding_invalid"
+	CodeResendScopeInvalid     = "resend_scope_invalid"
+)
 
 // UnavailableError is a renderer that could not be reached, is not set up
 // or failed on its side (a 5xx): a later try may pass. It is not

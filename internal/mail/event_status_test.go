@@ -41,7 +41,7 @@ func TestSkyNotifyEventStatus(t *testing.T) {
 	send := func(notify bool, to EventStatusRecipient, expires *time.Time) call {
 		t.Helper()
 		sky := &SkyNotify{BaseURL: srv.URL, EventCancelledTemplateKey: DefaultEventCancelledTemplateKey,
-			EventStatusNotification: notify, Tokens: StaticToken("tok"), HTTP: srv.Client()}
+			EventStatusNotification: notify, Tokens: StaticToken("tok"), HTTP: srv.Client(), EventChannels: allEventChannels}
 		if err := sky.EventStatus(t.Context(), EventStatusCancelled, "core:k1", to, eventID, vars, expires); err != nil {
 			t.Fatal(err)
 		}
@@ -51,7 +51,7 @@ func TestSkyNotifyEventStatus(t *testing.T) {
 	got := send(true, member, &ends)
 	want := map[string]any{
 		"type":       "core.event-cancelled",
-		"recipients": []any{map[string]any{"sub": sub.String(), "email": "ada@example.test", "name": "Ada Lovelace"}},
+		"recipients": []any{map[string]any{"sub": sub.String(), "email": "ada@example.test", "name": "Ada Lovelace", "allowed_channels": []any{"email", "push"}}},
 		"variables":  map[string]any{"EventName": "Gecekodu", "FirstName": "Ada", "EventId": eventID.String()},
 		"source":     map[string]any{"kind": "event", "ref": eventID.String()},
 		"expires_at": ends.Format(time.RFC3339),

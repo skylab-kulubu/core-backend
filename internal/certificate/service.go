@@ -61,6 +61,11 @@ type Options struct {
 	// Mailer that is a CertificateAttachmentMailer; a PDF over SkyNotify's
 	// bound, or one that cannot be read, leaves the mail without it.
 	MailPDF bool
+	// MailNotification sends an account's certificate mail as a
+	// Notification, so it lands in their inbox too
+	// (CERTIFICATE_NOTIFICATION; docs/certificate-mail.md). It needs a
+	// Mailer that is a CertificateNotifier.
+	MailNotification bool
 	// PDFTools is core's internal PDF service (PDF_TOOLS_URL): it places a
 	// PDF background with a placement, reads a PDF asset's page and draws
 	// its preview. Nil leaves those off (503 pdf_tools_unavailable); a
@@ -103,6 +108,7 @@ type service struct {
 	autoMetrics      autoFinalizeMetrics
 	mails            MailQueue
 	mailPDFOn        bool
+	mailNotifyOn     bool
 	mailPDF          mailPDFMetrics
 	pdfTools         PDFTools
 	pdfCache         pdfCaches
@@ -165,7 +171,7 @@ func NewServiceWithOptions(store Store, tickets ticket.Store, events event.Store
 		templates: opts.Templates, jobs: opts.Jobs, artifacts: opts.Artifacts,
 		assets: opts.Assets, legacyImmediate: opts.LegacyImmediate, media: opts.Media, privateArtifacts: opts.PrivateArtifacts,
 		attendance: opts.Attendance, autoFinalize: opts.AutoFinalize, mails: opts.Mails,
-		mailPDFOn: opts.MailPDF, pdfTools: opts.PDFTools, pdfCache: newPDFCaches(),
+		mailPDFOn: opts.MailPDF, mailNotifyOn: opts.MailNotification, pdfTools: opts.PDFTools, pdfCache: newPDFCaches(),
 		uploads: opts.Uploads, fonts: opts.Fonts, ownerTeams: opts.OwnerTeams,
 	}
 }
@@ -435,7 +441,7 @@ func (s *service) Issue(ctx context.Context, p authz.Principal, eventID, ticketI
 		return Certificate{}, mapTicketError(err)
 	}
 	if t.EventID != eventID {
-		return Certificate{}, ErrInvalid
+		return Certificate{}, invalid(CodeTicketInvalid)
 	}
 	if !t.Active() {
 		return Certificate{}, ErrNotFound

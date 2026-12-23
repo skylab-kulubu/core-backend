@@ -324,7 +324,7 @@
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
-                        "description": "Category is all (the master switch), club:<kind> or\nteam:<groupId>:<kind>, kind duyuru or haber; or event:updates,\nevent:reminders or event:messages.",
+                        "description": "Category is all (the master switch), club:<kind> or\nteam:<groupId>:<kind>, kind duyuru or haber; team:<groupId>:calisma,\none of the person's own top teams; or event:updates, event:reminders\nor event:messages.",
                         "example": "club:duyuru",
                         "type": "string"
                     },
@@ -1238,6 +1238,81 @@
                 },
                 "type": "object"
             },
+            "EventMessageCreated": {
+                "properties": {
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "sendsAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/eventmessage.Status"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "EventMessageList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Item"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "EventMessageRequest": {
+                "properties": {
+                    "aboutThisEvent": {
+                        "type": "boolean"
+                    },
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "maxLength": 1000,
+                        "type": "string"
+                    },
+                    "title": {
+                        "maxLength": 80,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "aboutThisEvent",
+                    "audience",
+                    "body",
+                    "title"
+                ],
+                "type": "object"
+            },
             "EventOrganizersRequest": {
                 "properties": {
                     "people": {
@@ -1884,6 +1959,11 @@
             },
             "MediaUploadForm": {
                 "properties": {
+                    "app": {
+                        "description": "App is the application a problem report screenshot is for; sent only\nwith purpose problem_report_image.",
+                        "example": "skyapp",
+                        "type": "string"
+                    },
                     "file": {
                         "format": "binary",
                         "type": "string"
@@ -2204,6 +2284,10 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "incomplete": {
+                        "description": "Incomplete is true when the rule of one or more apps could not be read\nnow, and absent otherwise: an app missing from this answer may still\nbe the person's. Ask again after about ten seconds.",
+                        "type": "boolean"
+                    },
                     "profilePicture": {
                         "anyOf": [
                             {
@@ -2437,6 +2521,82 @@
                     },
                     "type": {
                         "example": "about:blank",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ProblemReportImageStatus": {
+                "properties": {
+                    "status": {
+                        "enum": [
+                            "scanning",
+                            "ready",
+                            "failed"
+                        ],
+                        "example": "ready",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "ProblemReportPatch": {
+                "additionalProperties": false,
+                "minProperties": 2,
+                "properties": {
+                    "answer": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "example": "2026-12-19T20:50:00.123456Z",
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "updatedAt"
+                ],
+                "type": "object"
+            },
+            "ProblemReportReceipt": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
                         "type": "string"
                     }
                 },
@@ -2824,6 +2984,10 @@
                         "example": "admin",
                         "type": "string"
                     },
+                    "module": {
+                        "$ref": "#/components/schemas/ShellAppModule",
+                        "description": "Module is the app's runtime module in the admin panel; left out for\nan app without one on this deployment."
+                    },
                     "name": {
                         "description": "Name and Description are the launcher's two lines.",
                         "example": "Yönetim",
@@ -2835,6 +2999,43 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "ShellAppModule": {
+                "properties": {
+                    "contract": {
+                        "description": "Contract is the major version of the panel's module contract the\nmodule is written for.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "entry": {
+                        "description": "Entry is the module's entry file, a path on the panel's own origin.",
+                        "example": "/_mf/notify/sha-1b2c3d4/remoteEntry.js",
+                        "type": "string"
+                    },
+                    "integrity": {
+                        "description": "Integrity is the entry file's Subresource Integrity value.",
+                        "example": "sha384-oqVuAfXRKap7fdgcCY5uykM6+R9GqQ8K/uxy9rx7HNQlGYl1kPzQho1wx4JwY8wC",
+                        "type": "string"
+                    },
+                    "prefix": {
+                        "description": "Prefix is the panel's path the module's pages live under.",
+                        "example": "/notify",
+                        "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is the build of the module this deployment loads.",
+                        "example": "sha-1b2c3d4",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "contract",
+                    "entry",
+                    "integrity",
+                    "prefix",
+                    "version"
+                ],
                 "type": "object"
             },
             "ShellProfilePicture": {
@@ -3023,6 +3224,13 @@
                         "type": "integer"
                     },
                     "newsMemberAuthoring": {
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
+                        "type": "string"
+                    },
+                    "problemReportAccess": {
                         "enum": [
                             "leaders",
                             "members"
@@ -4613,6 +4821,10 @@
             },
             "commpref.KindCells": {
                 "properties": {
+                    "calisma": {
+                        "$ref": "#/components/schemas/commpref.ChannelCells",
+                        "description": "Calisma is the Team's work (its tasks): no News, so the master switch\nleaves it alone. Absent on every other row."
+                    },
                     "duyuru": {
                         "$ref": "#/components/schemas/commpref.ChannelCells"
                     },
@@ -6714,6 +6926,107 @@
                 },
                 "type": "object"
             },
+            "eventmessage.Counts": {
+                "properties": {
+                    "emailOff": {
+                        "type": "integer"
+                    },
+                    "guests": {
+                        "type": "integer"
+                    },
+                    "people": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Creator": {
+                "properties": {
+                    "id": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Group": {
+                "enum": [
+                    "active",
+                    "waitlisted"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "Active",
+                    "Waitlisted"
+                ]
+            },
+            "eventmessage.Item": {
+                "properties": {
+                    "audience": {
+                        "items": {
+                            "$ref": "#/components/schemas/eventmessage.Group"
+                        },
+                        "maxItems": 2,
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                    },
+                    "body": {
+                        "type": "string"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/eventmessage.Counts"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "$ref": "#/components/schemas/eventmessage.Creator"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "sendsAt": {
+                        "type": "string"
+                    },
+                    "sentAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/eventmessage.Status"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "eventmessage.Status": {
+                "enum": [
+                    "queued",
+                    "sending",
+                    "sent",
+                    "cancelled",
+                    "failed"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "Queued",
+                    "Sending",
+                    "Sent",
+                    "Cancelled",
+                    "Failed"
+                ]
+            },
             "feedback.Count": {
                 "properties": {
                     "answered": {
@@ -8065,6 +8378,14 @@
                     "newsMemberAuthoring": {
                         "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,\nADR 0099 karar 6): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
                         "type": "string"
+                    },
+                    "problemReportAccess": {
+                        "description": "ProblemReportAccess is leaders by default. Only an app's owner Team\nhas this setting, and only while PROBLEM_REPORTS is on. Omitted\nunless this request sets it.",
+                        "enum": [
+                            "leaders",
+                            "members"
+                        ],
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -8496,6 +8817,7 @@
                     "event_ticket_image",
                     "certificate_font",
                     "team_submission",
+                    "problem_report_image",
                     "news_cover",
                     "news_gallery",
                     "news_body",
@@ -8519,6 +8841,7 @@
                     "RoleEventTicketImage",
                     "RoleCertificateFont",
                     "RoleTeamSubmission",
+                    "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
                     "RoleNewsBody",
@@ -10255,6 +10578,246 @@
                 },
                 "type": "object"
             },
+            "problemreport.DeviceContext": {
+                "properties": {
+                    "appVersion": {
+                        "example": "0.2.0+14",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "device": {
+                        "example": "iPhone15,3",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "locale": {
+                        "example": "tr-TR",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "osVersion": {
+                        "example": "18.6",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "platform": {
+                        "example": "ios",
+                        "maxLength": 100,
+                        "type": "string"
+                    },
+                    "screen": {
+                        "example": "/calendar",
+                        "maxLength": 100,
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Input": {
+                "properties": {
+                    "app": {
+                        "example": "skyapp",
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "description": {
+                        "maxLength": 2000,
+                        "minLength": 10,
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "mediaIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "app",
+                    "description",
+                    "kind"
+                ],
+                "type": "object"
+            },
+            "problemreport.Report": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.Reporter": {
+                "properties": {
+                    "displayName": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamDetail": {
+                "properties": {
+                    "answer": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "app": {
+                        "type": "string"
+                    },
+                    "context": {
+                        "$ref": "#/components/schemas/problemreport.DeviceContext"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "reporter": {
+                        "$ref": "#/components/schemas/problemreport.Reporter"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/problemreport.TeamSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "problemreport.TeamSummary": {
+                "properties": {
+                    "app": {
+                        "type": "string"
+                    },
+                    "appVersion": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "bug",
+                            "suggestion",
+                            "other"
+                        ],
+                        "type": "string"
+                    },
+                    "platform": {
+                        "type": "string"
+                    },
+                    "preview": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "closed"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "raffle.Criteria": {
                 "properties": {
                     "certificateEligible": {
@@ -11167,7 +11730,7 @@
                         "type": "object"
                     },
                     "changes": {
-                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). Absent on\nevery other row.",
+                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). It can also\nbe \"replayed\" on event.message.send when another submit won the race.",
                         "type": "integer"
                     },
                     "client": {
@@ -15024,7 +15587,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da template uuid değil; varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
+                        "description": "id uuid değil (invalid_id) ya da template uuid değil (invalid_query; param); varlık PDF değil (asset_type_unsupported), boş (asset_empty), PDF okunamıyor, çok büyük ya da şifreli (background_pdf_unreadable, background_pdf_too_large, background_pdf_encrypted); pdf-tools başka bir nedenle reddetti (render_failed)"
                     },
                     "401": {
                         "content": {
@@ -15224,7 +15787,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -15313,7 +15876,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -15422,7 +15985,7 @@
                                 }
                             }
                         },
-                        "description": "template uuid değil"
+                        "description": "template uuid değil (invalid_query; param)"
                     },
                     "401": {
                         "content": {
@@ -15611,7 +16174,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -15848,7 +16411,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde, scope, scopeKey ya da templateId geçersiz; şablon başka bir ekibin; Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -15952,7 +16515,7 @@
                                 }
                             }
                         },
-                        "description": "scope geçersiz ya da club; scopeKey geçersiz"
+                        "description": "scope geçersiz ya da club (binding_scope_invalid); scopeKey geçersiz (binding_scope_key_invalid)"
                     },
                     "401": {
                         "content": {
@@ -16053,7 +16616,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_query; param)"
                     },
                     "401": {
                         "content": {
@@ -16239,7 +16802,7 @@
                                 }
                             }
                         },
-                        "description": "id uuid değil"
+                        "description": "id uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -17664,7 +18227,7 @@
                                 }
                             }
                         },
-                        "description": "id, gövde, ad ya da açıklama geçersiz"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
                     },
                     "401": {
                         "content": {
@@ -17857,7 +18420,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+                        "description": "id ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18078,7 +18641,7 @@
                                 }
                             }
                         },
-                        "description": "id, q ya da checkedIn geçersiz"
+                        "description": "id (invalid_id) ya da checkedIn (invalid_query) geçersiz; q 100 karakterden uzun (competition_invalid; reason: candidate_query_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18252,7 +18815,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz, bilet sayısı 1–500 dışında, bilet tekrarlı ya da etkinliğin etkin bileti değil"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid)"
                     },
                     "401": {
                         "content": {
@@ -18455,7 +19018,7 @@
                                 }
                             }
                         },
-                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun"
+                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18495,7 +19058,7 @@
                                 }
                             }
                         },
-                        "description": "Satır zaten geri çekilmiş ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Satır zaten geri çekilmiş (competition_conflict) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -18932,7 +19495,7 @@
                                 }
                             }
                         },
-                        "description": "id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun"
+                        "description": "id geçersiz, gövde puan değil (invalid_body), entrantId ya da points yok (missing_field), puan geçersiz (invalid_points), katılımcı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), aşama el ile puan almıyor ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -18972,7 +19535,7 @@
                                 }
                             }
                         },
-                        "description": "Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan"
+                        "description": "Canlı puan değişmiş (score_changed; current: canlı puan), yarışma iptal edilmiş (competition_status) ya da aynı anda yazılan başka puan (competition_conflict)"
                     },
                     "413": {
                         "content": {
@@ -19204,7 +19767,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz, userId ya da eventId yok, etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                        "description": "Gövde geçersiz ya da userId veya eventId yok (invalid_body), etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
                     },
                     "401": {
                         "content": {
@@ -19244,7 +19807,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi bu etkinlikte zaten yarışmacı"
+                        "description": "Kişi bu etkinlikte zaten yarışmacı, geri çekilmiş kaydı dahil (competitor_exists) ya da kişinin etkin hesabı yok (account_not_active)"
                     },
                     "413": {
                         "content": {
@@ -19787,7 +20350,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da gövde geçersiz"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -19827,7 +20390,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi hedef etkinlikte zaten yarışmacı, hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                        "description": "Kişi hedef etkinlikte zaten yarışmacı (competitor_exists), kaydın kişisinin etkin hesabı yok; silinmekte olan kişinin kaydına puan yazmak dahil (account_not_active), hedef etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
                     },
                     "413": {
                         "content": {
@@ -19926,7 +20489,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik arşivde, yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kaydın kişisi yok"
+                        "description": "Etkinlik arşivde (event_archived), yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled); kişinin etkin hesabı yok (account_not_active); kaydın kişisi yok (kodsuz)"
                     },
                     "413": {
                         "content": {
@@ -21958,7 +22521,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde geçersiz; ad ya da yer eksik, status, sertifika kuralı, feedbackMode ya da entryMode geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde geçersiz (invalid_body); ad ya da yer eksik (field_required; field), status (event_status_invalid), sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid) ya da entryMode (entry_mode_invalid) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -22880,7 +23443,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -22969,7 +23532,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil"
+                        "description": "eventId uuid değil (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -23068,7 +23631,7 @@
                                 }
                             }
                         },
-                        "description": "eventId uuid değil, gövde ya da from geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
+                        "description": "eventId uuid değil (invalid_id), gövde (invalid_body) ya da from (template_from_invalid) geçersiz; başlangıç düzeninde görsel yerinde yazı tipi dosyası (asset_type_unsupported)"
                     },
                     "401": {
                         "content": {
@@ -23269,7 +23832,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -23348,7 +23911,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                        "description": "eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
                     },
                     "401": {
                         "content": {
@@ -23469,7 +24032,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde ya da ticketId geçersiz, bilet başka etkinliğin, gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body; bozuk ticketId dahil) geçersiz, ticketId yok (ticket_id_required), bilet bu istekte kullanılamaz, ör. başka etkinliğin (ticket_invalid), gerekçe eksik (justification_required) ya da uzun (justification_too_long)"
                     },
                     "401": {
                         "content": {
@@ -23580,7 +24143,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde ya da scope geçersiz"
+                        "description": "eventId (invalid_id), gövde (invalid_body) ya da scope (resend_scope_invalid) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -23789,7 +24352,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz ya da etkinliğin sertifika kuralı none"
+                        "description": "eventId geçersiz (invalid_id) ya da etkinliğin sertifika kuralı none (attendance_rule_required)"
                     },
                     "401": {
                         "content": {
@@ -23908,7 +24471,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -24017,7 +24580,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -24096,7 +24659,7 @@
                                 }
                             }
                         },
-                        "description": "eventId geçersiz"
+                        "description": "eventId geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -24281,7 +24844,7 @@
                                 }
                             }
                         },
-                        "description": "eventId, gövde, ad, açıklama ya da entrantMode geçersiz (detail nedeni söyler)"
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, team_mode_unavailable, entrant_mode_invalid)"
                     },
                     "401": {
                         "content": {
@@ -25688,7 +26251,7 @@
                                 }
                             }
                         },
-                        "description": "eventId ya da gövde geçersiz; ticketIds boş ya da 1000'den çok"
+                        "description": "eventId geçersiz (invalid_id); gövde geçersiz, ticketIds boş ya da 1000'den çok (invalid_body)"
                     },
                     "401": {
                         "content": {
@@ -25738,7 +26301,7 @@
                                 }
                             }
                         },
-                        "description": "Seçili biletlerin alıcısı yok"
+                        "description": "Seçili biletlerin alıcısı yok (no_mail_recipients)"
                     },
                     "502": {
                         "content": {
@@ -25748,7 +26311,7 @@
                                 }
                             }
                         },
-                        "description": "SkyNotify hata döndü"
+                        "description": "SkyNotify beklenmeyen bir HTTP durumu döndü (mail_upstream_refused)"
                     },
                     "503": {
                         "content": {
@@ -25758,7 +26321,7 @@
                                 }
                             }
                         },
-                        "description": "SkyNotify ya da seçili liste kaydı ayarlı değil"
+                        "description": "SkyNotify ya da seçili liste kaydı ayarlı değil (mail_unavailable)"
                     }
                 },
                 "security": [
@@ -25767,6 +26330,352 @@
                     }
                 ],
                 "summary": "E-posta listesini eşitle",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            }
+        },
+        "/events/{eventId}/messages": {
+            "get": {
+                "description": "Yeniden eskiye. Düzenleyici ve DK tüm mesajları durum, yazar ve sayılarla görür. Bilet sahibi, gönderimin alıcı kuralı onu bugün mesajın kitlesine seçiyorsa gönderilmiş mesajın id, title, body ve sentAt alanlarını görür. Bitmemiş ya da başarısız mesajı yalnız gönderim kendisine ulaştıysa görür (sentAt yok). İptal edilmiş bilet, iki hesabın paylaştığı adres ya da devre dışı hesap erişim sağlamaz. Servis hesapları okuyamaz. Yanıt saklanmaz (no-store).",
+                "operationId": "listEventMessages",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventMessageList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesajları okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajlarını listele",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            },
+            "post": {
+                "description": "Etkinliği düzenleyebilen kişi, yayımdaki etkinliğin kayıtlılarına (active), bekleyenlerine (waitlisted) ya da ikisine birden yazar. DK ve servis hesapları gönderemez. Başlık en çok 80, düz metin en çok 1000 karakterdir. aboutThisEvent true ile mesajın yalnız bu etkinlikle ilgili olduğu ve tanıtım içermediği doğrulanır. Kanalı alıcının tercihleri belirler. İlk 60 saniye içinde geri alınabilir. Aynı kişi ve etkinlik için aynı anahtar önceki kaydı döndürür. Son 24 saatte geri alınmayan beş mesajdan sonra Retry-After saniye cinsinden bekleme süresidir.",
+                "operationId": "sendEventMessage",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Tekrar anahtarı, en çok 128 bayt",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/EventMessageRequest",
+                                "description": "Başlık, mesaj, kitle ve beyan"
+                            }
+                        }
+                    },
+                    "description": "Başlık, mesaj, kitle ve beyan",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/EventMessageCreated"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik (invalid_id), gövde (invalid_body), alan (event_message_invalid, fields), eksik beyan (event_message_statement_required) veya uzun anahtar (request_key_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesaj gönderme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok, arşivde ya da görülemeyen taslak"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik taslak (event_not_published), iptal edilmiş (event_cancelled), bitişinden yedi gün geçmiş (event_ended) ya da seçilen kitle boş (event_message_no_recipients)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Son 24 saatin mesaj sınırı doldu (event_message_rate_limited, Retry-After)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da doğrulanmış adres dizini okunamadı (event_message_directory_unavailable, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajını sıraya al",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            }
+        },
+        "/events/{eventId}/messages/{messageId}/cancel": {
+            "post": {
+                "description": "Etkinliği düzenleyebilen kişi ilk 60 saniyede sıradaki mesajı geri alabilir. DK ve servis hesapları geri alamaz.",
+                "operationId": "cancelEventMessage",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Mesaj kimliği",
+                        "in": "path",
+                        "name": "messageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Mesaj geri alındı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Mesajı geri alma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik veya mesaj yok, etkinlik arşivde ya da görülemeyen taslak"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süre dolmuş ya da mesaj artık sırada değil (event_message_already_sending)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinlik mesajını geri al",
                 "tags": [
                     "Etkinlikler"
                 ]
@@ -26173,7 +27082,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -26302,7 +27211,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; boşaltılamaz alan boş ya da null olamaz alan null; sertifika kuralı, feedbackMode, entryMode ya da iptal gerekçesi geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; boşaltılamaz alan boş (field_required; field) ya da null olamaz alan null (field_not_nullable; field); sertifika kuralı (certificate_rule_invalid; reason), feedbackMode (feedback_mode_invalid), entryMode (entry_mode_invalid) ya da iptal gerekçesi (cancel_reason_too_long; max) geçersiz; yer noktası ya da adresi (event_location_invalid), dış kayıt bağlantısı (external_registration_url_invalid), katılımcı notu (event_attendee_note_invalid), bilet notu (event_ticket_note_invalid), tema (event_theme_unknown) ya da bilet rengi (event_ticket_accent_color_invalid) geçersiz; ownerTeam ekip değil (event_owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -26432,7 +27341,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; gerekçe 500 karakterden uzun"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; gerekçe 500 karakterden uzun (cancel_reason_too_long; max)"
                     },
                     "401": {
                         "content": {
@@ -26531,7 +27440,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik geçersiz"
+                        "description": "Kimlik geçersiz (invalid_id)"
                     },
                     "401": {
                         "content": {
@@ -26620,7 +27529,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; kural, eşik ya da oturum işaretleri geçersiz"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; kural ya da eşik (certificate_rule_invalid; reason), oturum işaretleri (certificate_flags_invalid; reason) ya da oturum listesi (session_list_invalid; reason) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -26731,7 +27640,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz; id, name ya da startDate eksik; başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; id, name ya da startDate eksik (copy_fields_required); başka ekibe kopyada ownerTeam ekip değil (event_owner_team_invalid: reason)"
                     },
                     "401": {
                         "content": {
@@ -29945,7 +30854,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -31405,7 +32314,7 @@
         },
         "/groups/{groupId}": {
             "delete": {
-                "description": "Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Boş grubu siler. Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken bir ekip altındaki bütün gruplarla birlikte silinir: hepsi alt ekip ya da Lider grubu olmalı, hiçbirinde üye olmamalı (409 not_empty; members ve children alanlarında sayılar), hiçbiri rol taşımamalı (403 group_delete_protected) ya da korunan olmamalı (403 protected_group), core kayıtları ya da sorun bildirimi uygulama kaydı kodlarından birini anmamalı (409 code_in_use; records alanında kayıt türleri: event, certificate, certificate_template, certificate_template_binding, event_co_organizer, certificate_font, problem_report_app). Kapalıyken altında grup olan ekip 409 not_empty. Yapı, rol ya da Lider grupları ve bunların altı 403 group_delete_protected; Privileged kök, üstü ya da altı 409 privileged_root; ağaç doğrulanamazsa 409 group_tree_mismatch; rol eşlemeleri okunamazsa 503 protection_unverified (Retry-After). Bırakılan kodlar emekli edilir. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken alt ekibi kesin yöneten Lider de siler (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "deleteGroup",
                 "parameters": [
                     {
@@ -31580,7 +32489,7 @@
                 ]
             },
             "patch": {
-                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse grubun özniteliklerinin tamamının yerine geçer; verilmezse öznitelikler kalır. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
+                "description": "Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -32035,7 +32944,7 @@
         },
         "/groups/{groupId}/code": {
             "put": {
-                "description": "Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin kodunu (Keycloak'taki adını) değiştirir; altındaki bütün gruplar onunla taşınır ve eski kod emekli edilir (renamed). Yalnız ekip (öteki gruplar 400). Aynı kod değişiklik yapmadan 200. Kod Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root); daha uzun yollar yapı sınırını aşarsa 409 depth_limit. core kayıtları ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa 409 code_in_use (records alanında kayıt türleri). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu değiştiremez). Lider varsayılan olarak 403 team_code_privileged_only alır; TEAM_DELEGATION_LEADER_CODES açıkken alt ekibi kesin yöneten Lider değiştirir (kendi ekibini ve üst ekibi değil). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "changeTeamCode",
                 "parameters": [
                     {
@@ -33275,7 +34184,7 @@
         },
         "/groups/{groupId}/settings": {
             "put": {
-                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar ve hepsini döner. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
+                "description": "Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.",
                 "operationId": "setTeamSettings",
                 "parameters": [
                     {
@@ -33389,7 +34298,7 @@
                                 }
                             }
                         },
-                        "description": "Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+                        "description": "Denetim kaydı açılamadı (audit_unavailable), koruma doğrulanamadı (protection_unverified) ya da sorun bildirimi sahibi ekip okunamadı (problem_report_unavailable)"
                     }
                 },
                 "security": [
@@ -34292,18 +35201,18 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {
                         "multipart/form-data": {
                             "schema": {
                                 "$ref": "#/components/schemas/MediaUploadForm",
-                                "description": "Dosya (file) ve isteğe bağlı amaç (purpose)"
+                                "description": "Dosya (file), isteğe bağlı amaç (purpose) ve ekran görüntüsünün uygulaması (app)"
                             }
                         }
                     },
-                    "description": "Dosya (file) ve isteğe bağlı amaç (purpose)",
+                    "description": "Dosya (file), isteğe bağlı amaç (purpose) ve ekran görüntüsünün uygulaması (app)",
                     "required": true
                 },
                 "responses": {
@@ -34325,7 +35234,7 @@
                                 }
                             }
                         },
-                        "description": "Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
+                        "description": "Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid), ekran görüntüsünün purpose ya da app alanı belirsiz (invalid_body)"
                     },
                     "401": {
                         "content": {
@@ -39408,6 +40317,953 @@
                 ]
             }
         },
+        "/problem-reports": {
+            "get": {
+                "description": "Erişim her sayfada güncel ekip üyeliği ve ayarına göre denetlenir. Önce açık bildirimler, aynı durumda en yeni bildirimler gelir. Boş sonuçta items boş dizidir. Son sayfada nextCursor boş metindir. Yanıt önbelleğe alınmaz.",
+                "operationId": "listTeamProblemReports",
+                "parameters": [
+                    {
+                        "description": "Uygulama adı. Atlanırsa erişilebilen tüm uygulamalar",
+                        "in": "query",
+                        "name": "app",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Durum",
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "open",
+                                "closed"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor değeri",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfadaki en fazla kayıt sayısı",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz süzgeç veya sayfa (problem_report_invalid, fields) ya da bilinmeyen uygulama (problem_report_app_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Listeye erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yetkili olduğun uygulamalardaki sorun bildirimlerini listele",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            },
+            "post": {
+                "description": "Bildiren kişi oturumdan belirlenir. app yapılandırılmış uygulama adı, kind bug, suggestion veya other olmalıdır. description baş ve sondaki boşluklar çıkarılınca 10–2000 karakter olmalıdır. context içindeki her alan en fazla 100 karakter olabilir. PROBLEM_REPORT_IMAGES kapalıyken mediaIds atlanır veya boş dizi gönderilir. Açıkken mediaIds en fazla üç ekran görüntüsünün Medya kimliğini gösterilecekleri sırayla taşır: kişinin POST /media ile problem_report_image amacıyla yüklediği, taraması temiz biten ve başka bildirime eklenmemiş görseller. Bu koşulu sağlamayan bir kimlik bütün isteği 400 ile reddettirir. Alan adları büyük ve küçük harfe duyarlıdır. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nKişi tüm uygulamalarda son 24 saatte en fazla beş yeni bildirim oluşturabilir. Aynı anahtar ve içerikle tekrar gönderim yeni kayıt oluşturmadan güncel özeti döndürür. İlk kayıtta answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "createProblemReport",
+                "parameters": [
+                    {
+                        "description": "Kişiye özel tekrar anahtarı, en fazla 128 bayt",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/problemreport.Input",
+                                "description": "Sorun bildirimi"
+                            }
+                        }
+                    },
+                    "description": "Sorun bildirimi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemReportReceipt"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz alanlar (problem_report_invalid, fields) veya bilinmeyen uygulama (problem_report_app_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aynı anahtar farklı içerikle kullanılmış (idempotency_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "24 saatlik kota doldu (problem_report_rate_limited, retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/images/{mediaId}/status": {
+            "get": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Yalnız görseli yükleyen kişi, görsel bir bildirime eklenmeden önce durumunu görür: scanning (virüs taraması sürüyor), ready (bildirime eklenebilir) ya da failed (tarama reddetti, dosya silindi). Başkasının görseli, bildirime eklenmiş, süresi dolmuş ya da hiç olmayan görsel aynı 404'ü alır. Dosya, adres ya da Medya kaydı dönmez. Yanıt önbelleğe alınmaz.\nHer görsel için en sık üç saniyede bir sorun. Sınır kişi başına ve sunucu örneği başına dakikada 60 istektir; aşılınca 429 döner.",
+                "operationId": "getProblemReportImageStatus",
+                "parameters": [
+                    {
+                        "description": "POST /media'nın döndürdüğü Medya kimliği (UUID)",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemReportImageStatus"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz Medya kimliği (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görsel yok ya da bu kişinin bekleyen görseli değil; veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına, sunucu örneği başına dakikada 60 istek aşıldı (problem_report_image_status_rate_limited, retryAfterSeconds)",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Yeniden denemeden önce beklenecek saniye",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekran görüntüsünün tarama durumunu getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/me": {
+            "get": {
+                "description": "Yalnızca oturumdaki kişinin bildirimleri ve cevapları, en yeniden en eskiye sıralanır. Kayıt yoksa boş dizi döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "listMyProblemReports",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/problemreport.Report"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişisel hesap gerekli (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi sorun bildirimlerini getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{id}": {
+            "get": {
+                "description": "Bildiren kişi kendi kaydını görür. Diğer okuyucuların erişimi kaydın uygulaması ve sahibi olan ekip üzerinden yeniden denetlenir. Yalnız bu okuyuculara reporter içinde bildirenin kimliği ve adı döner. Cevap verilmemişse answer null olur. Yanıt önbelleğe alınmaz.",
+                "operationId": "getProblemReport",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamDetail"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz bildirim kimliği (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya bildirim hizmeti kullanılamıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ayrıntılarını getir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            },
+            "patch": {
+                "description": "İlgili kayıtta güncel problemReport.manage yetkisi gerekir. DK salt okurdur. Son okunan updatedAt ile birlikte status veya answer alanlarından en az birini gönderin. Ek alanlar, yinelenen adlar ve null değerler reddedilir.\nYalnız durum değişirse yanıt korunur. Kapalı bir kaydın yanıtını değiştirmek için status alanında open gönderin. Yanıtın başındaki ve sonundaki boşluklar karşılaştırmada dikkate alınmaz. Boş yanıt kabul edilmez. Değişiklik yoksa updatedAt korunur. Eski sürümde önce güncel kaydı okuyun.",
+                "operationId": "patchProblemReport",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ProblemReportPatch",
+                                "description": "Son okunan sürüm ve değişiklikler"
+                            }
+                        }
+                    },
+                    "description": "Son okunan sürüm ve değişiklikler",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/problemreport.TeamDetail"
+                                }
+                            }
+                        },
+                        "description": "Güncel bildirim ayrıntıları"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik, alan veya durum geçişi (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaydı yönetme yetkisi yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt değişmiş (problem_report_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi veya değişiklik kaydedilemedi"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildirimini yanıtla, kapat veya yeniden aç",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{reportId}/images/links": {
+            "post": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Kaydı okuyabilen kişi (bildiren, seçili ekip kapsamı, YK, ADMIN ve DK) her istekte güncel yetkisiyle denetlenir. Görseller gönderildikleri sırayla döner, görselsiz kayıtta boş dizi döner. Her bağlantı yalnız isteği yapan kişi içindir, beş dakika geçerlidir ve GET /problem-reports/{reportId}/images/{mediaId}/content adresini açar. Gövde gönderilmez. Yanıt önbelleğe alınmaz.",
+                "operationId": "createProblemReportImageLinks",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "reportId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/media.ReadLink"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz bildirim kimliği ya da gövde (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim bulunamadı (problem_report_not_found) veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB sınırını aşıyor (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi (problem_report_unavailable) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ekran görüntülerine okuma bağlantısı al",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
+        "/problem-reports/{reportId}/images/{mediaId}/content": {
+            "get": {
+                "description": "PROBLEM_REPORT_IMAGES açıkken vardır. Hem oturum hem de aynı kişiye bu kayıt ve görsel için verilmiş okuma bağlantısının token'ı gerekir. Kayda erişim her açılışta yeniden denetlenir: ekip kapsamı daralır ya da kişi ekipten çıkarsa süresi dolmamış bağlantı da açılmaz. Görsel her zaman indirilir (Content-Disposition attachment) ve her açılış erişim kaydına yazılır. Token yalnız bu adreste kabul edilir ve günlüklere yazılmaz. Yanıt önbelleğe alınmaz.",
+                "operationId": "downloadProblemReportImage",
+                "parameters": [
+                    {
+                        "description": "Bildirim kimliği (UUID)",
+                        "in": "path",
+                        "name": "reportId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görselin Medya kimliği (UUID)",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Okuma bağlantısının token'ı",
+                        "in": "query",
+                        "name": "token",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "image/jpeg": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "image/png": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "PNG ya da JPEG",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Geçersiz kimlik (problem_report_invalid, fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Oturum yok veya geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirime erişim yok (problem_report_forbidden), token bu kişi ve görsel için değil (media_link_invalid) ya da süresi geçti (media_link_expired)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bildirim ya da görsel bulunamadı (problem_report_not_found) veya PROBLEM_REPORT_IMAGES kapalı"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Medya kapalı (private_media_disabled)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Beklenmeyen hata"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Erişim denetlenemedi (problem_report_unavailable) ya da özel Medya deposuna ulaşılamıyor (private_media_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sorun bildiriminin ekran görüntüsünü indir",
+                "tags": [
+                    "Sorun bildirimleri"
+                ]
+            }
+        },
         "/public/certificates/{serial}": {
             "get": {
                 "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
@@ -40781,7 +42637,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı ya da alan eksik, geçersiz"
+                        "description": "Gövde okunamadı (invalid_body); alan eksik ya da geçersiz; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
                     },
                     "401": {
                         "content": {
@@ -41040,7 +42896,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik ya da gövde geçersiz, alan eksik"
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; alan eksik; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
                     },
                     "401": {
                         "content": {
@@ -47405,7 +49261,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {
@@ -47442,7 +49298,7 @@
         },
         "/users/me/communication-preferences": {
             "get": {
-                "description": "Hesap Merkezi'nin \"İletişim tercihleri\" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Bunların her anahtarı channels'taki kanallar için verilir (bugün yalnız email). events etkinlik bildirimlerinin anahtarlarıdır: updates (bilet, değişiklik, iptal, görev) ve reminders (hatırlatma, geri bildirim) yalnız push, messages (düzenleyicinin mesajı) email ve push; hepsi kişi kapatana kadar açık. master.push telefona giden bütün bildirimleri kapatır; master.email yalnız duyuru ve haberi kapatır, etkinlik bildirimlerine dokunmaz. Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.",
+                "description": "Hesap Merkezi'nin \"İletişim tercihleri\" ekranı: her kanalın ana anahtarı, kulüp geneli ve kişinin ekipleri (alt ekipler dahil) için duyuru ve haber anahtarları, takip ettiği öteki ekipler ve takip edilebilecek herkese açık ekipler. Bunların her anahtarı channels'taki kanallar için verilir (bugün yalnız email). events etkinlik bildirimlerinin anahtarlarıdır: updates (bilet, değişiklik, iptal, görev) ve reminders (hatırlatma, geri bildirim) yalnız push, messages (düzenleyicinin mesajı) email ve push; hepsi kişi kapatana kadar açık. Kişinin içinde olduğu üst ekiplerde kinds.calisma (yalnız email) ekibin çalışma alanının e-postalarının anahtarıdır (bugün görevler); o da kişi kapatana kadar açık, öteki satırlarda yoktur. master.push telefona giden bütün bildirimleri kapatır; master.email yalnız duyuru ve haberi kapatır, etkinlik ve ekip çalışması bildirimlerine dokunmaz. Ekip adları Keycloak'tan okunur; okunamazsa 503 (communication_preference_teams_unavailable, Retry-After). Servis hesabı 403 alır.",
                 "operationId": "getOwnCommunicationPreferences",
                 "responses": {
                     "200": {
@@ -47497,7 +49353,7 @@
                 ]
             },
             "put": {
-                "description": "Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
+                "description": "Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; team:<grupId>:calisma, yalnız kişinin içinde olduğu üst ekip; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.",
                 "operationId": "updateOwnCommunicationPreferences",
                 "requestBody": {
                     "content": {
@@ -48005,7 +49861,7 @@
         },
         "/users/me/shell": {
             "get": {
-                "description": "Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz, yanıt yine 200. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Kişi başına bir dakika önbelleklenebilir.",
+                "description": "Her ürünün üst çubuğu için: kişinin açabildiği uygulamalar (katalog sırasıyla, bu ortamın adresleriyle) ve profil fotoğrafının adresi. Kurallar core'un servis hesabıyla Keycloak'tan okunur, token'ın içeriğinden değil; bu yüzden aud içinde core olan her ürünün kişi token'ı aynı yanıtı alır. Kuralı okunamayan uygulama yanıtta yer almaz; yanıt yine 200 olur, incomplete: true taşır ve önbelleklenmez: listede olmayan uygulama kişiye kapalı sayılmaz, yaklaşık on saniye sonra yeniden sorulur. Fotoğraf core'daki kayıttan gelir (kart boyutu, yoksa resmin kendisi); kayıt ya da fotoğraf yoksa null. Bu uç core kaydı açmaz, token'dan kayıt eşitlemez. Yalnız ipucudur: her uygulama kendi isteğine yeniden karar verir. Tam yanıt kişi başına bir dakika önbelleklenebilir.",
                 "operationId": "getMyShell",
                 "responses": {
                     "200": {
@@ -54307,6 +56163,10 @@
         {
             "description": "KVKK md. 11 veri sahibi başvurularının defteri.",
             "name": "Veri sahibi başvuruları"
+        },
+        {
+            "description": "Kişinin uygulamadaki bir sorunu bildirmesi ve kendi bildirimlerini görmesi.",
+            "name": "Sorun bildirimleri"
         },
         {
             "description": "Kişinin kendi hesabını silmesi ve silmenin durumu.",

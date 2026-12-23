@@ -50,7 +50,7 @@ The upload rule of a CMS image (`cms_editor`, [`media-lifecycle.md`](media-lifec
 
 ## Apps launcher
 
-`GET /v1/users/me/shell` ([`shell.md`](shell.md)) reads, for a person at most once a minute: their effective roles on each client the catalogue names and on `core` (`GET /users/{id}/role-mappings/clients/{client}/composite`, the client's id from `GET /clients?clientId=`, kept for the process), their Groups (`GET /users/{id}/groups`) and, for Mail without a SkyMail role, their representation (`GET /users/{id}`, for `clubEmail`); with `TEAM_WORKSPACE` or `NEWS_WORKFLOW` on, the reads those make for the capabilities. `view-clients`/`query-clients` and `view-users` cover them all: nothing new is needed. Without them the reads answer `403`, the apps are left out and the answer is still `200`.
+`GET /v1/users/me/shell` ([`shell.md`](shell.md)) reads, for a person at most once a minute: their effective roles on each client the catalogue names and on `core` (`GET /users/{id}/role-mappings/clients/{client}/composite`, the client's id from `GET /clients?clientId=`, kept for the process), their Groups (`GET /users/{id}/groups`) and, for Mail without a SkyMail role, their representation (`GET /users/{id}`, for `clubEmail`); with `TEAM_WORKSPACE` or `NEWS_WORKFLOW` on, the reads those make for the capabilities. `view-clients`/`query-clients` and `view-users` cover them all: nothing new is needed. Without them the reads answer `403`, the apps are left out and the answer is still `200`, with `"incomplete": true`.
 
 ## Team delegation
 

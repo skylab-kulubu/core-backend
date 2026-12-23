@@ -34,8 +34,9 @@ func TestEventCancelWhoAndWhen(t *testing.T) {
 		{"door staff", draftDoor, pub, "", fiber.StatusForbidden, ""},
 		{"draft is deleted, not cancelled", draftEditor, draft, "", fiber.StatusConflict, "event_not_published"},
 		{"another team's draft does not exist", draftEditor, other, "", fiber.StatusNotFound, ""},
-		{"reason too long", draftEditor, pub, `{"reason":"` + strings.Repeat("ç", event.CancelReasonMax+1) + `"}`, fiber.StatusBadRequest, ""},
-		{"malformed body", draftEditor, pub, `{"reason":5}`, fiber.StatusBadRequest, ""},
+		{"reason too long", draftEditor, pub, `{"reason":"` + strings.Repeat("ç", event.CancelReasonMax+1) + `"}`, fiber.StatusBadRequest, "cancel_reason_too_long"},
+		{"member with long reason", draftMember, pub, `{"reason":"` + strings.Repeat("ç", event.CancelReasonMax+1) + `"}`, fiber.StatusForbidden, ""},
+		{"malformed body", draftEditor, pub, `{"reason":5}`, fiber.StatusBadRequest, "invalid_body"},
 	} {
 		got := draftCall(t, e.app(t, tc.ident), fiber.MethodPost, "/v1/events/"+tc.path+"/cancel", tc.body)
 		if code, _ := problemCodeOf(got); got.status != tc.status || code != tc.code {
@@ -169,6 +170,43 @@ func TestCancelledEventWritesAndReads(t *testing.T) {
 	}
 }
 
+func TestEventCancelReasonLimit(t *testing.T) {
+	t.Parallel()
+	e := newDraftEnv(t)
+	app := e.app(t, draftEditor)
+	path := "/v1/events/" + e.published.ID.String()
+	limit := strings.Repeat("ç", event.CancelReasonMax)
+	for _, tc := range []struct{ method, path, field string }{
+		{fiber.MethodPost, path + "/cancel", "reason"},
+		{fiber.MethodPut, path, "cancelReason"},
+	} {
+		got := callCoded(t, app, tc.method, tc.path, `{"`+tc.field+`":"`+limit+`ç"}`)
+		wantCode(t, tc.method, got, fiber.StatusBadRequest, "cancel_reason_too_long")
+		if got.body["max"] != float64(event.CancelReasonMax) || strings.Contains(got.raw, limit) {
+			t.Fatalf("%s: want the limit only, got %s", tc.method, got.raw)
+		}
+		ok := callCoded(t, app, tc.method, tc.path, `{"`+tc.field+`":"  `+limit+`  "}`)
+		if ok.status != fiber.StatusOK || ok.body["cancelReason"] != limit {
+			t.Fatalf("%s: want trimmed reason at limit, got %d %s", tc.method, ok.status, ok.raw)
+		}
+	}
+}
+
+func TestEventCancelRequestCodes(t *testing.T) {
+	t.Parallel()
+	e := newDraftEnv(t)
+	app := e.app(t, draftEditor)
+	for _, action := range []string{"/cancel", "/uncancel"} {
+		got := callCoded(t, app, fiber.MethodPost, "/v1/events/bad"+action, "")
+		wantCode(t, action, got, fiber.StatusBadRequest, "invalid_id")
+		if got.body["param"] != "id" {
+			t.Fatalf("%s: %s", action, got.raw)
+		}
+		got = callCoded(t, app, fiber.MethodPost, "/v1/events/"+e.published.ID.String()+action, `{"notifyTicketHolders":1}`)
+		wantCode(t, action, got, fiber.StatusBadRequest, "invalid_body")
+	}
+}
+
 // A cancelled Event's reason is edited with PATCH (orchestrator,
 // 2026-10-20); on an Event that is not cancelled the field is ignored, as
 // the status is. A second cancel keeps the first reason.
@@ -215,6 +253,9 @@ func TestCancelReasonIsEditedByPatch(t *testing.T) {
 		status, got := sendEventJSON(t, leader, fiber.MethodPatch, path, step.body)
 		if status != step.status {
 			t.Fatalf("%s: %d %v", step.body, status, got)
+		}
+		if status == fiber.StatusBadRequest && (got["code"] != "cancel_reason_too_long" || got["max"] != float64(event.CancelReasonMax)) {
+			t.Fatalf("cancelReason: %v", got)
 		}
 		if status == fiber.StatusOK && (got["cancelReason"] != step.reason || got["status"] != "cancelled" || got["ranked"] != true) {
 			t.Fatalf("%s: %v", step.body, got)

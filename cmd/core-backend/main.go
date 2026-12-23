@@ -41,6 +41,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/erasure"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/eventmail"
+	"github.com/skylab-kulubu/core-backend/internal/eventmessage"
 	"github.com/skylab-kulubu/core-backend/internal/eventreminder"
 	"github.com/skylab-kulubu/core-backend/internal/eventupdatenotify"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
@@ -65,9 +66,11 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/securitynotice"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
@@ -308,6 +311,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	taskNotices, err := teamTaskNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -344,6 +351,11 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	messagesOn, err := eventMessagesOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	authzPolicy.EventMessages = messagesOn
 	// A task's submission file is uploaded only while a workspace is open.
 	authzPolicy.TeamWorkspace = workspaceConfig.Enabled()
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
@@ -595,6 +607,9 @@ func main() {
 	// Keycloak's account list, which the user sync pages through; Keycloak
 	// only.
 	var userSyncDir usersync.Directory
+	// Reads the accounts whose changes are told
+	// (docs/account-security-notices.md); Keycloak only.
+	var securityDir securitynotice.Directory
 	keycloakConfigured := strings.TrimSpace(os.Getenv("KEYCLOAK_URL")) != ""
 	if keycloakConfigured {
 		keycloakConfig, missing, err := keycloakFromEnv(os.Getenv)
@@ -634,6 +649,7 @@ func main() {
 		shellDir = keycloakDirectory
 		adminGroups = keycloakDirectory
 		userSyncDir = keycloakDirectory
+		securityDir = keycloakDirectory
 	}
 	// The organizer outside the panel names a Team "WEBLAB · Web
 	// Geliştirme": the Teams' Turkish names, read from
@@ -677,6 +693,27 @@ func main() {
 	// above an Event's Owner team leads it too (ADR-0065 decision 2,
 	// ekip-yetkileri ticket 12). The realm's Groups are kept a minute.
 	teamTree := identity.NewTeamTree(dir, identity.TeamTreeOptions{Logf: log.Printf})
+	problemReports, err := onOff(os.Getenv, "PROBLEM_REPORTS")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	teamNotices, err := onOff(os.Getenv, "PROBLEM_REPORT_TEAM_NOTICES")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	reportApps, err := identity.LoadProblemReportApps(dir)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if !problemReports {
+		reportApps = nil
+	}
+	reportImages, err := problemReportImagesFromEnv(os.Getenv, problemReports, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Off, nobody uploads a screenshot and its purpose reads as unknown.
+	authzPolicy.ProblemReportImages = reportImages
 	// The same Groups carry the Teams' own settings (team_competition_manage).
 	az := authz.NewAuthorizer(authzPolicy, authz.WithRoleMetrics(authzRoleMetrics), authz.WithTeamTree(teamTree),
 		authz.WithTeamSettings(teamTree))
@@ -1003,6 +1040,7 @@ func main() {
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {
 		sky = newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), skyNotifyTimeout)
+		sky.EventChannels = communicationPreferences.NotificationChannels
 		sky.TemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_WELCOME_TEMPLATE_KEY", mail.DefaultWelcomeTemplateKey)
 		sky.CertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY", mail.DefaultCertificateTemplateKey)
 		// The publisher's mail when an Event's attendance closes by itself
@@ -1032,6 +1070,18 @@ func main() {
 		}
 	}
 
+	// The account security notices (docs/account-security-notices.md): a
+	// person is told that their password, a passkey, an authenticator app or
+	// an e-mail address changed, whoever changed it. Off unless
+	// SECURITY_NOTIFICATION is on. Three places queue them: Keycloak's
+	// credential events, the user sync's comparison of the e-mail addresses
+	// and the person card's administrator writes.
+	securityNotification, err := securityNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	securityNotices, tellSecurity := prepareSecurityNotices(securityNotification, pool, securityDir, sky, log.Printf)
+
 	// The user sync (docs/user-sync.md): every few minutes it pages through
 	// Keycloak's accounts, opens the core row and Sky number of anyone core
 	// has none for, fills a row's blank e-mail and names from Keycloak, and
@@ -1054,6 +1104,9 @@ func main() {
 		if guestLinker != nil {
 			syncWorker.SetGuestLinker(guestLinker)
 		}
+		if tellSecurity {
+			syncWorker.SetAddressNotices(securityNotices)
+		}
 		worker("user sync", syncWorker.Run(workers))
 		userSync = syncWorker
 		if welcomeMailer == nil {
@@ -1061,6 +1114,9 @@ func main() {
 		} else {
 			log.Printf("user sync: %s", userSyncConfig)
 		}
+	}
+	if tellSecurity && userSync == nil {
+		log.Print("account security notices: people's own e-mail changes are not told, the user sync is off")
 	}
 
 	// Membership mail (docs/team-membership-mail.md): a person added to a
@@ -1071,8 +1127,13 @@ func main() {
 	// The privilege notice (docs/privilege-change-mail.md) rides the same
 	// worker: a role mapping changed tells ADMIN, a Privileged Group's
 	// membership changed tells ADMIN and that root's members.
+	// MEMBERSHIP_NOTIFICATION sends the membership mail to the inbox too.
+	membershipNotification, err := membershipNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	teamMembership, groupRolesNotice, teamMembershipMetrics, teamMembershipStopped := startTeamMembershipMail(
-		workers, teammail.NewPostgresQueue(pool), teammail.NewPostgresNoticeQueue(pool), sky, dir, users, privilegedRoots, log.Printf)
+		workers, membershipNotification, teammail.NewPostgresQueue(pool), teammail.NewPostgresNoticeQueue(pool), sky, dir, users, privilegedRoots, log.Printf)
 	worker("team membership mail", teamMembershipStopped)
 	// A member's Event status mail as a Notification (inbox and e-mail).
 	eventStatusNotification, err := eventStatusNotificationOn(os.Getenv)
@@ -1223,6 +1284,14 @@ func main() {
 	} else {
 		log.Printf("certificate mail: PDF attachment off (CERTIFICATE_PDF_ATTACHMENT is not on)")
 	}
+	// An account's certificate mail as a Notification (inbox and e-mail).
+	certificateNotification, err := certificateNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if certificateNotification {
+		log.Printf("certificate mail: an account's goes as a Notification")
+	}
 	// pdf-tools (PDF_TOOLS_URL, pdf-tools/README.md): places a PDF
 	// background with a placement and reads and previews PDF assets. Unset,
 	// those answer 503 pdf_tools_unavailable and the rest works as before.
@@ -1235,6 +1304,15 @@ func main() {
 	// The News purposes' upload rule is the News service's answer
 	// (docs/news-workflow.md "Media"); the service is made below.
 	newsAuthors := &newsUploaders{}
+	// A screenshot's uploader is checked in the directory on each upload
+	// (docs/problem-reports.md "Screenshots"); the identity service is made
+	// below. Off, the media service has neither source.
+	screenshotPeople := &reportPeople{}
+	var screenshotUploaders media.ProblemReportPeople
+	var screenshotApps media.ProblemReportApps
+	if reportImages {
+		screenshotUploaders, screenshotApps = screenshotPeople, reportApps
+	}
 	mediaSvc := media.NewServiceWithOptions(mediaStore, blobs, az, cdnBase, media.ServiceOptions{
 		UploadStagingGrace: uploadStagingConfig.Grace,
 		Catalogue:          mediaPurposes,
@@ -1247,6 +1325,11 @@ func main() {
 		CoOrganizerSeats:   events,
 		NewsAuthors:        newsAuthors,
 		CMSEditors:         cmsImageUploaders(editableSites),
+		// The switch itself, not read back from the authorizer; both
+		// sources are nil while it is off.
+		ProblemReportImages: reportImages,
+		ProblemReportPeople: screenshotUploaders,
+		ProblemReportApps:   screenshotApps,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1259,6 +1342,7 @@ func main() {
 		PrivateArtifacts: privateArtifacts,
 		Media:            media.NewLinker(mediaStore),
 		MailPDF:          certificatePDFAttachment,
+		MailNotification: certificateNotification,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
 		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
@@ -1279,17 +1363,17 @@ func main() {
 	worker("certificate auto finalize", certificate.MaintainAutoFinalize(workers, certSvc, time.Minute, func(err error) {
 		log.Printf("certificate auto finalize: %v", err)
 	}))
-	// The mail outbox (docs/mail-outbox.md): the contact consent's confirm
-	// link and the auto-finalized mail are written in the transaction that
-	// makes them owed and sent from here under an Idempotency-Key, retried
-	// while SkyNotify is down. A grant that wrote one kicks the worker.
+	// The mail outbox (docs/mail-outbox.md): confirmations, automatic
+	// finalization and report answers are queued in the transaction that
+	// makes them owed and sent here under an Idempotency-Key.
 	mailDeliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindConsentConfirmation: consents}
 	if d, ok := certSvc.(mailoutbox.Deliverer); ok {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
-	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
-	consents.SetKick(mailWorker.Kick)
-	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
+	registerSecurityNotices(securityNotices, mailDeliverers)
+	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
+	// The worker itself starts once the identity service the team notices
+	// read leaders with exists (below).
 	certificateMetrics, _ := certSvc.(interface{ Prometheus() string })
 	var lists mail.Lists
 	mailSnapshots := eventmail.NewPostgresSnapshotStore(pool)
@@ -1344,6 +1428,12 @@ func main() {
 		keycloakEventHandling.erase = erasePreferencesIn
 		keycloakEventHandling.wakeTeams = communicationPreferences.WakeTeamCleanup
 	}
+	if tellSecurity {
+		keycloakEventHandling.credentials = securityNotices
+		if !eventsConfig.Enabled {
+			log.Print("account security notices: people's own password, passkey and authenticator changes are not told, EVENTS_ENABLED is not true")
+		}
+	}
 	// core.forms' events (docs/integration-events.md "core.forms"), with
 	// EVENTS_FORMS_ENABLED=true: the Ticket rule, the feedback invites, the
 	// feedback forms' state.
@@ -1387,6 +1477,20 @@ func main() {
 		Store: raffle.NewPostgres(pool), Events: events, Authz: az, Attendance: certs, Audit: raffleAudit,
 		Teams: raffle.DirectoryTeams{Dir: dir}, People: users.Accounts,
 	}
+	messageStore := eventmessage.NewPostgresStore(pool)
+	eventMessages, eventMessagesStopped, err := startEventMessages(workers, messagesOn, messageStore, az, raffleAudit,
+		func() (eventmessage.Worker, error) {
+			source, err := eventmessage.NewDeliverySource(messageStore, events, tickets, users, recipients,
+				ticketPageConfig, communicationPreferenceConfig)
+			if err != nil {
+				return eventmessage.Worker{}, errors.New("EVENT_MESSAGES needs verified addresses, Account Center and the Ticket page")
+			}
+			return eventMessageDelivery(source, communicationPreferences, ticketPageConfig, sky)
+		}, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	worker("event messages", eventMessagesStopped)
 	formRespondents := &formsfeed.Respondents{
 		Store: formsfeed.NewPostgresRespondents(pool), Events: events, Authz: az, Tickets: ticketSvc,
 		Jobs: formsfeed.NewPostgresTicketJobs(pool),
@@ -1491,16 +1595,19 @@ func main() {
 		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
 	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
+	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	if delegation != nil {
 		workspaceSvc, err = workspace.NewService(workspace.Options{
-			Config: workspaceConfig, Store: workspace.NewPostgresStore(pool), Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
+			Config: workspaceConfig, Store: workspaceStore, Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
 			// A task's submission files (docs/team-workspace.md "Tasks").
 			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
 		})
 		if err != nil {
 			obslog.Fatal(err)
 		}
+		// Before the job, which opens assignments: they queue notices.
+		prepareTeamTaskNotices(taskNotices, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
 		if workspaceConfig.Enabled() {
 			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
 		}
@@ -1569,7 +1676,35 @@ func main() {
 		TeamPage:              &identity.TeamPageVisibility{Consents: consents},
 		TeamWorkspace:         workspaceConfig.Opens,
 		NewsWorkflow:          newsMode == news.ModeOn,
+		ProblemReportApps:     reportApps,
 	})
+	var personalReports *problemreport.Service
+	var reportTeams handlers.ProblemReportTeams
+	var reportImageReader handlers.ProblemReportImages
+	if reportStore != nil {
+		access := problemreport.NewAuthorizer(reportApps, identityService, delegation, authzPolicy)
+		// The screenshots of a report are read through mediaSvc itself.
+		var images media.ProblemReportImages
+		if reportImages {
+			screenshotPeople.src = identityService
+			images, _ = mediaSvc.(media.ProblemReportImages)
+		}
+		personal, teams := problemReportServices(reportStore, reportApps, access, images)
+		personalReports, reportTeams = personal, teams
+		if images != nil {
+			reportImageReader = teams
+		}
+	}
+	// New reports tell their app's owner team leaders, at most once an hour
+	// per app (PROBLEM_REPORT_TEAM_NOTICES, docs/problem-reports.md).
+	var reportLeaders problemreport.TeamLeaders
+	if reportStore != nil && delegation != nil {
+		reportLeaders = identity.ProblemReportLeaderSource{Apps: reportApps, Teams: delegation, People: identityService}
+	}
+	prepareProblemReportTeamNotices(teamNotices, reportStore, reportApps.ProblemReportAppKeys(), reportLeaders, sky, os.Getenv("PANEL_URL"), mailDeliverers, log.Printf)
+	mailWorker := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), mailDeliverers, log.Printf)
+	consents.SetKick(mailWorker.Kick)
+	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	terms.UseMemberships(identityService)
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
@@ -1581,10 +1716,14 @@ func main() {
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
 		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
 	worker("keycloak console audit", consoleAuditStopped)
+	var accountNotices identity.AccountNotices
+	if tellSecurity {
+		accountNotices = securityNotices
+	}
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
 		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,
-		Logf: log.Printf,
+		Notices: accountNotices, Logf: log.Printf,
 	})
 
 	// The Co-organizer writes (EVENT_CO_ORGANIZERS_WRITE,
@@ -1609,12 +1748,15 @@ func main() {
 	}
 	shellEnvironment := shell.EnvironmentOfRealm(realm)
 	shellLauncher := shell.New(shellCatalogue, shellEnvironment, shellDir,
-		shell.NewPanel(authzPolicy, az, shellWorkspace, shellNews), shell.Options{LeaderSubgroups: authzPolicy.LeaderSubgroups})
+		shell.NewPanel(authzPolicy, az, shellWorkspace, shellNews), shell.Options{
+			LeaderSubgroups: authzPolicy.LeaderSubgroups,
+			Modules:         shell.NewModulePins(os.Getenv(shell.ModulesFileEnv), shellCatalogue, shellEnvironment),
+		})
 	log.Printf("apps launcher: %d apps on %s (KEYCLOAK_REALM)", len(shellLauncher.Catalogue()), shellEnvironment)
 	if shellDir == nil {
 		log.Print("apps launcher: Keycloak is not configured: only the apps everyone opens are answered")
 	}
-	app := httpx.New(httpx.Deps{
+	deps := httpx.Deps{
 		Observability: obs.NewHTTP(obs.HTTPOptions{}),
 		Users:         user.NewService(users, dir),
 		Identity:      identityService,
@@ -1635,6 +1777,9 @@ func main() {
 		}),
 		Seasons:                season.NewService(seasons, az),
 		SubjectRequests:        subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), az, nil),
+		ProblemReports:         personalReports,
+		ProblemReportTeams:     reportTeams,
+		ProblemReportImages:    reportImageReader,
 		Tickets:                ticketSvc,
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,
@@ -1647,6 +1792,7 @@ func main() {
 		FormMappings:           formMappings,
 		FormRespondents:        formRespondents,
 		Raffles:                raffles,
+		EventMessages:          eventMessages,
 		Certificates:           certSvc,
 		SkyPass:                skypass.NewServiceWithWallet(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet),
 		SkyPassWalletMetrics:   wallet,
@@ -1658,7 +1804,7 @@ func main() {
 		AccountAccessMetrics:   accessMetrics,
 		AccountErasureMetrics:  optionalErasureMetrics(erasureGauges),
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
-		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics},
+		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
 		ManagementTerms:        terms,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
@@ -1708,7 +1854,12 @@ func main() {
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
 		Workspace:                 workspaceSvc,
 		News:                      newsSvc,
-	})
+	}
+	if reportImages {
+		// Read from the routes' own decision: what is logged is what runs.
+		log.Print(problemReportImagesState(httpx.ProblemReportImageRoutes(deps)))
+	}
+	app := httpx.New(deps)
 
 	addr := os.Getenv("PORT")
 	if addr == "" {
@@ -1883,6 +2034,60 @@ func accountErasureWorkerEnabled(getenv func(string) string) (bool, error) {
 	default:
 		return false, fmt.Errorf("ACCOUNT_ERASURE_WORKER_ENABLED must be true or false")
 	}
+}
+
+// prepareProblemReports shares one store with the HTTP services. Register
+// before NewWorker copies the senders. Without a gateway, or with a
+// registered app that has no notice name, the routes stay available, but
+// this worker leaves pending answers unclaimed.
+func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify, apps []string,
+	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) *problemreport.PostgresStore {
+	if !enabled {
+		return nil
+	}
+	store := problemreport.NewPostgresStore(pool)
+	sender, err := problemreport.NewAnswerMailer(store, sky, apps)
+	if err != nil {
+		logf("problem reports: on (answer delivery OFF, %v)", err)
+		return store
+	}
+	if sender != nil {
+		deliverers[mailoutbox.KindProblemAnswered] = sender
+	}
+	logf("problem reports: on (answer delivery %s)", onOffWord(sender != nil))
+	return store
+}
+
+// prepareProblemReportTeamNotices registers the team notice sender and lets
+// new reports queue notices. Off, or with anything it needs missing, a new
+// report queues nothing and nothing is sent: the reports work as without it.
+// The panel link waits for the panel's problem report page
+// (problemreport.TeamNoticePanelPath).
+func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
+	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
+	if store != nil {
+		store.NotifyTeams(false)
+	}
+	if !on {
+		return
+	}
+	if store == nil {
+		logf("problem report team notices: OFF, PROBLEM_REPORTS is not on")
+		return
+	}
+	panel, err := problemreport.TeamNoticePanelURL(panelOrigin)
+	if err != nil {
+		logf("problem report team notices: OFF, %v", err)
+		return
+	}
+	sender, err := problemreport.NewTeamNoticeMailer(store, leaders, sky, panel, apps)
+	if err != nil {
+		logf("problem report team notices: OFF, %v", err)
+		return
+	}
+	deliverers[mailoutbox.KindProblemReported] = sender
+	store.NotifyTeams(true)
+	logf("problem report team notices: on (%s, at most one an hour per app)", mail.ProblemReportedType)
 }
 
 // skyNotifyTimeout bounds each request core makes for a mail: the token request

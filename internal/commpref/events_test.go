@@ -214,6 +214,18 @@ func TestEventChannels(t *testing.T) {
 	}
 }
 
+// SkyNotify needs [] for an optional notification with no allowed channel.
+func TestNotificationChannelsKeepsAnEmptyList(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.update(set(Event(KindMessages), false), push(Master(), false)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.NotificationChannels(t.Context(), "messages", []uuid.UUID{f.person})
+	if err != nil || got[f.person] == nil || len(got[f.person]) != 0 {
+		t.Fatalf("got %v, %v, want an explicit empty list", got, err)
+	}
+}
+
 // The Event choices change nothing an older Account center, or the News
 // reads the release before shares, see: without the new keys the screen is
 // the one of a person who made no such choice.

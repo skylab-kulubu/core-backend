@@ -8,7 +8,8 @@ iletişim servisi decision, option B) reads one record. E-mail is News' only
 channel today.
 
 The same record keeps which notifications of their own Events a person gets
-on the phone: [Event notifications](#event-notifications). They are not News,
+on the phone: [Event notifications](#event-notifications), and whether a
+Team's work reaches them by e-mail: [Team work](#team-work). They are not News,
 and none of the rules on News below is theirs.
 
 It is not a contact consent ([`contact-consents.md`](contact-consents.md)).
@@ -84,18 +85,49 @@ the News ones, with their own channels.
 - No unsubscribe link, News audience or recipient question takes these
   categories or `push`.
 
-**For a send** (`commpref.Service.EventChannels`): the channels each of up to
-1000 people lets a kind reach them on, read in one query; who has no row gets
-every channel, and `email` is always there for a kind without an e-mail switch.
-It works without `COMMUNICATION_PREFERENCE_KEY`. When it cannot be read there is
-no answer: the caller tries the notification again later, it never assumes one.
-No send reads it yet, so today these switches are kept and change nothing that
-is sent.
+**On each send attempt** core reads the preferences for up to 1000 people in
+one query (`commpref.Service.EventChannels`). This works without
+`COMMUNICATION_PREFERENCE_KEY`. If the read fails, the queue tries again later.
+
+For the categories above, each recipient of `POST /v1/notifications` gets
+`allowed_channels`. The default is `["email", "push"]`. Required e-mail stays
+on even when push is off. An organizer's message can have an empty list
+(`[]`). Joining the waiting list, a full registration and attendance notices
+omit the field. Guest mail goes by address as before.
+
+The key stays the same on a retry. If a preference changed after SkyNotify
+accepted the first request, `422 notification.idempotency_key_reused` counts
+as sent.
 
 Migration `20261219120000_event_notification_preferences` widens the table's two
 checks. The release before reads the new rows and passes over them (its screen,
 audience and links are the same with and without them), so an image rollback
 needs nothing. The down migration refuses while a person has such a choice.
+
+## Team work
+
+`team:<groupId>:calisma` on `email`: what the Team's workspace tells its own
+people, today its tasks
+([team-workspace.md](team-workspace.md#task-notifications)). It is no News
+kind, though it stands beside them on the Team's row.
+
+- **On until turned off**, on the top teams the person is in (a sub-team's
+  member is in the team above it). A sub-team has no switch of its own: the
+  workspace is the top team's.
+- **The e-mail master switch leaves it alone**, and nobody follows a Team by it:
+  turning it on or off for any other team is
+  `400 communication_preference_team_unknown`. A choice left behind by a former
+  member shows the team nowhere; forgetting it (`null`) is always allowed.
+- **The inbox has no switch.** Another channel is
+  `400 communication_preference_invalid`; the database's check refuses it too.
+- **On each send** core reads the choice in one query, without Keycloak and
+  without `COMMUNICATION_PREFERENCE_KEY` (`commpref.Service.TeamWorkChannels`).
+  A read that fails is tried again; nobody's answer is guessed.
+- No unsubscribe link, News audience or recipient question takes it.
+
+Migration `20261222120000_team_task_notices` widens the category check. The
+release before runs on it and writes no such row. The down migration refuses
+while a person has such a choice.
 
 ## Values
 
@@ -243,6 +275,9 @@ No sudo mode. A service account's token is refused (`403`).
     `default` (with `from` when the default comes from the team above the
     person is in: "üst ekipten"), and `effective` whether the message goes.
   - `TeamRow` is `{"groupId", "code", "displayName", "path", "member", "kinds": {"duyuru": {"email": Cell}, "haber": {"email": Cell}}, "children": [TeamRow]}`.
+    On the top teams the person is in, `kinds` also has
+    `"calisma": {"email": Cell}` ([Team work](#team-work)), which the master
+    switch does not turn off; it is absent everywhere else.
   - `teams` are the trees of the top teams the person is in, with every
     sub-team they may see: a hidden sub-team they are not in is left out
     (O2).
@@ -263,7 +298,8 @@ No sudo mode. A service account's token is refused (`403`).
   tracking switch ([Tracking](#tracking)): only `true` or `false`, no
   `null`; `"tracking"` is no category of `items`. An Event notification's
   item has the same form:
-  `{"category": "event:messages", "channel": "push", "enabled": false}`.
+  `{"category": "event:messages", "channel": "push", "enabled": false}`, and so
+  has a Team's work: `{"category": "team:<groupId>:calisma", "channel": "email", "enabled": false}`.
   `null` forgets the choice (back to what it inherits or its
   default; "unfollow", "reset"). `channel` and `enabled` must be present; a
   channel core does not keep yet is `400`. Turning a team on **or off**

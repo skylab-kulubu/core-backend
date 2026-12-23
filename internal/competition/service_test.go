@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -143,22 +144,33 @@ func TestServiceRefusesACompetitionWithoutItsEvent(t *testing.T) {
 	}
 }
 
+func wantInvalidReason(t *testing.T, err error, want competition.InvalidReason) {
+	t.Helper()
+	if !errors.Is(err, competition.ErrInvalid) || !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
+	}
+}
+
 func TestServiceValidatesTheCompetition(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, memoryStore)
-	long := make([]byte, 201)
-	for i := range long {
-		long[i] = 'a'
+	atLimit := competition.CreateInput{Name: strings.Repeat("ş", 200), Description: strings.Repeat("ğ", 5000)}
+	if _, err := f.svc.Create(t.Context(), agcLeader, f.event.ID, atLimit); err != nil {
+		t.Fatalf("character limits: %v", err)
 	}
-	for name, in := range map[string]competition.CreateInput{
-		"empty name":   {Name: "  "},
-		"long name":    {Name: string(long)},
-		"teams (11)":   {Name: "x", EntrantMode: competition.ModeTeam},
-		"unknown mode": {Name: "x", EntrantMode: "pairs"},
+	for _, tc := range []struct {
+		in   competition.CreateInput
+		want competition.InvalidReason
+	}{
+		{competition.CreateInput{Name: "  "}, competition.ErrNameRequired},
+		{competition.CreateInput{Name: atLimit.Name + "ş"}, competition.ErrNameTooLong},
+		{competition.CreateInput{Name: "x", Description: atLimit.Description + "ğ"}, competition.ErrDescriptionTooLong},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeTeam}, competition.ErrTeamModeUnavailable},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeBoth}, competition.ErrTeamModeUnavailable},
+		{competition.CreateInput{Name: "x", EntrantMode: "pairs"}, competition.ErrEntrantModeInvalid},
 	} {
-		if _, err := f.svc.Create(t.Context(), agcLeader, f.event.ID, in); !errors.Is(err, competition.ErrInvalid) {
-			t.Errorf("%s: %v, want ErrInvalid", name, err)
-		}
+		_, err := f.svc.Create(t.Context(), agcLeader, f.event.ID, tc.in)
+		wantInvalidReason(t, err, tc.want)
 	}
 	c := f.create(t)
 	name, desc := " AGC 3. hafta ", "Haftalık"
@@ -262,16 +274,19 @@ func TestServiceAddsMembersAndGuestsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, ids := range map[string][]uuid.UUID{
-		"duplicate":       {linus.ID, linus.ID},
-		"none":            {},
-		"nil":             {uuid.Nil},
-		"unknown":         {uuid.New()},
-		"another event's": {foreign.ID},
+	for _, tc := range []struct {
+		ids  []uuid.UUID
+		want competition.InvalidReason
+	}{
+		{[]uuid.UUID{linus.ID, linus.ID}, competition.ErrDuplicateTicket},
+		{nil, competition.ErrTicketListEmpty},
+		{make([]uuid.UUID, competition.MaxEntrantsPerRequest+1), competition.ErrTooManyTickets},
+		{make([]uuid.UUID, competition.MaxEntrantsPerRequest), competition.ErrTicketIDRequired},
+		{[]uuid.UUID{uuid.New()}, competition.ErrTicketInvalid},
+		{[]uuid.UUID{foreign.ID}, competition.ErrTicketInvalid},
 	} {
-		if _, err := f.svc.AddEntrants(t.Context(), agcLeader, c.ID, ids); !errors.Is(err, competition.ErrInvalid) {
-			t.Errorf("%s: %v, want ErrInvalid", name, err)
-		}
+		_, err := f.svc.AddEntrants(t.Context(), agcLeader, c.ID, tc.ids)
+		wantInvalidReason(t, err, tc.want)
 	}
 }
 
@@ -536,6 +551,19 @@ func TestServiceScoreRefusals(t *testing.T) {
 	}
 	entrant := added[0].ID
 	foreignStage := other.Stages[0].ID
+	automatic, err := f.store.Create(ctx, competition.Competition{EventID: f.event.ID, Status: competition.StatusDraft}, competition.Stage{Strategy: "automatic"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.SetScore(ctx, agcLeader, automatic.ID, competition.ScoreInput{EntrantID: entrant})
+	wantInvalidReason(t, err, competition.ErrStageNotManual)
+	long := strings.Repeat("ş", 1001)
+	_, err = f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: entrant, Reason: long})
+	wantInvalidReason(t, err, competition.ErrReasonTooLong)
+	_, err = f.svc.Cancel(ctx, agcLeader, c.ID, long)
+	wantInvalidReason(t, err, competition.ErrReasonTooLong)
+	_, err = f.svc.EntrantCandidates(ctx, agcLeader, c.ID, competition.CandidateFilter{Query: strings.Repeat("ğ", 101)})
+	wantInvalidReason(t, err, competition.ErrCandidateQueryTooLong)
 	for name, in := range map[string]competition.ScoreInput{
 		"unknown entrant":      {EntrantID: uuid.New(), Points: pts(30)},
 		"another stage":        {EntrantID: entrant, StageID: &foreignStage, Points: pts(30)},

@@ -16,7 +16,7 @@ func TestMailWithoutURLSaysSoOnEveryAttempt(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	missing := &SkyNotify{URLMissing: true, TemplateKey: DefaultWelcomeTemplateKey, Tokens: StaticToken("tok"), Logger: log.New(&out, "", 0)}
-	if err := missing.Notify(t.Context(), "ticket", "k", Notification{Type: "t"}); !errors.Is(err, ErrTemplateUnconfigured) {
+	if err := missing.notify(t.Context(), "ticket", "k", Notification{Type: "t"}); !errors.Is(err, ErrTemplateUnconfigured) {
 		t.Fatalf("notify: %v", err)
 	}
 	if got := missing.Welcome(t.Context(), "", user.User{Email: "ada@example.com"}); got != WelcomeNotSent {
@@ -32,7 +32,7 @@ func TestMailWithoutURLSaysSoOnEveryAttempt(t *testing.T) {
 
 	var quiet bytes.Buffer
 	empty := &SkyNotify{Tokens: StaticToken("tok"), Logger: log.New(&quiet, "", 0)}
-	_ = empty.Notify(t.Context(), "ticket", "k", Notification{Type: "t"})
+	_ = empty.notify(t.Context(), "ticket", "k", Notification{Type: "t"})
 	if quiet.Len() != 0 {
 		t.Fatalf("quiet client logged %q", quiet.String())
 	}

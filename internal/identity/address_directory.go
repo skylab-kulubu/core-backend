@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -30,6 +31,9 @@ type AddressHolder struct {
 	PersonalEmail           string
 	PersonalEmailVerifiedAt string
 	ServiceAccount          bool
+	// CreatedAt is when Keycloak created the account, nil when it does not
+	// say.
+	CreatedAt *time.Time
 }
 
 // AddressHolderPage is one page of the realm's accounts. Rows counts every
@@ -123,6 +127,7 @@ func (k *Keycloak) AddressHoldersPage(ctx context.Context, first, max int) (Addr
 			Email                  string              `json:"email"`
 			EmailVerified          *bool               `json:"emailVerified"`
 			ServiceAccountClientID string              `json:"serviceAccountClientId"`
+			CreatedTimestamp       int64               `json:"createdTimestamp"`
 			Attributes             map[string][]string `json:"attributes"`
 		}
 		if err := json.Unmarshal(raw, &row); err != nil {
@@ -147,6 +152,7 @@ func (k *Keycloak) AddressHoldersPage(ctx context.Context, first, max int) (Addr
 			PersonalEmail:           first(personalEmailAttribute),
 			PersonalEmailVerifiedAt: first(personalEmailVerifiedAtAttribute),
 			ServiceAccount:          row.ServiceAccountClientID != "" || strings.HasPrefix(row.Username, serviceAccountPrefix),
+			CreatedAt:               millis(row.CreatedTimestamp),
 		})
 	}
 	return page, nil
@@ -295,6 +301,7 @@ func (m *Memory) AddressHoldersPage(_ context.Context, first, max int) (AddressH
 			ID: id, Enabled: p.Enabled, Email: p.Email, EmailVerified: true, SchoolEmail: p.SchoolEmail,
 			PersonalEmail: personal[0], PersonalEmailVerifiedAt: personal[1],
 			ServiceAccount: strings.HasPrefix(p.Username, serviceAccountPrefix),
+			CreatedAt:      p.CreatedAt,
 		})
 	}
 	return page, nil

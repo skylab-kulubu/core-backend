@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/optional"
 )
 
 func setup(t *testing.T) (*event.MemoryStore, event.Service) {
@@ -221,6 +222,50 @@ func TestService_CreateRequiresFields(t *testing.T) {
 	_, err := svc.Create(context.Background(), yk, event.Event{Name: "X"})
 	if !errors.Is(err, event.ErrInvalid) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestEventWriteInvalidFields(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, svc := setup(t)
+	created, err := svc.Create(ctx, copyLeader, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(err error, code, field string) {
+		t.Helper()
+		var invalid *event.InvalidError
+		if !errors.Is(err, event.ErrInvalid) || !errors.As(err, &invalid) || invalid.Code != code {
+			t.Fatalf("want %s, got %#v", code, err)
+		}
+		if field == "" && len(invalid.Fields) != 0 || field != "" && invalid.Fields["field"] != field {
+			t.Fatalf("%s: want field %q, got %v", code, field, invalid.Fields)
+		}
+	}
+	for _, tc := range []struct {
+		in          event.Event
+		code, field string
+	}{
+		{event.Event{}, "field_required", "name"},
+		{event.Event{Name: "Hack"}, "field_required", "location"},
+		{event.Event{Name: "Hack", Location: "YTÜ", FeedbackMode: "bad", EntryMode: entryModeOf("bad")}, "feedback_mode_invalid", ""},
+		{event.Event{Name: "Hack", Location: "YTÜ", EntryMode: entryModeOf("bad")}, "entry_mode_invalid", ""},
+	} {
+		tc.in.OwnerTeam = "WEBLAB"
+		_, err := svc.Create(ctx, copyLeader, tc.in)
+		check(err, tc.code, tc.field)
+		_, err = svc.Update(ctx, copyLeader, created.ID, tc.in)
+		check(err, tc.code, tc.field)
+	}
+	_, err = svc.Create(ctx, copyLeader, event.Event{Name: "Hack", Location: "YTÜ", Status: event.StatusCancelled})
+	check(err, "event_status_invalid", "")
+	_, _, err = svc.Copy(ctx, copyLeader, created.ID, event.CopyInput{})
+	check(err, "copy_fields_required", "")
+	_, err = (event.Session{}).WithFeedback(event.SessionFeedback{AutoSend: optional.Field[bool]{Set: true, Null: true}})
+	check(err, "field_not_nullable", "feedbackAutoSend")
+	if _, err := svc.Update(ctx, copyMember, created.ID, event.Event{}); !errors.Is(err, event.ErrForbidden) {
+		t.Fatalf("member with invalid fields: %v", err)
 	}
 }
 

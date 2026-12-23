@@ -18,11 +18,15 @@ type sent struct {
 	kind                Kind
 	recipient, fullName string
 	vars                map[string]string
+	// change and sub are a Notification's; a mail by address has none.
+	change, sub uuid.UUID
 }
 
 type fakeMail struct {
 	sent []sent
-	err  error
+	// tried are the changes posted as a Notification, taken or not.
+	tried []uuid.UUID
+	err   error
 	// during runs inside the send, as SkyNotify is answering.
 	during func()
 	// off are the kinds without a template key.
@@ -41,7 +45,17 @@ func (m *fakeMail) Membership(_ context.Context, kind Kind, recipient, fullName 
 	if m.err != nil {
 		return m.err
 	}
-	m.sent = append(m.sent, sent{kind, recipient, fullName, vars})
+	m.sent = append(m.sent, sent{kind: kind, recipient: recipient, fullName: fullName, vars: vars})
+	return nil
+}
+
+func (m *fakeMail) MembershipNotification(ctx context.Context, kind Kind, change uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	m.tried = append(m.tried, change)
+	if err := m.Membership(ctx, kind, to.Email, to.FullName, vars); err != nil {
+		return err
+	}
+	last := &m.sent[len(m.sent)-1]
+	last.change, last.sub = change, to.Sub
 	return nil
 }
 
@@ -57,7 +71,7 @@ func (p *fakePeople) Recipient(_ context.Context, id uuid.UUID) (Recipient, Skip
 		return Recipient{}, "", p.err
 	}
 	if reason, ok := p.skip[id]; ok {
-		return Recipient{}, reason, nil
+		return p.recipients[id], reason, nil
 	}
 	r, ok := p.recipients[id]
 	if !ok {

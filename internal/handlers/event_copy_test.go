@@ -25,20 +25,27 @@ func TestEventCopyEndpoint(t *testing.T) {
 		path   string
 		body   string
 		status int
+		code   string
 	}{
-		{"signed out", draftAnon, pub, body(uuid.New(), ""), fiber.StatusUnauthorized},
-		{"team member", draftMember, pub, body(uuid.New(), ""), fiber.StatusForbidden},
-		{"DK reads, does not copy", draftDK, draft, body(uuid.New(), ""), fiber.StatusForbidden},
-		{"another team's draft does not exist", draftEditor, other, body(uuid.New(), ""), fiber.StatusNotFound},
-		{"no id", draftEditor, pub, `{"name":"Kopya","startDate":"2027-03-14T19:00:00+03:00"}`, fiber.StatusBadRequest},
-		{"no name", draftEditor, pub, fmt.Sprintf(`{"id":%q,"startDate":"2027-03-14T19:00:00+03:00"}`, uuid.New()), fiber.StatusBadRequest},
-		{"no start", draftEditor, pub, fmt.Sprintf(`{"id":%q,"name":"Kopya"}`, uuid.New()), fiber.StatusBadRequest},
-		{"malformed", draftEditor, pub, `{"id":5}`, fiber.StatusBadRequest},
-		{"bad source id", draftEditor, "x", body(uuid.New(), ""), fiber.StatusBadRequest},
-		{"the id is another Event's", draftEditor, pub, body(e.draft.ID, ""), fiber.StatusConflict},
+		{"signed out", draftAnon, pub, body(uuid.New(), ""), fiber.StatusUnauthorized, ""},
+		{"team member", draftMember, pub, body(uuid.New(), ""), fiber.StatusForbidden, ""},
+		{"DK reads, does not copy", draftDK, draft, body(uuid.New(), ""), fiber.StatusForbidden, ""},
+		{"another team's draft does not exist", draftEditor, other, body(uuid.New(), ""), fiber.StatusNotFound, ""},
+		{"no id", draftEditor, pub, `{"name":"Kopya","startDate":"2027-03-14T19:00:00+03:00"}`, fiber.StatusBadRequest, "copy_fields_required"},
+		{"zero id", draftEditor, pub, body(uuid.Nil, ""), fiber.StatusBadRequest, "copy_fields_required"},
+		{"no name", draftEditor, pub, fmt.Sprintf(`{"id":%q,"startDate":"2027-03-14T19:00:00+03:00"}`, uuid.New()), fiber.StatusBadRequest, "copy_fields_required"},
+		{"no start", draftEditor, pub, fmt.Sprintf(`{"id":%q,"name":"Kopya"}`, uuid.New()), fiber.StatusBadRequest, "copy_fields_required"},
+		{"malformed", draftEditor, pub, `{"id":5}`, fiber.StatusBadRequest, "invalid_body"},
+		{"bad source id", draftEditor, "x", body(uuid.New(), ""), fiber.StatusBadRequest, "invalid_id"},
+		{"the id is another Event's", draftEditor, pub, body(e.draft.ID, ""), fiber.StatusConflict, ""},
 	} {
-		if got := draftCall(t, e.app(t, tc.ident), fiber.MethodPost, "/v1/events/"+tc.path+"/copy", tc.body); got.status != tc.status {
-			t.Errorf("%s: %d, want %d %s", tc.name, got.status, tc.status, got.raw)
+		got := callCoded(t, e.app(t, tc.ident), fiber.MethodPost, "/v1/events/"+tc.path+"/copy", tc.body)
+		wantCode(t, tc.name, got, tc.status, tc.code)
+		if tc.code == "invalid_id" && got.body["param"] != "id" {
+			t.Fatalf("%s: %s", tc.name, got.raw)
+		}
+		if tc.status == fiber.StatusBadRequest && (got.body["title"] != "Bad Request" || got.body["detail"] != "Bad Request") {
+			t.Fatalf("%s: %s", tc.name, got.raw)
 		}
 	}
 

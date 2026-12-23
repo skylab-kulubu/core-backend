@@ -20,6 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -42,8 +43,10 @@ var hiddenFromOpenAPI = map[string]bool{
 	"GET /v1/go/.well-known/assetlinks.json":            true,
 }
 
-// unusedRaffles is never called: the app is only read for its routes.
+// These services are never called. The app is only read for its routes.
+type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
+type unusedEventMessages struct{ handlers.EventMessages }
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -82,7 +85,13 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 		t.Fatal(err)
 	}
 	deps.Raffles = unusedRaffles{}
+	deps.EventMessages = unusedEventMessages{}
 	deps.TicketImages = &ticketimage.Service{}
+	deps.ProblemReports = problemreport.NewServiceWithImages(unusedReportStore{}, reportAppOwner{})
+	deps.ProblemReportTeams = &problemreport.TeamService{}
+	// The screenshot routes: PROBLEM_REPORT_IMAGES on.
+	deps.ProblemReportImages = &reportImageReader{}
+	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.SelfDeletion = unusedSelfDeletion{}

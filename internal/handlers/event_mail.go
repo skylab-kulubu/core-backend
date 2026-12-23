@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -36,14 +37,14 @@ type eventMailListRequest struct {
 //	@Param			eventId	path		string	true	"Etkinlik kimliği"	format(uuid)
 //	@Param			body	body		eventMailListRequest	false	"İsteğe bağlı: seçili biletler (1–1000)"
 //	@Success		200	{object}	eventmail.Result
-//	@Failure		400	{object}	openapi.Problem	"eventId ya da gövde geçersiz; ticketIds boş ya da 1000'den çok"
+//	@Failure		400	{object}	openapi.Problem	"eventId geçersiz (invalid_id); gövde geçersiz, ticketIds boş ya da 1000'den çok (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok; ya da SkyNotify core'un listeye yazmasına izin vermiyor (skynotify:lists:write)"
 //	@Failure		404	{object}	openapi.Problem	"Etkinlik yok ya da görülemeyen taslak"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok"
-//	@Failure		502	{object}	openapi.Problem	"SkyNotify hata döndü"
-//	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil"
+//	@Failure		422	{object}	openapi.Problem	"Seçili biletlerin alıcısı yok (no_mail_recipients)"
+//	@Failure		502	{object}	openapi.Problem	"SkyNotify beklenmeyen bir HTTP durumu döndü (mail_upstream_refused)"
+//	@Failure		503	{object}	openapi.Problem	"SkyNotify ya da seçili liste kaydı ayarlı değil (mail_unavailable)"
 //	@Router			/events/{eventId}/mail-list [post]
 func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -52,14 +53,14 @@ func (h *EventMailHandler) Sync(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	var body struct {
 		TicketIDs []uuid.UUID `json:"ticketIds"`
 	}
 	if bodyLen(c) > 0 {
 		if err := c.Bind().Body(&body); err != nil || body.TicketIDs == nil || len(body.TicketIDs) == 0 || len(body.TicketIDs) > 1000 {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	result, err := h.svc.Sync(c.Context(), p, eventID, body.TicketIDs)
@@ -78,15 +79,17 @@ func eventMailError(c fiber.Ctx, err error) error {
 	case errors.Is(err, eventmail.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, eventmail.ErrNoRecipients):
-		return problem(c, fiber.StatusUnprocessableEntity, "No mail recipients")
+		return problemCode(c, fiber.StatusUnprocessableEntity, "No mail recipients", "no_mail_recipients")
 	case errors.Is(err, eventmail.ErrUnavailable):
-		return problem(c, fiber.StatusServiceUnavailable, "SkyNotify is not configured")
+		return problemCode(c, fiber.StatusServiceUnavailable, "SkyNotify is not configured", "mail_unavailable")
 	case errors.Is(err, mail.ErrForbidden):
 		return problemDetail(c, fiber.StatusForbidden, "Forbidden", mail.ErrForbidden.Error()+" / SkyNotify listesi yasak — core servis hesabına skynotify:lists:write ver")
 	default:
 		var status *mail.StatusError
 		if errors.As(err, &status) {
-			return problemDetail(c, fiber.StatusBadGateway, "Bad Gateway", status.Error())
+			// StatusError has no verified application code. Its path may contain list or recipient IDs.
+			return problemDetailCode(c, fiber.StatusBadGateway, "Bad Gateway",
+				fmt.Sprintf("SkyNotify status %d", status.Status), "mail_upstream_refused")
 		}
 		return err
 	}
