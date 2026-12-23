@@ -117,6 +117,8 @@ services:
       TEAM_INVITATIONS: ${TEAM_INVITATIONS:-off}
       TEAM_INVITATION_TTL: ${TEAM_INVITATION_TTL:-}
       SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY: ${SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY-club.team-invitation}
+      # Requests to join a Team (docs/access-requests.md).
+      ACCESS_REQUESTS: ${ACCESS_REQUESTS:-off}
       # A member's Event status mail as a Notification (docs/event-cancel.md).
       EVENT_STATUS_NOTIFICATION: ${EVENT_STATUS_NOTIFICATION:-off}
       # A member's feedback mail as a Notification (docs/event-feedback.md).
