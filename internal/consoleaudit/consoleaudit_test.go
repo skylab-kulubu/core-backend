@@ -121,6 +121,8 @@ type accounts struct {
 	told  []string
 	err   error
 	stuck []string
+	// asked, when set, is called for each event of stuck.
+	asked func()
 }
 
 func (a *accounts) ConsoleChanged(_ context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) (bool, error) {
@@ -128,6 +130,9 @@ func (a *accounts) ConsoleChanged(_ context.Context, event string, person uuid.U
 		return false, a.err
 	}
 	if slices.Contains(a.stuck, event) {
+		if a.asked != nil {
+			a.asked()
+		}
 		return false, errors.New("keycloak does not answer for this account")
 	}
 	if slices.ContainsFunc(a.told, func(told string) bool { return strings.HasPrefix(told, event+" ") }) {
@@ -511,6 +516,32 @@ func TestAPersonWhoWaitsIsToldWhileTheEventsCannotBeRead(t *testing.T) {
 	a.stuck, f.src.failAll = nil, true
 	f.failingPass(t)
 	f.wantTold(t, a, "stuck")
+}
+
+// People whose accounts take up the whole pass do not come first in every
+// pass: the ones behind them are told in the next.
+func TestAPassUsedUpGoesOnWithWhoeverWasNotReached(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"s1", "s2", "s3", "s4"}}
+	f.setAccounts(t, a)
+	for _, id := range append(slices.Clone(a.stuck), "next") {
+		f.passwordReset(id)
+	}
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		asked := 0
+		a.asked = func() {
+			if asked++; asked == len(a.stuck) {
+				cancel()
+			}
+		}
+		f.now = f.now.Add(time.Minute)
+		if err := f.svc.Pass(ctx); err == nil {
+			t.Fatal("the pass did not say that people wait")
+		}
+		cancel()
+	}
+	f.wantTold(t, a, "next")
 }
 
 // More account events than a pass reads, after a person who waits or within

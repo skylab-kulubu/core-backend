@@ -432,8 +432,8 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 
 // tellAccounts tells the people whose password was reset or whose credential
 // was removed. One who cannot be told keeps waiting, and nobody else does for
-// them. A reconciler's change is told as anybody's:
-// none touches a person's credentials, so one that does is not its work.
+// them. A reconciler's change is told as anybody's: none touches a person's
+// credentials, so one that does is not its work.
 func (s *Service) tellAccounts(ctx context.Context) error {
 	if len(s.waiting) == 0 {
 		return nil
@@ -455,7 +455,9 @@ func (s *Service) tellAccounts(ctx context.Context) error {
 			s.countEvent(outcomeAccountNotice)
 		}
 		if rest := s.waiting[i+1:]; ctx.Err() != nil && len(rest) > 0 {
-			left = append(left, rest...)
+			// Whoever was not reached comes first in the next pass: the ones
+			// that took this one's time would take that one's too.
+			left = append(slices.Clone(rest), left...)
 			failed = ctx.Err()
 			break
 		}
