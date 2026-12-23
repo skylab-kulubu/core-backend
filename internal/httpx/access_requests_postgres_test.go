@@ -939,18 +939,34 @@ func TestAccessRequestMailRounds(t *testing.T) {
 		}
 		return n
 	}
+	// webCoord's turn comes an hour after webLeader's.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE access_request_approvers SET quiet_until = quiet_until + interval '1 hour' WHERE recipient_id = $1`, e.people["webCoord"]); err != nil {
+		t.Fatal(err)
+	}
 	before := moves()
-	for i, wait := range []time.Duration{24 * time.Hour, time.Hour, time.Hour, time.Hour} {
+	for i, want := range []int{2, 2, 1, 1} {
 		what := fmt.Sprintf("renamed, pass %d", i+1)
-		e.wantMails(what, e.mails(wait))
-		rows(what, 1)
+		if e.now = e.now.Add(time.Hour); i == 0 {
+			e.now = asked.Add(24 * time.Hour)
+		}
+		if i == 1 {
+			// Another worker looks for the approvers in webLeader's place, and
+			// stops: webCoord's row does not join that search, but is one with
+			// it in the pass after.
+			held, err := accessrequest.NewPostgresStore(e.pool).ClaimMail(t.Context(), e.now, time.Minute)
+			if err != nil || held == nil || held.RecipientID != nil {
+				t.Fatalf("%s: held %+v, %v", what, held, err)
+			}
+		}
+		e.wantMails(what, e.mails(0))
+		rows(what, want)
 		after := moves()
 		if after == before || after > before+4 {
 			t.Errorf("%s: %d moves, want 1 to 4", what, after-before)
 		}
 		before = after
 	}
-	e.now = asked.Add((24 + 73) * time.Hour)
+	e.now = asked.Add((25 + 73) * time.Hour)
 	e.svc.Sweep(t.Context())
 	e.wantMails("given up", e.mails(0))
 	counted("given up", `mails_total{result="expired"} 1`)

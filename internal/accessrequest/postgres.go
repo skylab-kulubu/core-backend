@@ -279,9 +279,9 @@ func (m Mail) giveTurn(ctx context.Context, tx pgx.Tx, quiet, claimed time.Time)
 
 // CompleteMail deletes m and writes what out has: a row for each approver
 // found, but for those found before and those who have one; the moved rows
-// without a recipient, one at most for a notice of a request; and no other row
-// about a request the approver was told of. An approver who was written to is
-// left alone until quiet.
+// without a recipient, one for a notice of a request but for one a worker has
+// already; and no other row about a request the approver was told of. An
+// approver who was written to is left alone until quiet.
 func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, now, quiet time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if held, err := m.giveTurn(ctx, tx, quiet, now); err != nil || !held {
@@ -308,12 +308,13 @@ func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, n
 				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now.Add(out.wait), m.RecipientID, now); err != nil {
 				return err
 			}
-			// One row at most looks for the approvers of a notice: the one that
-			// does already takes over what this one knows.
+			// One waiting row at most looks for the approvers of a notice: it takes
+			// over what this one knows. Not one a worker has, which may have read
+			// the approvers before they changed.
 			if _, err := tx.Exec(ctx, `WITH doubled AS (
 					DELETE FROM access_request_mails m USING access_request_mails k
 					WHERE m.id = ANY($1) AND m.recipient_id IS NULL AND k.id <> ALL($1)
-						AND k.request_id = m.request_id AND k.notice = m.notice AND k.recipient_id IS NULL
+						AND k.request_id = m.request_id AND k.notice = m.notice AND k.recipient_id IS NULL AND k.claimed_at IS NULL
 					RETURNING k.id, m.occurred_at, m.found
 				)
 				UPDATE access_request_mails k SET found = k.found || d.found, occurred_at = LEAST(k.occurred_at, d.occurred_at)
