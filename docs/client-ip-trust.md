@@ -43,10 +43,10 @@ List the reverse proxy and the containers that call Core on the internal
 network on a visitor's behalf, and nothing wider. Any peer outside the list is
 treated as an ordinary client that happens to have sent a header.
 
-Production, once this is released (2026-11-22 decision):
+In production:
 `TRUSTED_PROXY_RANGES=dokploy-traefik,tasks.<the site's Dokploy appName>`.
-Before, it was `10.0.1.0/24`, the whole `dokploy-network` subnet, which
-believed any container there; that value still works and is the way back.
+A CIDR range works too: the whole overlay subnet is the way back if a name
+stops resolving.
 
 `/v1/metrics` (internal only) shows whether it holds:
 
@@ -56,7 +56,7 @@ believed any container there; that value still works and is the way back.
   `X-Forwarded-For` was ignored because the peer is not a trusted proxy.
   Rising with every public request means Traefik is not recognized (every
   visitor then counts as Traefik's own address and shares one budget):
-  check the name, or set the old range back.
+  check the name, or put the whole overlay subnet back.
 
 ## How an address is chosen
 

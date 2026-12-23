@@ -44,7 +44,7 @@ The panel shows `can["subjectRequest.manage"]` of `GET /v1/users/me/capabilities
 
 ## Retention
 
-Three years after the request was answered or rejected ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), "KVKK md. 11 başvuruları ve yazışmaları"), the retention sweep's `subject_requests_age` rule deletes it with its trail ([retention-sweep.md](retention-sweep.md)). An open request is never deleted by it; the badge keeps it in sight. Account erasure keeps the request: it may itself be the erasure request.
+Three years after the request was answered or rejected ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md), "KVKK md. 11 başvuruları ve yazışmaları"), the retention sweep's `subject_requests_age` rule deletes it with its trail ([retention-sweep.md](retention-sweep.md)). An open request is never deleted by it; the badge keeps it in sight. Account erasure keeps the request: it is the record that the request was answered, and may itself be the erasure request.
 
 ## Keycloak
 

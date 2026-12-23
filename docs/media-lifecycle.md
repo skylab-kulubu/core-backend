@@ -112,8 +112,8 @@ later: they finish the work if the holder stopped half way, and find nothing
 to do if it did not.
 Upload and template publishing flag what they write themselves.
 
-Known gap: until Skyforms sends the `answer_file` purpose, Answer
-files are still public legacy media; tracked by the media redesign.
+Only an upload with the `answer_file` purpose is an Answer file to core. A
+file a form uploads without a purpose is legacy media and follows its rules.
 `GET /v1/media/{id}` answers a caller without a token with the fields that
 render the Media only. A signed-in caller gets `uploadedBy`, `name` and
 `deletedBy` only as a Media manager, the uploader or the service account of
@@ -3748,7 +3748,7 @@ rule is one function, `personalOnErasureSQL` in
 **Known consequence.** Until the CMS attaches the Media
 its pages use, a legacy image a CMS page uses only by its address,
 with no Media attachment, looks unused: it is purged when its uploader's
-account is erased, and the page loses the image. This was decided knowingly.
+account is erased, and the page loses the image.
 
 No new saga step does this; the two existing ones do:
 

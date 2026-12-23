@@ -62,7 +62,7 @@ An answer to a current Event's or Session's feedback form (a `core.forms` event 
 
 ## Invites and who answered
 
-Each mail of a feedback form writes one `feedback_invites` row per Ticket and target (the Event, or one Session; a second for the same pair is refused): the form, a code of its own (128 random bits, base64url, 22 characters), `sent_at`, and later `reminded_at`, `answered_at` and `reminder_cancelled_at` (the form closed; set once). The mail's link is the form's own address with the code alone, `https://forms.yildizskylab.com/<formId>?davet=<code>` (`feedback.Link`): not the short link, whose clicks are recorded with their query, and nothing else, not the Sessions attended (decision S1).
+Each mail of a feedback form writes one `feedback_invites` row per Ticket and target (the Event, or one Session; a second for the same pair is refused): the form, a code of its own (128 random bits, base64url, 22 characters), `sent_at`, and later `reminded_at`, `answered_at` and `reminder_cancelled_at` (the form closed; set once). The mail's link is the form's own address with the code alone, `https://forms.yildizskylab.com/<formId>?davet=<code>` (`feedback.Link`): not the short link, whose clicks are recorded with their query, and nothing else, not the Sessions attended.
 
 The code is stored plain: the reminder sends the same link again, and all a code can do is mark its invite answered (someone the mail was forwarded to can at most keep the reminder from going).
 
