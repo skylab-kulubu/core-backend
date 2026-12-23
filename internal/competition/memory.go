@@ -525,6 +525,16 @@ func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]
 	s.mu.Lock()
 	list := slices.Clone(s.entrants[competitionID])
 	hidden, err := s.hiddenInSeries(ctx, competitionID)
+	var members map[uuid.UUID]bool
+	if err == nil {
+		var tickets []uuid.UUID
+		for _, e := range list {
+			if e.Kind == KindTeam {
+				tickets = append(tickets, e.ticketIDs...)
+			}
+		}
+		members, err = s.hiddenMembers(ctx, competitionID, tickets)
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -532,7 +542,13 @@ func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]
 	for i, e := range list {
 		list[i].NameHiddenInSeries = hidden[e.ID]
 	}
-	return s.named(ctx, list)
+	out, err := s.named(ctx, list)
+	for _, e := range out {
+		for i, m := range e.Members {
+			e.Members[i].hiddenInSeries = members[m.TicketID]
+		}
+	}
+	return out, err
 }
 
 // named are the Entrants with their members and names as they are now.

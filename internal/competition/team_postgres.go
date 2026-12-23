@@ -253,6 +253,8 @@ func readResultMembers(ctx context.Context, q querier, resultID uuid.UUID, rows 
 			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END,
 			`+memberHiddenInSeriesSQL+`
 		FROM competition_result_members w
+		JOIN competition_results r ON r.id = w.result_id
+		JOIN competitions nc ON nc.id = r.competition_id
 		JOIN tickets t ON t.id = w.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE w.result_id = $1 ORDER BY w.entrant_id, w.position`, resultID)

@@ -621,9 +621,11 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id,
 			EXISTS (SELECT 1 FROM competition_hidden_members h
-				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id)
+				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id),
+			e.kind = 'team' AND `+memberHiddenInSeriesSQL+`
 		FROM competition_entrants e
 		LEFT JOIN competition_entrant_members m ON m.entrant_id = e.id
+		JOIN competitions nc ON nc.id = e.competition_id
 		LEFT JOIN tickets t ON t.id = m.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE e.competition_id = $1
@@ -640,10 +642,10 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var state *string
 		var first, last string
 		var owner *uuid.UUID
-		var hidden bool
+		var hidden, inSeries bool
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt, &e.addedBy,
 			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
-			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden); err != nil {
+			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden, &inSeries); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].ID != e.ID {
@@ -661,7 +663,7 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		cur.Members = append(cur.Members, Member{
 			TicketID: *ticketID, TicketType: *ticketType,
 			DisplayName: memberName(*ticketType, accountState, first, last, deref(guestFirst), deref(guestLast)),
-			OwnerID:     owner, NameHidden: hidden,
+			OwnerID:     owner, NameHidden: hidden, hiddenInSeries: inSeries,
 		})
 	}
 	if err := rows.Err(); err != nil {

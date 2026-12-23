@@ -162,6 +162,9 @@ type Member struct {
 	// NameHidden is whether the published results do not show this member of
 	// a team by name, on their objection (Service.HideMemberName).
 	NameHidden bool `json:"nameHidden,omitempty"`
+	// hiddenInSeries is whether the Series hides the name of this member of a
+	// team, as Entrant.NameHiddenInSeries does a person's own.
+	hiddenInSeries bool
 }
 
 // Entry is one ledger row: a score typed in, or a verdict on an Item; later

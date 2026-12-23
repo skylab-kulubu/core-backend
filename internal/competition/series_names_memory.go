@@ -78,28 +78,48 @@ func (s *MemoryStore) hiddenInSeries(ctx context.Context, competitionID uuid.UUI
 	return out, nil
 }
 
-// hideMembers marks the members of the rows' teams whose name the
-// Competition's Series hides by the mark of an Entrant of theirs; the caller
-// holds mu.
-func (s *MemoryStore) hideMembers(ctx context.Context, competitionID uuid.UUID, rows []ResultRow) error {
+// hiddenMembers are those of the Tickets, members of a team in the
+// Competition, whose name its Series hides by the mark of an Entrant of
+// theirs; the caller holds mu.
+func (s *MemoryStore) hiddenMembers(ctx context.Context, competitionID uuid.UUID, tickets []uuid.UUID) (map[uuid.UUID]bool, error) {
 	c := s.competitions[competitionID]
 	if c.SeriesID == nil {
-		return nil
+		return nil, nil
 	}
 	people, err := s.seriesPeople(ctx, *c.SeriesID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]bool{}
+	for _, id := range tickets {
+		t, err := s.tickets.Get(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		var member seriesPerson
+		member.of(t)
+		out[id] = slices.ContainsFunc(people, func(p seriesPerson) bool { return p.marked && p.same(member) })
+	}
+	return out, nil
+}
+
+// hideMembers marks the members of the rows' teams whose name the
+// Competition's Series hides; the caller holds mu.
+func (s *MemoryStore) hideMembers(ctx context.Context, competitionID uuid.UUID, rows []ResultRow) error {
+	var tickets []uuid.UUID
+	for _, row := range rows {
+		for _, m := range row.Members {
+			tickets = append(tickets, m.TicketID)
+		}
+	}
+	hidden, err := s.hiddenMembers(ctx, competitionID, tickets)
 	if err != nil {
 		return err
 	}
 	for i := range rows {
 		rows[i].Members = slices.Clone(rows[i].Members)
-		for j := range rows[i].Members {
-			t, err := s.tickets.Get(ctx, rows[i].Members[j].TicketID)
-			if err != nil {
-				return err
-			}
-			var member seriesPerson
-			member.of(t)
-			rows[i].Members[j].hiddenInSeries = slices.ContainsFunc(people, func(p seriesPerson) bool { return p.marked && p.same(member) })
+		for j, m := range rows[i].Members {
+			rows[i].Members[j].hiddenInSeries = hidden[m.TicketID]
 		}
 	}
 	return nil
