@@ -108,6 +108,10 @@ const (
 	ErrPeriodDates           InvalidReason = "period_dates_invalid"
 	ErrPeriodOverlap         InvalidReason = "period_overlap"
 	ErrPeriodSlugTaken       InvalidReason = "period_slug_taken"
+	ErrStaffQueryTooShort    InvalidReason = "staff_query_too_short"
+	ErrStaffQueryTooLong     InvalidReason = "staff_query_too_long"
+	ErrStaffNotMember        InvalidReason = "staff_not_member"
+	ErrStaffNoAccount        InvalidReason = "staff_no_account"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -142,6 +146,7 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
 	SeriesStore
+	StaffStore
 
 	// Create writes the Competition with its first Stage; by.ID is its
 	// creator. ErrNotFound when its Event is archived, event.ErrCancelled

@@ -42,8 +42,8 @@ const (
 	// BasisMemberSetting: a member of the Owner team while its setting
 	// TeamAttrCompetitionManage lets all members manage.
 	BasisMemberSetting CompetitionBasis = "member_setting"
-	// BasisStaff is a Competition's staff; no
-	// decision gives it yet.
+	// BasisStaff is the staff of that one Competition
+	// (Resource.CompetitionStaffIDs).
 	BasisStaff CompetitionBasis = "staff"
 )
 
@@ -293,8 +293,11 @@ func (a *authorizer) allowCompetitor(p Principal, r Resource, action Action) boo
 // (TeamAttrCompetitionManage): reads, creates, edits, moves its status,
 // adds Entrants, writes scores and publishes the results, but does not
 // archive or restore, nor hide a published name, in one result or in a whole
-// Series (Delete). An Event without an Owner team is Privileged only
-// (ADR-0018); no setting is read for it.
+// Series (Delete), nor assign staff (Assign). The Competition's own staff do
+// what such a member does, on it alone, except creating a Competition or
+// putting it into a Series (Create). An Event without an Owner team is
+// Privileged only (ADR-0018), its Competitions' staff aside; no setting is
+// read for it.
 func (a *authorizer) allowCompetition(p Principal, r Resource, action Action) bool {
 	switch action {
 	case Read:
@@ -302,9 +305,12 @@ func (a *authorizer) allowCompetition(p Principal, r Resource, action Action) bo
 			return true
 		}
 		return a.competitionBasis(p, r, false) != ""
-	case Create, Update, Publish:
+	case Create:
+		basis := a.competitionBasis(p, r, true)
+		return basis != "" && basis != BasisStaff
+	case Update, Publish:
 		return a.competitionBasis(p, r, true) != ""
-	case Delete:
+	case Delete, Assign:
 		basis := a.competitionBasis(p, r, true)
 		return basis == BasisPrivileged || basis == BasisLeader
 	default:
@@ -337,7 +343,18 @@ func (a *authorizer) competitionBasis(p Principal, r Resource, privileged bool) 
 			return BasisMemberSetting
 		}
 	}
+	if competitionStaff(p, r) {
+		return BasisStaff
+	}
 	return ""
+}
+
+// competitionStaff reports whether p is staff of the Competition r is: a
+// person, and still a Member of the club, whoever assigned them.
+func competitionStaff(p Principal, r Resource) bool {
+	return r.Type == TypeCompetition && p.ID != "" && !p.ServiceAccount &&
+		slices.Contains(r.CompetitionStaffIDs, p.ID) &&
+		(slices.Contains(p.Groups, MembersRoot) || isAnyTeamMember(p))
 }
 
 // competitorWriter is who, besides Privileged (competitor:manage, read as
@@ -350,10 +367,10 @@ func (a *authorizer) competitionBasis(p Principal, r Resource, privileged bool) 
 // Editing the Event (the Event policy, GECEKODU's members) is not enough,
 // and the retired Team attribute members_manage_competitors is not read. A
 // plain member enters and withdraws only themselves (allowCompetitor's
-// owner rule).
+// owner rule), and so does the staff of one Competition.
 func (a *authorizer) competitorWriter(p Principal, r Resource) bool {
 	competition := r
-	competition.Type = TypeCompetition
+	competition.Type, competition.CompetitionStaffIDs = TypeCompetition, nil
 	return a.competitionBasis(p, competition, false) != ""
 }
 

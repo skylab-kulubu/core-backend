@@ -1485,8 +1485,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
 		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
 		app.Post("/v1/events/:eventId/competitions/copy", body16K, comps.Copy)
-		// Ahead of /:id, which would read "me" as an id.
+		// Both ahead of /:id, which would read "me" as an id.
 		app.Get("/v1/competitions/me", comps.Mine)
+		app.Get("/v1/competitions/mine-staff", comps.MyStaffCompetitions)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", body256K, comps.Update)
 		app.Post("/v1/competitions/:id/open", body16K, comps.OpenCompetition)
@@ -1506,6 +1507,10 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/entrants/:entrantId/disqualify", body16K, comps.DisqualifyEntrant)
 		app.Post("/v1/competitions/:id/entrants/:entrantId/reinstate", body16K, comps.ReinstateEntrant)
 		app.Get("/v1/competitions/:id/entrant-candidates", comps.EntrantCandidates)
+		app.Get("/v1/competitions/:id/staff", comps.Staff)
+		app.Post("/v1/competitions/:id/staff", body16K, comps.GrantStaff)
+		app.Delete("/v1/competitions/:id/staff/:userId", body16K, comps.RevokeStaff)
+		app.Get("/v1/competitions/:id/staff-candidates", handlers.LimitStaffCandidates(), comps.StaffCandidates)
 		app.Post("/v1/competitions/:id/scores", body16K, comps.SetScore)
 		app.Post("/v1/competitions/:id/scores/bulk", body256K, comps.SetScores)
 		app.Get("/v1/competitions/:id/entries", comps.Entries)

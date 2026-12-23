@@ -71,6 +71,11 @@ const (
 	// (event.CoOrganizerPersonGrace), before the row goes; a team row lives
 	// with the Event.
 	CoOrganizerPeoplePeriod = 90 * day
+	// CompetitionStaffPeriod: a Competition's staff, taken back or not
+	// (competition_staff, docs/competitions.md "Staff"), its Event's end +
+	// 90 days, as the Event's Co-organizer people, whose rights end with
+	// theirs.
+	CompetitionStaffPeriod = CoOrganizerPeoplePeriod
 	// FormRespondentPeriod: an Unticketed respondent (event_form_respondents,
 	// docs/form-respondents.md), the Event's end + 2 years, as a guest's
 	// identity (an Event without a date: the row's created_at).
@@ -194,6 +199,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, accessRequestRules()...)
 	rules = append(rules, competitionResultRules()...)
 	rules = append(rules, teamNoticeRules()...)
+	rules = append(rules, competitionStaffRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -463,6 +469,20 @@ func coOrganizerPeopleRules() []Rule {
 		Table: "event_co_organizers", alias: "co", key: "ctid", Period: CoOrganizerPeoplePeriod,
 		where:      `co.user_id IS NOT NULL AND (SELECT ` + eventEndSQL("ce") + ` FROM events ce WHERE ce.id = co.event_id) < $1`,
 		anchorless: `co.user_id IS NOT NULL AND (SELECT ` + eventEndSQL("ce") + ` FROM events ce WHERE ce.id = co.event_id) IS NULL`,
+	}}
+}
+
+// competitionStaffRules delete a Competition's staff 90 days after its
+// Event, as co_organizer_people the Event's people: counted and left while
+// the Event has no date. What the staff wrote stays in the ledger with its
+// basis, and the lifecycle record keeps when each was assigned, unnamed.
+func competitionStaffRules() []Rule {
+	ended := `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = st.competition_id)`
+	return []Rule{{
+		Name: "competition_staff", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "competition_staff", alias: "st", key: "id", Period: CompetitionStaffPeriod,
+		where:      ended + ` < $1`,
+		anchorless: ended + ` IS NULL`,
 	}}
 }
 

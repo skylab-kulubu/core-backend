@@ -17,8 +17,8 @@ withdraws only themselves:
 
 ## Who
 
-Every route but `GET /v1/competitions/me` needs a signed-in organizer of the
-Competition: a Leader
+Every route but `GET /v1/competitions/me` and `/mine-staff` needs a signed-in
+organizer of the Competition, or its **staff** (below): a Leader
 (`LIDERLER`, `KOORDINATORLER`) of the Event's Owner team or of a Team above
 it, or a holder of `competition:manage` ([authz-roles.md](authz-roles.md)).
 Membership of the team alone manages nothing, unless the Team's own setting
@@ -41,16 +41,76 @@ correction or a revocation for an Entrant whose Ticket the writer owns is
 organizer writes it.
 
 **Every ledger row keeps its basis:** `basis` is what its writer wrote on
-(`privileged`, `leader`, `member_setting`; `staff` is kept for Competition
-staff), `revokedBasis` the revoker's. Turning the setting off
-ends the members' rights; their rows stay, and still say why they were
+(`privileged`, `leader`, `member_setting`, `staff`), `revokedBasis` the
+revoker's. Turning the setting off, or taking a staff member back,
+ends their rights; their rows stay, and still say why they were
 allowed. Rows written before the basis was kept have neither.
+
+### Staff
+
+An organizer may make any Member the staff of **one** Competition, whatever
+their Team: the person who runs a friend Team's weekly round without a seat
+on the Event. Who assigns, takes back and looks for people is who archives:
+a Leader, a Co-organizer person, `competition:manage`; not a member through
+the Team setting, and not staff. The panel reads the Competition's
+`can.assignStaff`; `GET /v1/users/me/capabilities` has it a Team at a time
+(`competition.assignStaff`).
+
+| On their Competition | Staff |
+|---|---|
+| Read it, its Entrants, scores, history and result versions, the Event's Tickets as entrant candidates | yes |
+| Edit it, move its status, cancel it | yes |
+| Add Entrants, change their status | yes |
+| Write, correct and revoke scores, penalties, bonuses and tiebreaks | yes, but never for an Entrant they are in (`403 own_entrant`) |
+| Publish the result | yes |
+| Assign or take back staff | no |
+| Put it into a Series or take it out, archive, restore, hide a published name | no |
+| Create a Competition, list the Event's, open another one | no |
+
+On the Event they get nothing: no Event, Ticket list, door, certificate or
+competitor right. The decision knows the staff of the one Competition it is
+on (`authz.Resource.CompetitionStaffIDs`), and only there: no decision on the
+Event sees them.
+
+- The right ends when it is taken back, when the person leaves the club, and
+  30 days after the Event ended, as a Co-organizer person's
+  ([co-organizers.md](co-organizers.md)); an Event without a date ends none.
+  Each is `403` at the next request. Once those 30 days have passed nobody is
+  assigned any more (`409 staff_expired`).
+- The list says of each when the right ends (`expiresAt`, absent for an Event
+  without a date) and whether it holds now (`status`): `active`, `expired`,
+  `not_member` (they left the club, or their account is closed) or `unknown`
+  while Keycloak does not answer within three seconds; the list comes anyway.
+- A draft Event is not shown to them: its Competitions are `404`.
+- The person has an account in core (they signed in once), is a Member and is
+  not being erased. A cancelled Competition takes nobody new; taking somebody
+  back works in every status, not on an archived one.
+- Somebody who organizes anyway keeps that basis; being staff takes nothing
+  from it.
+- An assignment is a row with who gave it and who took it back. Assigned
+  again, it is another row. Each is in the Competition's **History**.
+
+`GET /v1/competitions/{id}/staff-candidates?q=` finds whom to assign: enabled
+Members whose name holds every word of `q` (3–64 characters, with or without
+Turkish letters), by family name and then given name, at most 10. `email` is
+the school e-mail masked, to tell two people of the same name apart, and
+nothing else of the person is in it. One person may search 30 times a minute,
+counted per server instance (`429 staff_search_rate_limited`). With Keycloak
+away the search and an assignment are `503 directory_unavailable`; who
+already is staff works on.
+
+`GET /v1/competitions/mine-staff` is the person's own list, `[{competition:
+{id, name, status}, event: {id, name, startDate, endDate}, grantedAt}]`:
+drafts and cancelled ones too, since they manage them. Left out: an archived
+Competition or Event, a draft Event, and one whose right has ended. The Event
+that starts last comes first, one without a date last. A service account is
+`403`.
 
 ## Model
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual`, `team` or `both`), `teamMin` and `teamMax` (how many members a team should have, 1–100, `null` without a limit; **Teams**), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores, awards or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual`, `team` or `both`), `teamMin` and `teamMax` (how many members a team should have, 1–100, `null` without a limit; **Teams**), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores, awards or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `can.assignStaff` (the caller may assign and take back staff), `can.archive` (the caller may archive, restore and hide a published name), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
 | Stage | one per Competition for now; a new one is `position` 1, `strategy` `manual`, `config` `{}`. `config` is the strategy's setting, `configVersion` counts its changes and its questions', `startsAt` and `endsAt` are optional |
 | Item | a question of a Stage: `key` (what the table calls it, `A`), `name`, `position`, `config` (what the strategy needs to know of it, such as its points), `archivedAt` |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`), or a team of them (**Teams**); an individual's `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
@@ -241,12 +301,17 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?, teamMin?, teamMax?}` | `201` Competition; `404` without the Event, `409 event_cancelled` in a cancelled one |
 | `POST /v1/events/{eventId}/competitions/copy` | `{id, sourceCompetitionId, name?}` | `201` the new Competition; the same request again `200`. See **Copying a Competition** below |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
+| `GET /v1/competitions/mine-staff` | | `200` the Competitions the caller is staff of. See **Staff** above |
 | `GET /v1/competitions/{id}` | | `200` |
 | `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event that is not cancelled itself: `409 event_cancelled` |
 | `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
+| `GET /v1/competitions/{id}/staff` | | `200` `[{userId, name, grantedAt, grantedBy?, grantedByName, expiresAt?, status}]`, the longest assigned first. See **Staff** above |
+| `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; the right would have ended: `409 staff_expired`; no Member or no account: `400` |
+| `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
+| `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |
@@ -404,7 +469,7 @@ Competitions the same way).
 |---|---|
 | Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config and config version, and its questions but the archived ones |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
-| Not copied | Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
+| Not copied | staff, Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
 - **Who:** an organizer of both Events' Competitions (**Who** above); the two
   may have different Owner teams. Without the right on the target: `403`. Who
@@ -555,7 +620,7 @@ who created, edited, moved, archived or copied it, when, and on what right.
 Whoever reads the Competition reads it; an archived one is `404`, as on every
 read. Scores are not in it: `GET …/entries` is their record.
 
-`[{id, kind, at, actorId?, actorName, basis?, data}]`, latest first:
+`[{id, kind, at, actorId?, actorName, basis?, personName?, data}]`, latest first:
 
 | `kind` | When | `data` |
 |---|---|---|
@@ -572,19 +637,21 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `award_created`, `award_updated`, `award_deleted`, `award_archived`, `award_restored` | an Award was | `awardId`, `award`: its title after the change, a deleted one's last; `fields` of `award_updated` |
 | `award_given`, `award_taken` | a manual Award was given to an Entrant, or taken back | `awardId`, `award`, `entrantId` |
 | `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
+| `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right
   was the Event's.
+- `personName` is who was assigned or taken back, named as `actorName` is;
+  absent once the assignment is gone (their account was erased, or 90 days
+  passed after the Event).
 - The row is written in the transaction of the change: a change whose row
   cannot be written does not happen. What changes nothing (a `PATCH` with the
   same values, archiving twice) leaves no row.
 - The record starts with the release that added it; earlier changes are not
   in it.
-- The database takes the kinds staff will write (`staff_granted`,
-  `staff_revoked`) already. Code that changes a Competition
-  calls `audit.Record` (`internal/competition/audit`) in its transaction. A
+- Code that changes a Competition calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.
 
 ### Penalties, bonuses and ties
@@ -992,3 +1059,11 @@ Migration `20261224750000_competition_series_hidden_names` adds
 history's kind `name_shown`; `20261224750100_competition_series_hidden_names_validate`
 validates its constraint. The down migration refuses while a name is hidden in
 a Series or the history says one was shown again.
+
+Migration `20261224500000_competition_staff` adds `competition_staff`
+(**Staff**): one row an assignment, at most one live row a person and
+Competition. Its person and actor columns follow the account lifecycle guard;
+erasing an account deletes the person's own rows and clears the actor
+columns of the others. The rows go 90 days after the Event
+([retention-sweep.md](retention-sweep.md)). The down migration drops the
+table; the lifecycle record keeps its rows.

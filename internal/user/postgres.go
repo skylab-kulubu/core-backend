@@ -761,6 +761,11 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE competition_submissions SET revoked_by = NULL WHERE revoked_by = $1`,
 		`UPDATE competition_adjustments SET recorded_by = NULL WHERE recorded_by = $1`,
 		`UPDATE competition_adjustments SET revoked_by = NULL WHERE revoked_by = $1`,
+		// Their assignments as a Competition's staff go; one they made or
+		// took back forgets who did (docs/competitions.md "Staff").
+		`DELETE FROM competition_staff WHERE user_id = $1`,
+		`UPDATE competition_staff SET granted_by = NULL WHERE granted_by = $1`,
+		`UPDATE competition_staff SET revoked_by = NULL WHERE revoked_by = $1`,
 		// Team membership mails not sent yet: none goes to the person, and
 		// none names them as the one who made the change.
 		`DELETE FROM team_membership_mails WHERE subject_id = $1`,

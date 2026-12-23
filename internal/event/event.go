@@ -187,6 +187,10 @@ type Event struct {
 	CoOrganizersView   []CoOrganizerTeam `json:"coOrganizers,omitempty"`
 	CoOrganizerIDsView []uuid.UUID       `json:"coOrganizerIds,omitempty"`
 	CoOrganizerTeams   []string          `json:"coOrganizerTeams,omitempty"`
+	// CompetitionStaffIDs are the staff of the one Competition a decision is
+	// on (AuthzResource): the competition package sets them on its own copy
+	// of the Event, no store does, so no other decision sees them.
+	CompetitionStaffIDs []uuid.UUID `json:"-"`
 	// CoOrganizerNames names CoOrganizerTeams as the site shows them
 	// (organizer.CoNames): "WEBLAB · Web Geliştirme, ARTLAB"; left out for
 	// none.

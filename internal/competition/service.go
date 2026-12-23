@@ -162,6 +162,8 @@ type Service interface {
 	// Mine are the Competitions the caller's own Tickets are in, the
 	// latest Event first. Not an organizer's call: any signed-in person's.
 	Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error)
+
+	StaffService
 }
 
 // Limits of what an organizer types in.
@@ -188,6 +190,7 @@ type service struct {
 	events event.Store
 	authz  authz.Authorizer
 	teams  *ownerteam.Rule
+	people StaffPeople
 }
 
 // Option configures the Service.
@@ -279,7 +282,8 @@ func (s *service) loadWriter(ctx context.Context, p authz.Principal, id uuid.UUI
 	return c, basis, nil
 }
 
-// fetch is the Competition and its Event, as the caller may see them.
+// fetch is the Competition and its Event, as the caller may see them; the
+// Event says whether the caller is staff of this Competition (withStaff).
 func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, includeArchived bool) (Competition, event.Event, error) {
 	get := s.store.Get
 	if includeArchived {
@@ -290,6 +294,9 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 		return Competition{}, event.Event{}, err
 	}
 	ev, err := s.eventFor(ctx, p, c.EventID)
+	if err == nil {
+		ev, err = s.withStaff(ctx, p, ev, c.ID)
+	}
 	if err != nil {
 		return Competition{}, event.Event{}, err
 	}
@@ -300,6 +307,8 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competition {
 	c.OwnerTeam = ev.OwnerTeam
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
+	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
+	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
 	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
 		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))
 	return c

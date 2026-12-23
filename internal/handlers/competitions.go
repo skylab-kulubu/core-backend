@@ -65,6 +65,10 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrAwardPosition:         "Ödülün listedeki sırası geçersiz. Listeyi yenileyin.",
 	competition.ErrAwardNotManual:        "Bu ödül derece aralığına bağlı, elle verilmez.",
 	competition.ErrTooManyAwards:         fmt.Sprintf("Bir yarışmada arşivdekiler dahil en fazla %d ödül olur.", competition.MaxAwards),
+	competition.ErrStaffQueryTooShort:    fmt.Sprintf("Aramak için adın en az %d harfini yazın.", competition.MinStaffQueryRunes),
+	competition.ErrStaffQueryTooLong:     fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxStaffQueryRunes),
+	competition.ErrStaffNotMember:        "Yalnız kulüp üyeleri görevli olabilir.",
+	competition.ErrStaffNoAccount:        "Bu kişi henüz SKY LAB hesabıyla giriş yapmadı. Bir kez giriş yaptıktan sonra yeniden deneyin.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -83,6 +87,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return err
 	}
 	switch {
+	case isStaffError(err):
+		return staffError(c, err)
 	case errors.As(err, &owner):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "owner_team_invalid",
 			fiber.Map{"reason": owner.Reason})
@@ -691,7 +697,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak

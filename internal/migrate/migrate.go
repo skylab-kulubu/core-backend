@@ -3391,6 +3391,21 @@ $guard$)
 			  AND conname IN ('competition_submissions_item_id_fkey', 'competition_submissions_verdict_has_item',
 				'competition_submissions_manual_says')
 		  ) = 3`,
+	// A Competition's staff, one live row per person, and the guards of the
+	// row's three account links.
+	20261224500000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_staff') IS NOT NULL
+		  AND to_regclass('public.competition_staff_user_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_staff_live_key') AND indisunique AND indisvalid
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_staff')
+			  AND tgname IN ('competition_staff_require_active_subject', 'competition_staff_require_active_granter', 'competition_staff_require_active_revoker')
+		  ) = 3`,
 	// The batch a News notice was told in.
 	20261224600000: `
 		SELECT 1 FROM information_schema.columns

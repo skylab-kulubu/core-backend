@@ -435,9 +435,12 @@ func (s *PostgresStore) History(ctx context.Context, id uuid.UUID) ([]HistoryEve
 func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID) ([]HistoryEvent, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, a.kind, a.at, a.actor_id, COALESCE(a.actor_basis, ''), a.data,
-			COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+			COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
+			su.account_state, COALESCE(su.first_name, ''), COALESCE(su.last_name, '')
 		FROM competition_audit_events a
 		LEFT JOIN users u ON u.id = a.actor_id
+		LEFT JOIN competition_staff st ON st.competition_id = a.competition_id AND st.id::text = a.data->>'staffId'
+		LEFT JOIN users su ON su.id = st.user_id
 		WHERE a.`+column+` = $1
 		ORDER BY a.at DESC, a.id DESC`, id)
 	if err != nil {
@@ -448,9 +451,14 @@ func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID
 	for rows.Next() {
 		var e HistoryEvent
 		var data []byte
-		var state, first, last string
-		if err := rows.Scan(&e.ID, &e.Kind, &e.At, &e.ActorID, &e.Basis, &data, &state, &first, &last); err != nil {
+		var state, first, last, staffFirst, staffLast string
+		var staffState *string
+		if err := rows.Scan(&e.ID, &e.Kind, &e.At, &e.ActorID, &e.Basis, &data, &state, &first, &last,
+			&staffState, &staffFirst, &staffLast); err != nil {
 			return nil, err
+		}
+		if staffState != nil {
+			e.PersonName = actorName(user.AccountState(*staffState), staffFirst, staffLast)
 		}
 		if err := json.Unmarshal(data, &e.Data); err != nil {
 			return nil, err

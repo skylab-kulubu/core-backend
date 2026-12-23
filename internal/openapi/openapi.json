@@ -1874,6 +1874,14 @@
                 },
                 "type": "object"
             },
+            "CompetitionStaffGrantRequest": {
+                "properties": {
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "CompetitionStage": {
                 "properties": {
                     "competitionId": {
@@ -5743,6 +5751,10 @@
                         "description": "SeriesID is the Series (series_attached, series_detached).",
                         "type": "string"
                     },
+                    "staffId": {
+                        "description": "StaffID is the assignment, never the person (staff_granted,\nstaff_revoked).",
+                        "type": "string"
+                    },
                     "stageId": {
                         "description": "StageID is the Stage whose setting or Items an edit changed, ItemID\nthe Item of them, and ConfigVersion the Stage's after it (updated).",
                         "type": "string"
@@ -7316,6 +7328,13 @@
             },
             "competition.Can": {
                 "properties": {
+                    "archive": {
+                        "type": "boolean"
+                    },
+                    "assignStaff": {
+                        "description": "AssignStaff is assigning its staff and taking them back, Archive\narchiving and restoring it: the organizers', never its staff's.",
+                        "type": "boolean"
+                    },
                     "attachSeries": {
                         "description": "AttachSeries is putting it into a Series, or taking it out of the one\nit is in; each Series' own can.attach says which take it.",
                         "type": "boolean"
@@ -7432,6 +7451,11 @@
                     },
                     "kind": {
                         "example": "status",
+                        "type": "string"
+                    },
+                    "personName": {
+                        "description": "PersonName is who was assigned as staff or taken back, by their name\nnow (staff_granted, staff_revoked); absent once the assignment is\ndeleted, with their account or after the Event.",
+                        "example": "Ada Lovelace",
                         "type": "string"
                     }
                 },
@@ -7638,6 +7662,20 @@
                     "version": {
                         "example": 1,
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyStaffCompetition": {
+                "properties": {
+                    "competition": {
+                        "$ref": "#/components/schemas/competition.StaffCompetitionInfo"
+                    },
+                    "event": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionEvent"
+                    },
+                    "grantedAt": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -8513,6 +8551,86 @@
                     "total": {
                         "example": 140.5,
                         "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.StaffCandidate": {
+                "properties": {
+                    "email": {
+                        "description": "Email is the school e-mail masked, to tell two people of the same\nname apart; absent without one.",
+                        "example": "a***@std.yildiz.edu.tr",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "staff": {
+                        "description": "Staff is whether they already are the Competition's staff.",
+                        "type": "boolean"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.StaffCompetitionInfo": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC 7. Hafta",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "draft",
+                            "open",
+                            "running",
+                            "closed",
+                            "cancelled"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.StaffMember": {
+                "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is when the right ends, 30 days after the Event; absent for\nan Event without a date.",
+                        "type": "string"
+                    },
+                    "grantedAt": {
+                        "type": "string"
+                    },
+                    "grantedBy": {
+                        "description": "GrantedBy assigned them; absent once that account is erased.",
+                        "type": "string"
+                    },
+                    "grantedByName": {
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is their name now, \"Silinmiş kullanıcı\" while their account is\nbeing deleted.",
+                        "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "active",
+                            "expired",
+                            "not_member",
+                            "unknown"
+                        ],
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -24803,6 +24921,56 @@
                 ]
             }
         },
+        "/competitions/mine-staff": {
+            "get": {
+                "description": "Girişli kişinin görevli olarak yönetebildiği yarışmalar, durumuyla; taslak ve iptal edilmiş yarışma da gelir. Etkinliğin yalnız adı ve tarihleri gelir: görevlinin etkinlikte yetkisi yoktur. Başlangıcı en geç olan etkinlik önce, tarihsiz olanlar sonda. Arşivdeki yarışma ya da etkinlik, taslak etkinlik ve yetkisi bitmiş görev listelenmez. Yanıt saklanmaz (no-store). Yetki: girişli her kişi, yalnız kendi kayıtları; servis hesabı 403 alır.",
+                "operationId": "listMyStaffCompetitions",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.MyStaffCompetition"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görevli olduğum yarışmaları listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}": {
             "get": {
                 "description": "Yarışma, aşamaları ve etkinliğin Owner team'iyle. Arşivdeki yarışma 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -27823,7 +27991,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -29091,6 +29259,410 @@
                     }
                 ],
                 "summary": "Yarışmayı seriye bağla ya da ayır",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/staff": {
+            "get": {
+                "description": "Yalnız bu yarışmayı yöneten kişiler, en eski atama önce. expiresAt yetkinin bittiği andır (etkinlikten 30 gün sonra; tarihsiz etkinlikte gelmez). status: active (yetkisi geçerli), expired (süresi doldu), not_member (kulüpten ayrıldı ya da hesabı kapalı), unknown (üyelik şu an okunamadı; liste yine gelir). Geri alınanlar listede yok; yarışmanın geçmişinde (staff_granted, staff_revoked) durur. Yanıt saklanmaz (no-store). Yetki: yarışmayı yönetenler, görevliler dahil.",
+                "operationId": "listCompetitionStaff",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.StaffMember"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmanın görevlilerini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya ve yetki süresi dolmuş (etkinliğin üzerinden 30 gün geçmiş) yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "operationId": "grantCompetitionStaff",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionStaffGrantRequest",
+                                "description": "Görevli olacak kişi"
+                            }
+                        }
+                    },
+                    "description": "Görevli olacak kişi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.StaffMember"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, kişi Üye değil ya da hesabı yok (competition_invalid; reason: staff_not_member, staff_no_account)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görevli atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi zaten görevli (staff_assigned), yetki süresi dolmuş (staff_expired), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelik okunamıyor (directory_unavailable, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmaya görevli ata",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/staff-candidates": {
+            "get": {
+                "description": "Adında q'nun her kelimesi geçen, hesabı açık Üyeler; soyada, sonra ada göre, en çok 10. Türkçe harfli ya da harfsiz yazılabilir. email aynı adlı iki kişiyi ayırmak içindir: okul e-postasının maskelisi, yoksa gelmez. staff, kişinin zaten görevli olduğunu söyler. Yanıt saklanmaz (no-store). Kişi başına dakikada 30 arama. Yetki: görevli atayabilenler.",
+                "operationId": "listCompetitionStaffCandidates",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Ad ya da soyad, 3–64 karakter",
+                        "in": "query",
+                        "name": "q",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.StaffCandidate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id) ya da q çok kısa ya da uzun (competition_invalid; reason: staff_query_too_short, staff_query_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görevli atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 30 arama aşıldı (staff_search_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelik okunamıyor (directory_unavailable, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görevli olabilecek kişileri ara",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/staff/{userId}": {
+            "delete": {
+                "description": "Kişinin bu yarışmadaki yetkisi o anda biter. Girdiği puanlar ve yaptığı değişiklikler durur. Geri alma yarışmanın geçmişine yazılır; kişi sonra yeniden atanabilir. İptal edilmiş yarışmada da çalışır. Yetki: görevli atayabilenler.",
+                "operationId": "revokeCompetitionStaff",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görevli",
+                        "in": "path",
+                        "name": "userId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Geri alındı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da userId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Görevli atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bu yarışmanın görevlisi değil (staff_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışma görevlisini geri al",
                 "tags": [
                     "Yarışmalar"
                 ]

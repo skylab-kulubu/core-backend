@@ -58,6 +58,7 @@ type MemoryStore struct {
 	// hidden are the Tickets of team members whose name is not shown, by
 	// Competition; a list is never written over.
 	hidden map[uuid.UUID][]uuid.UUID
+	staff  []staffRow
 }
 
 type memoryEntrant struct {
@@ -97,16 +98,16 @@ func (s *MemoryStore) History(ctx context.Context, id uuid.UUID) ([]HistoryEvent
 	s.mu.Unlock()
 	slices.Reverse(out)
 	for i, e := range out {
-		var u user.User
-		if e.ActorID != nil {
-			var err error
-			if u, err = s.users.Get(ctx, *e.ActorID); err != nil && !errors.Is(err, user.ErrNotFound) {
-				return nil, err
-			}
+		u, err := s.account(ctx, e.ActorID)
+		if err != nil {
+			return nil, err
 		}
 		out[i].ActorName = actorName(u.AccountState, u.FirstName, u.LastName)
 		if u.AccountState != user.AccountActive {
 			out[i].ActorID = nil
+		}
+		if out[i].PersonName, err = s.staffName(ctx, e.Data.StaffID); err != nil {
+			return nil, err
 		}
 	}
 	if out == nil {
@@ -676,19 +677,23 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 		}
 		out = append(out, m)
 	}
-	slices.SortStableFunc(out, func(a, b MyCompetition) int {
-		switch x, y := a.Event.StartDate, b.Event.StartDate; {
-		case x == nil && y == nil:
-			return 0
-		case x == nil:
-			return 1
-		case y == nil:
-			return -1
-		default:
-			return y.Compare(*x)
-		}
-	})
+	slices.SortStableFunc(out, func(a, b MyCompetition) int { return laterEventFirst(a.Event, b.Event) })
 	return out, nil
+}
+
+// laterEventFirst orders by the Event's start, the last first, one without a
+// date last.
+func laterEventFirst(a, b MyCompetitionEvent) int {
+	switch x, y := a.StartDate, b.StartDate; {
+	case x == nil && y == nil:
+		return 0
+	case x == nil:
+		return 1
+	case y == nil:
+		return -1
+	default:
+		return y.Compare(*x)
+	}
 }
 
 // myResult is the Entrant's place in c's last published version, nil without

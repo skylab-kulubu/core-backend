@@ -10,7 +10,7 @@ func competitionAllowCases() []allowCase {
 	noOwner := Resource{Type: TypeCompetition}
 	agcLeader := Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
 	var out []allowCase
-	for _, a := range []Action{Read, Create, Update, Delete} {
+	for _, a := range []Action{Read, Create, Update, Delete, Assign} {
 		out = append(out,
 			allowCase{name: "the Owner team's Leader manages its competition " + string(a), p: agcLeader, r: agc, a: a, want: true},
 			allowCase{name: "the Owner team's coordinator manages its competition " + string(a),
@@ -33,7 +33,7 @@ func competitionAllowCases() []allowCase {
 			allowCase{name: "anonymous does not manage " + string(a), r: agc, a: a, want: false},
 		)
 	}
-	for _, a := range []Action{ReadMe, Assign, Issue, Validate} {
+	for _, a := range []Action{ReadMe, Issue, Validate} {
 		out = append(out, allowCase{name: "no other competition action " + string(a),
 			p: Principal{ID: "u1", Groups: []string{"/UYELER/YK"}}, r: agc, a: a, want: false})
 	}
@@ -190,7 +190,7 @@ func TestAuthorizer_CompetitionMemberSetting(t *testing.T) {
 	// The capabilities follow the decisions: the member gets the
 	// Competition tab but not the archive.
 	caps := auth.Capabilities(member)
-	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] || can["series.manage"] {
+	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] || can["competition.assignStaff"] || can["series.manage"] {
 		t.Errorf("member, setting on: %v", can)
 	}
 	if can := scopeFor(auth.Capabilities(leader), "WEBLAB"); !can["competition.manage"] || !can["competition.archive"] || !can["series.manage"] {

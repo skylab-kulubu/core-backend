@@ -70,6 +70,7 @@ var teamAbilities = []ability{
 	// Archive and restore: the organizer's, not the members' whom the
 	// Team's setting lets manage (docs/competitions.md "Who").
 	{"competition.archive", Resource{Type: TypeCompetition}, Delete},
+	{"competition.assignStaff", Resource{Type: TypeCompetition}, Assign},
 	// A Series' settings, periods and archive: the organizer's too.
 	{"series.manage", Resource{Type: TypeCompetition}, Delete},
 	{"certificate.read", Resource{Type: TypeCertificate}, Read},

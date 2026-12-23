@@ -53,6 +53,10 @@ const (
 	AwardRestored Kind = "award_restored"
 	AwardGiven    Kind = "award_given"
 	AwardTaken    Kind = "award_taken"
+	// StaffGranted and StaffRevoked are a person assigned as the
+	// Competition's staff and taken back.
+	StaffGranted Kind = "staff_granted"
+	StaffRevoked Kind = "staff_revoked"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -103,6 +107,9 @@ type Data struct {
 	// deleted one's last (award_*).
 	AwardID *uuid.UUID `json:"awardId,omitempty"`
 	Award   string     `json:"award,omitempty" example:"Birincilik"`
+	// StaffID is the assignment, never the person (staff_granted,
+	// staff_revoked).
+	StaffID *uuid.UUID `json:"staffId,omitempty"`
 }
 
 // Record adds a row for the Competition within tx, the change's own
