@@ -604,7 +604,11 @@ func (s *service) AddVerdict(ctx context.Context, p authz.Principal, id, stageID
 // isBack reports whether the submission of the revoked row counts again: a
 // verdict that came back may be revoked and brought back itself, so any live
 // row of the ones that came from the same first one is it.
-func isBack(rows []Entry, revoked uuid.UUID) bool {
+func isBack(rows []Entry, revoked uuid.UUID) bool { return broughtBack(rows)[revoked] }
+
+// broughtBack are the rows whose result counts, by id: the live ones, and the
+// revoked ones isBack says it of.
+func broughtBack(rows []Entry) map[uuid.UUID]bool {
 	restores := map[uuid.UUID]uuid.UUID{}
 	for _, row := range rows {
 		if row.RestoresID != nil {
@@ -617,8 +621,14 @@ func isBack(rows []Entry, revoked uuid.UUID) bool {
 		}
 		return id
 	}
-	submission := first(revoked)
-	return slices.ContainsFunc(rows, func(row Entry) bool { return row.RevokedAt == nil && first(row.ID) == submission })
+	live, out := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+	for _, row := range rows {
+		live[first(row.ID)] = live[first(row.ID)] || row.RevokedAt == nil
+	}
+	for _, row := range rows {
+		out[row.ID] = live[first(row.ID)]
+	}
+	return out
 }
 
 // restoreVerdict writes the revoked verdict row again.

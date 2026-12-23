@@ -325,9 +325,10 @@ one that is not a UUID or comes with a `period`.
 | 409 | `entrants_exist` | | `entrantMode` does not change once the Competition has an Entrant, one that is out included. |
 | 409 | `team_name_taken` | | Another team of the Competition has the name, case aside, `İ`, `I`, `ı` and `i` being the same. |
 | 400 | `team_import_refused` | `errors`: `[{line, code}]` | A list of teams with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Teams from a list"). `import_empty` and `import_unreadable` (400), `import_too_large` and `import_too_many_rows` (413) are the attendee import's. |
-| 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results"). Send `skipRefused=true` to leave them out. |
-| 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's. |
-| 413 | `import_too_large`, `import_too_many_rows` | `maxBytes`, `maxRows` | The file of an import is over 5 MiB (its `mapping` over 256 KiB) or 10 000 results. |
+| 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
+| 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
+| 400 | `missing_field` | | The import has no `basedOn`. Ask for the preview first. |
+| 413 | `import_too_large`, `import_too_many_rows`, `import_too_many_columns` | `maxBytes`, `maxRows`, `maxColumns` | The file of an import is over 5 MiB (its `mapping` over 256 KiB) or 10 000 results, or a row of a CSV one has more than 100 cells. |
 | 409 | `import_changed` | | The import would write something other than its preview (`basedOn`). Nothing is written; show the new preview and ask again. |
 | 409 | `nothing_to_import` | | The ledger already has every result of the file that can be written. |
 | 404 | `import_not_found` | | The Competition has no such import. |
@@ -378,7 +379,8 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `import_format_unknown` | import results | `format` is not `csv`, `ctfd` or `codeforces_gym`. |
 | `import_format_stage` | import results | The format has totals and the Stage is scored by questions, or the other way round. |
 | `import_result_columns_missing` | import results | The first row lacks a column the format needs. |
-| `import_mapping_invalid` | import results | `mapping` cannot be read, or has an account twice or with nobody. |
+| `import_columns_ambiguous` | import results | The first row names two columns for one thing core reads, such as `puan` and `score`. |
+| `import_mapping_invalid` | import results | `mapping` cannot be read, or has an account twice or with nobody, or two columns for one thing. |
 | `import_mapping_required` | import results | A Codeforces file without a `mapping`. |
 | `team_empty` | edit a team, reinstate | Nobody would be left in a team that is not withdrawn, or a team to reinstate has no member. |
 | `entrant_not_team` | edit a team | The Entrant is a person. |

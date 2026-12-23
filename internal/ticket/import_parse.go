@@ -41,6 +41,9 @@ var (
 	// ErrImportTooManyRows is a list of more than MaxImportRows rows (413
 	// import_too_many_rows).
 	ErrImportTooManyRows = errors.New("ticket: the import list has too many rows")
+	// ErrImportTooManyCells is a list with a row of more cells than
+	// ReadListUpTo's caller takes.
+	ErrImportTooManyCells = errors.New("ticket: a row of the import list has too many cells")
 	// ErrImportNoEmail is a list in which no column holds e-mail addresses
 	// (400 import_no_email_column).
 	ErrImportNoEmail = errors.New("ticket: no e-mail column in the import list")
@@ -250,14 +253,15 @@ type ListRow struct {
 // header's among them: ErrImportTooLarge, ErrImportUnreadable,
 // ErrImportTooManyRows past MaxImportRows and a header, ErrImportEmpty.
 func ReadList(text string) ([]ListRow, error) {
-	rows, _, err := ReadListUpTo(text, MaxImportBytes, MaxImportRows)
+	rows, _, err := ReadListUpTo(text, MaxImportBytes, MaxImportRows, 0)
 	return rows, err
 }
 
-// ReadListUpTo is ReadList with limits of the caller's own; it says the
-// separator too.
-func ReadListUpTo(text string, maxBytes, maxRows int) ([]ListRow, rune, error) {
-	records, lines, delim, err := readList(text, maxBytes, maxRows)
+// ReadListUpTo is ReadList with limits of the caller's own, maxCells of a row
+// among them (ErrImportTooManyCells; 0 for none: a form's export is as wide as
+// its questions); it says the separator too.
+func ReadListUpTo(text string, maxBytes, maxRows, maxCells int) ([]ListRow, rune, error) {
+	records, lines, delim, err := readList(text, maxBytes, maxRows, maxCells)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -268,7 +272,36 @@ func ReadListUpTo(text string, maxBytes, maxRows int) ([]ListRow, rune, error) {
 	return out, delim, nil
 }
 
-func readList(text string, maxBytes, maxRows int) (records [][]string, lines []int, delim rune, err error) {
+// tooWide reports whether a row of text has more than max cells, divided as
+// csv.Reader does with LazyQuotes. It makes none of them: the reader has the
+// whole row in memory, a string for each cell, before anybody can count.
+func tooWide(text string, delim byte, max int) bool {
+	cells, quoted, first := 1, false, true // first: at a cell's first byte
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quoted && c == '"' && i+1 < len(text) && text[i+1] == '"':
+			i++ // a quote written twice
+		case quoted:
+			// A quote ends the cell only before a separator or a line's end.
+			quoted = c != '"' || i+1 < len(text) && text[i+1] != delim && text[i+1] != '\n'
+		case c == delim:
+			if cells++; cells > max {
+				return true
+			}
+			first = true
+			continue
+		case c == '\n':
+			cells, first = 1, true
+			continue
+		case first && c == '"':
+			quoted = true
+		}
+		first = false
+	}
+	return false
+}
+
+func readList(text string, maxBytes, maxRows, maxCells int) (records [][]string, lines []int, delim rune, err error) {
 	if len(text) > maxBytes {
 		return nil, nil, 0, ErrImportTooLarge
 	}
@@ -278,6 +311,9 @@ func readList(text string, maxBytes, maxRows int) (records [][]string, lines []i
 	text = strings.TrimPrefix(text, "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	delim = detectDelimiter(strings.TrimLeft(text, "\n"))
+	if maxCells > 0 && tooWide(text, byte(delim), maxCells) {
+		return nil, nil, 0, ErrImportTooManyCells
+	}
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = delim
 	r.FieldsPerRecord = -1
@@ -318,7 +354,7 @@ func readList(text string, maxBytes, maxRows int) (records [][]string, lines []i
 // parseImport reads the list: its rows, the header left out, and which
 // columns were read as what.
 func parseImport(text string) ([]importLine, ImportColumns, error) {
-	records, lines, delim, err := readList(text, MaxImportBytes, MaxImportRows)
+	records, lines, delim, err := readList(text, MaxImportBytes, MaxImportRows, 0)
 	if err != nil {
 		return nil, ImportColumns{}, err
 	}

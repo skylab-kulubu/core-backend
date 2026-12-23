@@ -7923,6 +7923,8 @@
                             "own_entrant",
                             "duplicate_entrant",
                             "score_exists",
+                            "verdict_changed",
+                            "revoked_before",
                             "points_invalid",
                             "rank_invalid",
                             "time_invalid",
@@ -28994,7 +28996,7 @@
                                 }
                             }
                         },
-                        "description": "Önizlemenin 400'leri; Idempotency-Key 128 karakterden uzun (request_key_too_long); yazılamayan sonuç var (import_refused; refused)"
+                        "description": "Önizlemenin 400'leri; basedOn yok (missing_field); Idempotency-Key 128 karakterden uzun (request_key_too_long); yazılamayan sonuç var (import_refused; refused)"
                     },
                     "401": {
                         "content": {
@@ -29044,7 +29046,7 @@
                                 }
                             }
                         },
-                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows) ya da CSV'nin bir satırında 100'den çok hücre var (import_too_many_columns, maxColumns); gövde 6 MiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -29060,7 +29062,7 @@
         },
         "/competitions/{id}/imports/preview": {
             "post": {
-                "description": "Başka bir yerde yapılan yarışmanın sonuç dosyasını okur ve içe aktarılsa ne yazılacağını döner; hiçbir şey yazmaz, dosyayı saklamaz. format: csv (core'un kendi biçimi), ctfd (CTFd'nin scoreboard CSV dışa aktarması) ya da codeforces_gym (Codeforces API'sinin contest.status yanıtı, JSON). Elle puanlanan (manual) aşamaya toplam puanlar aktarılır (csv: puan, varsa derece ve zaman; ctfd), sorularla puanlanan aşamaya gönderimler (csv: soru, sonuç, zaman; codeforces_gym). csv'de yarışmacı şu sütunlardan ilk dolu olanla bulunur: ticketId, eposta, takım, ad; ya da handle sütunuyla eşleme listesinden. ctfd'de kişiler e-postayla, takımlar takım adıyla, ikisi de eşleme listesiyle bulunur. codeforces_gym'de eşleme listesi zorunludur ve yalnız yarışma sırasındaki gönderimler (CONTESTANT) sayılır. Saat dilimi yazılmayan zaman İstanbul saatidir. entrants yazılacak sonuçları yarışmacı yarışmacı, refused yazılamayanları (kod, dosyadaki ad, ilk satır, satır sayısı), skipped karar gerektirmeyenleri (already_recorded: defterde zaten var; not_contestant), warnings dikkat edilecekleri sayar: file_imported (aynı dosya daha önce aktarıldı), external_rank_unused (kaynak eşit puanlıları ayırmış, aşama ayırmıyor; tieChain'e external_rank eklenebilir), external_rank_contradicts (kaynağın sırası puanlarla çelişiyor), entrants_missing (dosyada sonucu olmayan yarışmacı var). Yanıtta e-posta maskelidir. basedOn içe aktarma isteğinde gönderilir. En çok 5 MiB ve 10.000 sonuç. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "description": "Başka bir yerde yapılan yarışmanın sonuç dosyasını okur ve içe aktarılsa ne yazılacağını döner; hiçbir şey yazmaz, dosyayı saklamaz. format: csv (core'un kendi biçimi), ctfd (CTFd'nin scoreboard CSV dışa aktarması) ya da codeforces_gym (Codeforces API'sinin contest.status yanıtı, JSON). Elle puanlanan (manual) aşamaya toplam puanlar aktarılır (csv: puan, varsa derece ve zaman; ctfd), sorularla puanlanan aşamaya gönderimler (csv: soru, sonuç, zaman; codeforces_gym). csv'de yarışmacı şu sütunlardan ilk dolu olanla bulunur: ticketId, eposta, takım, ad; ya da handle sütunuyla eşleme listesinden. ctfd'de kişiler e-postayla, takımlar takım adıyla, ikisi de eşleme listesiyle bulunur. codeforces_gym'de eşleme listesi zorunludur ve yalnız yarışma sırasındaki gönderimler (CONTESTANT) sayılır. Saat dilimi yazılmayan zaman İstanbul saatidir. entrants yazılacak sonuçları yarışmacı yarışmacı, refused yazılamayanları (kod, dosyadaki ad, ilk satır, satır sayısı), skipped karar gerektirmeyenleri (already_recorded: defterde zaten var; not_contestant), warnings dikkat edilecekleri sayar: file_imported (aynı dosya daha önce aktarıldı), external_rank_unused (kaynak eşit puanlıları ayırmış, aşama ayırmıyor; tieChain'e external_rank eklenebilir), external_rank_contradicts (kaynağın sırası puanlarla çelişiyor), entrants_missing (dosyada sonucu olmayan yarışmacı var). Yanıtta e-posta maskelidir. basedOn içe aktarma isteğinde gönderilir. verdict_changed: defterde aynı gönderim başka hükümle duruyor, kaynak onu sonradan yeniden değerlendirmiş; önceki aktarmayı geri alıp yeniden aktarın. revoked_before: bu sonuç aktarıldıktan sonra tek başına geri çekilmiş, aktarma onu geri getirmez; geçerliyse satırı geri getirin. Bütünüyle geri alınan aktarmanın sonuçları yeniden aktarılabilir. En çok 5 MiB, 10.000 sonuç ve CSV'de satır başına 100 hücre; dosya UTF-8 olmalı. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
                 "operationId": "previewCompetitionImport",
                 "parameters": [
                     {
@@ -29105,7 +29107,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz (invalid_id), dosya yok (file_required), dosya okunamadı (import_unreadable, file_unreadable), dosyada sonuç yok (import_empty), aşama bu yarışmanın değil (unknown_stage) ya da dosya bu aşamaya uymuyor (competition_invalid; reason: import_format_unknown, import_format_stage, import_result_columns_missing, import_mapping_invalid, import_mapping_required, stage_start_required)"
+                        "description": "id ya da stageId geçersiz (invalid_id), dosya yok (file_required), dosya okunamadı ya da UTF-16 (import_unreadable, file_unreadable), dosyada sonuç yok (import_empty), aşama bu yarışmanın değil (unknown_stage) ya da dosya bu aşamaya uymuyor (competition_invalid; reason: import_format_unknown, import_format_stage, import_result_columns_missing, import_columns_ambiguous, import_mapping_invalid, import_mapping_required, stage_start_required)"
                     },
                     "401": {
                         "content": {
@@ -29155,7 +29157,7 @@
                                 }
                             }
                         },
-                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows) ya da CSV'nin bir satırında 100'den çok hücre var (import_too_many_columns, maxColumns); gövde 6 MiB'den büyük (body_too_large, max)"
                     }
                 },
                 "security": [
@@ -29371,7 +29373,7 @@
         },
         "/competitions/{id}/leaderboard.csv": {
             "get": {
-                "description": "Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, icpc kuralında ceza süresi ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki), etkinliğin biletlerini okuma yetkisi ister ve yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "description": "Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, icpc kuralında ceza süresi ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
                 "operationId": "exportCompetitionLeaderboard",
                 "parameters": [
                     {

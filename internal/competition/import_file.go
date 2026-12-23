@@ -1,8 +1,10 @@
 package competition
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,24 +42,29 @@ const (
 	MaxImportMappingBytes = 256 << 10
 	// MaxImportedRows bounds the results in the file.
 	MaxImportedRows = 10_000
+	// MaxImportColumns bounds the cells of a CSV file's row: a file of
+	// separators alone would be millions of them.
+	MaxImportColumns = 100
 	// maxImportWhoRunes bounds what a row's name in the file is repeated as.
 	maxImportWhoRunes = 100
 )
 
 // Input errors of an import's file as a whole.
 const (
-	ErrImportFormat          InvalidReason = "import_format_unknown"
-	ErrImportFormatStage     InvalidReason = "import_format_stage"
-	ErrImportResultColumns   InvalidReason = "import_result_columns_missing"
-	ErrImportMapping         InvalidReason = "import_mapping_invalid"
-	ErrImportMappingRequired InvalidReason = "import_mapping_required"
+	ErrImportFormat        InvalidReason = "import_format_unknown"
+	ErrImportFormatStage   InvalidReason = "import_format_stage"
+	ErrImportResultColumns InvalidReason = "import_result_columns_missing"
+	// ErrImportColumnsAmbiguous is a file with two columns for one thing.
+	ErrImportColumnsAmbiguous InvalidReason = "import_columns_ambiguous"
+	ErrImportMapping          InvalidReason = "import_mapping_invalid"
+	ErrImportMappingRequired  InvalidReason = "import_mapping_required"
 )
 
-// ImportSizeError is a file past a limit: Rows says which one Max is, the
-// results in it or its bytes.
+// ImportSizeError is a file past a limit: Rows and Columns say which one Max
+// is, the results in it or the cells of a row; its bytes with neither.
 type ImportSizeError struct {
-	Rows bool
-	Max  int
+	Rows, Columns bool
+	Max           int
 }
 
 func (e *ImportSizeError) Error() string { return "competition: the file to import is too large" }
@@ -80,7 +87,13 @@ const (
 	// ImportDuplicateEntrant is a second total of an Entrant in the file.
 	ImportDuplicateEntrant = "duplicate_entrant"
 	// ImportScoreExists is a total for an Entrant with another live score.
-	ImportScoreExists   = "score_exists"
+	ImportScoreExists = "score_exists"
+	// ImportVerdictChanged is a submission whose live row has another
+	// verdict: the source judged it again since the earlier import.
+	ImportVerdictChanged = "verdict_changed"
+	// ImportRevokedBefore is a result somebody revoked by itself, not with
+	// its whole import.
+	ImportRevokedBefore = "revoked_before"
 	ImportPointsInvalid = "points_invalid"
 	ImportRankInvalid   = "rank_invalid"
 	ImportTimeInvalid   = "time_invalid"
@@ -121,6 +134,8 @@ type importRow struct {
 	// who is the Entrant as the file names it, safe to repeat: an e-mail is
 	// masked.
 	who string
+	// name is who before that, for key alone: no answer, log or error has it.
+	name string
 	// refs name the Entrant; every one that finds somebody finds the same.
 	refs []importRef
 	// code refuses the row before anybody is looked for.
@@ -131,6 +146,17 @@ type importRow struct {
 	points  *scoring.Points
 	rank    *int
 	at      *time.Time
+}
+
+// key tells the rows' names apart, which who does not: two addresses may be
+// masked alike, two long names cut alike. As name, it is never repeated.
+func (r importRow) key() string {
+	var key strings.Builder
+	key.WriteString(r.name)
+	for _, ref := range r.refs {
+		key.WriteString("\x00" + strconv.Itoa(int(ref.kind)) + ref.value)
+	}
+	return key.String()
 }
 
 // importFile is a file as it was read.
@@ -168,8 +194,15 @@ type importTable struct {
 }
 
 func readTable(raw []byte, maxBytes, maxRows int) (importTable, error) {
-	rows, delim, err := ticket.ReadListUpTo(string(raw), maxBytes, maxRows)
+	// A UTF-16 file, as Excel's "Unicode text" is, has a NUL in every line;
+	// PostgreSQL takes none in a text.
+	if len(raw) <= maxBytes && bytes.IndexByte(raw, 0) >= 0 {
+		return importTable{}, ticket.ErrImportUnreadable
+	}
+	rows, delim, err := ticket.ReadListUpTo(string(raw), maxBytes, maxRows, MaxImportColumns)
 	switch {
+	case errors.Is(err, ticket.ErrImportTooManyCells):
+		return importTable{}, &ImportSizeError{Columns: true, Max: MaxImportColumns}
 	case errors.Is(err, ticket.ErrImportTooLarge):
 		return importTable{}, &ImportSizeError{Max: maxBytes}
 	case errors.Is(err, ticket.ErrImportTooManyRows) || err == nil && len(rows) > maxRows+1:
@@ -189,6 +222,19 @@ func (t importTable) column(names ...string) int {
 	return slices.IndexFunc(t.header, func(cell string) bool { return slices.Contains(names, cell) })
 }
 
+// ambiguous reports whether the header has two columns of one of the names.
+func (t importTable) ambiguous(columns ...[]string) bool {
+	return slices.ContainsFunc(columns, func(names []string) bool {
+		n := 0
+		for _, cell := range t.header {
+			if slices.Contains(names, cell) {
+				n++
+			}
+		}
+		return n > 1
+	})
+}
+
 // cell is the row's under the column at, "" outside it.
 func cell(row ticket.ListRow, at int) string {
 	if at < 0 || at >= len(row.Cells) {
@@ -199,6 +245,10 @@ func cell(row ticket.ListRow, at int) string {
 
 // entrantColumns are where a list names an Entrant.
 type entrantColumns struct{ ticket, email, team, person int }
+
+// nameColumns are the columns that name an Entrant, in the file or by an
+// account.
+var nameColumns = [][]string{ticketIDColumns, emailColumns, teamColumns, personColumns, accountColumns}
 
 func (t importTable) entrantColumns() entrantColumns {
 	return entrantColumns{
@@ -245,7 +295,8 @@ func accountKey(name string) string { return strings.ToLower(strings.TrimSpace(n
 
 // parseMapping reads the list of whose account is whose: a column of the
 // accounts (a handle, or a team's name in the source) and one that names the
-// Entrant. An account named twice, or with nobody, refuses the list.
+// Entrant. An account named twice, or with nobody, refuses the list, as do two
+// columns for one thing.
 func parseMapping(raw []byte) (importAccounts, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -257,7 +308,7 @@ func parseMapping(raw []byte) (importAccounts, error) {
 		return nil, ErrImportMapping
 	}
 	account, entrant := t.column(accountColumns...), t.entrantColumns()
-	if account < 0 || !entrant.any() {
+	if account < 0 || !entrant.any() || t.ambiguous(nameColumns...) {
 		return nil, ErrImportMapping
 	}
 	out := importAccounts{}
@@ -322,20 +373,28 @@ func parseResultsCSV(raw []byte, accounts importAccounts, items bool) (importFil
 	if !entrant.any() && account < 0 || items && min(item, verdict, at) < 0 || !items && points < 0 {
 		return importFile{}, ErrImportResultColumns
 	}
+	read := [][]string{pointsColumns, rankColumns, timeColumns}
+	if items {
+		read = [][]string{itemColumns, verdictColumns, timeColumns}
+	}
+	if t.ambiguous(nameColumns...) || t.ambiguous(read...) {
+		return importFile{}, ErrImportColumnsAmbiguous
+	}
 	var f importFile
 	for _, row := range t.rows {
 		r := importRow{line: row.Line}
 		ref, ok := entrant.ref(row)
 		if name := cell(row, account); !ok && name != "" {
 			ref, ok = accounts[accountKey(name)]
-			r.who = importWho(name)
+			r.name = name
 		}
 		if !ok {
 			ref.kind = refNobody
 		}
-		if r.refs = []importRef{ref}; r.who == "" {
-			r.who = importWho(ref.value)
+		if r.refs = []importRef{ref}; r.name == "" {
+			r.name = ref.value
 		}
+		r.who = importWho(r.name)
 		when := cell(row, at)
 		if when != "" {
 			if r.at = parseImportTime(when); r.at == nil {
@@ -385,13 +444,32 @@ func (r *importRow) setTotal(points, rank string, delim rune) {
 }
 
 // parseImportPoints reads a score as ParsePoints does, and one with a decimal
-// comma where a comma does not separate the cells. "1,234" is none: it may be
-// a thousand.
+// comma where a comma does not separate the cells. There "1,234" and "1.234"
+// are none: each may be a thousand. "0.125" and "1234.567" may not.
 func parseImportPoints(raw string, delim rune) (scoring.Points, error) {
-	if whole, frac, ok := strings.Cut(raw, ","); ok && delim != ',' && len(frac) < 3 {
-		raw = whole + "." + frac
+	if at := strings.IndexAny(raw, ".,"); at >= 0 && delim != ',' {
+		whole, frac := strings.TrimPrefix(raw[:at], "-"), raw[at+1:]
+		if len(frac) == 3 && len(whole) <= 3 && !strings.HasPrefix(whole, "0") {
+			return 0, scoring.ErrInvalidPoints
+		}
+		raw = raw[:at] + "." + frac
 	}
 	return scoring.ParsePoints(raw)
+}
+
+// importSince and importUntil bound a time in a file: outside them it is a
+// broken export's, such as the zero of a missing one.
+var (
+	importSince = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	importUntil = time.Date(2101, 1, 1, 0, 0, 0, 0, time.UTC)
+)
+
+// importMoment is t as a row has it, nil for no time a contest had.
+func importMoment(t time.Time) *time.Time {
+	if t.Before(importSince) || !t.Before(importUntil) {
+		return nil
+	}
+	return new(momentOf(t))
 }
 
 // importTimeLayouts are the times without a zone, read as Istanbul's; Go
@@ -400,11 +478,11 @@ var importTimeLayouts = []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05", "
 
 func parseImportTime(raw string) *time.Time {
 	if t, err := time.Parse(time.RFC3339, raw); err == nil {
-		return new(momentOf(t))
+		return importMoment(t)
 	}
 	for _, layout := range importTimeLayouts {
 		if t, err := time.ParseInLocation(layout, raw, istanbul); err == nil {
-			return new(momentOf(t))
+			return importMoment(t)
 		}
 	}
 	return nil
@@ -429,6 +507,16 @@ func parseCTFd(raw []byte, accounts importAccounts) (importFile, error) {
 	if place < 0 || score < 0 || !teams && min(user, email) < 0 {
 		return importFile{}, ErrImportResultColumns
 	}
+	read := []string{"place", "score", "username", "useremail"}
+	if teams {
+		read = []string{"place", "score", "team"}
+	}
+	for _, name := range read {
+		// An installation's own field may have the name of CTFd's.
+		if t.ambiguous([]string{name}) {
+			return importFile{}, ErrImportColumnsAmbiguous
+		}
+	}
 	var f importFile
 	for _, row := range t.rows {
 		if teams && cell(row, place) == "" && cell(row, team) == "" && cell(row, score) == "" {
@@ -442,31 +530,110 @@ func parseCTFd(raw []byte, accounts importAccounts) (importFile, error) {
 		if mapped, ok := accounts[accountKey(name)]; ok {
 			ref = mapped
 		}
-		r := importRow{line: row.Line, who: importWho(name), refs: []importRef{ref}}
+		r := importRow{line: row.Line, who: importWho(name), name: name, refs: []importRef{ref}}
 		r.setTotal(cell(row, score), cell(row, place), t.delim)
 		f.rows = append(f.rows, r)
 	}
 	return f, nil
 }
 
-// codeforcesStatus is what core reads of contest.status' answer: a list of
-// the API's Submission objects.
-type codeforcesStatus struct {
-	Status string `json:"status"`
-	Result []struct {
-		CreationTimeSeconds int64 `json:"creationTimeSeconds"`
-		Problem             struct {
-			Index string `json:"index"`
-		} `json:"problem"`
-		Author struct {
-			Members []struct {
-				Handle string `json:"handle"`
-			} `json:"members"`
-			ParticipantType string `json:"participantType"`
-			TeamName        string `json:"teamName"`
-		} `json:"author"`
-		Verdict string `json:"verdict"`
-	} `json:"result"`
+// codeforcesSubmission is what core reads of the API's Submission object.
+type codeforcesSubmission struct {
+	CreationTimeSeconds int64 `json:"creationTimeSeconds"`
+	Problem             struct {
+		Index string `json:"index"`
+	} `json:"problem"`
+	Author struct {
+		Members         codeforcesMembers `json:"members"`
+		ParticipantType string            `json:"participantType"`
+		TeamName        string            `json:"teamName"`
+	} `json:"author"`
+	Verdict string `json:"verdict"`
+}
+
+// maxCodeforcesMembers bounds a party; a Codeforces team is three people.
+const maxCodeforcesMembers = 100
+
+// codeforcesMembers are the handles of a party, read one at a time as the
+// submissions are.
+type codeforcesMembers []string
+
+func (m *codeforcesMembers) UnmarshalJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	switch open, err := dec.Token(); {
+	case err != nil:
+		return err
+	case open == nil:
+		return nil // null
+	case open != json.Delim('['):
+		return ticket.ErrImportUnreadable
+	}
+	for dec.More() {
+		var member struct {
+			Handle string `json:"handle"`
+		}
+		if err := dec.Decode(&member); err != nil {
+			return err
+		}
+		if len(*m) == maxCodeforcesMembers {
+			return ticket.ErrImportUnreadable
+		}
+		*m = append(*m, member.Handle)
+	}
+	return nil
+}
+
+// readCodeforces gives each the submissions of contest.status' answer, its
+// "result", one at a time: an answer with too many of them is never in memory
+// whole. An error of each stops it and is returned; any other is
+// ticket.ErrImportUnreadable, as an answer whose "status" is not "OK" is.
+func readCodeforces(raw []byte, each func(codeforcesSubmission) error) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	is := func(want json.Delim) bool {
+		got, err := dec.Token()
+		return err == nil && got == want
+	}
+	if !is('{') {
+		return ticket.ErrImportUnreadable
+	}
+	status, listed := "", false
+	for dec.More() {
+		key, err := dec.Token()
+		switch {
+		case err != nil:
+		case key == "status":
+			err = dec.Decode(&status)
+		case key == "result":
+			if listed || !is('[') {
+				return ticket.ErrImportUnreadable
+			}
+			for listed = true; dec.More(); {
+				var s codeforcesSubmission
+				if dec.Decode(&s) != nil {
+					return ticket.ErrImportUnreadable
+				}
+				if err := each(s); err != nil {
+					return err
+				}
+			}
+			if !is(']') {
+				return ticket.ErrImportUnreadable
+			}
+		default:
+			var other json.RawMessage
+			err = dec.Decode(&other)
+		}
+		if err != nil {
+			return ticket.ErrImportUnreadable
+		}
+	}
+	if !is('}') || status != "OK" {
+		return ticket.ErrImportUnreadable
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return ticket.ErrImportUnreadable // something after the answer
+	}
+	return nil
 }
 
 // codeforcesVerdicts are the ones core has an equal of. Any other, and a
@@ -490,26 +657,24 @@ func parseCodeforces(raw []byte, accounts importAccounts) (importFile, error) {
 	if len(raw) > MaxImportFileBytes {
 		return importFile{}, &ImportSizeError{Max: MaxImportFileBytes}
 	}
-	var status codeforcesStatus
-	if err := json.Unmarshal(raw, &status); err != nil || status.Status != "OK" {
-		return importFile{}, ticket.ErrImportUnreadable
-	}
 	f := importFile{skipped: map[string]int{}}
-	for i, s := range status.Result {
+	err := readCodeforces(raw, func(s codeforcesSubmission) error {
+		line := f.results() + 1
+		if line > MaxImportedRows {
+			return &ImportSizeError{Rows: true, Max: MaxImportedRows}
+		}
 		if s.Author.ParticipantType != "CONTESTANT" {
 			f.skipped[ImportNotContestant]++
-			continue
+			return nil
 		}
-		r := importRow{line: i + 1, item: s.Problem.Index, verdict: codeforcesVerdicts[s.Verdict], at: new(momentOf(time.Unix(s.CreationTimeSeconds, 0)))}
-		names := []string{}
-		for _, m := range s.Author.Members {
-			names = append(names, m.Handle)
-		}
+		r := importRow{line: line, item: s.Problem.Index, verdict: codeforcesVerdicts[s.Verdict], at: importMoment(time.Unix(s.CreationTimeSeconds, 0))}
+		names := []string(s.Author.Members)
 		r.who = importWho(strings.Join(names, ", "))
 		if s.Author.TeamName != "" {
 			r.who = importWho(s.Author.TeamName)
 			names = append(names, s.Author.TeamName)
 		}
+		r.name = strings.Join(names, "\x00")
 		for _, name := range names {
 			if ref, ok := accounts[accountKey(name)]; ok {
 				r.refs = append(r.refs, ref)
@@ -518,12 +683,16 @@ func parseCodeforces(raw []byte, accounts importAccounts) (importFile, error) {
 		if len(r.refs) == 0 {
 			r.refs = []importRef{{kind: refNobody}}
 		}
-		if r.verdict == "" {
+		switch {
+		case r.at == nil:
+			r.code = ImportTimeInvalid
+		case r.verdict == "":
 			r.code = ImportVerdictUnknown
 		}
 		f.rows = append(f.rows, r)
-	}
-	return f, nil
+		return nil
+	})
+	return f, err
 }
 
 // emails are the addresses the rows name Entrants by.

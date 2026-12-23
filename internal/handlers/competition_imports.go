@@ -16,11 +16,12 @@ import (
 
 // importInputDetails are the details of a file that cannot be read as asked.
 var importInputDetails = map[competition.InvalidReason]string{
-	competition.ErrImportFormat:          "Dosya biçimi geçersiz. CSV, CTFd ya da Codeforces seçin.",
-	competition.ErrImportFormatStage:     "Bu biçim aşamanın puanlama yöntemine uymuyor. Toplam puanlar elle puanlanan aşamaya, gönderimler sorularla puanlanan aşamaya aktarılır.",
-	competition.ErrImportResultColumns:   "Dosyada gereken sütunlar yok. İlk satıra sütun adlarını yazın.",
-	competition.ErrImportMapping:         "Eşleme listesi okunamadı. Her satırda bir hesap ve bir yarışmacı olmalı, aynı hesap iki kez geçmemeli.",
-	competition.ErrImportMappingRequired: "Bu biçim için hangi hesabın kime ait olduğunu gösteren eşleme listesi gerekir.",
+	competition.ErrImportFormat:           "Dosya biçimi geçersiz. CSV, CTFd ya da Codeforces seçin.",
+	competition.ErrImportFormatStage:      "Bu biçim aşamanın puanlama yöntemine uymuyor. Toplam puanlar elle puanlanan aşamaya, gönderimler sorularla puanlanan aşamaya aktarılır.",
+	competition.ErrImportResultColumns:    "Dosyada gereken sütunlar yok. İlk satıra sütun adlarını yazın.",
+	competition.ErrImportColumnsAmbiguous: "Dosyada aynı bilgi için birden fazla sütun var. Birini bırakıp ötekini silin.",
+	competition.ErrImportMapping:          "Eşleme listesi okunamadı. Her satırda bir hesap ve bir yarışmacı olmalı, aynı hesap ya da aynı bilginin sütunu iki kez geçmemeli.",
+	competition.ErrImportMappingRequired:  "Bu biçim için hangi hesabın kime ait olduğunu gösteren eşleme listesi gerekir.",
 }
 
 // resultImportProblem answers the errors only an import has; false leaves err
@@ -39,6 +40,9 @@ func resultImportProblem(c fiber.Ctx, err error) (bool, error) {
 	case errors.As(err, &size) && size.Rows:
 		return true, problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Content Too Large", "Dosyada çok fazla satır var. Dosyayı bölün.",
 			"import_too_many_rows", fiber.Map{"maxRows": size.Max})
+	case errors.As(err, &size) && size.Columns:
+		return true, problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Content Too Large", "Dosyada çok fazla sütun var. Gerekmeyen sütunları silin.",
+			"import_too_many_columns", fiber.Map{"maxColumns": size.Max})
 	case errors.As(err, &size):
 		return true, problemWithFields(c, fiber.StatusRequestEntityTooLarge, "Content Too Large", "Dosya çok büyük.",
 			"import_too_large", fiber.Map{"maxBytes": size.Max})
@@ -130,7 +134,7 @@ func importPart(c fiber.Ctx, name string, max int) ([]byte, error) {
 // PreviewImport is POST /v1/competitions/{id}/imports/preview.
 //
 //	@Summary		Dış sonuçları önizle
-//	@Description	Başka bir yerde yapılan yarışmanın sonuç dosyasını okur ve içe aktarılsa ne yazılacağını döner; hiçbir şey yazmaz, dosyayı saklamaz. format: csv (core'un kendi biçimi), ctfd (CTFd'nin scoreboard CSV dışa aktarması) ya da codeforces_gym (Codeforces API'sinin contest.status yanıtı, JSON). Elle puanlanan (manual) aşamaya toplam puanlar aktarılır (csv: puan, varsa derece ve zaman; ctfd), sorularla puanlanan aşamaya gönderimler (csv: soru, sonuç, zaman; codeforces_gym). csv'de yarışmacı şu sütunlardan ilk dolu olanla bulunur: ticketId, eposta, takım, ad; ya da handle sütunuyla eşleme listesinden. ctfd'de kişiler e-postayla, takımlar takım adıyla, ikisi de eşleme listesiyle bulunur. codeforces_gym'de eşleme listesi zorunludur ve yalnız yarışma sırasındaki gönderimler (CONTESTANT) sayılır. Saat dilimi yazılmayan zaman İstanbul saatidir. entrants yazılacak sonuçları yarışmacı yarışmacı, refused yazılamayanları (kod, dosyadaki ad, ilk satır, satır sayısı), skipped karar gerektirmeyenleri (already_recorded: defterde zaten var; not_contestant), warnings dikkat edilecekleri sayar: file_imported (aynı dosya daha önce aktarıldı), external_rank_unused (kaynak eşit puanlıları ayırmış, aşama ayırmıyor; tieChain'e external_rank eklenebilir), external_rank_contradicts (kaynağın sırası puanlarla çelişiyor), entrants_missing (dosyada sonucu olmayan yarışmacı var). Yanıtta e-posta maskelidir. basedOn içe aktarma isteğinde gönderilir. En çok 5 MiB ve 10.000 sonuç. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
+//	@Description	Başka bir yerde yapılan yarışmanın sonuç dosyasını okur ve içe aktarılsa ne yazılacağını döner; hiçbir şey yazmaz, dosyayı saklamaz. format: csv (core'un kendi biçimi), ctfd (CTFd'nin scoreboard CSV dışa aktarması) ya da codeforces_gym (Codeforces API'sinin contest.status yanıtı, JSON). Elle puanlanan (manual) aşamaya toplam puanlar aktarılır (csv: puan, varsa derece ve zaman; ctfd), sorularla puanlanan aşamaya gönderimler (csv: soru, sonuç, zaman; codeforces_gym). csv'de yarışmacı şu sütunlardan ilk dolu olanla bulunur: ticketId, eposta, takım, ad; ya da handle sütunuyla eşleme listesinden. ctfd'de kişiler e-postayla, takımlar takım adıyla, ikisi de eşleme listesiyle bulunur. codeforces_gym'de eşleme listesi zorunludur ve yalnız yarışma sırasındaki gönderimler (CONTESTANT) sayılır. Saat dilimi yazılmayan zaman İstanbul saatidir. entrants yazılacak sonuçları yarışmacı yarışmacı, refused yazılamayanları (kod, dosyadaki ad, ilk satır, satır sayısı), skipped karar gerektirmeyenleri (already_recorded: defterde zaten var; not_contestant), warnings dikkat edilecekleri sayar: file_imported (aynı dosya daha önce aktarıldı), external_rank_unused (kaynak eşit puanlıları ayırmış, aşama ayırmıyor; tieChain'e external_rank eklenebilir), external_rank_contradicts (kaynağın sırası puanlarla çelişiyor), entrants_missing (dosyada sonucu olmayan yarışmacı var). Yanıtta e-posta maskelidir. basedOn içe aktarma isteğinde gönderilir. verdict_changed: defterde aynı gönderim başka hükümle duruyor, kaynak onu sonradan yeniden değerlendirmiş; önceki aktarmayı geri alıp yeniden aktarın. revoked_before: bu sonuç aktarıldıktan sonra tek başına geri çekilmiş, aktarma onu geri getirmez; geçerliyse satırı geri getirin. Bütünüyle geri alınan aktarmanın sonuçları yeniden aktarılabilir. En çok 5 MiB, 10.000 sonuç ve CSV'de satır başına 100 hücre; dosya UTF-8 olmalı. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
 //	@ID				previewCompetitionImport
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -139,12 +143,12 @@ func importPart(c fiber.Ctx, name string, max int) ([]byte, error) {
 //	@Param			id		path		string							true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionImportPreviewRequest	true	"Dosya, biçimi, aşama ve eşleme listesi"
 //	@Success		200		{object}	competition.ImportPreview
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz (invalid_id), dosya yok (file_required), dosya okunamadı (import_unreadable, file_unreadable), dosyada sonuç yok (import_empty), aşama bu yarışmanın değil (unknown_stage) ya da dosya bu aşamaya uymuyor (competition_invalid; reason: import_format_unknown, import_format_stage, import_result_columns_missing, import_mapping_invalid, import_mapping_required, stage_start_required)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz (invalid_id), dosya yok (file_required), dosya okunamadı ya da UTF-16 (import_unreadable, file_unreadable), dosyada sonuç yok (import_empty), aşama bu yarışmanın değil (unknown_stage) ya da dosya bu aşamaya uymuyor (competition_invalid; reason: import_format_unknown, import_format_stage, import_result_columns_missing, import_columns_ambiguous, import_mapping_invalid, import_mapping_required, stage_start_required)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Puan yazma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
-//	@Failure		413		{object}	openapi.Problem	"Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+//	@Failure		413		{object}	openapi.Problem	"Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows) ya da CSV'nin bir satırında 100'den çok hücre var (import_too_many_columns, maxColumns); gövde 6 MiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/imports/preview [post]
 func (h *CompetitionHandler) PreviewImport(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
@@ -170,14 +174,17 @@ func (h *CompetitionHandler) PreviewImport(c fiber.Ctx) error {
 //	@Param			Idempotency-Key	header		string					false	"İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter"
 //	@Param			body			body		CompetitionImportRequest	true	"Önizlenen dosya ve basedOn"
 //	@Success		201				{object}	competition.Import
-//	@Failure		400				{object}	openapi.Problem	"Önizlemenin 400'leri; Idempotency-Key 128 karakterden uzun (request_key_too_long); yazılamayan sonuç var (import_refused; refused)"
+//	@Failure		400				{object}	openapi.Problem	"Önizlemenin 400'leri; basedOn yok (missing_field); Idempotency-Key 128 karakterden uzun (request_key_too_long); yazılamayan sonuç var (import_refused; refused)"
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403				{object}	openapi.Problem	"Puan yazma yetkisi yok"
 //	@Failure		404				{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Failure		409				{object}	openapi.Problem	"Yazılacaklar önizlemeden sonra değişti (import_changed), yazılacak yeni sonuç yok (nothing_to_import), anahtar başka bir istekte kullanılmış (idempotency_conflict) ya da yarışma iptal edilmiş (competition_status)"
-//	@Failure		413				{object}	openapi.Problem	"Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+//	@Failure		413				{object}	openapi.Problem	"Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows) ya da CSV'nin bir satırında 100'den çok hücre var (import_too_many_columns, maxColumns); gövde 6 MiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/imports [post]
 func (h *CompetitionHandler) ImportResults(c fiber.Ctx) error {
+	if c.FormValue("basedOn") == "" {
+		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "basedOn is required", "missing_field")
+	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		in, err := readResultImport(c)
 		if err != nil {
@@ -249,7 +256,7 @@ func (h *CompetitionHandler) RevertImport(c fiber.Ctx) error {
 // ExportLeaderboard is GET /v1/competitions/{id}/leaderboard.csv.
 //
 //	@Summary		Sıralamayı CSV olarak indir
-//	@Description	Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, icpc kuralında ceza süresi ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki), etkinliğin biletlerini okuma yetkisi ister ve yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
+//	@Description	Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, icpc kuralında ceza süresi ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
 //	@ID				exportCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak

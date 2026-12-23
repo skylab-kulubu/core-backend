@@ -483,20 +483,23 @@ result of an Entrant they are in.
 
 **`csv`** has the column names in its first row; case, spaces and Turkish
 letters do not matter, other columns are not read, and the separator is a
-comma, a semicolon or a tab.
+comma, a semicolon or a tab. Two columns for one thing (`puan` and `score`,
+`ad` and `isim`) are `import_columns_ambiguous`: core does not choose.
 
 - A Stage scored by hand: `puan`, and `derece` (the place there) and `zaman`
   if there are any. A decimal comma is read where commas do not separate the
-  cells; `1,234` is refused, since it may be a thousand.
+  cells. There `1,234` and `1.234` are refused, since they may be a thousand;
+  `0.125` is not.
 - A Stage scored by questions: `soru` (the question's `key`), `sonuc`
   (`kabul`, `ret`, `derleme hatasi`, or the `verdict` itself) and `zaman`, a
   submission a row.
 - A time is RFC 3339, or `2026-12-01 13:30[:05]` or `1.12.2026 13:30[:05]` on
-  Istanbul's clock.
+  Istanbul's clock, in the years 2000 to 2100.
 
 **`mapping`** is a CSV list of whose account in the source is whose: `handle`
 (or `hesap`) and one of `ticketId`, `eposta`, `takim` and `ad`. An account in
-it twice, or with nobody, is `import_mapping_invalid`.
+it twice, or with nobody, and two columns for one thing are
+`import_mapping_invalid`.
 
 A row names its Entrant by the first of those cells that is not empty, and
 only by it. An e-mail is of a Ticket of the Event, as in a list of teams; a
@@ -533,6 +536,8 @@ be written and writes nothing:
 | `entrant_inactive` | the Entrant withdrew or was disqualified |
 | `own_entrant` | the caller is in it |
 | `score_exists` | the Entrant has a live score, typed in or imported: an import never replaces one |
+| `verdict_changed` | the ledger has a live row of the same Entrant, question and time with another verdict, which this file does not have any more: the source judged the submission again, and both rows would count. Take the earlier import back, or revoke that one row, and import the file again |
+| `revoked_before` | somebody revoked this very result, a row of an import that is not taken back: the same verdict of the same question and time, or a total of the same points. An import does not bring it back; if it counts after all, restore the row |
 | `duplicate_entrant` | the file has a total of the Entrant already |
 | `points_invalid`, `rank_invalid`, `time_invalid`, `verdict_unknown`, `unknown_item` | the cell is none |
 | `verdict_outside_stage`, `verdict_in_future`, `verdict_time_required` | as on a verdict; a submission always needs its time, and a total's is checked when it has one |
@@ -543,15 +548,20 @@ another one), it is `409 import_changed`. A refused result stops the whole
 import (`400 import_refused`, with `refused`) unless `skipRefused=true` leaves
 those out. All rows are written in one transaction, or none; with nothing left
 to write it is `409 nothing_to_import`. So a longer file of the same contest
-only adds what is new, and the same file twice adds nothing. A repeated
-request with the same `Idempotency-Key` gets the first import.
+only adds what is new, and the same file twice adds nothing: what the ledger
+has is skipped, what the source judged again (`verdict_changed`) and what
+somebody revoked by itself (`revoked_before`) is refused. A repeated request
+with the same `Idempotency-Key` gets the first import, and one without
+`basedOn` is `400 missing_field`.
 
 A row's `occurredAt` is the source's time; a total without one has the time of
 the import. The file is not kept: the import has its SHA-256, how many results
 it had and how many were written. No answer repeats a whole e-mail, and a cell
 is only ever a text: a formula in one is a name nobody has. At most 5 MiB and
-10 000 results (`413 import_too_large`, `import_too_many_rows`), and 256 KiB
-of `mapping`.
+10 000 results (`413 import_too_large`, `import_too_many_rows`), 256 KiB of
+`mapping`, and 100 cells in a row of a CSV file (`413
+import_too_many_columns`). A file with a NUL byte, as a UTF-16 one has, is
+`400 import_unreadable`: save it as UTF-8.
 
 **The source's places.** Equal totals the source ranked apart, by a rule core
 does not know, share a rank here. `tieChain: ["external_rank", "shared"]` in
@@ -561,11 +571,12 @@ a score without one comes last of them. The preview says when it would matter
 not give is `external_rank_contradicts`.
 
 **Taking an import back** revokes every live row of it with the reason, in one
-transaction; none is deleted. A score somebody corrected by hand since stays
-as corrected. While it has a live row of the caller's own Entrant it is
-`403 own_entrant`. A single row is revoked, corrected and restored as any
-other. A published version does not change; the next one is published from the
-ledger as it is then.
+transaction; none is deleted. Afterwards its results may be imported again,
+the ones that were revoked by themselves before included. A score somebody
+corrected by hand since stays as corrected. While it has a live row of the
+caller's own Entrant it is `403 own_entrant`. A single row is revoked,
+corrected and restored as any other. A published version does not change; the
+next one is published from the ledger as it is then.
 
 ### The leaderboard as a file
 
@@ -576,8 +587,8 @@ semicolons and decimal commas, as Excel opens it on a Turkish system; a name
 that looks like a formula stays a text. It has no e-mail address.
 `withEmail=true` adds them, a team's of all its members: that needs the right
 to read the Event's Tickets, which staff and members through the Team setting
-do not have, and it is in the **History** (`emails_exported`). Core keeps no
-copy.
+do not have, and it is in the **History** (`emails_exported`) with the number
+of addresses in the file. Core keeps no copy.
 
 ### Copying a Competition
 
@@ -764,7 +775,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `award_given`, `award_taken` | a manual Award was given to an Entrant, or taken back | `awardId`, `award`, `entrantId` |
 | `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
 | `results_imported`, `import_reverted` | results were imported from a file, or that import was taken back | `importId`, `stageId`, `rows`: how many ledger rows were written or taken back; `reason` of a revert |
-| `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses |
+| `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without

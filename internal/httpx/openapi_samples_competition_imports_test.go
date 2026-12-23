@@ -88,6 +88,10 @@ func TestOpenAPISampleCompetitionImports(t *testing.T) {
 	says(upload(yk, previewPath, file, fiber.StatusBadRequest, map[string]string{"format": "ctfd", "stageId": uuid.NewString()}), "unknown_stage")
 	says(upload(yk, previewPath, file, fiber.StatusBadRequest, nil), `"reason":"import_format_unknown"`)
 	says(upload(yk, previewPath, []byte("a,b\n1,2\n"), fiber.StatusBadRequest, ctfd), `"reason":"import_result_columns_missing"`)
+	says(upload(yk, previewPath, []byte("place,user name,user email,score,score\n1,a,b,3,4\n"), fiber.StatusBadRequest, ctfd), `"reason":"import_columns_ambiguous"`)
+	says(upload(yk, previewPath, []byte("\xff\xfep\x00l\x00"), fiber.StatusBadRequest, ctfd), "import_unreadable")
+	says(upload(yk, previewPath, []byte("place,user name,user email,score\n1,a,b,3"+strings.Repeat(",", competition.MaxImportColumns)+"\n"), fiber.StatusRequestEntityTooLarge, ctfd),
+		"import_too_many_columns", `"maxColumns":100`)
 	says(upload(yk, previewPath, []byte("place,user name,user email,score\n"), fiber.StatusBadRequest, ctfd), "import_empty")
 	says(upload(yk, previewPath, bytes.Repeat([]byte("a"), competition.MaxImportFileBytes+1), fiber.StatusRequestEntityTooLarge, ctfd), "import_too_large", `"maxBytes":5242880`)
 
@@ -96,6 +100,7 @@ func TestOpenAPISampleCompetitionImports(t *testing.T) {
 	in := map[string]string{"format": "ctfd", "basedOn": competitionsSampleField(t, preview, "basedOn")}
 	says(upload(yk, importsPath, file, fiber.StatusBadRequest, in), "import_refused", `"refused":[{"code":"entrant_not_found"`)
 	says(upload(yk, importsPath, file, fiber.StatusConflict, map[string]string{"format": "ctfd", "basedOn": "x", "skipRefused": "true"}), "import_changed")
+	says(upload(yk, importsPath, file, fiber.StatusBadRequest, map[string]string{"format": "ctfd", "skipRefused": "true"}), "missing_field")
 	in["skipRefused"] = "true"
 	made := upload(yk, importsPath, file, fiber.StatusCreated, in)
 	importID := competitionsSampleField(t, made, "id")

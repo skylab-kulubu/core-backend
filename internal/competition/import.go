@@ -127,7 +127,7 @@ type ImportedEntrant struct {
 // ImportRefusal are the rows of one name in the file that cannot be written
 // for one reason.
 type ImportRefusal struct {
-	Code string `json:"code" enums:"entrant_not_found,not_entrant,entrant_ambiguous,email_ambiguous,entrant_inactive,own_entrant,duplicate_entrant,score_exists,points_invalid,rank_invalid,time_invalid,verdict_unknown,unknown_item,verdict_outside_stage,verdict_in_future,verdict_time_required" example:"entrant_not_found"`
+	Code string `json:"code" enums:"entrant_not_found,not_entrant,entrant_ambiguous,email_ambiguous,entrant_inactive,own_entrant,duplicate_entrant,score_exists,verdict_changed,revoked_before,points_invalid,rank_invalid,time_invalid,verdict_unknown,unknown_item,verdict_outside_stage,verdict_in_future,verdict_time_required" example:"entrant_not_found"`
 	// Source is whom the rows name, as the file does, an e-mail masked.
 	Source string `json:"source" example:"a***@example.com"`
 	// Item is the question of an unknown_item.
@@ -312,11 +312,125 @@ func (f importEntrants) find(refs []importRef) (*Entrant, string) {
 	return found, ""
 }
 
-// ledgerResult is what makes two verdicts the same submission.
-type ledgerResult struct {
+// ledgerMoment is what makes two verdicts the same submission, ledgerResult
+// what makes them the same result of it.
+type ledgerMoment struct {
 	entrant, item uuid.UUID
-	verdict       scoring.Verdict
 	at            int64
+}
+
+type ledgerResult struct {
+	ledgerMoment
+	verdict scoring.Verdict
+}
+
+// result is the row's, a verdict's.
+func (e Entry) result() ledgerResult {
+	return ledgerResult{ledgerMoment{e.EntrantID, *e.ItemID, e.OccurredAt.UnixMicro()}, e.Verdict}
+}
+
+// importLedger is what the Stage's ledger says of the results a file may
+// bring.
+type importLedger struct {
+	// recorded counts the live verdicts, revoked the ones somebody revoked
+	// by themselves. The file may have two of a kind in one second: as many
+	// of them are the ledger's as the ledger has.
+	recorded, revoked map[ledgerResult]int
+	// live is each Entrant's live score, revokedScores the ones somebody
+	// revoked.
+	live          map[uuid.UUID]Entry
+	revokedScores map[uuid.UUID][]scoring.Points
+}
+
+// newImportLedger reads the state's rows. A revoked row says that its result
+// does not count when an import wrote it that is not taken back whole, and no
+// live row brings it back: a result typed in and revoked made room for the
+// import, and a wrong import's results come again with the right one.
+func newImportLedger(s ImportState) importLedger {
+	l := importLedger{recorded: map[ledgerResult]int{}, revoked: map[ledgerResult]int{}, live: map[uuid.UUID]Entry{}, revokedScores: map[uuid.UUID][]scoring.Points{}}
+	reverted := map[uuid.UUID]bool{}
+	for _, made := range s.Imports {
+		reverted[made.ID] = made.RevertedAt != nil
+	}
+	back := broughtBack(s.Ledger)
+	for _, row := range s.Ledger {
+		if row.StageID != s.Stage.ID {
+			continue
+		}
+		verdict := row.Verdict != "" && row.ItemID != nil
+		switch {
+		case row.isLiveScore(s.Stage.ID):
+			l.live[row.EntrantID] = row
+		case row.RevokedAt == nil && verdict:
+			l.recorded[row.result()]++
+		case row.RevokedAt == nil || row.ImportID == nil || reverted[*row.ImportID] || back[row.ID]:
+		case verdict:
+			l.revoked[row.result()]++
+		case row.Points != nil:
+			l.revokedScores[row.EntrantID] = append(l.revokedScores[row.EntrantID], *row.Points)
+		}
+	}
+	return l
+}
+
+// changed are the submissions whose live rows have a verdict the file's
+// results do not: the source judged them again.
+func (l importLedger) changed(file map[ledgerResult]int) map[ledgerMoment]bool {
+	out := map[ledgerMoment]bool{}
+	for result, n := range l.recorded {
+		if n > file[result] {
+			out[result.ledgerMoment] = true
+		}
+	}
+	return out
+}
+
+// importResult is a row of the file with the ledger row it would be, or the
+// code it is refused with whatever the ledger has; question is the one of an
+// unknown_item, as the file has it.
+type importResult struct {
+	importRow
+	entrant           *Entrant
+	entry             Entry
+	refused, question string
+}
+
+// resolve finds the row's Entrant and question in the state.
+func (r importRequest) resolve(s ImportState, entrants importEntrants, row importRow) importResult {
+	entrant, code := entrants.find(row.refs)
+	out := importResult{importRow: row, entrant: entrant}
+	refused := func(code, question string) importResult {
+		out.refused, out.question = code, question
+		return out
+	}
+	switch {
+	case code != "":
+		return refused(code, "")
+	case entrant.Status != EntrantActive:
+		return refused(ImportEntrantInactive, "")
+	case inEntrant(r.p, *entrant):
+		return refused(ImportOwnEntrant, "")
+	case row.code != "":
+		return refused(row.code, "")
+	}
+	out.entry = Entry{StageID: s.Stage.ID, EntrantID: entrant.ID, OccurredAt: momentOf(r.now), Points: row.points, ExternalRank: row.rank}
+	if s.Stage.takesItems() {
+		at := slices.IndexFunc(s.Stage.items, func(i Item) bool { return i.ArchivedAt == nil && strings.EqualFold(i.Key, row.item) })
+		if at < 0 {
+			return refused(string(ErrUnknownItem), row.item)
+		}
+		out.entry.ItemID, out.entry.Verdict = &s.Stage.items[at].ID, row.verdict
+	}
+	if row.at != nil {
+		out.entry.OccurredAt = *row.at
+		if !s.Stage.during(*row.at) {
+			return refused(string(ErrVerdictTime), "")
+		}
+		if row.at.After(r.now.Add(verdictClockSkew)) {
+			return refused(string(ErrVerdictFuture), "")
+		}
+	}
+	return out
 }
 
 // plan decides on every row of the file, in the file's order: what is
@@ -336,24 +450,15 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 	digest := sha256.New()
 	fmt.Fprintf(digest, "stage %s %s %d\nfile %s %s\nmapping %s\n", s.Stage.ID, s.Stage.Strategy, s.Stage.ConfigVersion, r.format, r.sha, r.mapping)
 
-	recorded, live := map[ledgerResult]int{}, map[uuid.UUID]Entry{}
-	for _, row := range s.Ledger {
-		switch {
-		case row.isLiveScore(s.Stage.ID):
-			live[row.EntrantID] = row
-		case row.StageID == s.Stage.ID && row.RevokedAt == nil && row.Verdict != "" && row.ItemID != nil:
-			recorded[ledgerResult{row.EntrantID, *row.ItemID, row.Verdict, row.OccurredAt.UnixMicro()}]++
-		}
-	}
-	type refusal struct{ code, source, item string }
+	type refusal struct{ code, key, item string }
 	refusals, places := map[refusal]int{}, map[uuid.UUID]int{}
-	refuse := func(row importRow, code, item string) {
-		key := refusal{code, row.who, item}
+	refuse := func(row importResult, code string) {
+		key := refusal{code, row.key(), row.question}
 		at, ok := refusals[key]
 		if !ok {
 			at = len(out.Refused)
 			refusals[key] = at
-			out.Refused = append(out.Refused, ImportRefusal{Code: code, Source: row.who, Item: item, Line: row.line})
+			out.Refused = append(out.Refused, ImportRefusal{Code: code, Source: row.who, Item: importWho(row.question), Line: row.line})
 		}
 		out.Refused[at].Rows++
 	}
@@ -362,68 +467,52 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		skipped[code] += n
 	}
 	entrants := newImportEntrants(s.Entrants, r.emails)
-	totals := map[uuid.UUID]bool{}
+	results, had := make([]importResult, len(r.file.rows)), map[ledgerResult]int{}
+	for i, row := range r.file.rows {
+		if results[i] = r.resolve(s, entrants, row); items && results[i].refused == "" {
+			had[results[i].entry.result()]++
+		}
+	}
+	ledger := newImportLedger(s)
+	changed, totals := ledger.changed(had), map[uuid.UUID]bool{}
 	var rows []Entry
-	for _, row := range r.file.rows {
-		entrant, code := entrants.find(row.refs)
-		switch {
-		case code != "":
-			refuse(row, code, "")
+	for _, row := range results {
+		entrant, entry := row.entrant, row.entry
+		if row.refused != "" {
+			refuse(row, row.refused)
 			continue
-		case entrant.Status != EntrantActive:
-			refuse(row, ImportEntrantInactive, "")
-			continue
-		case inEntrant(r.p, *entrant):
-			refuse(row, ImportOwnEntrant, "")
-			continue
-		case row.code != "":
-			refuse(row, row.code, "")
-			continue
-		}
-		entry := Entry{StageID: s.Stage.ID, EntrantID: entrant.ID, OccurredAt: momentOf(r.now)}
-		if row.at != nil {
-			entry.OccurredAt = *row.at
 		}
 		if items {
-			at := slices.IndexFunc(s.Stage.items, func(i Item) bool { return i.ArchivedAt == nil && strings.EqualFold(i.Key, row.item) })
-			if at < 0 {
-				refuse(row, string(ErrUnknownItem), importWho(row.item))
-				continue
-			}
-			entry.ItemID, entry.Verdict = &s.Stage.items[at].ID, row.verdict
-		}
-		if row.at != nil {
-			if !s.Stage.during(entry.OccurredAt) {
-				refuse(row, string(ErrVerdictTime), "")
-				continue
-			}
-			if entry.OccurredAt.After(r.now.Add(verdictClockSkew)) {
-				refuse(row, string(ErrVerdictFuture), "")
-				continue
-			}
-		}
-		if items {
-			// The file may have two of a kind in one second: as many of
-			// them are the ledger's as the ledger has.
-			key := ledgerResult{entrant.ID, *entry.ItemID, entry.Verdict, entry.OccurredAt.UnixMicro()}
-			if recorded[key] > 0 {
-				recorded[key]--
+			result := entry.result()
+			switch {
+			case ledger.recorded[result] > 0:
+				ledger.recorded[result]--
 				skipped[ImportAlreadyRecorded]++
+				continue
+			case ledger.revoked[result] > 0:
+				ledger.revoked[result]--
+				refuse(row, ImportRevokedBefore)
+				continue
+			case changed[result.ledgerMoment]:
+				refuse(row, ImportVerdictChanged)
 				continue
 			}
 		} else {
-			entry.Points, entry.ExternalRank = row.points, row.rank
-			before, scored := live[entrant.ID]
+			before, scored := ledger.live[entrant.ID]
 			switch {
 			case totals[entrant.ID]:
-				refuse(row, ImportDuplicateEntrant, "")
+				refuse(row, ImportDuplicateEntrant)
 				continue
 			case scored && *before.Points == *row.points && sameRank(before.ExternalRank, row.rank):
 				totals[entrant.ID] = true
 				skipped[ImportAlreadyRecorded]++
 				continue
 			case scored:
-				refuse(row, ImportScoreExists, "")
+				refuse(row, ImportScoreExists)
+				continue
+			case slices.Contains(ledger.revokedScores[entrant.ID], *row.points):
+				totals[entrant.ID] = true
+				refuse(row, ImportRevokedBefore)
 				continue
 			}
 			totals[entrant.ID] = true
@@ -456,7 +545,7 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		}
 	}
 	out.BasedOn = hex.EncodeToString(digest.Sum(nil))
-	out.Warnings = r.warnings(s, out, live, recordedEntrants(s))
+	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s))
 	return out, rows, nil
 }
 
