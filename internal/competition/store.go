@@ -115,6 +115,12 @@ type Store interface {
 	// Create writes the Competition with its first Stage; by.ID is its
 	// creator.
 	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
+	// Copy writes w.SourceID's copy as CopyOne says, its stage dates moved
+	// by the distance between the two Events' starts, and left out when
+	// either has none: ErrNotFound when the source or one of the Events is
+	// archived or not there, event.ErrCancelled when the target Event is
+	// cancelled and ErrConflict when the id is taken.
+	Copy(ctx context.Context, w CopyWrite) (Competition, error)
 	// Get is a Competition that is not archived, with its Stages in order.
 	Get(ctx context.Context, id uuid.UUID) (Competition, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)

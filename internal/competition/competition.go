@@ -213,6 +213,24 @@ func actorName(state user.AccountState, first, last string) string {
 	return user.DeletedDisplayName
 }
 
+// CopyInput is a Competition to copy into an Event: the copy's id, which the
+// client makes, so a retried request finds the copy it made, the source and
+// the copy's name (nil: the source's).
+type CopyInput struct {
+	ID       uuid.UUID
+	SourceID uuid.UUID
+	Name     *string
+}
+
+// CopyWrite is the copy the store writes into the Event.
+type CopyWrite struct {
+	ID       uuid.UUID
+	SourceID uuid.UUID
+	EventID  uuid.UUID
+	Name     *string
+	By       audit.Actor
+}
+
 // CreateInput is a new Competition of an Event.
 type CreateInput struct {
 	Name        string

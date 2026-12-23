@@ -2,82 +2,234 @@ package competition
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
+// copySourceCols are what a copy takes from its source Competition.
+const copySourceCols = `id, event_id, name, description, entrant_mode, public_results`
+
+func scanCopySource(row pgx.CollectableRow) (Competition, error) {
+	var c Competition
+	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &c.PublicResults)
+	return c, err
+}
+
 // CopyForEvent copies the source Event's current Competitions and their
-// stages into the copy Event, inside the caller's transaction (event copy;
-// copying one Competition into another Event is to use it too). A copied Competition starts as a draft with
-// its name, description, entrant mode and whether its results are public;
-// each stage keeps its position,
-// name, strategy, config and config version, its dates moved by shift.
-// Entrants and their members, submissions, adjustments, results, the
-// cancel reason and archived Competitions are not copied. by is who
-// copies: the copies' creator when they have an account row, and the actor
-// of their lifecycle record's first row.
+// stages into the copy Event, inside the caller's transaction (event copy),
+// each as CopyOne does, with its own name. by is who copies.
 func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift func(time.Time) time.Time, by *uuid.UUID) error {
 	rows, err := tx.Query(ctx, `
-		SELECT id, name, description, entrant_mode, public_results FROM competitions
+		SELECT `+copySourceCols+` FROM competitions
 		WHERE event_id = $1 AND archived_at IS NULL
 		ORDER BY created_at, id`, source)
 	if err != nil {
 		return err
 	}
-	competitions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Competition, error) {
-		var c Competition
-		err := row.Scan(&c.ID, &c.Name, &c.Description, &c.EntrantMode, &c.PublicResults)
-		return c, err
-	})
+	competitions, err := pgx.CollectRows(rows, scanCopySource)
 	if err != nil {
 		return err
 	}
 	for _, c := range competitions {
-		copiedID := uuid.New()
+		if err := writeCopy(ctx, tx, c, uuid.New(), copy, shift, audit.Actor{ID: by}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CopyOne copies the source Competition into the Event as the Competition
+// id, inside the caller's transaction: ErrNotFound when the source is not
+// there or archived. The copy starts as a draft with the source's
+// description, entrant mode and whether its results are public, and its name
+// unless name gives another; each stage keeps its position, name, strategy,
+// config and config version, its dates moved by shift (nil: the copy's stages
+// have no dates). Entrants and their members, submissions, adjustments,
+// published results and the cancel reason are not copied. by is who copies:
+// the copy's creator when they have an account row, and the actor of its
+// lifecycle record's first row, which names the source.
+func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name *string, shift func(time.Time) time.Time, by audit.Actor) error {
+	rows, err := tx.Query(ctx, `
+		SELECT `+copySourceCols+` FROM competitions
+		WHERE id = $1 AND archived_at IS NULL FOR SHARE`, source)
+	if err != nil {
+		return err
+	}
+	c, err := pgx.CollectExactlyOneRow(rows, scanCopySource)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if name != nil {
+		c.Name = *name
+	}
+	return writeCopy(ctx, tx, c, id, eventID, shift, by)
+}
+
+// writeCopy writes source's copy, with source's name, and its stages.
+func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID uuid.UUID, shift func(time.Time) time.Time, by audit.Actor) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results, created_by)
+		VALUES ($1, $2, $3, $4, $5, 'draft', $6, (SELECT id FROM users WHERE id = $7))`,
+		id, eventID, source.Name, source.Description, source.EntrantMode, source.PublicResults, by.ID); err != nil {
+		return err
+	}
+	if err := audit.Record(ctx, tx, id, audit.CopiedFrom, by,
+		audit.Data{CompetitionID: &source.ID, EventID: &source.EventID}); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT position, name, strategy, config, config_version, starts_at, ends_at
+		FROM competition_stages WHERE competition_id = $1 ORDER BY position`, source.ID)
+	if err != nil {
+		return err
+	}
+	stages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
+		var st Stage
+		err := row.Scan(&st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt)
+		return st, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, st := range stages {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results, created_by)
-			VALUES ($1, $2, $3, $4, $5, 'draft', $6, (SELECT id FROM users WHERE id = $7))`,
-			copiedID, copy, c.Name, c.Description, c.EntrantMode, c.PublicResults, by); err != nil {
+			INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			uuid.New(), id, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
+			moved(st.StartsAt, shift), moved(st.EndsAt, shift)); err != nil {
 			return err
-		}
-		if err := audit.Record(ctx, tx, copiedID, audit.CopiedFrom, audit.Actor{ID: by},
-			audit.Data{CompetitionID: &c.ID, EventID: &source}); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `
-			SELECT position, name, strategy, config, config_version, starts_at, ends_at
-			FROM competition_stages WHERE competition_id = $1 ORDER BY position`, c.ID)
-		if err != nil {
-			return err
-		}
-		stages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
-			var st Stage
-			err := row.Scan(&st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt)
-			return st, err
-		})
-		if err != nil {
-			return err
-		}
-		for _, st := range stages {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				uuid.New(), copiedID, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
-				moved(st.StartsAt, shift), moved(st.EndsAt, shift)); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
 }
 
 func moved(t *time.Time, shift func(time.Time) time.Time) *time.Time {
-	if t == nil {
+	if t == nil || shift == nil {
 		return nil
 	}
 	m := shift(*t)
 	return &m
+}
+
+// stageShift is how a copy's stage dates move from the source's Event to the
+// target's: by the distance between their starts, as an Event copy's
+// (event.Shift); nil when either has no start.
+func stageShift(source, target *time.Time) func(time.Time) time.Time {
+	if source == nil || target == nil {
+		return nil
+	}
+	return event.NewShift(source, *target).Time
+}
+
+func (s *PostgresStore) Copy(ctx context.Context, w CopyWrite) (Competition, error) {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Both Events before the source Competition, the order an Event's
+		// cancellation locks in: neither is archived, moved to another date
+		// or, the target, cancelled while the copy is written.
+		rows, err := tx.Query(ctx, `
+			SELECT id, start_date, status = 'cancelled' FROM events
+			WHERE archived_at IS NULL
+				AND id IN ($1, (SELECT event_id FROM competitions WHERE id = $2))
+			ORDER BY id FOR SHARE`, w.EventID, w.SourceID)
+		if err != nil {
+			return err
+		}
+		type lockedEvent struct {
+			start     *time.Time
+			cancelled bool
+		}
+		events := map[uuid.UUID]lockedEvent{}
+		var id uuid.UUID
+		var locked lockedEvent
+		if _, err := pgx.ForEachRow(rows, []any{&id, &locked.start, &locked.cancelled}, func() error {
+			events[id] = locked
+			return nil
+		}); err != nil {
+			return err
+		}
+		target, ok := events[w.EventID]
+		if !ok {
+			return ErrNotFound
+		}
+		if target.cancelled {
+			return event.ErrCancelled
+		}
+		// The Competition stays with its Event, so its id is the locked one's.
+		var sourceEvent uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT event_id FROM competitions WHERE id = $1`, w.SourceID).Scan(&sourceEvent)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		source, ok := events[sourceEvent]
+		if !ok {
+			return ErrNotFound
+		}
+		return CopyOne(ctx, tx, w.SourceID, w.ID, w.EventID, w.Name, stageShift(source.start, target.start), w.By)
+	})
+	if err != nil {
+		return Competition{}, writeErr(err)
+	}
+	return s.Get(ctx, w.ID)
+}
+
+func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	source, err := s.get(w.SourceID, false)
+	if err != nil {
+		return Competition{}, err
+	}
+	target, err := s.copyEvent(ctx, w.EventID)
+	if err != nil {
+		return Competition{}, err
+	}
+	if target.Status == event.StatusCancelled {
+		return Competition{}, event.ErrCancelled
+	}
+	from, err := s.copyEvent(ctx, source.EventID)
+	if err != nil {
+		return Competition{}, err
+	}
+	if _, taken := s.competitions[w.ID]; taken {
+		return Competition{}, ErrConflict
+	}
+	now := time.Now().UTC()
+	copied := Competition{
+		ID: w.ID, EventID: w.EventID, Name: source.Name, Description: source.Description,
+		EntrantMode: source.EntrantMode, Status: StatusDraft, PublicResults: source.PublicResults,
+		CreatedBy: w.By.ID, CreatedAt: now, UpdatedAt: now, Stages: []Stage{},
+	}
+	if w.Name != nil {
+		copied.Name = *w.Name
+	}
+	shift := stageShift(from.StartDate, target.StartDate)
+	for _, st := range source.Stages {
+		st.ID, st.CompetitionID = uuid.New(), w.ID
+		st.StartsAt, st.EndsAt = moved(st.StartsAt, shift), moved(st.EndsAt, shift)
+		st.CreatedAt, st.UpdatedAt = now, now
+		copied.Stages = append(copied.Stages, st)
+	}
+	s.competitions[w.ID] = copied
+	s.record(w.ID, audit.CopiedFrom, w.By, audit.Data{CompetitionID: &source.ID, EventID: &source.EventID})
+	return cloneCompetition(copied), nil
+}
+
+// copyEvent is an Event a copy reads: ErrNotFound when it is archived.
+func (s *MemoryStore) copyEvent(ctx context.Context, id uuid.UUID) (event.Event, error) {
+	ev, err := s.events.Get(ctx, id)
+	if errors.Is(err, event.ErrNotFound) {
+		return event.Event{}, ErrNotFound
+	}
+	return ev, err
 }

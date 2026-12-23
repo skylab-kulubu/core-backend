@@ -154,6 +154,7 @@ cancelled Ticket and one on the waiting list are neither.
 |---|---|---|
 | `GET /v1/events/{eventId}/competitions[?lifecycle=current\|inactive\|all]` | | `200` list (oldest first) |
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
+| `POST /v1/events/{eventId}/competitions/copy` | `{id, sourceCompetitionId, name?}` | `201` the new Competition; the same request again `200`. See **Copying a Competition** below |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
 | `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?}` | `200` |
@@ -284,6 +285,37 @@ A row that is not revoked is `409 competition_conflict`, one of the caller's
 own Entrant `403 own_entrant`, one of an Entrant that is out
 `400 unknown_entrant`.
 
+### Copying a Competition
+
+`POST /v1/events/{eventId}/competitions/copy` makes a `draft` in the Event from
+one Competition (`competition.CopyOne`; an Event's copy writes its
+Competitions the same way).
+
+| | |
+|---|---|
+| Copied | name (or the `name` sent), description, `entrantMode`, `publicResults`; every stage's position, name, strategy, config and config version |
+| Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
+| Not copied | Entrants, members, scores, adjustments, published results, status, cancel reason, history (the copy's starts with `copied_from`) |
+
+- **Who:** an organizer of both Events' Competitions (**Who** above); the two
+  may have different Owner teams. Without the right on the target: `403`. Who
+  reads the source but does not manage it: `403`. Who may not read it: `404`,
+  as if it were not there.
+- The source may be in any status, in the same Event too. An archived one, or
+  one of an archived Event, is `404`.
+- The target may be a draft (for who may see it) or published. A cancelled one
+  is `409 event_cancelled`, an archived one `404`; both are read again in the
+  transaction that writes.
+- The client makes `id`. The same `id`, source and Event again answers `200`
+  with the copy as it is now, and writes nothing, even when the source was
+  archived or the Event cancelled since. An `id` any other Competition has
+  (another source or Event, not a copy, or an archived copy) is
+  `409 competition_conflict`. Of two such requests at once one writes.
+- `features.competitionCopy` of `GET /v1/users/me/capabilities` is `true` while
+  core serves this route ([authz-roles.md](authz-roles.md)): a client asks
+  there, not by trying the route.
+- A blank `name` is `400 competition_invalid` (`name_required`).
+
 ### History
 
 `GET /v1/competitions/{id}/history` is the Competition's lifecycle record:
@@ -296,7 +328,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `kind` | When | `data` |
 |---|---|---|
 | `created` | the Competition was created | `{}` |
-| `copied_from` | it came with its Event's copy (in place of `created`) | `competitionId`, `eventId`: the source |
+| `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
 | `updated` | `PATCH` changed something | `fields`: the names of the changed fields, never their values |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
