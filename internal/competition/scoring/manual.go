@@ -12,8 +12,11 @@ import (
 )
 
 // Manual is the score an organizer types in (AGC's weekly 30, 50, 60): the
-// sum of an Entrant's manual rows. It takes no setting yet; score columns
-// ("Tur 1", "Tur 2") come with a later ticket.
+// sum of an Entrant's manual rows, its bonuses added and its penalties taken
+// off. An Entrant without a manual row is not in the standings, whatever its
+// adjustments: it has no score yet. Its one setting is tieChain, and since a
+// typed in score has nothing to break a tie by, only shared is taken there;
+// score columns ("Tur 1", "Tur 2") come later.
 type Manual struct{}
 
 func (Manual) Key() string { return SourceManual }
@@ -25,10 +28,20 @@ func (Manual) Validate(config json.RawMessage) error {
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
-		return fmt.Errorf("%w: manual takes an empty object", ErrInvalidConfig)
+		return fmt.Errorf("%w: manual takes an object", ErrInvalidConfig)
 	}
+	delete(fields, "tieChain")
 	if len(fields) != 0 {
-		return fmt.Errorf("%w: manual takes no settings yet", ErrInvalidConfig)
+		return fmt.Errorf("%w: manual takes no setting but tieChain", ErrInvalidConfig)
+	}
+	chain, err := TieChain(trimmed)
+	if err != nil {
+		return err
+	}
+	for _, rule := range chain {
+		if rule != Shared {
+			return fmt.Errorf("%w: manual has no %q to break a tie by", ErrInvalidConfig, rule)
+		}
 	}
 	return nil
 }
@@ -54,6 +67,17 @@ func (Manual) Standings(in Input) ([]Standing, error) {
 			return nil, errOverflow
 		}
 		sums[e.EntrantID] = sum
+	}
+	for _, a := range in.Adjustments {
+		score, scored := sums[a.EntrantID]
+		if !scored || (!in.AsOf.IsZero() && a.OccurredAt.After(in.AsOf)) {
+			continue
+		}
+		sum, ok := add(score, a.Value)
+		if !ok {
+			return nil, errOverflow
+		}
+		sums[a.EntrantID] = sum
 	}
 	out := make([]Standing, 0, len(sums))
 	for id, score := range sums {
