@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
@@ -60,6 +61,22 @@ func (s *service) MembershipWriteDecision(ctx context.Context, p authz.Principal
 		return MembershipDecision{}, decisionError(d)
 	}
 	return MembershipDecision{Group: g, Basis: teamaudit.BasisLeader, ViaGroupID: d.ViaTeamID}, nil
+}
+
+// GroupProtected is whether the Group groupID, or one above it, is a
+// Protected group, read from Keycloak now. A member add asks it of a Leader
+// alone; a team invitation asks it of everyone, since no invitation may name
+// such a Group (docs/team-invitations.md). It fails closed as a delegated
+// write does: CodeProtectionUnverified while core cannot see protection.
+func (s *service) GroupProtected(ctx context.Context, groupID string) (bool, error) {
+	if s.delegation == nil {
+		return false, &DelegationError{Status: http.StatusServiceUnavailable, Code: CodeProtectionUnverified, RetryAfter: 60}
+	}
+	if _, err := s.delegation.Canary(ctx); err != nil {
+		return false, err
+	}
+	target, _, err := s.delegation.target(ctx, groupID, true)
+	return target.Protected, err
 }
 
 // JoinMembershipNotifiers is one MembershipNotifier that tells each of

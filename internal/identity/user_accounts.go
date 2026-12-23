@@ -792,6 +792,10 @@ func addressDomain(address string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(address[at+1:])), ".")
 }
 
+// ValidAddress reports whether address, normalised, is one core takes as an
+// account's e-mail: a team invitation goes to no other.
+func ValidAddress(address string) bool { return validAddress(address) }
+
 // validAddress takes an ASCII domain alone (punycode for an IDN): IDNA maps
 // a fullwidth letter or a zero-width space onto the club's or a school's
 // domain, which the domain checks above would not see.

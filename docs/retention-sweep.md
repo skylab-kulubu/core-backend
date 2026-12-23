@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v22)
+## Rules (rule set v24)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -225,6 +225,13 @@ The cutoff uses the submission time. A retry, delivery or withdrawal leaves
 that time unchanged. The rule runs independently of `EVENT_MESSAGES` and
 follows the sweep mode above. The delivery worker handles the separate
 [two-hour deadline](data-lifecycle.md#event-messages).
+
+Team invitations ([`team-invitations.md`](team-invitations.md#data-and-retention); rule set v24), whatever `TEAM_INVITATIONS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_invitations_age` | a `team_invitations` row that is finished (accepted, declined, expired, revoked or void); its address went with that ending | `TeamInvitationPeriod`, 90 days after `finished_at` | row deleted |
+| `team_invitation_address_counts_age` | a `team_invitation_address_counts` row: how many invitations an address got on a day, by its SHA-256 | `TeamInvitationCountPeriod`, 30 Istanbul days after `day` | row deleted |
 
 ## Schedule, lock and periods
 

@@ -78,6 +78,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
@@ -1726,6 +1727,15 @@ func main() {
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	terms.UseMemberships(identityService)
+	// Team invitations (docs/team-invitations.md): whoever may change a
+	// Team's membership invites an e-mail address to it.
+	invitations, err := startTeamInvitations(workers, os.Getenv, teamInvitationsDeps{
+		pool: pool, dir: dir, users: users, memberships: identityService, sky: sky, passKey: passKey,
+		rules: teaminvite.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+	}, worker, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1826,6 +1836,7 @@ func main() {
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
 		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
 		ManagementTerms:        terms,
+		TeamInvitations:        invitations,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},

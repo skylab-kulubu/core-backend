@@ -23,6 +23,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
@@ -51,7 +52,7 @@ type unusedEventMessages struct{ handlers.EventMessages }
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
 // behind a switch (the News workflow on, the team workspace on, management
-// membership terms in apply mode), raffles and the ticket image. Its
+// membership terms in apply mode, team invitations on), raffles and the ticket image. Its
 // services are never called.
 func openAPIApp(t *testing.T) *fiber.App {
 	t.Helper()
@@ -81,6 +82,13 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.ManagementTerms, err = membershipterm.NewService(membershipterm.Config{Mode: membershipterm.ModeApply,
 		Store: membershipterm.NewPostgresStore(nil), Directory: dir, Seasons: season.NewMemoryStore(),
 		Rosters: teammail.DirectoryRosters{Directory: dir}, Audit: teamaudit.NewMemory()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.TeamInvitations, err = teaminvite.NewService(teaminvite.Config{Settings: teaminvite.Settings{Enabled: true},
+		Store: teaminvite.NewPostgresStore(nil), Memberships: deps.Identity, Groups: dir,
+		People: teammail.DirectoryPeople{}, Accounts: user.NewMemoryStore(), Mail: &invitationPost{},
+		DeclineKey: teaminvite.DeriveDeclineKey(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}

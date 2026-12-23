@@ -61,6 +61,9 @@ type Service interface {
 	// membership, as AddMember decides, without writing
 	// (membership_decision.go).
 	MembershipWriteDecision(ctx context.Context, p authz.Principal, groupRef string) (MembershipDecision, error)
+	// GroupProtected is whether the Group, or one above it, is a Protected
+	// group, read from Keycloak now.
+	GroupProtected(ctx context.Context, groupID string) (bool, error)
 	// PrincipalFor is a person's authority now, read from Keycloak instead
 	// of a token, for a decision made when they are not the caller
 	// (principal_for.go). Fail-closed: no active account is ErrForbidden, a
