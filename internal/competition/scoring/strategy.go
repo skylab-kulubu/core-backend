@@ -1,9 +1,12 @@
 package scoring
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +32,14 @@ type Entry struct {
 	OccurredAt time.Time
 }
 
+// Adjustment is a penalty or a bonus of an Entrant: never a revoked one, as
+// with Entry. Value is what it adds, negative for a penalty.
+type Adjustment struct {
+	EntrantID  uuid.UUID
+	Value      Points
+	OccurredAt time.Time
+}
+
 // Input is a Stage's ledger at one moment.
 type Input struct {
 	// Config is the Stage's strategy setting, as Validate accepted it.
@@ -37,6 +48,8 @@ type Input struct {
 	Entrants []uuid.UUID
 	// Entries are the Stage's rows that are not revoked.
 	Entries []Entry
+	// Adjustments are the Stage's penalties and bonuses, not revoked.
+	Adjustments []Adjustment
 	// AsOf leaves out every row that occurred after it. Zero leaves out
 	// nothing.
 	AsOf time.Time
@@ -46,9 +59,9 @@ type Input struct {
 type Standing struct {
 	EntrantID uuid.UUID
 	Score     Points
-	// TieKeys break equal scores in order, the lower one ranking first.
-	// Equal score and equal keys share a rank.
-	TieKeys []int64
+	// TieKeys are the strategy's values for the rules of a tie chain, the
+	// lower one ranking first.
+	TieKeys map[TieRule]int64
 }
 
 // Strategy computes a Stage's standings from its ledger. A new kind of
@@ -89,49 +102,53 @@ type Ranked struct {
 	Rank int
 }
 
-// Rank orders standings by score (highest first), then by their tie keys,
-// and gives equal score and keys the same rank: 1, 1, 3 (standard
-// competition ranking, as core and the Java era did). Entrants that share a
-// rank are listed by id, so the order never depends on the input's.
-func Rank(standings []Standing) []Ranked {
-	out := make([]Ranked, len(standings))
-	for i, s := range standings {
-		out[i] = Ranked{Standing: s}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if c := compare(out[i].Standing, out[j].Standing); c != 0 {
-			return c < 0
-		}
-		return out[i].EntrantID.String() < out[j].EntrantID.String()
+// Rank orders standings by score (highest first), then by the Stage's tie
+// chain, then by the organizers' decisions, and gives what is still equal
+// the same rank: 1, 1, 3 (standard competition ranking, as core and the Java
+// era did). Entrants that share a rank are listed by id, so the order never
+// depends on the input's.
+func Rank(standings []Standing, chain []TieRule, decisions []TieDecision) []Ranked {
+	sorted := slices.Clone(standings)
+	slices.SortFunc(sorted, func(a, b Standing) int {
+		return cmp.Or(compare(a, b, chain), strings.Compare(a.EntrantID.String(), b.EntrantID.String()))
 	})
-	for i := range out {
-		if i > 0 && compare(out[i].Standing, out[i-1].Standing) == 0 {
-			out[i].Rank = out[i-1].Rank
-			continue
+	out := make([]Ranked, 0, len(sorted))
+	for start := 0; start < len(sorted); {
+		end := start + 1
+		for end < len(sorted) && compare(sorted[start], sorted[end], chain) == 0 {
+			end++
 		}
-		out[i].Rank = i + 1
+		run := make([]uuid.UUID, 0, end-start)
+		for _, s := range sorted[start:end] {
+			run = append(run, s.EntrantID)
+		}
+		places := decide(run, decisions)
+		tied := make([]int, len(run))
+		for i := range tied {
+			tied[i] = i
+		}
+		slices.SortStableFunc(tied, func(a, b int) int { return cmp.Compare(places[a], places[b]) })
+		for n, i := range tied {
+			rank := start + n + 1
+			if n > 0 && places[i] == places[tied[n-1]] {
+				rank = out[len(out)-1].Rank
+			}
+			out = append(out, Ranked{Standing: sorted[start+i], Rank: rank})
+		}
+		start = end
 	}
 	return out
 }
 
-// compare is negative when a ranks before b, zero when they share a rank.
-func compare(a, b Standing) int {
-	if a.Score != b.Score {
-		if a.Score > b.Score {
-			return -1
-		}
-		return 1
+// compare is negative when a ranks before b by score and chain, zero when
+// they are tied.
+func compare(a, b Standing, chain []TieRule) int {
+	if c := cmp.Compare(b.Score, a.Score); c != 0 {
+		return c
 	}
-	for i := 0; i < len(a.TieKeys) || i < len(b.TieKeys); i++ {
-		switch {
-		case i >= len(a.TieKeys):
-			return 1
-		case i >= len(b.TieKeys):
-			return -1
-		case a.TieKeys[i] < b.TieKeys[i]:
-			return -1
-		case a.TieKeys[i] > b.TieKeys[i]:
-			return 1
+	for _, rule := range chain {
+		if c := cmp.Compare(a.TieKeys[rule], b.TieKeys[rule]); c != 0 {
+			return c
 		}
 	}
 	return 0
