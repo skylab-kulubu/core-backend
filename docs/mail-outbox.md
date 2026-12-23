@@ -18,6 +18,7 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `guest_items_linked` | the user sync's pass links a guest Ticket or certificate while record notices are on ([record-notices.md](record-notices.md)); a waiting row takes further links in | the account, due two minutes later | the link's transaction | `recordnotice.Notices` |
 | `app_role_changed` | somebody gives a person an app role directly, or takes it back, while record notices are on | the change's `team_audit_records` row, due two minutes later | the transaction that writes the row's outcome | `recordnotice.Notices` |
 | `certificate_revoked` | somebody but its owner revokes a certificate while record notices are on | the certificate, due ten minutes later | the revocation's transaction | `recordnotice.Notices` |
+| `competition_entry_added`, `competition_entry_removed` | somebody enters a person in a competition, moves an entry to them or brings it back; somebody takes it out, while record notices are on | the competitor, due two minutes later; undoing the other kind's untried row settles that one instead | the change's transaction | `recordnotice.Notices` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
