@@ -387,7 +387,7 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		if items {
 			at := slices.IndexFunc(s.Stage.items, func(i Item) bool { return i.ArchivedAt == nil && strings.EqualFold(i.Key, row.item) })
 			if at < 0 {
-				refuse(row, string(ErrUnknownItem), row.item)
+				refuse(row, string(ErrUnknownItem), importWho(row.item))
 				continue
 			}
 			entry.ItemID, entry.Verdict = &s.Stage.items[at].ID, row.verdict

@@ -424,9 +424,10 @@ func runImportVerdicts(t *testing.T, f fixture) {
 		"Yarışmacı A;B;Kabul;",
 		"Yarışmacı A;B;Kabul;dün",
 		"Yarışmacı A;B;Yarım;01.12.2026 13:30",
+		"Yarışmacı A;ada@example.test;Kabul;01.12.2026 13:30",
 	}, "\n"))}
 	preview = f.previewImport(t, pr.id, csv)
-	if got := refusals(preview); got != "4 verdict_time_required x1, 5 time_invalid x1, 6 verdict_unknown x1" {
+	if got := refusals(preview); got != "4 verdict_time_required x1, 5 time_invalid x1, 6 verdict_unknown x1, 7 unknown_item x1 a***@example.test" {
 		t.Fatalf("refused %s", got)
 	}
 	if preview.Written != 2 || *preview.Entrants[0].Accepted != 1 || preview.Entrants[0].Points != nil {
