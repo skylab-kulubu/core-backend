@@ -418,6 +418,9 @@ func TestCompetitionHTTPOwnEntrantAndCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	leader := &authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
+	if _, _, err := env.users.Upsert(t.Context(), user.User{ID: leader.ID, Email: "lider@example.test", FirstName: "Lider"}); err != nil {
+		t.Fatal(err)
+	}
 	own, err := env.tickets.Create(t.Context(), ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &leader.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -455,6 +458,9 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	me := uuid.New()
+	if _, _, err := e.users.Upsert(t.Context(), user.User{ID: me, Email: "ada@example.test", FirstName: "Ada"}); err != nil {
+		t.Fatal(err)
+	}
 	tk, err := e.tickets.Create(t.Context(), ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &me})
 	if err != nil {
 		t.Fatal(err)

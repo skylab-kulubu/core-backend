@@ -133,6 +133,8 @@ type Store interface {
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
 	Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error
+	// Restore changes nothing when the Competition is not archived;
+	// event.ErrCancelled when it is and its Event is cancelled.
 	Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// History is the Competition's lifecycle record, latest first.
 	History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)
@@ -140,7 +142,9 @@ type Store interface {
 	// Tickets are the Tickets of ids that exist.
 	Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error)
 	// AddIndividuals writes one individual Entrant per Ticket, all or none:
-	// ErrTicketTaken when one already is in an Entrant. It returns the new
+	// ErrTicketTaken when one already is in an Entrant, ErrTicketInvalid
+	// when one is not active or nobody is left behind it (holderGone). It
+	// returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
 	// AddFromAttendance writes one individual Entrant per active Ticket of

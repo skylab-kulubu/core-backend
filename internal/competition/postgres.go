@@ -104,18 +104,9 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 	}
 	var out Competition
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// The Event's cancellation locks the same row: no Competition is
-		// added after it.
-		var cancelled bool
-		err := tx.QueryRow(ctx, `SELECT status = 'cancelled' FROM events
-			WHERE id = $1 AND archived_at IS NULL FOR SHARE`, c.EventID).Scan(&cancelled)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
+		if cancelled, err := lockEvent(ctx, tx, c.EventID); err != nil {
 			return err
-		}
-		if cancelled {
+		} else if cancelled {
 			return event.ErrCancelled
 		}
 		created, err := scanCompetition(tx.QueryRow(ctx, `
@@ -241,6 +232,19 @@ func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition,
 	return c, err
 }
 
+// lockEvent holds the Event's row, shared, within tx, before any row of its
+// Competitions, and reports whether it is cancelled: its cancellation locks
+// the same row, so no Competition comes to it after that. ErrNotFound when
+// it is archived.
+func lockEvent(ctx context.Context, tx pgx.Tx, id uuid.UUID) (cancelled bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT status = 'cancelled' FROM events
+		WHERE id = $1 AND archived_at IS NULL FOR SHARE`, id).Scan(&cancelled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return cancelled, err
+}
+
 // lockToWrite holds the Competition's row, shared, while a write within tx
 // adds to it, and checks that it still takes the write: its status is one of
 // in and, with entrantID, that Entrant is active. A change of the
@@ -345,9 +349,26 @@ func (s *PostgresStore) Archive(ctx context.Context, id uuid.UUID, by audit.Acto
 
 func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error {
 	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A Competition stays with its Event, so the Event read here is the
+		// one of the row locked after it.
+		var eventID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT event_id FROM competitions WHERE id = $1`, id).Scan(&eventID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		cancelled, err := lockEvent(ctx, tx, eventID)
+		if err != nil {
+			return err
+		}
 		old, err := lockCompetition(ctx, tx, id)
 		if err != nil || old.ArchivedAt == nil {
 			return err
+		}
+		if cancelled {
+			return event.ErrCancelled
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE competitions SET archived_at = NULL, archived_by = NULL, updated_at = now()
@@ -416,9 +437,10 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 		}
 		// Again, with the Tickets held: one cancelled since the service
 		// looked is refused, and a cancellation that comes later sees the
-		// Entrant.
+		// Entrant. So is one with nobody left behind it.
 		tag, err := tx.Exec(ctx, `
-			SELECT 1 FROM tickets WHERE id = ANY($1) AND status = 'active' ORDER BY id FOR SHARE`, ticketIDs)
+			SELECT 1 FROM tickets t WHERE t.id = ANY($1) AND t.status = 'active' AND NOT (`+holderGoneSQL+`)
+			ORDER BY t.id FOR SHARE OF t`, ticketIDs)
 		if err != nil {
 			return err
 		}

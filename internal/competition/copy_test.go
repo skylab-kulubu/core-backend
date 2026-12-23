@@ -416,7 +416,8 @@ func TestPostgresConcurrentCopies(t *testing.T) {
 }
 
 // A Competition is not created in a cancelled Event, whoever asks; those it
-// had stay readable.
+// had stay readable, and an archived one stays archived until the
+// cancellation is undone.
 func TestServiceCreateInACancelledEvent(t *testing.T) {
 	t.Parallel()
 	runCreateInACancelledEvent(t, newFixture(t, memoryStore))
@@ -429,7 +430,10 @@ func TestPostgresCreateInACancelledEvent(t *testing.T) {
 
 func runCreateInACancelledEvent(t *testing.T, f fixture) {
 	ctx := t.Context()
-	f.create(t)
+	kept, archived := f.create(t), f.create(t)
+	if err := f.svc.Archive(ctx, agcLeader, archived.ID); err != nil {
+		t.Fatal(err)
+	}
 	if ok, err := f.events.Cancel(ctx, f.event.ID, nil, "", false); err != nil || !ok {
 		t.Fatalf("cancel: %v %v", ok, err)
 	}
@@ -445,26 +449,43 @@ func runCreateInACancelledEvent(t *testing.T, f fixture) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
-	if list, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.All); err != nil || len(list) != 1 {
+	if list, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.All); err != nil || len(list) != 2 {
 		t.Errorf("competitions %+v %v", list, err)
+	}
+	if _, err := f.svc.Restore(ctx, agcLeader, archived.ID); !errors.Is(err, event.ErrCancelled) {
+		t.Errorf("restore: %v", err)
+	}
+	if history, err := f.store.History(ctx, archived.ID); err != nil || history[0].Kind != audit.Archived {
+		t.Errorf("history after the refused restore %+v %v", history, err)
+	}
+	// One that is not archived has nothing to restore: no refusal.
+	if _, err := f.svc.Restore(ctx, agcLeader, kept.ID); err != nil {
+		t.Errorf("restore of one not archived: %v", err)
 	}
 	// Undone, it takes them again.
 	if ok, err := f.events.Uncancel(ctx, f.event.ID, nil, false); err != nil || !ok {
 		t.Fatalf("uncancel: %v %v", ok, err)
 	}
+	if got, err := f.svc.Restore(ctx, agcLeader, archived.ID); err != nil || got.ArchivedAt != nil || got.Status != competition.StatusDraft {
+		t.Errorf("restore after the cancellation is undone: %+v %v", got, err)
+	}
 	f.create(t)
 }
 
-// A copy, or a new Competition, that races the Event's cancellation waits
-// for it, and is refused.
+// A copy, a new Competition or a restored one that races the Event's
+// cancellation waits for it, and is refused.
 func TestPostgresNewCompetitionWaitsForTheEventsCancellation(t *testing.T) {
 	f, pool := postgresFixture(t)
-	for name, write := range map[string]func(source, target uuid.UUID) error{
-		"copy": func(source, target uuid.UUID) error {
+	for name, write := range map[string]func(source, target, archived uuid.UUID) error{
+		"copy": func(source, target, _ uuid.UUID) error {
 			_, _, err := f.svc.Copy(t.Context(), agcLeader, target, competition.CopyInput{ID: uuid.New(), SourceID: source})
 			return err
 		},
-		"create": func(_, target uuid.UUID) error {
+		"restore": func(_, _, archived uuid.UUID) error {
+			_, err := f.svc.Restore(t.Context(), agcLeader, archived)
+			return err
+		},
+		"create": func(_, target, _ uuid.UUID) error {
 			_, err := f.svc.Create(t.Context(), agcLeader, target, competition.CreateInput{Name: "x"})
 			return err
 		},
@@ -473,10 +494,14 @@ func TestPostgresNewCompetitionWaitsForTheEventsCancellation(t *testing.T) {
 	}
 }
 
-func runWaitsForCancellation(t *testing.T, f fixture, pool *pgxpool.Pool, write func(source, target uuid.UUID) error) {
+func runWaitsForCancellation(t *testing.T, f fixture, pool *pgxpool.Pool, write func(source, target, archived uuid.UUID) error) {
 	ctx := t.Context()
 	source := f.create(t)
 	target := f.published(t, "AGC", nil)
+	archived := f.copyOf(t, source.ID, target)
+	if err := f.svc.Archive(ctx, agcLeader, archived.ID); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -486,7 +511,7 @@ func runWaitsForCancellation(t *testing.T, f fixture, pool *pgxpool.Pool, write 
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- write(source.ID, target.ID) }()
+	go func() { done <- write(source.ID, target.ID, archived.ID) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for waiting := 0; waiting == 0; {
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity

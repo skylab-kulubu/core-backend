@@ -216,14 +216,21 @@ func (s *MemoryStore) Archive(_ context.Context, id uuid.UUID, by audit.Actor) e
 	return nil
 }
 
-func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID, by audit.Actor) error {
+func (s *MemoryStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(id, true)
 	if err != nil {
 		return err
 	}
+	ev, err := s.liveEvent(ctx, got.EventID)
+	if err != nil {
+		return err
+	}
 	if got.ArchivedAt != nil {
+		if ev.Status == event.StatusCancelled {
+			return event.ErrCancelled
+		}
 		got.ArchivedAt, got.ArchivedBy = nil, nil
 		s.competitions[id] = got
 		s.record(id, audit.Restored, by, audit.Data{})
@@ -249,11 +256,31 @@ func (s *MemoryStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef
 	return out, nil
 }
 
-func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
+func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
+	usable := 0
+	for _, tid := range ticketIDs {
+		t, err := s.tickets.Get(ctx, tid)
+		if errors.Is(err, ticket.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		gone, err := s.holdersGone(ctx, []ticket.Ticket{t})
+		if err != nil {
+			return nil, err
+		}
+		if t.Active() && !gone[t.ID] {
+			usable++
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
 		return nil, err
+	}
+	if usable != len(ticketIDs) {
+		return nil, ErrTicketInvalid
 	}
 	for _, tid := range ticketIDs {
 		if s.taken(competitionID, tid) {
