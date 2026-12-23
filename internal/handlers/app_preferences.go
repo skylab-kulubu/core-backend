@@ -140,7 +140,7 @@ func appPreferenceError(c fiber.Ctx, app string, err error) error {
 			"Too many requests; retry after the given seconds.", "app_preference_rate_limited", fiber.Map{"retryAfterSeconds": seconds})
 	}
 	obslog.Printf(c.Context(), log.Default(), `{"event":"app_preference_error","correlation_id":%q,"app":%q,"error":%q}`, obs.RequestID(c), app, err.Error())
-	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+	return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 }
 
 func logAppPreference(c fiber.Ctx, app, code string) {

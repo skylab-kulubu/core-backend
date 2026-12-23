@@ -127,7 +127,7 @@ func (h *TicketPageHandler) ticketPageError(c fiber.Ctx, route string, err error
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", code)
 	default:
 		obslog.Printf(c.Context(), h.logger, "ticket page: %s %s: %v", route, ticketpage.LogKey(c.Params("key")), err)
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 }
 

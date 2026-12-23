@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log"
 	"strconv"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 )
 
@@ -167,7 +169,8 @@ func (h *ProblemReportImageHandler) Status(c fiber.Ctx) error {
 	case "scanning", "ready", "failed":
 		return c.JSON(problemReportImageStatus{Status: status})
 	default:
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		obslog.Printf(c.Context(), log.Default(), "problem report image: unknown scan status %q", status)
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 }
 
@@ -256,7 +259,8 @@ func (h *ProblemReportImageHandler) Content(c fiber.Ctx) error {
 		if content.Body != nil {
 			_ = content.Body.Close()
 		}
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		obslog.Printf(c.Context(), log.Default(), "problem report image: unusable content: type %q, %d bytes", content.Type, content.Size)
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 	c.Set(fiber.HeaderContentType, content.Type)
 	c.Set(fiber.HeaderContentDisposition, "attachment")

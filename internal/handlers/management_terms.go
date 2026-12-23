@@ -57,15 +57,15 @@ func (h *ManagementTermsHandler) List(c fiber.Ctx) error {
 	if raw := strings.TrimSpace(c.Query("season")); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "season")
 		}
 		f.SeasonID = &id
 	}
 	if f.Role = strings.TrimSpace(c.Query("role")); f.Role != "" && !membershipterm.ValidRole(f.Role) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "role")
 	}
 	if f.Status = membershipterm.Status(strings.TrimSpace(c.Query("status"))); f.Status != "" && !membershipterm.ValidStatus(f.Status) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "status")
 	}
 	items, err := h.svc.List(c.Context(), p, f)
 	if err != nil {
@@ -110,11 +110,11 @@ func (h *ManagementTermsHandler) Extend(c fiber.Ctx) error {
 	}
 	var body extendTermBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	endsAt, err := membershipterm.ParseDay(body.EndsAt)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return termError(c, err)
 	}
 	item, err := h.svc.Extend(auditContext(c, p), p, id, endsAt)
 	if err != nil {
@@ -162,14 +162,17 @@ func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 		return err
 	}
 	var body handoverTermBody
-	if err := c.Bind().Body(&body); err != nil || body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.UserID == uuid.Nil {
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "field_required", fiber.Map{"field": "userId"})
 	}
 	in := membershipterm.HandoverInput{UserID: body.UserID, Mode: membershipterm.HandoverMode(body.Mode)}
 	if strings.TrimSpace(body.EndsAt) != "" {
 		endsAt, err := membershipterm.ParseDay(body.EndsAt)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return termError(c, err)
 		}
 		in.EndsAt = &endsAt
 	}
@@ -220,7 +223,7 @@ func termRequest(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(c.Params("termId"))
 	if err != nil {
-		return p, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+		return p, uuid.Nil, badID(c, "termId")
 	}
 	return p, id, nil
 }
@@ -236,8 +239,10 @@ func termError(c fiber.Ctx, err error) error {
 		return problemCode(c, refused.Status, title, refused.Code)
 	case errors.Is(err, membershipterm.ErrOff), errors.Is(err, membershipterm.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, membershipterm.ErrEndsAtInvalid):
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "ends_at_invalid")
 	case errors.Is(err, membershipterm.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "term_invalid")
 	}
 	return identityError(c, err)
 }
