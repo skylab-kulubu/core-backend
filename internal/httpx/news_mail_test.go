@@ -147,13 +147,14 @@ func (e *newsEnv) mailPassOf(svc *news.Service) news.MailReport {
 // asks is the draft's e-mail request, to the Teams of paths (none: every
 // member).
 func (e *newsEnv) asks(extra string, paths ...string) string {
-	audience := `"all":true`
+	// A merge patch: each names the other away.
+	audience := `"all":true,"teamIds":null`
 	if len(paths) > 0 {
 		ids := make([]string, len(paths))
 		for i, p := range paths {
 			ids[i] = `"` + e.ids[p] + `"`
 		}
-		audience = `"teamIds":[` + strings.Join(ids, ",") + `]`
+		audience = `"all":false,"teamIds":[` + strings.Join(ids, ",") + `]`
 	}
 	return `"email":{"requested":true,"commercialContentAbsent":true,"audience":{` + audience + `}` + extra + `}`
 }
@@ -350,7 +351,7 @@ func TestNewsEmailGoesOnceAfterPublication(t *testing.T) {
 	}
 
 	// Corrected without an e-mail: nothing more goes. Asked again: refused.
-	wantStatus(t, "a correction", e.draftAsks("leader", id, `"title":"Düzeltme"`).rawResponse, 200, "")
+	wantStatus(t, "a correction", e.draftAsks("leader", id, `"title":"Düzeltme","changeNote":"yazım"`).rawResponse, 200, "")
 	wantStatus(t, "the same audience", e.draftAsks("leader", id, e.asks("", newsAirlab)).rawResponse, 409, news.CodeEmailAlreadySent)
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
@@ -359,7 +360,7 @@ func TestNewsEmailGoesOnceAfterPublication(t *testing.T) {
 		t.Fatalf("a correction was e-mailed: %+v", r)
 	}
 	// Another audience goes.
-	wantStatus(t, "another audience", e.draftAsks("leader", id, `"title":"Yine",`+e.asks("", newsCV)).rawResponse, 200, "")
+	wantStatus(t, "another audience", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asks("", newsCV)).rawResponse, 200, "")
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
 	e.publish(40 * time.Minute)
@@ -377,7 +378,7 @@ func TestNewsEmailSecondRequestIsRefusedAtApproval(t *testing.T) {
 	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
-	wantStatus(t, "asked", e.draftAsks("leader", id, `"title":"Bir",`+e.asks("", newsAirlab)).rawResponse, 200, "")
+	wantStatus(t, "asked", e.draftAsks("leader", id, `"title":"Bir","changeNote":"yazım",`+e.asks("", newsAirlab)).rawResponse, 200, "")
 	e.mustAction("leader", id, "submit", "")
 	// Meanwhile it went to them.
 	if _, err := e.pool.Exec(context.Background(), `INSERT INTO news_mail_outbox (id, news_id, version_id, version_number, audience_key, idempotency_key,
@@ -489,7 +490,7 @@ func TestNewsEmailEnds(t *testing.T) {
 			continue
 		}
 		// Given up, the same audience may be asked for again.
-		wantStatus(t, c.name+", asked again", e.draftAsks("leader", id, `"title":"Yine",`+e.asks("", newsAirlab)).rawResponse, 200, "")
+		wantStatus(t, c.name+", asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asks("", newsAirlab)).rawResponse, 200, "")
 		at += time.Hour
 	}
 }

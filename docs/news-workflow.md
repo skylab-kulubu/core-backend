@@ -745,7 +745,9 @@ reads the record from inscribed and asks core who the audience is
 `teamIds`), `format`, `subject` and `preheader` (left out: the News's own),
 and `commercialContentAbsent`, the writer's statement that the e-mail does not
 promote anything, without which the version is not submitted
-(`422 news_incomplete`, `field: email`).
+(`422 news_incomplete`, `field: email`). A draft is merge-patched, so a change
+from Teams to every member clears the Teams too:
+`"audience": {"all": true, "teamIds": null}`.
 
 | Who | Audience |
 |---|---|
