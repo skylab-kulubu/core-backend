@@ -5898,6 +5898,167 @@
                 },
                 "type": "object"
             },
+            "competition.PublicSeason": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "2026-2027",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeries": {
+                "properties": {
+                    "currentPeriod": {
+                        "anyOf": [
+                            {
+                                "example": "2026-guz",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "CurrentPeriod is the slug of the period today is in, else of the last\none that ended; null when none has begun."
+                    },
+                    "name": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "periods": {
+                        "description": "Periods do not overlap; the earliest comes first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SeriesPeriod"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasons": {
+                        "description": "Seasons are those of its public results, the earliest result's first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicSeason"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeriesCompetition": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicSeriesEvent"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeriesCompetitions": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicSeriesCompetition"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "period": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/competition.SeriesPeriod"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeriesEvent": {
+                "properties": {
+                    "startsAt": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeriesLeaderboard": {
+                "properties": {
+                    "period": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/competition.SeriesPeriod"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Period and SeasonID are what the table is of; both null for all the\nresults."
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicSeriesRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicSeriesRow": {
+                "properties": {
+                    "displayName": {
+                        "description": "DisplayName is the name in the latest public round the person was in.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "rank": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "rounds": {
+                        "description": "Rounds is how many public rounds the person was in.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "total": {
+                        "example": 140.5,
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
             "competition.PublicTeam": {
                 "properties": {
                     "code": {
@@ -44478,6 +44639,260 @@
                 "summary": "Etkinlik takvimini iCalendar olarak al",
                 "tags": [
                     "Etkinlikler"
+                ]
+            }
+        },
+        "/public/series/{slug}": {
+            "get": {
+                "description": "Serinin adı, sahip ekibi, dönemleri, sezonları ve güncel dönemi (currentPeriod: bugünü kapsayan, yoksa son biten dönemin slug'ı; başlamış dönem yoksa null). Seri herkese açık olmalı, arşivde olmamalı. seasons yalnız herkese açık sonucu olan sezonlardır. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "getPublicSeries",
+                "parameters": [
+                    {
+                        "description": "Serinin adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicSeries"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir seri yok, herkese açık değil ya da arşivde; hangisi olduğu söylenmez (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "Bir seriyi herkese açık al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/public/series/{slug}/competitions": {
+            "get": {
+                "description": "Dönemin herkese açık sonucu olan yarışmaları, etkinliği en erken başlayan önce, tarihsiz olan sonda: slug (sonucu GET /public/competitions/{slug}), ad ve etkinliğin başlangıcı. period verilmezse güncel dönem, başlamış dönem yoksa hepsi. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "listPublicSeriesCompetitions",
+                "parameters": [
+                    {
+                        "description": "Serinin adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönemin slug'ı",
+                        "in": "query",
+                        "name": "period",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicSeriesCompetitions"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir seri yok, herkese açık değil ya da arşivde (not_found) ya da seride böyle bir dönem yok (period_not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "Serinin bir dönemindeki yarışmaları herkese açık listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/public/series/{slug}/leaderboard": {
+            "get": {
+                "description": "Kişi başına toplam, yalnız herkese açık yarışma uçlarının gösterdiği sonuçlardan. Toplam, sıra ve rounds yalnız bunları sayar; düzenleyicinin tablosundan farklı olabilir. period dönemin slug'ı, season sezonun kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse güncel dönem, başlamış dönem yoksa bütün sonuçlar. Bilinmeyen sezon boş tablo. Satırda sıra, gösterim adı, toplam ve katıldığı yarışma sayısı vardır; kimlik ve e-posta yoktur. Hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "getPublicSeriesLeaderboard",
+                "parameters": [
+                    {
+                        "description": "Serinin adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönemin slug'ı",
+                        "in": "query",
+                        "name": "period",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sezon",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicSeriesLeaderboard"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "season kimlik değil ya da period ile birlikte (invalid_query; param)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir seri yok, herkese açık değil ya da arşivde (not_found) ya da seride böyle bir dönem yok (period_not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "Serinin herkese açık sıralaması",
+                "tags": [
+                    "Yarışmalar"
                 ]
             }
         },

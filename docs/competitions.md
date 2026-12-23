@@ -502,7 +502,9 @@ Equal totals share the rank with `tieRule` `shared` (1, 1, 3; the default);
 **What counts:** the last published version of each Competition in the Series
 that is not archived nor cancelled, whose Event is published and not
 archived. Unpublished corrections do not. A Competition with `publicResults`
-off counts here, in the organizers' table; its round says so.
+off counts here, in the organizers' table; its round says so. The public
+table leaves it out ([public-competitions.md](public-competitions.md)
+"Series").
 
 **Who is who:** a registered Ticket's owner, or a guest by the Ticket's
 e-mail, case and blanks around it aside. The e-mail is compared in memory

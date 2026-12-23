@@ -205,6 +205,11 @@ var nullableProperties = map[string][]string{
 	"competition.SeriesLeaderboard": {"period", "seasonId"},
 	"competition.Round":             {"startsAt", "seasonId"},
 	"CompetitionSeriesRequest":      {"seriesId"},
+	// The same on the public pages (docs/public-competitions.md "Series").
+	"competition.PublicSeries":             {"currentPeriod"},
+	"competition.PublicSeriesLeaderboard":  {"period", "seasonId"},
+	"competition.PublicSeriesCompetitions": {"period"},
+	"competition.PublicSeriesEvent":        {"startsAt"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

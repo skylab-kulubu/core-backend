@@ -8,13 +8,16 @@ organizers' side, publishing and hiding a name included, is
 |---|---|
 | `GET /v1/public/competitions` | the Competitions with a public result, the latest published first, a page at a time |
 | `GET /v1/public/competitions/{slug}` | one of them with its rows |
+| `GET /v1/public/series/{slug}` | a [Series](#series): its periods and Seasons |
+| `GET /v1/public/series/{slug}/leaderboard` | the Series' table of a period or a Season |
+| `GET /v1/public/series/{slug}/competitions` | the published results of a period |
 
 ## The switch
 
-`PUBLIC_COMPETITIONS` is `off` unless set: both reads answer `404`, and core
+`PUBLIC_COMPETITIONS` is `off` unless set: every read answers `404`, and core
 keeps nothing in memory for them. **Turn it `on` only once the club's published
 privacy notice says that a competition's result page shows an entrant's name,
-place and score.** Every published result whose `publicResults` is on (the
+place and score, and a Series' table their total.** Every published result whose `publicResults` is on (the
 default) is then public at once, the ones published before included: look
 through them first, and turn `publicResults` off on the ones that should stay
 inside. Any other value stops startup. The `slug` of a Competition exists
@@ -89,6 +92,92 @@ The same fields and `rows`, in the order of the result:
 | `awards` | the names of the awards won; always empty for now |
 | `teamName` | the team's, absent for a person |
 
+## Series
+
+A Series ([competitions.md](competitions.md) "Series") is read by its `slug`
+once an organizer made it `public`, and while it is not archived. Anything
+else is `404 not_found`, the same as a slug nobody has.
+
+**Its table and lists hold only the results that are public by themselves**
+("What is public"). A round whose `publicResults` is off, archived or of a
+cancelled Event adds nothing to a total, to `rounds` or to a place. So the
+table may differ from the organizers', which counts the rounds they keep
+inside too.
+
+### `GET /v1/public/series/{slug}`
+
+```json
+{
+  "name": "AGC",
+  "ownerTeam": { "code": "AGC", "displayName": "AGC" },
+  "periods": [
+    { "slug": "2026-guz", "name": "2026 Güz", "startsOn": "2026-09-15", "endsOn": "2027-01-31" }
+  ],
+  "seasons": [{ "id": "7a0c6a52-5d0c-4c39-9d0a-0b6f5f0f7d11", "name": "2026-2027" }],
+  "currentPeriod": "2026-guz"
+}
+```
+
+- `periods` come earliest first and share no day. `currentPeriod` is the
+  `slug` of the one today is in (in Istanbul), else of the last one that ended;
+  `null` when none has begun.
+- `seasons` are the Events' Seasons, only those with a public result and not
+  archived.
+
+### `GET /v1/public/series/{slug}/leaderboard`
+
+`?period=<slug>` or `?season=<id>`; both together, or a `season` that is not a
+UUID, is `400 invalid_query`. Without either: the current period, or all the
+results while no period has begun. An unknown period is
+`404 period_not_found`; an unknown Season is an empty table.
+
+```json
+{
+  "period": { "slug": "2026-guz", "name": "2026 Güz", "startsOn": "2026-09-15", "endsOn": "2027-01-31" },
+  "seasonId": null,
+  "rows": [
+    { "rank": 1, "displayName": "Ayşe Işık", "total": 140.5, "rounds": 3 },
+    { "rank": 2, "displayName": "Gizli yarışmacı", "total": 40, "rounds": 1 }
+  ]
+}
+```
+
+- `period` and `seasonId` say what the table is of.
+- `total` is computed the way the Series is set to; `rounds` is how many public
+  rounds the person was in.
+- `displayName` follows the rules above. A name that is hidden or gone matches
+  nobody, so each such round is a row of its own.
+
+### `GET /v1/public/series/{slug}/competitions`
+
+`?period=<slug>`, by default the same period as the table's. The earliest Event
+comes first, one without a date last; `slug` opens the result
+(`GET /v1/public/competitions/{slug}`). A period has a round a week, so there
+are no pages.
+
+```json
+{
+  "period": { "slug": "2026-guz", "name": "2026 Güz", "startsOn": "2026-09-15", "endsOn": "2027-01-31" },
+  "items": [
+    { "slug": "agc-hafta-1-1f9c2e", "name": "AGC Hafta 1", "event": { "startsAt": "2026-10-01T15:00:00Z" } }
+  ]
+}
+```
+
+### The AGC site's table
+
+One read shows the current term, another fills a period picker:
+
+```ts
+const base = "https://api.yildizskylab.com/v1/public/series/agc";
+const { periods, currentPeriod } = await readJSON(base);
+const { period, rows } = await readJSON(`${base}/leaderboard`);
+// Another period of the picker:
+const older = await readJSON(`${base}/leaderboard?period=${encodeURIComponent(periods[0].slug)}`);
+```
+
+`readJSON` is the read of "Reading it from a site" below, `404` included.
+
 ## The slug
 
 core makes it with the Competition: the name in plain letters and six random
@@ -104,7 +193,7 @@ After it the slug never changes: `409 slug_fixed`.
   publication, a hidden name, an edited, cancelled, archived or restored
   Competition, a change of a Series or of its Competitions and a deleted
   account drop them all at once. A change of the
-  Event, an account whose deletion was just asked for, and a guest's name
+  Event or of a Season, an account whose deletion was just asked for, and a guest's name
   erased by the retention sweep show within that time.
 - `Cache-Control: public, max-age=60, stale-while-revalidate=300`: a cache that
   keeps to it answers with a copy up to six minutes old, a name just hidden
@@ -116,7 +205,7 @@ After it the slug never changes: `409 slug_fixed`.
 
 ## Limits
 
-120 requests a minute per client address for both reads together, then `429`
+120 requests a minute per client address for all these reads together, then `429`
 with `Retry-After`. The address is only counted in memory; it is neither
 stored nor logged. An `Authorization` header is not read: the answer is the
 same to anyone.
