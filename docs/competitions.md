@@ -60,7 +60,8 @@ the Team setting, and not staff. The panel reads the Competition's
 |---|---|
 | Read it, its Entrants, scores, history and result versions, the Event's Tickets as entrant candidates | yes |
 | Edit it, its Stage, questions and Awards, move its status, cancel it | yes |
-| Add Entrants, change their status; add teams, one by one or from a list, change their name and members | yes, but never a team they are in (`403 own_entrant`) |
+| Add Entrants; add teams, one by one or from a list | yes |
+| Change an Entrant's status, a team's name and members | yes, but never for an Entrant they are in, nor by adding their own Ticket to a team that is there (`403 own_entrant`) |
 | Write, correct and revoke scores, penalties, bonuses and tiebreaks | yes, but never for an Entrant they are in (`403 own_entrant`) |
 | Give a manual Award or take it back | yes, but never for an Entrant they are in (`403 own_entrant`) |
 | Publish the result | yes |
