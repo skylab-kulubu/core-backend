@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"math"
 	"mime"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 )
 
@@ -87,8 +89,14 @@ func problemReportError(c fiber.Ctx, err error) error {
 	case errors.Is(err, problemreport.ErrUnavailable):
 		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "problem_report_unavailable")
 	default:
-		// An underlying error may contain private report text.
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		// An underlying error may contain private report text: the log
+		// has only the type of what failed first.
+		cause := err
+		for next := errors.Unwrap(cause); next != nil; next = errors.Unwrap(cause) {
+			cause = next
+		}
+		obslog.Printf(c.Context(), log.Default(), "problem reports: unexpected error of type %T", cause)
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 }
 
