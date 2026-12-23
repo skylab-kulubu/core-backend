@@ -47,7 +47,9 @@ type CapabilitiesHandler struct {
 	workspace  WorkspaceCapabilitiesSource
 	news       NewsCapabilitiesSource
 	reports    ProblemReportTeams
-	logger     *log.Logger
+	// clubOverview is whether core serves the club's Team overview.
+	clubOverview bool
+	logger       *log.Logger
 }
 
 // WithProblemReports adds the panel's two problemReport keys only while
@@ -84,8 +86,15 @@ func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *C
 	return h
 }
 
+// WithClubOverview answers that core serves GET /v1/club/workspaces.
+func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
+	h.clubOverview = true
+	return h
+}
+
 // capabilityFeatures says whether core sends what an Event's switches ask
-// for: the same for every caller, a hint for the panel that decides nothing.
+// for and serves the routes named here: the same for every caller, a hint
+// for the panel that decides nothing.
 type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
@@ -93,6 +102,9 @@ type capabilityFeatures struct {
 	// but sends nothing.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
+	// ClubOverview is whether core serves GET /v1/club/workspaces; who may
+	// read it is in the caller's workspace.clubOverview.
+	ClubOverview bool `json:"clubOverview"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -142,7 +154,7 @@ type capabilitiesAnswer struct {
 	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
-	// Features are what core sends now whatever an Event asks for
+	// Features are what core sends and serves now whatever an Event asks for
 	// (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
 	// Workspace is the team workspace's switch, the caller's workspaces
@@ -228,13 +240,14 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 	return got
 }
 
-// features reads the door's mails' state; without a source both are off.
+// features reads what core serves and the door's mails' state; without a
+// source both mails are off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	if h.attendance == nil {
-		return capabilityFeatures{}
+	out := capabilityFeatures{ClubOverview: h.clubOverview}
+	if h.attendance != nil {
+		out.AttendanceWelcomeMail, out.AttendanceRecordedMail = h.attendance.AttendanceMailOn()
 	}
-	welcome, recorded := h.attendance.AttendanceMailOn()
-	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded}
+	return out
 }
 
 // expiredMemberships never fails the answer: a read that fails answers an

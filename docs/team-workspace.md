@@ -883,7 +883,9 @@ and the next 14 days whose scope they read, by start.
 Keycloak cannot be read: logged as `{"event":"workspace_teams",…}`);
 `clubOverview` is the Privileged read decision (ADMIN, YK, DK). ADMIN and
 YK are no Team's members by being Privileged: they reach a Team's workspace
-from the club overview, as before from Gruplar.
+from the club overview, as before from Gruplar. `clubOverview` was true
+before core served the overview; `features.clubOverview` beside it says
+whether `GET /v1/club/workspaces` is there (false with the workspace off).
 
 ## Data
 

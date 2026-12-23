@@ -231,6 +231,10 @@
                     "attendanceWelcomeMail": {
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing.",
                         "type": "boolean"
+                    },
+                    "clubOverview": {
+                        "description": "ClubOverview is whether core serves GET /v1/club/workspaces; who may\nread it is in the caller's workspace.clubOverview.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -2115,7 +2119,7 @@
                     },
                     "features": {
                         "$ref": "#/components/schemas/CapabilityFeatures",
-                        "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures)."
+                        "description": "Features are what core sends and serves now whatever an Event asks for\n(capabilityFeatures)."
                     },
                     "managedTeams": {
                         "description": "ManagedTeams are the Teams the caller is a Leader of, read from\nKeycloak's current membership with core's service account\n(docs/team-delegation.md), in path order. A hint for the admin\npanel's \"Ekiplerim\" menu: core decides every request. Empty with\nteam delegation off, and when Keycloak cannot be read.",

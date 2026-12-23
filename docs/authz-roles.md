@@ -140,7 +140,7 @@ What the caller may do, for the admin panel to decide which menus and buttons to
   "expiredManagementMemberships": [
     {"termId": "3b9e…", "groupId": "a2f0…", "groupPath": "/UYELER/YK", "role": "board", "endsAt": "2027-05-31T20:59:59Z", "expiredAt": "2027-06-01T06:12:00Z"}
   ],
-  "features": {"attendanceWelcomeMail": false, "attendanceRecordedMail": false}
+  "features": {"attendanceWelcomeMail": false, "attendanceRecordedMail": false, "clubOverview": true}
 }
 ```
 
@@ -153,7 +153,7 @@ What the caller may do, for the admin panel to decide which menus and buttons to
 - `managedTeams`: the Teams the caller is a Leader of (directly in their `LIDERLER` or `KOORDINATORLER`), for the panel's "Ekiplerim" menu. Read from Keycloak's current membership with core's service account, by Group id, never from the token; in path order. `[]` with `TEAM_DELEGATION=off`, for a service account and when Keycloak cannot be read. Kept 60 s per person, a failed read 10 s, a read waits 3 s at most, as `editableSites`; each read logs `{"event":"managed_teams",…,"teams":N}`. **A hint**: core decides every Group request. See [team-delegation.md](team-delegation.md).
 - `expiredManagementMemberships`: the caller's YK, DK and Team Leader memberships whose term has expired while they are still in the Group, for the panel's banner ([management-membership-terms.md](management-membership-terms.md)). `[]` unless `MANAGEMENT_TERMS_MODE=apply`, for a service account and when the terms cannot be read. **A hint**: an expired term changes no decision; the person keeps the Group's rights until someone removes them, or until core does 30 days after the end with `MANAGEMENT_TERMS_AUTO_REMOVE=apply`.
 - `workspace`: the team workspace ([team-workspace.md](team-workspace.md#capabilities)): `mode` (`off`, `pilot`, `on`), `teams` (the caller's workspaces, each with `role` `leader`, `subteam_leader` or `member`) and `clubOverview` (ADMIN, YK and DK: the club's overview). **A hint**: every workspace request is decided again.
-- `features`: what core sends now, the same for every caller. `attendanceWelcomeMail` and `attendanceRecordedMail`: whether a scan queues the door's welcome and receipt mails ([attendance-mail.md](attendance-mail.md) "Switches"); `false` while `ATTENDANCE_MAIL` is off, SkyNotify is not configured or the kind's template key is empty, and an Event's own switch then sends nothing. **A hint**: it decides nothing.
+- `features`: what core sends and serves now, the same for every caller. `attendanceWelcomeMail` and `attendanceRecordedMail`: whether a scan queues the door's welcome and receipt mails ([attendance-mail.md](attendance-mail.md) "Switches"); `false` while `ATTENDANCE_MAIL` is off, SkyNotify is not configured or the kind's template key is empty, and an Event's own switch then sends nothing. `clubOverview`: whether this core serves `GET /v1/club/workspaces` ([team-workspace.md](team-workspace.md#capabilities)), so that the panel shows the club's board only then; absent on an older core, which reads as `false`. Who may read it is `workspace.clubOverview`, not this. **A hint**: it decides nothing.
 
 Look-up for a record of Owner team `t`: `teams.find(x => x.team === t)?.can ?? (t ? otherTeams.can : noOwnerTeam.can)`.
 
