@@ -110,12 +110,13 @@ type PublicRow struct {
 	// PenaltySeconds is PenaltyTime by rules that count it in seconds.
 	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the questions of the publication, the same ones in the same
-	// order on every row; absent with Solved.
+	// order on every row that has them; absent with Solved, and on a row
+	// whose name is gone.
 	Items []PublicItem `json:"items,omitempty"`
 }
 
 // PublicItem is whether an Entrant solved a question. That one was tried and
-// not solved, how often, when, and what it gave are the organizers' alone.
+// not solved, how often, when, and what it gave have no field here.
 type PublicItem struct {
 	Key    string `json:"key" example:"A"`
 	Solved bool   `json:"solved" example:"true"`
@@ -138,17 +139,26 @@ type PublicPage struct {
 
 func publicRow(r ResultRow) PublicRow {
 	out := PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: []string{}, TeamName: r.TeamName}
+	out.addQuestions(r)
+	return out
+}
+
+// addQuestions fills what the row has in a Competition scored by questions.
+// Which ones were solved goes with the name: whoever alone solved a question
+// is known by it.
+func (p *PublicRow) addQuestions(r ResultRow) {
 	if r.Items == nil {
-		return out
+		return
 	}
-	out.Solved, out.PenaltyTime, out.PenaltySeconds = new(0), r.PenaltyTime, r.PenaltySeconds
+	p.Solved, p.PenaltyTime, p.PenaltySeconds = new(0), r.PenaltyTime, r.PenaltySeconds
 	for _, item := range r.Items {
-		out.Items = append(out.Items, PublicItem{Key: item.Key, Solved: item.Solved})
 		if item.Solved {
-			*out.Solved++
+			*p.Solved++
+		}
+		if r.NameState == NameShown {
+			p.Items = append(p.Items, PublicItem{Key: item.Key, Solved: item.Solved})
 		}
 	}
-	return out
 }
 
 func publicTeam(code string) PublicTeam {

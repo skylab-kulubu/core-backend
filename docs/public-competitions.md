@@ -35,9 +35,21 @@ answer until a new version is published.
 
 The answers carry the fields below and no other. An account, Ticket, Entrant,
 Event or Competition id, an e-mail, a school, a photo, who scored or published
-and the reason of a correction are never in them. Of a contest of questions
-that goes for a single submission too: that a question was tried and not
-solved, how often, when, and the points it gave are the organizers' alone.
+and the reason of a correction are never in them.
+
+Of a contest of questions, the answer has no field for a single submission:
+that a question was tried and not solved, how often, when, and the points it
+gave. Some of it can still be worked out from the score and the penalty time:
+
+- With one question solved, the penalty time is the time of its accepted
+  submission and the cost of the rejected ones before it.
+- Two versions whose penalty times differ tell how many rejected submissions
+  were added or taken back between them.
+- By the IOI rules, the score of a row without a solved question is what parts
+  of questions gave.
+- What the organizers' penalties and bonuses add up to is the score less the
+  solved questions' points, for whoever knows those; by the ICPC rules it is
+  `score` less `solved`. The reason is never in the answer.
 
 ## `GET /v1/public/competitions`
 
@@ -87,14 +99,14 @@ The same fields and `rows`, in the order of the result:
 | Field | |
 |---|---|
 | `rank` | the place; equal ones share it |
-| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay. |
+| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay, with `solved` and the penalty time; `items` go with the name. |
 | `score` | the points, penalties and bonuses in them |
 | `awards` | the names of the awards won; always empty for now |
 | `teamName` | the team's, absent for a person |
 | `solved` | how many questions were solved |
 | `penaltyTime` | in minutes, what puts the lower one ahead when the scores are equal (`icpc`) |
 | `penaltySeconds` | the same in seconds (`atcoder`); a row has one of the two at most |
-| `items` | the questions, `{ "key": "A", "solved": true }` each: the same ones in the same order on every row |
+| `items` | the questions, `{ "key": "A", "solved": true }` each: the same ones in the same order on every row that has them. Absent on a row whose name is gone: whoever alone solved a question would be known by it |
 
 The last four are there only in a Competition scored by questions
 ([competitions.md](competitions.md) "Questions and verdicts"), and the penalty
@@ -111,7 +123,7 @@ time only when its rules have one:
 - They are the published version's, as the rest: a verdict written, a question
   added or a rule changed after it is not in them.
 - By the ICPC rules `score` is `solved`, plus the organizers' bonuses, minus
-  their penalties.
+  their penalties. By the others they are in `score` too.
 - By the IOI rules a part of a question is in `score`, and the question is
   not `solved`.
 - Equal scores with the same penalty time, or without one, may still have
