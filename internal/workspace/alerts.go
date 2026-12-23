@@ -24,8 +24,8 @@ const (
 	// AlertLowOnTime: under LowOnTimePercent of the assignments due in the
 	// last four weeks were submitted on time.
 	AlertLowOnTime = "low_on_time"
-	// AlertNoLeader: the Team has no Leader, or the management membership
-	// term of every one it has is over.
+	// AlertNoLeader: the Team has no Leader who serves: the account of every
+	// one it has is disabled, or their management membership term is over.
 	AlertNoLeader = "no_leader"
 	// AlertNoStatus: no status update for NoStatusDays days, or ever.
 	AlertNoStatus = "no_status"
@@ -159,8 +159,8 @@ func (s *Service) teamFacts(ctx context.Context, teams []identity.WorkspaceGroup
 	return out, nil
 }
 
-// countLeaders counts the Leaders whose term is not over: a person in both
-// Leader groups serves while either term runs.
+// countLeaders counts the Leaders whose account is open and whose term is
+// not over: a person in both Leader groups serves while either term runs.
 func (f *teamFacts) countLeaders(leaders []identity.WorkspaceLeader, erasing map[uuid.UUID]bool, ended map[leaderTerm]time.Time) {
 	serving := map[uuid.UUID]bool{}
 	for _, l := range leaders {
@@ -169,7 +169,9 @@ func (f *teamFacts) countLeaders(leaders []identity.WorkspaceLeader, erasing map
 		}
 		end, over := ended[leaderTerm{group: l.GroupID, person: l.UserID}]
 		if !over {
-			serving[l.UserID] = true
+			if !l.Disabled {
+				serving[l.UserID] = true
+			}
 			continue
 		}
 		if f.termEnded == nil || end.After(*f.termEnded) {

@@ -274,9 +274,12 @@ func TestClubOverview(t *testing.T) {
 	old := uuid.New()
 	s.exec(`INSERT INTO seasons (id, name, start_date, end_date) VALUES ($1, '2025-2026', '2025-09-01', '2026-06-30')`, old)
 	c := ask("dk", "?season="+old.String())
-	if c.Teams[0].Meetings != 0 || c.Teams[0].LastMeetingAt == nil || len(c.Teams[0].Alerts) != 4 || c.Period.AsOf.Format(time.DateOnly) != "2026-07-01" {
+	if c.Teams[0].Meetings != 0 || c.Teams[0].LastMeetingAt == nil || len(c.Teams[0].Alerts) != 4 || c.Period.AsOf.Format(time.RFC3339) != "2026-06-30T21:00:00Z" {
 		t.Errorf("another Season %+v", c)
 	}
+	// One that ended on a Sunday closes with that Sunday's week.
+	s.exec(`UPDATE seasons SET end_date = '2026-06-28' WHERE id = $1`, old)
+	wantEqual(t, "a Season ended on a Sunday", ask("dk", "?weeks=2&season="+old.String()).Club.Attendance.weeks(), "2026-06-15:0:- 2026-06-22:0:-")
 	s.exec(`UPDATE seasons SET archived_at = now()`)
 	if c := ask("dk", ""); !c.Period.NoSeason || c.Club.Meetings != 0 || len(c.Teams[0].Alerts) != 4 {
 		t.Errorf("without a Season %+v", c)

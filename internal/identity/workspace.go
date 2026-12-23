@@ -259,6 +259,8 @@ func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceG
 type WorkspaceLeader struct {
 	UserID  uuid.UUID
 	GroupID string
+	// Disabled: Keycloak lets the account sign in no more.
+	Disabled bool
 }
 
 // WorkspacePeople are a Team's people: everybody in its scope
@@ -337,7 +339,7 @@ func (d *TeamDelegation) workspaceScope(ctx context.Context, g WorkspaceGroup, f
 					out.leaderOnly[p.ID] = true
 				}
 				if depth == 1 {
-					out.leaders = append(out.leaders, WorkspaceLeader{UserID: p.ID, GroupID: id})
+					out.leaders = append(out.leaders, WorkspaceLeader{UserID: p.ID, GroupID: id, Disabled: !p.Enabled})
 				}
 			} else {
 				delete(out.leaderOnly, p.ID)

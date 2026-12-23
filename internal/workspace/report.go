@@ -399,8 +399,9 @@ func (s *Service) reportPeriod(ctx context.Context, q ReportQuery) (ReportPeriod
 			return ReportPeriod{}, err
 		}
 		if item.EndDate != nil {
-			// The end date is the Season's last day.
-			end := item.EndDate.Add(24 * time.Hour)
+			// The end date is the Season's last day; the period closes at
+			// Istanbul's midnight after it, within that day's week.
+			end := dayOf(*item.EndDate).AddDate(0, 0, 1)
 			ends = append(ends, &end)
 		}
 	}

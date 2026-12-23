@@ -606,7 +606,7 @@ none is the Season of now. When no Season holds today, `period.noSeason` is
 `true` and no meeting and no task is counted (the files then have none
 either): give a `season`, `from` or `to`. An archived Season is read by its
 id as any other. `period.asOf` is now, or the period's end once it
-is over: the "last four weeks" are the 28 days before it.
+is over (a Season's is Istanbul's midnight after its last day): the "last four weeks" are the 28 days before it.
 
 **What counts.** The closed meetings that are not archived, and the
 published tasks, archived ones too (an archived task was still done).
@@ -698,7 +698,7 @@ this order:
 | `low_attendance` | the rate of the last four weeks, as the report counts it, is under 60 % | the rate, 0.6 | `null` |
 | `attendance_drop` | that rate is 15 points or more under the four weeks' before | how far it fell (0.2: twenty points), 0.15 | `null` |
 | `low_on_time` | under 50 % of the assignments whose due (the person's own) fell in the last four weeks were submitted on time | the rate, 0.5 | `null` |
-| `no_leader` | nobody is in the Team's own Leader groups, or the [management membership term](management-membership-terms.md) of each who is there is over; a person without a term serves | `null`, `null` | the latest end of those terms |
+| `no_leader` | nobody in the Team's own Leader groups serves: each who is there has a disabled account, or a [management membership term](management-membership-terms.md) that is over; a person without a term serves | `null`, `null` | the latest end of those terms |
 | `no_status` | the last status update is 30 days old or more, or there is none | whole days (`null` for none), 30 | that update |
 
 A rate with nothing to divide by raises nothing: a Team without a closed
@@ -735,16 +735,17 @@ GET /v1/club/workspaces?weeks=12
 ```
 
 `GET /v1/club/workspaces.csv`, with the same query, is the same lines and
-the club's as a file, without a person's name, written as the report's files
-are. Each download is a `workspace.export` row of the Team audit record on
-`/UYELER` (`503 audit_unavailable`: no file).
+the club's as a file, with no column of people's names (a status note is as
+its writer wrote it), written as the report's files are. Each download is a
+`workspace.export` row of the Team audit record on `/UYELER`
+(`503 audit_unavailable`: no file).
 
 **Cost.** The database is read in a number of statements that does not grow
 with the Teams (a test counts them). Keycloak gives a Team's people Group by
 Group: eight Teams at a time, each answer kept a minute. The whole answer
-has 15 seconds; past them it is `503 club_overview_timeout` with
-`Retry-After: 30`, and a Team that cannot be read fails it
-(`503 directory_unavailable`) rather than going missing.
+has 15 seconds; past them, in the middle of a Keycloak read too, it is
+`503 club_overview_timeout` with `Retry-After: 30`, and a Team that cannot
+be read fails it (`503 directory_unavailable`) rather than going missing.
 
 ## Routes
 
