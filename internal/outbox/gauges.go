@@ -58,7 +58,7 @@ var sources = map[string]source{
 	// A problem report team notice is written due up to an hour later, a
 	// task's notice and one of a person's own record minutes later: each
 	// counts from then, or from its first try.
-	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed', 'guest_items_linked', 'app_role_changed') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
+	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed', 'guest_items_linked', 'app_role_changed', 'certificate_revoked') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
 	// A Welcome mail whose try may have reached SkyNotify and is not
 	// answered for good yet; one owed and never tried is the user sync's
 	// to find, not a row's.

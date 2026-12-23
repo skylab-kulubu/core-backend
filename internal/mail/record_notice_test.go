@@ -28,7 +28,16 @@ func TestRecordNotice(t *testing.T) {
 	if body != want || key != "k-1" {
 		t.Fatalf("posted %s under %q", body, key)
 	}
+	if err := s.RecordMail(t.Context(), CertificateRevokedType, "k-2", "konuk@example.test", "Ada Konuk", map[string]string{"Serial": "S-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `/v1/mail_tasks/single {"body_variables":{"Serial":"S-1"},"recipient_email":"konuk@example.test","recipient_full_name":"Ada Konuk","template_key":"core.certificate-revoked"}`; body != want || key != "k-2" {
+		t.Fatalf("posted %s under %q", body, key)
+	}
 	var refused *SendError
+	if err := s.RecordMail(t.Context(), CertificateRevokedType, "k", "", "", nil); !errors.As(err, &refused) || !refused.Permanent() {
+		t.Fatalf("no address: %v", err)
+	}
 	if err := s.RecordNotice(t.Context(), GuestItemsLinkedType, "k", uuid.Nil, nil); !errors.As(err, &refused) || !refused.Permanent() {
 		t.Fatalf("nobody: %v", err)
 	}
