@@ -36,18 +36,17 @@ func (p *invitationPost) TeamInvitation(_ context.Context, _, to string, in mail
 	return nil
 }
 
-// withInvitations serves e with the team invitations on, over e's own
-// directory and decisions; the lines they log go to the buffer.
-func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*teaminvite.Service, *invitationPost, *bytes.Buffer) {
+// postgresDeps are e's dependencies over its own directory and decisions,
+// with e's people in a PostgreSQL users table and in e.accounts.
+func (e *delegationEnv) postgresDeps(delegated bool) (httpx.Deps, *identity.TeamDelegation, authz.Policy) {
 	e.t.Helper()
 	pool := testpostgres.Start(e.t)
 	if err := migrate.Apply(e.t.Context(), pool); err != nil {
 		e.t.Fatal(err)
 	}
-	accounts := user.NewPostgresStore(pool)
-	e.pool, e.rows, e.accounts = pool, accounts, identity.NewMemoryAccounts()
+	e.pool, e.rows, e.accounts = pool, user.NewPostgresStore(pool), identity.NewMemoryAccounts()
 	for name, id := range e.people {
-		if _, _, err := user.NewService(accounts).Ensure(e.t.Context(), id, user.Profile{Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "Kişi"}); err != nil {
+		if _, _, err := user.NewService(e.rows).Ensure(e.t.Context(), id, user.Profile{Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "Kişi"}); err != nil {
 			e.t.Fatal(err)
 		}
 		e.accounts.PutAccount(identity.AccountUser{ID: id, Email: strings.ToLower(name) + "@example.test", EmailVerified: true, Enabled: true})
@@ -55,18 +54,26 @@ func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*
 	policy := authz.DefaultPolicy()
 	policy.TeamDelegation = delegated
 	az := authz.NewAuthorizer(policy)
-	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard,
-		Delegation: identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})}
+	delegation := identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})
+	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard, Delegation: delegation}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), e.users, az, options)
 	deps.ParseToken = e.keys.Parse()
+	return deps, delegation, policy
+}
+
+// withInvitations serves e with the team invitations on; the lines they log
+// go to the buffer.
+func (e *delegationEnv) withInvitations(delegated bool, now func() time.Time) (*teaminvite.Service, *invitationPost, *bytes.Buffer) {
+	e.t.Helper()
+	deps, _, policy := e.postgresDeps(delegated)
 	var logs bytes.Buffer
 	post := &invitationPost{}
 	svc, err := teaminvite.NewService(teaminvite.Config{
 		Settings: teaminvite.Settings{Enabled: true, TTL: teaminvite.DefaultTTL, AccountCenterURL: "https://my.test", NoticeURL: "https://site.test/k.pdf"},
 		Rules:    teaminvite.Rules{PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups},
-		Store:    teaminvite.NewPostgresStore(pool), Memberships: deps.Identity, Groups: e.dir,
-		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: accounts}, Accounts: accounts, Directory: e.accounts, YTUProvider: "OBS", Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
+		Store:    teaminvite.NewPostgresStore(e.pool), Memberships: deps.Identity, Groups: e.dir,
+		People: teammail.DirectoryPeople{Directory: e.dir, Accounts: e.rows}, Accounts: e.rows, Directory: e.accounts, YTUProvider: "OBS", Mail: post, Now: now, Logf: log.New(&logs, "", 0).Printf,
 		DeclineKey: teaminvite.DeriveDeclineKey([]byte("a test secret")),
 	})
 	if err != nil {
