@@ -11,7 +11,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// An erased person's access requests go, and those they decided forget them.
+// An erased person's access requests go, and those they decided forget them;
+// no mail to the person or about them stays.
 func TestAnonymizationErasesAccessRequests(t *testing.T) {
 	ctx := context.Background()
 	pool := testpostgres.Start(t)
@@ -36,6 +37,19 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// To the person about another's request, about their own, and one that
+	// has nothing to do with them.
+	if _, err := pool.Exec(ctx, `INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+		SELECT gen_random_uuid(), id, $1::uuid, 'new', now(), now() FROM access_requests WHERE status = 'pending'
+		UNION ALL SELECT gen_random_uuid(), id, $2::uuid, 'reminder', now(), now() FROM access_requests WHERE status = 'pending'`, person, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO access_request_approvers VALUES ($1, now(), now()), ($2, now(), now())`, person, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE access_request_mails SET found = ARRAY[$1, $2]::uuid[]`, person, other); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +57,16 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 		if err := users.AnonymizeAccount(ctx, person, time.Now().UTC(), nil); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var mails, theirs int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE m.recipient_id = $1 AND r.requester_id = $1 AND m.found = ARRAY[$1]::uuid[])
+		FROM access_request_mails m JOIN access_requests r ON r.id = m.request_id`, other).Scan(&mails, &theirs); err != nil || mails != 1 || theirs != 1 {
+		t.Fatalf("%d mails left, %d the other's own: %v", mails, theirs, err)
+	}
+	var turns, theirTurn int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE recipient_id = $1) FROM access_request_approvers`, other).
+		Scan(&turns, &theirTurn); err != nil || turns != 1 || theirTurn != 1 {
+		t.Fatalf("%d turns left, %d the other's: %v", turns, theirTurn, err)
 	}
 	var left, others, waiting, named int
 	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE requester_id = $1), count(justification), count(decided_by) FROM access_requests`, other).

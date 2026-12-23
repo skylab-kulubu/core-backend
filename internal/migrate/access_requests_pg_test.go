@@ -15,15 +15,15 @@ func TestAccessRequestsMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	const version = "20261223200000"
-	down := readDown(t, version+"_access_requests.down.sql")
+	const version, mails = "20261223200000", "20261223201000"
+	down, mailsDown := readDown(t, version+"_access_requests.down.sql"), readDown(t, mails+"_access_request_mails.down.sql")
 	rerun := func(want int) {
 		t.Helper()
-		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=`+version); err != nil {
+		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+version+`, `+mails+`)`); err != nil {
 			t.Fatal(err)
 		}
 		r, err := migrate.ApplyReport(ctx, pool)
-		if err != nil || len(r.Applied) != want || !recorded(t, pool, version) {
+		if err != nil || len(r.Applied) != want || !recorded(t, pool, version) || !recorded(t, pool, mails) {
 			t.Fatalf("wanted %d applications: %+v, %v", want, r, err)
 		}
 	}
@@ -67,6 +67,33 @@ func TestAccessRequestsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	mail := func(notice string, recipient any) error {
+		_, err := pool.Exec(ctx, `INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+			SELECT gen_random_uuid(), id, $2, $1, now(), now() FROM access_requests WHERE status = 'approved'`, notice, recipient)
+		return err
+	}
+	if err := mail("new", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := mail("denied", nil); err == nil {
+		t.Error("a mail to the person without a recipient was stored")
+	}
+	if err := mail("approved", person); err == nil {
+		t.Error("an unknown notice was stored")
+	}
+	// A request that goes takes its mails with it.
+	if _, err := pool.Exec(ctx, `DELETE FROM access_requests WHERE status = 'approved'`); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM access_request_mails`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d mails of a deleted request: %v", left, err)
+	}
+	for range 2 {
+		if _, err := pool.Exec(ctx, mailsDown); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := pool.Exec(ctx, down); err == nil {
 		t.Fatal("down dropped a waiting request")
 	}
@@ -76,6 +103,6 @@ func TestAccessRequestsMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, down); err != nil {
 		t.Fatal(err)
 	}
-	rerun(1)
+	rerun(2)
 	rerun(0)
 }

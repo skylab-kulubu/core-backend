@@ -121,7 +121,7 @@ func NewService(config Config) (*Service, error) {
 		logger = log.Default()
 	}
 	config.PanelURL = strings.TrimRight(strings.TrimSpace(config.PanelURL), "/")
-	if err := checkPanelURL(config.PanelURL); err != nil {
+	if err := CheckPanelURL(config.PanelURL); err != nil {
 		return nil, err
 	}
 	return &Service{config: config, now: config.Now, logger: logger}, nil
@@ -313,9 +313,9 @@ func (s *Service) vars(ctx context.Context, ev event.Event, claimed Queued, team
 	}
 }
 
-// checkPanelURL refuses a PANEL_URL that is not a bare https origin
+// CheckPanelURL refuses a PANEL_URL that is not a bare https origin
 // (http only for a local panel): the mail's link must not lead elsewhere.
-func checkPanelURL(raw string) error {
+func CheckPanelURL(raw string) error {
 	if raw == "" {
 		return nil
 	}
@@ -323,7 +323,7 @@ func checkPanelURL(raw string) error {
 	local := u != nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") ||
 		(u.Scheme != "https" && !(u.Scheme == "http" && local)) {
-		return fmt.Errorf("coorganizermail: PANEL_URL must be the panel's https origin, e.g. https://admin.example")
+		return fmt.Errorf("PANEL_URL must be the panel's https origin, e.g. https://admin.example")
 	}
 	return nil
 }

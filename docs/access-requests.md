@@ -5,8 +5,13 @@ default). Whoever may change that Team's membership approves or denies. An
 approval is the approver adding the person, through the same audited write as
 the member route.
 
-Leaders decide only with `TEAM_DELEGATION=on`. Without it every request waits
-for a Privileged writer, so turn delegation on first.
+Before `ACCESS_REQUESTS=on`:
+
+1. The panel serves `/my-teams/requests`: the approvers' mails link it, and
+   nothing else shows them a request.
+2. SkyNotify has the template `club.access-request`, `WaitingCount` in it.
+3. `TEAM_DELEGATION=on`. Leaders decide only with it; without it every request
+   waits for a Privileged writer.
 
 ## Routes
 
@@ -44,7 +49,7 @@ is gone the moment the request ends and is never in a mail or a log line.
 **The approvers' list** names the person, with their address masked
 (`a***@example.com`) and whether they are YTÜ-linked. `canDecide` is `false`
 for a Privileged reader and on one's own request. Requests of an account that
-is not active are left out. `pendingAccessRequests` of
+is not active are left out, and mailed to nobody. `pendingAccessRequests` of
 [`GET /v1/users/me/capabilities`](authz-roles.md) counts those the caller may
 decide, for the panel's badge. It is a hint: kept for 30 seconds (a failed
 read, as `0`, for 10), read for 3 seconds at most, and corrected by the list.
@@ -81,6 +86,69 @@ who denied it. The person is not told who that was.
 Repeating a decision already made is `200`. Any other finished request is
 `409 access_request_closed`.
 
+## Mails
+
+`club.access-request`, by `POST /v1/mail_tasks/single` with its template key
+(`SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY`). With `ACCESS_REQUESTS=on` core does
+not start without SkyNotify and the key.
+
+| `Notice` | When | To | Button |
+|---|---|---|---|
+| `new` | at once, or with the approver's next mail | the approvers | the panel's `/my-teams/requests` |
+| `reminder` | after 7 days, once, while it waits | the approvers of that moment | the same |
+| `denied` | when denied | the person | the Account center's `/permissions` |
+| `expired` | when its last day has passed | the person | the same |
+
+**An approver has one mail in 24 hours**, `new` and `reminder` together. The
+first request after a quiet day is mailed at once; those that come within 24
+hours of it are kept, and go in one mail when the 24 hours are over. The same
+holds for the board, and for one person who asks and takes it back again and
+again.
+
+`WaitingCount` is how many requests wait for the approver, those they have been
+told of before too: the ones whose approvers, as below, they are now. The
+panel's badge counts every request they may decide, so a board member's mail
+can say 1 while the badge says 41. It is left out when it is one, and a request
+that cannot be read is not counted.
+The names and the day the mail still carries are those of the request whose
+last day comes first. The mail is a `reminder` when no `new` one is due.
+
+What waits is looked at again just before an approver's mail goes. A request
+that has ended, whose person has joined the Team or whose account is not active
+any more, or whose Team is protected now or gone, is not counted. When nothing
+the mail was queued for waits any more there is no mail, and the next request
+is mailed at once. `expired` does not go for a Team that takes no request any
+more, since it says to ask again.
+
+An approval sends the membership mail only; a request taken back or void sends
+nothing, and neither does one of a person who has joined the Team another way.
+The approvers' mails name the person, the Team and the last day; the person's
+name the Team. None has the justification: approvers read it in the panel.
+Without `PANEL_URL` the approvers' mails have no button.
+
+**The approvers written to** are fewer than those who may decide:
+
+1. the Leaders of the Team itself;
+2. without one, the Leaders of the nearest Team above it that has one;
+3. without one, or with `TEAM_DELEGATION` off, the board: every member of `/YK`
+   and `/UYELER/YK`.
+
+One whose account is not active or has no address does not count, a Leader or
+one of the board, nor does the person who asks. When the Leaders cannot be read
+three times running, the fourth try goes to the board and is counted.
+
+They are found when the request or its reminder is queued, and looked at again
+when the mail goes. One who may not decide the request any more, or who cannot
+be written to, has no mail about it: the approvers of that moment are found,
+and those who had no mail of their own about it have one. This never starts the
+72 hours below again, and happens to a mail once a pass for the same person.
+
+The queue is `access_request_mails`: first one row for the request, then one
+for each approver, so a failure repeats one mail only. `access_request_approvers`
+holds each approver's 24 hours. A failed send, or one core stopped in, is tried
+again with the same `Idempotency-Key`, for 72 hours from when it could first
+go; a refusal (`400`, `422`) ends it.
+
 ## States
 
 A request waits 14 days and ends with the Istanbul day that falls on, at
@@ -113,14 +181,29 @@ gone when two reads miss it, or when it has been moved out of the Teams: one
 - `access_requests`: ids, the Group's path, status and times. The
   justification is there only while the request waits. A finished row is
   deleted after a year ([retention-sweep.md](retention-sweep.md)).
-- Account erasure (`anonymize_core`) deletes the person's requests and removes
-  them as the one who decided.
+- `access_request_mails`: ids and times of the mails not sent yet, at most 72
+  hours after they could go, deleted once sent. A deleted request takes its mails with it.
+- `access_request_approvers`: an approver's id and the end of their 24 hours,
+  deleted by the hourly job after it, once no mail waits for them.
+- Account erasure (`anonymize_core`) deletes the person's requests and the
+  mails to them, their 24 hours, and removes them as the one who decided.
 - No log line, metric or audit row holds a name, an address or a
   justification.
 
 ## Metrics
 
-Per process, while on: `skylab_access_requests_total{result}`. What became of
-requests: `created`, `approved`, `denied`, `expired`, `cancelled`, `void`. Why
-one was refused: `target_refused`, `already_open`, `cooldown`, `rate_limited`
-(three waiting or five a day), `forbidden`.
+Per process, while on:
+
+- `skylab_access_requests_total{result}`. What became of requests: `created`,
+  `approved`, `denied`, `expired`, `cancelled`, `void`. Why one was refused:
+  `target_refused`, `already_open`, `cooldown`, `rate_limited` (three waiting
+  or five a day), `forbidden`.
+- `skylab_access_request_mails_total{result}`: `sent`, `failed` (tried again),
+  `rejected`, `expired` (72 hours), `skipped_closed` (nothing waits any more),
+  `skipped_inactive`, `skipped_no_email`, `moved` (the recipient may not decide
+  any more; many in a day mean Keycloak and core disagree about a Team).
+- `skylab_access_request_approvers_total{to}`, per request and reminder:
+  `leaders`, `leaders_above`, `board`, `board_leaders_unread`, `none` (nobody
+  could be written to; the request still waits in the panel).
+
+The queue is `access_request_mails` in [outbox-metrics.md](outbox-metrics.md).

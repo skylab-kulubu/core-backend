@@ -55,12 +55,13 @@ type Config struct {
 	Teams       Teams
 	Groups      Groups
 	Accounts    Accounts
+	Mail        MailConfig
 	Now         func() time.Time
 	Logf        func(string, ...any)
 }
 
-// Service serves the routes and ends the requests whose day has passed
-// (Maintain).
+// Service serves the routes, sends the mails (Work) and ends the requests
+// whose day has passed (Maintain).
 type Service struct {
 	config Config
 	now    func() time.Time
@@ -76,8 +77,13 @@ func NewService(config Config) (*Service, error) {
 	if config.Store == nil {
 		return nil, errors.New("accessrequest: no store")
 	}
-	if config.Enabled && (config.Memberships == nil || config.Teams == nil || config.Groups == nil || config.Accounts == nil) {
-		return nil, errors.New("accessrequest: no memberships, teams, groups or accounts")
+	if config.Enabled {
+		if err := config.Mail.check(); err != nil {
+			return nil, err
+		}
+		if config.Memberships == nil || config.Teams == nil || config.Groups == nil || config.Accounts == nil {
+			return nil, errors.New("accessrequest: no memberships, teams, groups or accounts")
+		}
 	}
 	s := &Service{config: config, now: config.Now, logf: config.Logf, counts: newCounts(), pending: map[uuid.UUID]pendingCount{}}
 	if s.now == nil {
@@ -751,24 +757,37 @@ func (s *Service) forgetPending(caller uuid.UUID) {
 // hour of its request's last day.
 const ExpiryInterval = time.Hour
 
-// Maintain ends the requests whose last day has passed, at once and every
-// interval until ctx is cancelled, whether or not the requests are on. Every
+// Maintain sweeps at once and every interval until ctx is cancelled. Every
 // replica may run it.
 func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan struct{} {
+	return loop(ctx, interval, func() { s.Sweep(ctx) })
+}
+
+// Sweep ends the requests whose last day has passed and gives up on the mails
+// past 72 hours, whether or not the requests are on. On, the people are told,
+// and the approvers of what has waited for ReminderAfter are reminded.
+func (s *Service) Sweep(ctx context.Context) {
+	n, err := s.config.Store.Expire(ctx, s.now(), s.Enabled())
+	switch {
+	case err != nil && ctx.Err() == nil:
+		s.logf("access requests: expiry: %s", errorCode(err))
+	case n > 0:
+		s.counts.add(resultExpired, n)
+		s.logf("access requests: %d expired", n)
+	}
+	if err := s.maintainMails(ctx); err != nil && ctx.Err() == nil {
+		s.logf("access request mail: %s", errorCode(err))
+	}
+}
+
+func loop(ctx context.Context, interval time.Duration, pass func()) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
-			n, err := s.config.Store.Expire(ctx, s.now())
-			switch {
-			case err != nil && ctx.Err() == nil:
-				s.logf("access requests: expiry: %s", errorCode(err))
-			case n > 0:
-				s.counts.add(resultExpired, n)
-				s.logf("access requests: %d expired", n)
-			}
+			pass()
 			select {
 			case <-ctx.Done():
 				return

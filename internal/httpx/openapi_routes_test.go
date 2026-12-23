@@ -102,7 +102,8 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 		t.Fatal(err)
 	}
 	deps.AccessRequests, err = accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(nil),
-		Memberships: deps.Identity, Teams: delegation, Groups: dir, Accounts: user.NewMemoryStore()})
+		Memberships: deps.Identity, Teams: delegation, Groups: dir, Accounts: user.NewMemoryStore(),
+		Mail: accessrequest.MailConfig{Mailer: &requestPost{}, People: teammail.DirectoryPeople{}, Directory: dir, AccountCenterURL: "https://my.test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
