@@ -158,6 +158,12 @@ by `POST /v1/mail_tasks/single` from a queue of its own.
 empty with `TEAM_INVITATIONS=on` stops core). See
 [team-invitations.md](team-invitations.md#the-mail).
 
+`club.access-request` tells a Team's approvers of a request to join it, and
+the person of a denial or the end, the same way.
+`SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY` addresses it (unset: the key above;
+empty with `ACCESS_REQUESTS=on` stops core). See
+[access-requests.md](access-requests.md#mails).
+
 The feedback mails (`core.feedback-request`, `core.feedback-reminder`) go the
 same way to a member once `FEEDBACK_NOTIFICATION=on`: a Notification whose
 type is the template's key, so it lands in the inbox too; a guest's stays an
