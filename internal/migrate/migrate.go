@@ -3126,6 +3126,37 @@ $guard$)
 		    WHERE owner_service='core' AND role='team_logo' AND purpose='team_logo')
 		  AND EXISTS (SELECT 1 FROM media_roles_without_legacy()
 		    WHERE owner_service='core' AND role='team_logo')`,
+	// The day's summary (docs/attendance-mail.md): the Event's switch, the
+	// queue's kind and its two columns, the planned days and since when.
+	20261223170000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'events' AND column_name = 'attendance_summary_mail')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND conname = 'attendance_mails_event_day_fkey')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND conname = 'attendance_mails_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''summary''%' AND pg_get_constraintdef(oid) LIKE '%lead_ticket_id%')
+		  AND to_regclass('public.attendance_summary_days') IS NOT NULL
+		  AND to_regclass('public.attendance_summary_since') IS NOT NULL`,
+	// The key and the check 20261223170000 left NOT VALID, validated.
+	20261223171000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND convalidated
+			  AND (conname = 'attendance_mails_event_day_fkey'
+				OR (conname = 'attendance_mails_kind_check' AND pg_get_constraintdef(oid) LIKE '%''summary''%'))
+		) = 2`,
+	// One summary a Ticket a day, valid.
+	20261223172000: `
+		SELECT 1 FROM pg_index i
+		WHERE i.indexrelid = to_regclass('public.attendance_mails_summary_key')
+		  AND i.indrelid = to_regclass('public.attendance_mails')
+		  AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
@@ -3137,6 +3168,7 @@ $guard$)
 var concurrentIndexes = map[int64]string{
 	20261005140000: "url_hits_personal_at_idx",
 	20261007120000: "url_hits_personal_at_v3_idx",
+	20261223172000: "attendance_mails_summary_key",
 }
 
 // LockName names the advisory lock Apply holds while it migrates. Advisory

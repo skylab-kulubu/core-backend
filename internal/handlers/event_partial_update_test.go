@@ -178,7 +178,7 @@ func TestEventUpdateProblemCodes(t *testing.T) {
 		}
 		for _, field := range []string{
 			"ranked", "registrationClosed", "feedbackMode", "feedbackAutoSend", "attendanceAutoFinalize",
-			"waitlistEnabled", "attendanceWelcomeMail", "attendanceRecordedMail", "notifyTicketHolders", "formResponsesAutoTicket",
+			"waitlistEnabled", "attendanceWelcomeMail", "attendanceRecordedMail", "attendanceSummaryMail", "notifyTicketHolders", "formResponsesAutoTicket",
 		} {
 			got := callCoded(t, app, method, path, `{"`+field+`":null}`)
 			wantCode(t, method+" "+field, got, fiber.StatusBadRequest, "field_not_nullable")

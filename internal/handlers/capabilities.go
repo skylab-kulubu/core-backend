@@ -71,14 +71,14 @@ func (h *CapabilitiesHandler) WithWorkspace(source WorkspaceCapabilitiesSource) 
 	return h
 }
 
-// AttendanceMailSource answers which of the door's mails a scan queues now
+// AttendanceMailSource answers which of the door's mails core queues now
 // (ticket.PostgresStore.AttendanceMailOn, docs/attendance-mail.md).
 type AttendanceMailSource interface {
-	AttendanceMailOn() (welcome, recorded bool)
+	AttendanceMailOn() (welcome, recorded, summary bool)
 }
 
-// WithAttendanceMail answers features from source; without it both door
-// mails read off.
+// WithAttendanceMail answers features from source; without it the
+// door's mails read off.
 func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *CapabilitiesHandler {
 	h.attendance = source
 	return h
@@ -90,9 +90,11 @@ type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
 	// off, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept
-	// but sends nothing.
+	// but sends nothing. AttendanceSummaryMail is whether the day's
+	// summary is planned once the day's last Session is over.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  bool `json:"attendanceSummaryMail"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -228,13 +230,13 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 	return got
 }
 
-// features reads the door's mails' state; without a source both are off.
+// features reads the door's mails' state; without a source all are off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
 	if h.attendance == nil {
 		return capabilityFeatures{}
 	}
-	welcome, recorded := h.attendance.AttendanceMailOn()
-	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded}
+	welcome, recorded, summary := h.attendance.AttendanceMailOn()
+	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded, AttendanceSummaryMail: summary}
 }
 
 // expiredMemberships never fails the answer: a read that fails answers an

@@ -225,7 +225,7 @@ func (im *EventImport) create(ctx context.Context, e Event) error {
 		cover = &id
 	}
 	start := e.Start
-	welcome, recorded := false, false
+	welcome, recorded, summary := false, false, false
 	_, err := im.Events.Create(ctx, im.Actor, event.Event{
 		ID:          e.ID,
 		Name:        e.Name,
@@ -241,6 +241,7 @@ func (im *EventImport) create(ctx context.Context, e Event) error {
 		FeedbackAutoSend:       false,
 		AttendanceWelcomeMail:  &welcome,
 		AttendanceRecordedMail: &recorded,
+		AttendanceSummaryMail:  &summary,
 		CoverImageID:           cover,
 	})
 	if err != nil {

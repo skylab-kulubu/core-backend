@@ -332,6 +332,10 @@ type Deps struct {
 	// /v1/metrics. Nil leaves them out.
 	MemoryMetrics interface{ Prometheus() string }
 
+	// AttendanceMailMetrics is the day's summary's counter
+	// (docs/attendance-mail.md), served on /v1/metrics. Nil leaves it out.
+	AttendanceMailMetrics interface{ Prometheus() string }
+
 	// EventMapMetrics are the Event map worker's counters
 	// (docs/event-map.md), served on /v1/metrics. Nil leaves them out.
 	EventMapMetrics interface{ Prometheus() string }
@@ -532,7 +536,7 @@ func New(deps Deps) *fiber.App {
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
+		deps.EventMapMetrics != nil || deps.AttendanceMailMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it or from another host (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
@@ -572,6 +576,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if deps.EventMapMetrics != nil {
 				text += deps.EventMapMetrics.Prometheus()
+			}
+			if deps.AttendanceMailMetrics != nil {
+				text += deps.AttendanceMailMetrics.Prometheus()
 			}
 			if deps.CertificateMetrics != nil {
 				text += deps.CertificateMetrics.Prometheus()

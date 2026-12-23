@@ -404,8 +404,11 @@
                     "attendanceRecordedMail": {
                         "type": "boolean"
                     },
+                    "attendanceSummaryMail": {
+                        "type": "boolean"
+                    },
                     "attendanceWelcomeMail": {
-                        "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing.",
+                        "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing. AttendanceSummaryMail is whether the day's\nsummary is planned once the day's last Session is over.",
                         "type": "boolean"
                     }
                 },
@@ -1380,8 +1383,11 @@
                     "attendanceRule": {
                         "type": "string"
                     },
+                    "attendanceSummaryMail": {
+                        "type": "boolean"
+                    },
                     "attendanceWelcomeMail": {
-                        "description": "AttendanceWelcomeMail and AttendanceRecordedMail on create; none is\non (docs/attendance-mail.md).",
+                        "description": "AttendanceWelcomeMail, AttendanceRecordedMail and\nAttendanceSummaryMail on create; none is on\n(docs/attendance-mail.md).",
                         "type": "boolean"
                     },
                     "attendeeNote": {
@@ -1680,6 +1686,9 @@
                     },
                     "attendanceRule": {
                         "type": "string"
+                    },
+                    "attendanceSummaryMail": {
+                        "type": "boolean"
                     },
                     "attendanceWelcomeMail": {
                         "type": "boolean"
@@ -6979,8 +6988,11 @@
                     "attendanceRule": {
                         "type": "string"
                     },
+                    "attendanceSummaryMail": {
+                        "type": "boolean"
+                    },
                     "attendanceWelcomeMail": {
-                        "description": "AttendanceWelcomeMail and AttendanceRecordedMail are the organizer's\nswitches for the door's mails (docs/attendance-mail.md): \"hoş geldin\"\non the day's first entry, \"katılımın alındı\" on each Session\nCheck-in. Nil on a write keeps the stored one (on for a new Event);\nthe store always answers them.",
+                        "description": "AttendanceWelcomeMail, AttendanceRecordedMail and\nAttendanceSummaryMail are the organizer's switches for the door's\nmails (docs/attendance-mail.md): \"hoş geldin\" on the day's first\nentry, \"katılımın alındı\" on each Session Check-in, \"günün özeti\"\nonce the day's last Session is over. Nil on a write keeps the stored one (on for a new Event);\nthe store always answers them.",
                         "type": "boolean"
                     },
                     "attendeeNote": {
@@ -25783,7 +25795,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "createEvent",
                 "requestBody": {
                     "content": {
@@ -30332,7 +30344,7 @@
                 ]
             },
             "patch": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.",
                 "operationId": "patchEvent",
                 "parameters": [
                     {
@@ -30461,7 +30473,7 @@
                 ]
             },
             "put": {
-                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.",
+                "description": "Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde \"\" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.",
                 "operationId": "updateEvent",
                 "parameters": [
                     {

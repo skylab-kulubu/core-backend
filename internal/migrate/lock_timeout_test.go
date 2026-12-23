@@ -3,6 +3,7 @@ package migrate
 import (
 	"io/fs"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -63,6 +64,16 @@ func TestNewMigrationsSetLockTimeout(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range missing {
+			// A concurrent index's file is that one statement, outside a
+			// transaction, so it cannot set it; nor does it need it: neither
+			// building nor dropping one that way holds up a read or a write.
+			version, err := strconv.ParseInt(strings.SplitN(name, "_", 2)[0], 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, concurrent := concurrentIndexes[version]; concurrent {
+				continue
+			}
 			t.Errorf("%s does not set lock_timeout: start it with SET LOCAL lock_timeout = '5s';", name)
 		}
 	}
