@@ -86,6 +86,10 @@ const (
 	// and served only once the malware scan finds it clean
 	// (ErrCeilingNewsFile).
 	PurposeNewsFile = "news_file"
+	// PurposeTeamLogo is a Team's logo: public and square, PNG or WebP.
+	// Anyone signed in uploads one; core links it to a Team the uploader
+	// manages (docs/team-delegation.md "Team profile").
+	PurposeTeamLogo = "team_logo"
 )
 
 // requiredPurposes are the purposes core refers to in code. A catalogue that
@@ -94,7 +98,7 @@ var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
 	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeProblemReportImage,
-	PurposeNewsImage, PurposeNewsFile,
+	PurposeNewsImage, PurposeNewsFile, PurposeTeamLogo,
 }
 
 // ErrCatalogueInvalid is a catalogue file core cannot read as one: a field it

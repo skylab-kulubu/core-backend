@@ -398,6 +398,22 @@ private Media codes `media_link_invalid`, `media_link_expired`,
 `private_media_disabled` and `private_media_unavailable`
 ([media-lifecycle.md](media-lifecycle.md#refusals-1)).
 
+## Team profile
+
+`PATCH /v1/groups/{groupId}/profile`
+([team-delegation.md](team-delegation.md#team-profile)). The logo's codes are
+also those of `PATCH /v1/groups/{groupId}` when it changes `logo_media_id`.
+The delegated writes' other codes are in the same document.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | `PATCH /v1/groups/{groupId}/profile`: the body is not JSON, or has a field that is not the profile's |
+| 400 | `team_profile_invalid` | `field`; `reason`: `too_long` (with `max`) or `invalid_characters` | a name or a description cannot be stored |
+| 400 | `group_attribute_too_long` | `attribute`, `max` | `PATCH /v1/groups/{groupId}` only: an attribute value is longer than Keycloak stores (255 characters) |
+| 422 | `media_not_linkable` | `mediaId`, `role` | the logo does not exist, is archived or expired, or someone else uploaded it |
+| 422 | `media_purpose_mismatch` | `mediaId`, `role`, `purpose` | the caller's own upload, but not a `team_logo` |
+| 422 | `media_not_square` | `mediaId`, `role` | the logo is not as wide as it is high |
+
 ## Event messages
 
 The [Event message routes](event-messages.md) use the request codes above.
