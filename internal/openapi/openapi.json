@@ -2599,7 +2599,7 @@
             "EventCancelRequest": {
                 "properties": {
                     "notifyTicketHolders": {
-                        "description": "NotifyTicketHolders queues the cancellation mail to the Ticket\nholders (ADR 0066 addendum 2026-10-19; ticket 14). A body without it\nmails nobody: an older client does not start a mail.",
+                        "description": "NotifyTicketHolders queues the cancellation mail to the Ticket\nholders. A body without it\nmails nobody: an older client does not start a mail.",
                         "type": "boolean"
                     },
                     "reason": {
@@ -2672,7 +2672,7 @@
                         "type": "string"
                     },
                     "ownerTeam": {
-                        "description": "OwnerTeam is the copy's Owner team (ticket 16); none is the\nsource's.",
+                        "description": "OwnerTeam is the copy's Owner team; none is the\nsource's.",
                         "type": "string"
                     },
                     "startDate": {
@@ -2800,7 +2800,7 @@
                         "type": "boolean"
                     },
                     "registrationClosed": {
-                        "description": "Registration closure on create (ticket 12); none is open.",
+                        "description": "Registration closure on create; none is open.",
                         "type": "boolean"
                     },
                     "registrationClosesAt": {
@@ -3130,7 +3130,7 @@
             "EventPublishRequest": {
                 "properties": {
                     "notifyTicketHolders": {
-                        "description": "NotifyTicketHolders queues the \"your ticket is ready\" Notification\n(event.ticket-created) of the Tickets written while the Event was a\ndraft (K3). A body without it mails nobody: an\nolder client (sky-app) does not start a mail.",
+                        "description": "NotifyTicketHolders queues the \"your ticket is ready\" Notification\n(event.ticket-created) of the Tickets written while the Event was a\ndraft. A body without it mails nobody: an\nolder client (sky-app) does not start a mail.",
                         "type": "boolean"
                     }
                 },
@@ -3173,7 +3173,7 @@
             "EventUncancelRequest": {
                 "properties": {
                     "notifyTicketHolders": {
-                        "description": "NotifyTicketHolders queues the mail that the Event is back to whom\nthe cancellation mail reached (ticket 14); without a cancellation\nmail it does nothing.",
+                        "description": "NotifyTicketHolders queues the mail that the Event is back to whom\nthe cancellation mail reached; without a cancellation\nmail it does nothing.",
                         "type": "boolean"
                     }
                 },
@@ -4529,7 +4529,7 @@
                         "type": "string"
                     },
                     "feedback": {
-                        "description": "Feedback are the holder's own feedback links (ticket 12): only the\nholder's own tickets answer (`GET /v1/tickets/me`) carries them, and\nonly when there is one (docs/event-feedback.md).",
+                        "description": "Feedback are the holder's own feedback links: only the\nholder's own tickets answer (`GET /v1/tickets/me`) carries them, and\nonly when there is one (docs/event-feedback.md).",
                         "items": {
                             "$ref": "#/components/schemas/feedback.TicketLink"
                         },
@@ -4537,11 +4537,11 @@
                         "uniqueItems": false
                     },
                     "formsRejectedAt": {
-                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (K6): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
+                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket: core no longer cancels such a Ticket by itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
                         "type": "string"
                     },
                     "formsStatus": {
-                        "description": "FormsStatus is where the Ticket's forms answer stands in Forms, for\nthe panel's badge (docs/form-respondents.md): accepted, pending\n(\"Forms'ta yeniden onay bekliyor\"; the Ticket stays) or declined (K6,\nFormsRejectedAt); left out for a Ticket no forms answer wrote (one an\noperator added).",
+                        "description": "FormsStatus is where the Ticket's forms answer stands in Forms, for\nthe panel's badge (docs/form-respondents.md): accepted, pending\n(\"Forms'ta yeniden onay bekliyor\"; the Ticket stays) or declined\n(FormsRejectedAt); left out for a Ticket no forms answer wrote (one an\noperator added).",
                         "type": "string"
                     },
                     "guestDepartment": {
@@ -7365,7 +7365,7 @@
                         "type": "integer"
                     },
                     "notMember": {
-                        "description": "NotMember: a follower in no /UYELER Group. Faz 1 mails Members only\n(SPEC §10.2, §5.8; Karar D7).",
+                        "description": "NotMember: a follower in no /UYELER Group. Only Members are mailed.",
                         "type": "integer"
                     },
                     "notVisible": {
@@ -7398,7 +7398,7 @@
                         "type": "boolean"
                     },
                     "from": {
-                        "description": "From is the team the value comes from when it is not the switch's\nown: an explicit choice above it (Karar D5) or, for a default, the\nteam above the person is in (Y1).",
+                        "description": "From is the team the value comes from when it is not the switch's\nown: an explicit choice above it or, for a default, the team\nabove the person is in.",
                         "type": "string"
                     },
                     "origin": {
@@ -10562,7 +10562,7 @@
                         "type": "string"
                     },
                     "cancelNotifiedAt": {
-                        "description": "CancelNotifiedAt is when the current cancellation's mail to the\nTicket holders was queued (ticket 14): undoing it offers to tell them\nagain.",
+                        "description": "CancelNotifiedAt is when the current cancellation's mail to the\nTicket holders was queued: undoing it offers to tell them\nagain.",
                         "type": "string"
                     },
                     "cancelReason": {
@@ -10675,7 +10675,7 @@
                         "type": "integer"
                     },
                     "files": {
-                        "description": "Files and Videos are the Event's files and videos, in their\norganizers' order (media redesign ticket 22). Only an Event's detail\ncarries them: a list leaves them out (nil, omitzero) and answers\nFileCount and VideoCount alone, which count the items anyone can see\n(those that can be served, media.ServableSQL).",
+                        "description": "Files and Videos are the Event's files and videos, in their\norganizers' order. Only an Event's detail\ncarries them: a list leaves them out (nil, omitzero) and answers\nFileCount and VideoCount alone, which count the items anyone can see\n(those that can be served, media.ServableSQL).",
                         "items": {
                             "$ref": "#/components/schemas/event.MediaItem"
                         },
@@ -10762,7 +10762,7 @@
                         "type": "boolean"
                     },
                     "registrationClosed": {
-                        "description": "RegistrationClosed is applying closed by hand, RegistrationClosesAt\nthe deadline: Registration closure, apart from the status (ADR 0066\naddendum, ticket 12).",
+                        "description": "RegistrationClosed is applying closed by hand, RegistrationClosesAt\nthe deadline: Registration closure, apart from the status.",
                         "type": "boolean"
                     },
                     "registrationClosedAt": {
@@ -10895,7 +10895,7 @@
                     },
                     "poster": {
                         "$ref": "#/components/schemas/event.Poster",
-                        "description": "Poster is a video's poster image: the one its organizers uploaded\n(media redesign ticket 24) while it can be served, else the frame core\ntook of the video (ticket 25) while that can be served. A file has\nnone, and neither has a video without either."
+                        "description": "Poster is a video's poster image: the one its organizers uploaded\nwhile it can be served, else the frame core\ntook of the video while that can be served. A file has\nnone, and neither has a video without either."
                     },
                     "scanResult": {
                         "$ref": "#/components/schemas/media.ScanResult",
@@ -11150,7 +11150,7 @@
                         "type": "string"
                     },
                     "feedbackFormUrl": {
-                        "description": "FeedbackFormURL and FeedbackFormAlias are the Session's own feedback\nform and its short link alias, used in the per_session mode;\nFeedbackAutoSend mails it when the Session ends (etkinlik geri\nbildirim formu, ticket 03; docs/event-feedback.md).",
+                        "description": "FeedbackFormURL and FeedbackFormAlias are the Session's own feedback\nform and its short link alias, used in the per_session mode;\nFeedbackAutoSend mails it when the Session ends (docs/event-feedback.md).",
                         "type": "string"
                     },
                     "id": {
@@ -12712,7 +12712,7 @@
                         "type": "boolean"
                     },
                     "newsMemberAuthoring": {
-                        "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,\nADR 0099 karar 6): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
+                        "description": "NewsMemberAuthoring is who writes the Team's News (\"Haber\nyazabilenler\", TeamAttrNewsMemberAuthoring;\ndocs/news-workflow.md): NewsAuthoringLeaders, the default, or\nNewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off\n(Options.NewsWorkflow), as the workspace's settings are.",
                         "type": "string"
                     },
                     "problemReportAccess": {
@@ -13521,7 +13521,7 @@
                         "type": "string"
                     },
                     "bodyImages": {
-                        "description": "BodyImages are the news_image Media the body shows (ticket 11): an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
+                        "description": "BodyImages are the news_image Media the body shows: an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
                         "items": {
                             "type": "string"
                         },
@@ -13636,7 +13636,7 @@
                         "type": "string"
                     },
                     "bodyImages": {
-                        "description": "BodyImages are the news_image Media the body shows (ticket 11): an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
+                        "description": "BodyImages are the news_image Media the body shows: an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
                         "items": {
                             "type": "string"
                         },
@@ -14790,7 +14790,7 @@
                         "type": "string"
                     },
                     "bodyImages": {
-                        "description": "BodyImages are the news_image Media the body shows (ticket 11): an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
+                        "description": "BodyImages are the news_image Media the body shows: an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
                         "items": {
                             "type": "string"
                         },
@@ -15062,7 +15062,7 @@
                         "type": "string"
                     },
                     "bodyImages": {
-                        "description": "BodyImages are the news_image Media the body shows (ticket 11): an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
+                        "description": "BodyImages are the news_image Media the body shows: an\nimg stays in the body only when its address is one of the version's\nown images, and these link those the cover and the gallery do not.\nA write keeps only those the cleaned body still shows.",
                         "items": {
                             "type": "string"
                         },
@@ -17418,7 +17418,7 @@
                         "type": "string"
                     },
                     "feedback": {
-                        "description": "Feedback are the holder's own feedback links (ticket 12): only the\nholder's own tickets answer (`GET /v1/tickets/me`) carries them, and\nonly when there is one (docs/event-feedback.md).",
+                        "description": "Feedback are the holder's own feedback links: only the\nholder's own tickets answer (`GET /v1/tickets/me`) carries them, and\nonly when there is one (docs/event-feedback.md).",
                         "items": {
                             "$ref": "#/components/schemas/feedback.TicketLink"
                         },
@@ -17426,11 +17426,11 @@
                         "uniqueItems": false
                     },
                     "formsRejectedAt": {
-                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket (K6): core no longer cancels such a Ticket\nby itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
+                        "description": "FormsRejectedAt is when Forms declined the answer that wrote the\nTicket: core no longer cancels such a Ticket by itself; the panel shows \"Forms'ta reddedildi\" and offers to cancel\nit. A later acceptance of the answer, or of the holder's next answer,\nclears it (docs/form-response-tickets.md).",
                         "type": "string"
                     },
                     "formsStatus": {
-                        "description": "FormsStatus is where the Ticket's forms answer stands in Forms, for\nthe panel's badge (docs/form-respondents.md): accepted, pending\n(\"Forms'ta yeniden onay bekliyor\"; the Ticket stays) or declined (K6,\nFormsRejectedAt); left out for a Ticket no forms answer wrote (one an\noperator added).",
+                        "description": "FormsStatus is where the Ticket's forms answer stands in Forms, for\nthe panel's badge (docs/form-respondents.md): accepted, pending\n(\"Forms'ta yeniden onay bekliyor\"; the Ticket stays) or declined\n(FormsRejectedAt); left out for a Ticket no forms answer wrote (one an\noperator added).",
                         "type": "string"
                     },
                     "guestDepartment": {
@@ -18270,7 +18270,7 @@
                         "$ref": "#/components/schemas/workspace.MyAttendance"
                     },
                     "rows": {
-                        "description": "Rows are everyone's, for the meeting's managers and Privileged\nreaders; nil for a member, who sees only the counts and their own\n(ADR 0096 karar 11).",
+                        "description": "Rows are everyone's, for the meeting's managers and Privileged\nreaders; nil for a member, who sees only the counts and their own.",
                         "items": {
                             "$ref": "#/components/schemas/workspace.AttendanceLine"
                         },
@@ -22944,7 +22944,7 @@
         },
         "/audiences/recipients/resolve": {
             "post": {
-                "description": "SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar (ADR 0072 karar 3). recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {\"matched\": false}; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {\"matched\": false}; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "resolveRecipients",
                 "requestBody": {
                     "content": {

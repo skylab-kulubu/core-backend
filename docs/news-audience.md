@@ -172,7 +172,7 @@ checks the address too before sending a News send.
     not read from Keycloak. A subscriber who is no Member is Faz 2's, on a
     Contact consent, not a preference; core refuses such
     a follow ([communication-preferences.md](communication-preferences.md#a-signed-in-person)).
-  - A **hidden** T (no `public_listing=true` on it or above it, O2) reaches
+  - A **hidden** T (no `public_listing=true` on it or above it) reaches
     its own members only: nobody above it and no follower is a candidate,
     so none is counted either.
 
@@ -450,8 +450,8 @@ Every default counts as on (`Tree.ResolveChosen`, the same value
 computation as the screen and the audience with its defaults turned on,
 no second copy of the inheritance): club-wide mail for someone who is no
 Member (a guest, a Place user on an operator's list),
-a team nobody follows, and a hidden team the person is not in. O2 ("a
-hidden team reaches its own members only") decides whom a News send
+a team nobody follows, and a hidden team the person is not in. The rule
+that a hidden team reaches its own members only decides whom a News send
 reaches by default; here it is a default like the others. An explicit
 "off" on a team above a hidden team holds for it too, as for any other
 sub-team. Membership plays no part in the decision; `member` only says it.

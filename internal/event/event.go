@@ -112,7 +112,7 @@ type Event struct {
 	CancelledBy  *uuid.UUID `json:"-"`
 	CancelReason string     `json:"cancelReason,omitempty"`
 	// CancelNotifiedAt is when the current cancellation's mail to the
-	// Ticket holders was queued (ticket 14): undoing it offers to tell them
+	// Ticket holders was queued: undoing it offers to tell them
 	// again.
 	CancelNotifiedAt *time.Time `json:"cancelNotifiedAt,omitempty"`
 	// CopiedFromEventID is the Event this one was copied from.
@@ -129,8 +129,7 @@ type Event struct {
 	FeedbackFormAlias string       `json:"feedbackFormAlias,omitempty"`
 	FeedbackAutoSend  bool         `json:"feedbackAutoSend"`
 	// RegistrationClosed is applying closed by hand, RegistrationClosesAt
-	// the deadline: Registration closure, apart from the status (ADR 0066
-	// addendum, ticket 12).
+	// the deadline: Registration closure, apart from the status.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt,omitempty"`
 	// RegistrationClosedAt is when applying was closed by hand: set when
@@ -205,7 +204,7 @@ type Event struct {
 	UpdatedAt  time.Time  `json:"updatedAt"`
 
 	// Files and Videos are the Event's files and videos, in their
-	// organizers' order (media redesign ticket 22). Only an Event's detail
+	// organizers' order. Only an Event's detail
 	// carries them: a list leaves them out (nil, omitzero) and answers
 	// FileCount and VideoCount alone, which count the items anyone can see
 	// (those that can be served, media.ServableSQL).
@@ -355,8 +354,7 @@ type Session struct {
 	CertificateRequired bool `json:"certificateRequired"`
 	// FeedbackFormURL and FeedbackFormAlias are the Session's own feedback
 	// form and its short link alias, used in the per_session mode;
-	// FeedbackAutoSend mails it when the Session ends (etkinlik geri
-	// bildirim formu, ticket 03; docs/event-feedback.md).
+	// FeedbackAutoSend mails it when the Session ends (docs/event-feedback.md).
 	FeedbackFormURL   string     `json:"feedbackFormUrl,omitempty"`
 	FeedbackFormAlias string     `json:"feedbackFormAlias,omitempty"`
 	FeedbackAutoSend  bool       `json:"feedbackAutoSend"`

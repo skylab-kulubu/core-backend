@@ -25,8 +25,8 @@ type TeamSettings struct {
 	// unless this request sets it.
 	ProblemReportAccess *string `json:"problemReportAccess,omitempty" enums:"leaders,members"`
 	// NewsMemberAuthoring is who writes the Team's News ("Haber
-	// yazabilenler", TeamAttrNewsMemberAuthoring; docs/news-workflow.md,
-	// ADR 0099 karar 6): NewsAuthoringLeaders, the default, or
+	// yazabilenler", TeamAttrNewsMemberAuthoring;
+	// docs/news-workflow.md): NewsAuthoringLeaders, the default, or
 	// NewsAuthoringMembers. nil (left out) while NEWS_WORKFLOW is off
 	// (Options.NewsWorkflow), as the workspace's settings are.
 	NewsMemberAuthoring *string `json:"newsMemberAuthoring,omitempty"`

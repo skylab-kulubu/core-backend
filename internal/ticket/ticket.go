@@ -230,15 +230,14 @@ type Ticket struct {
 	CancelledBy     CancelledBy `json:"cancelledBy,omitempty"`
 	CancelReason    string      `json:"cancelReason,omitempty"`
 	// FormsRejectedAt is when Forms declined the answer that wrote the
-	// Ticket (K6): core no longer cancels such a Ticket
-	// by itself; the panel shows "Forms'ta reddedildi" and offers to cancel
+	// Ticket: core no longer cancels such a Ticket by itself; the panel shows "Forms'ta reddedildi" and offers to cancel
 	// it. A later acceptance of the answer, or of the holder's next answer,
 	// clears it (docs/form-response-tickets.md).
 	FormsRejectedAt *time.Time `json:"formsRejectedAt,omitempty"`
 	// FormsStatus is where the Ticket's forms answer stands in Forms, for
 	// the panel's badge (docs/form-respondents.md): accepted, pending
-	// ("Forms'ta yeniden onay bekliyor"; the Ticket stays) or declined (K6,
-	// FormsRejectedAt); left out for a Ticket no forms answer wrote (one an
+	// ("Forms'ta yeniden onay bekliyor"; the Ticket stays) or declined
+	// (FormsRejectedAt); left out for a Ticket no forms answer wrote (one an
 	// operator added).
 	FormsStatus string `json:"formsStatus,omitempty"`
 	// OverCapacity is set on the answer of an operator's write that made
@@ -246,7 +245,7 @@ type Ticket struct {
 	// for the panel's warning. Never stored.
 	OverCapacity bool      `json:"overCapacity,omitempty"`
 	CheckIns     []CheckIn `json:"checkIns"`
-	// Feedback are the holder's own feedback links (ticket 12): only the
+	// Feedback are the holder's own feedback links: only the
 	// holder's own tickets answer (`GET /v1/tickets/me`) carries them, and
 	// only when there is one (docs/event-feedback.md).
 	Feedback  []feedback.TicketLink `json:"feedback,omitempty"`

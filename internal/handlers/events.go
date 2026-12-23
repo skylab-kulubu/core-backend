@@ -89,7 +89,7 @@ type eventBody struct {
 	// (docs/certificate-rule.md).
 	AttendanceAutoFinalize *bool        `json:"attendanceAutoFinalize"`
 	DoorStaffIDs           *[]uuid.UUID `json:"doorStaffIds"`
-	// Registration closure on create (ticket 12); none is open.
+	// Registration closure on create; none is open.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt"`
 	// The Event's feedback on create (etkinlik geri bildirim formu, ticket
@@ -575,7 +575,7 @@ func (h *EventHandler) Get(c fiber.Ctx) error {
 type publishBody struct {
 	// NotifyTicketHolders queues the "your ticket is ready" Notification
 	// (event.ticket-created) of the Tickets written while the Event was a
-	// draft (K3). A body without it mails nobody: an
+	// draft. A body without it mails nobody: an
 	// older client (sky-app) does not start a mail.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventPublishRequest
@@ -638,7 +638,7 @@ func (h *EventHandler) Unpublish(c fiber.Ctx) error {
 type cancelBody struct {
 	Reason string `json:"reason"`
 	// NotifyTicketHolders queues the cancellation mail to the Ticket
-	// holders (ADR 0066 addendum 2026-10-19; ticket 14). A body without it
+	// holders. A body without it
 	// mails nobody: an older client does not start a mail.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventCancelRequest
@@ -688,7 +688,7 @@ func (h *EventHandler) Cancel(c fiber.Ctx) error {
 // uncancelBody is the body of POST /v1/events/{id}/uncancel, optional.
 type uncancelBody struct {
 	// NotifyTicketHolders queues the mail that the Event is back to whom
-	// the cancellation mail reached (ticket 14); without a cancellation
+	// the cancellation mail reached; without a cancellation
 	// mail it does nothing.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventUncancelRequest
@@ -748,7 +748,7 @@ type copyBody struct {
 	// neither.
 	IncludeExternalRegistration bool `json:"includeExternalRegistration"`
 	IncludeAttendeeNote         bool `json:"includeAttendeeNote"`
-	// OwnerTeam is the copy's Owner team (ticket 16); none is the
+	// OwnerTeam is the copy's Owner team; none is the
 	// source's.
 	OwnerTeam string `json:"ownerTeam"`
 	// IncludeCoOrganizerPeople copies the source's Co-organizer people

@@ -44,7 +44,8 @@ narrowing check hold the Media and the terms too (below). `20261224610000`
 adds `news_mail_outbox`, the versions' `leader_email` and `email_due`, and the
 notice kind `mail_failed` ([E-mail](#e-mail)). `20261224900000` adds the
 versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
-its down refuses while a version says it, and a code rollback needs none.
+its down refuses while a version says it, and a code rollback needs none, but one step before core is
+upgraded again (there).
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -1143,6 +1144,15 @@ order the publisher holds them in:
   draft made from one. Such drafts, and an import's, stay without the person.
   An editor open on a deleted draft gets `412`; a News that had been sent
   before keeps the version that came back, to restore from.
+- **After a code rollback, before core is upgraded again**, run once:
+
+  ```sql
+  UPDATE news_versions SET others_wrote = NULL WHERE state = 'draft' AND others_wrote IS FALSE;
+  ```
+
+  The release before does not say it when it copies another's version over a
+  draft its maker wrote, so a `false` from before is not certain any more:
+  those drafts become not known, and stay without the person.
 - Everything sent stays, and what readers see does not change. The person's
   columns become `NULL`: `news` `created_by`, `trashed_by`, `unpublished_by`,
   `archived_by`; `news_versions` `created_by`, `updated_by`, `submitted_by`,

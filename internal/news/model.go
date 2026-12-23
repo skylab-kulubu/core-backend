@@ -305,7 +305,7 @@ type Content struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	Body    string `json:"body"`
-	// BodyImages are the news_image Media the body shows (ticket 11): an
+	// BodyImages are the news_image Media the body shows: an
 	// img stays in the body only when its address is one of the version's
 	// own images, and these link those the cover and the gallery do not.
 	// A write keeps only those the cleaned body still shows.

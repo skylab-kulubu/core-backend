@@ -129,8 +129,8 @@ type Cell struct {
 	Enabled bool   `json:"enabled"`
 	Origin  Origin `json:"origin"`
 	// From is the team the value comes from when it is not the switch's
-	// own: an explicit choice above it (Karar D5) or, for a default, the
-	// team above the person is in (Y1).
+	// own: an explicit choice above it or, for a default, the team
+	// above the person is in.
 	From string `json:"from,omitempty"`
 	// Effective is whether the message goes: enabled and the channel's
 	// master switch on.

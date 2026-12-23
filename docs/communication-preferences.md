@@ -400,7 +400,7 @@ that signed it, so a new key does not break the links already mailed:
 - A version number is never given to another key, and two versions never
   hold the same key.
 - The nightly secret rotator never turns these keys: a new version is
-  written only by the hub's key wizard, the old ones kept.
+  written only by an operator script, the old ones kept.
 
 ## Tracking
 
