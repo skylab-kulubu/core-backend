@@ -23,7 +23,13 @@ const (
 	// PresetDecay lets an Item's points drop by the minute and by each
 	// rejected submission until it is solved ("The Codeforces rules").
 	PresetDecay = "decay"
+	// PresetIOI gives an Item's points by subtask, each the best of all
+	// submissions ("The IOI rules").
+	PresetIOI = "ioi"
 )
+
+// MaxSubtasks is how many subtasks an Item has at most.
+const MaxSubtasks = 50
 
 const (
 	maxPenaltyMinutes = 1000
@@ -67,6 +73,8 @@ var problemsPresets = []problemsPreset{
 		ties:       []TieRule{LastAccepted, Shared},
 		needsStart: true,
 	},
+	// Its rules have no time: nothing breaks a tie.
+	{key: PresetIOI, title: "IOI (alt görevli)", config: `{"preset": "ioi"}`},
 }
 
 // defaults are the preset's settings by name; preset itself is one.

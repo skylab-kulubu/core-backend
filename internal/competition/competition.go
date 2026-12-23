@@ -155,11 +155,14 @@ type Entry struct {
 	// Points is null on a verdict: what it gives is the strategy's.
 	Points *scoring.Points `json:"points"`
 	// ItemID and Verdict are a verdict's; absent on a score.
-	ItemID     *uuid.UUID      `json:"itemId,omitempty"`
-	Verdict    scoring.Verdict `json:"verdict,omitempty"`
-	OccurredAt time.Time       `json:"occurredAt"`
-	RecordedAt time.Time       `json:"recordedAt"`
-	RecordedBy *uuid.UUID      `json:"recordedBy,omitempty"`
+	ItemID  *uuid.UUID      `json:"itemId,omitempty"`
+	Verdict scoring.Verdict `json:"verdict,omitempty"`
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item; absent when nobody said.
+	Subtasks   []scoring.Points `json:"subtasks,omitempty"`
+	OccurredAt time.Time        `json:"occurredAt"`
+	RecordedAt time.Time        `json:"recordedAt"`
+	RecordedBy *uuid.UUID       `json:"recordedBy,omitempty"`
 	// Basis is what its writer's authority was (authz.CompetitionBasis:
 	// privileged, leader, member_setting, staff); empty on rows written
 	// before it was kept.

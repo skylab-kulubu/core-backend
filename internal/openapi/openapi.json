@@ -683,6 +683,18 @@
                     "stageId": {
                         "type": "string"
                     },
+                    "subtasks": {
+                        "description": "Subtasks is what a rejected submission got from each subtask of the\nItem; absent when nobody said.",
+                        "example": [
+                            30,
+                            12.5
+                        ],
+                        "items": {
+                            "type": "number"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "verdict": {
                         "enum": [
                             "accepted",
@@ -1121,6 +1133,14 @@
                     "occurredAt": {
                         "description": "OccurredAt is when the submission was made, now without it. It is\nrequired in a Stage without an endsAt and once the Competition is\nclosed.",
                         "type": "string"
+                    },
+                    "subtasks": {
+                        "description": "Subtasks is what a rejected submission got from each subtask of the\nquestion, in their order, where the Stage's rules have them (ioi);\nwithout it the submission got nothing.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "verdict": {
                         "enum": [
@@ -12571,7 +12591,7 @@
                         "type": "string"
                     },
                     "attempts": {
-                        "description": "Attempts are the submissions that count: the accepted one and the\nrejected ones before it, or every rejected one without it.",
+                        "description": "Attempts are the submissions that count: the accepted one and the\nrejected ones before it, or every rejected one without it. Every one\nthat ran counts where each subtask gives its best.",
                         "example": 2,
                         "type": "integer"
                     },
@@ -12596,6 +12616,14 @@
                     "solved": {
                         "example": true,
                         "type": "boolean"
+                    },
+                    "subtasks": {
+                        "description": "Subtasks is what each subtask gave, in their order; absent where the\nrules have none.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -23290,7 +23318,7 @@
         },
         "/competitions/{id}/stages/{stageId}/verdicts": {
             "post": {
-                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. IOI kuralında kısmi puan alan gönderim rejected yazılır ve subtasks her alt görevden aldığı puanı sırasıyla taşır; hepsinden tam puan alan accepted'dır. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionVerdict",
                 "parameters": [
                     {
@@ -23353,7 +23381,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_subtasks_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
                     },
                     "401": {
                         "content": {

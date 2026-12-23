@@ -267,6 +267,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `too_many_items` | questions | The Stage has 100 questions, the archived ones included. |
 | `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |
 | `verdict_invalid` | verdict | `verdict` is not `accepted`, `rejected` or `compile_error`. |
+| `verdict_subtasks_invalid` | verdict | `subtasks` is not what a `rejected` submission can have got from the question's subtasks, or the Stage's rules have none (`ioi` has). |
 | `verdict_outside_stage` | verdict, restore | `occurredAt` is before the Stage's `startsAt` or after its `endsAt`. |
 | `verdict_in_future` | verdict | `occurredAt` is more than 5 minutes ahead. |
 | `verdict_time_required` | verdict | No `occurredAt`, in a Stage without an `endsAt` or a closed Competition. |

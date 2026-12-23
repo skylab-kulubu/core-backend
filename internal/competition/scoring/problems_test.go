@@ -20,11 +20,12 @@ import (
 // minutes and seconds from the start.
 type contest struct {
 	config string
-	// questions are "A" or "A=100", in order.
+	// questions are "A", "A=100" or, with subtasks, "A=30,70", in order.
 	questions []string
 	entrants  []string
 	// runs are "ada A + 12:30": who, question, what became of it (+ accepted,
-	// - rejected, ! compile error) and the contest's time of it.
+	// - rejected, ! compile error, or "30,0" rejected with what each subtask
+	// gave) and the contest's time of it.
 	runs []string
 	// bonus are the points of a bonus, or of a penalty when negative.
 	bonus map[string]Points
@@ -45,7 +46,9 @@ func (c contest) input(t *testing.T) Input {
 	for _, q := range c.questions {
 		key, points, given := strings.Cut(q, "=")
 		config := `{}`
-		if given {
+		if strings.Contains(points, ",") {
+			config = `{"subtasks": [` + points + `]}`
+		} else if given {
 			config = `{"points": ` + points + `}`
 		}
 		in.Items = append(in.Items, Item{ID: c.id("question " + key), Key: key, Config: json.RawMessage(config)})
@@ -56,15 +59,27 @@ func (c contest) input(t *testing.T) Input {
 	verdicts := map[string]Verdict{"+": Accepted, "-": Rejected, "!": CompileError}
 	for _, run := range c.runs {
 		f := strings.Fields(run)
-		if len(f) != 4 || verdicts[f[2]] == "" {
+		if len(f) != 4 {
 			t.Fatalf("run %q", run)
+		}
+		verdict, plain := verdicts[f[2]]
+		var subtasks []Points
+		if !plain {
+			verdict = Rejected
+			for _, p := range strings.Split(f[2], ",") {
+				got, err := ParsePoints(p)
+				if err != nil {
+					t.Fatalf("run %q: %v", run, err)
+				}
+				subtasks = append(subtasks, got)
+			}
 		}
 		after, err := time.ParseDuration(strings.Replace(f[3], ":", "m", 1) + "s")
 		if err != nil {
 			t.Fatalf("run %q: %v", run, err)
 		}
 		in.Entries = append(in.Entries, Entry{
-			EntrantID: c.id(f[0]), ItemID: c.id("question " + f[1]), Source: SourceManual, Verdict: verdicts[f[2]], OccurredAt: contestStart.Add(after),
+			EntrantID: c.id(f[0]), ItemID: c.id("question " + f[1]), Source: SourceManual, Verdict: verdict, Subtasks: subtasks, OccurredAt: contestStart.Add(after),
 		})
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.bonus)) {
@@ -96,7 +111,8 @@ type goldenRow struct {
 	// score is "3 160" with a penalty time, "3 88:22" with one in seconds.
 	score string
 	// items are one word per question: "+2@90" solved with the second
-	// submission in the 90th minute, "-2" two rejected ones, "." none.
+	// submission in the 90th minute, "-2" two rejected ones, "." none; with
+	// subtasks what they gave, "30/40-2" and "30/70+2".
 	items string
 }
 
@@ -150,6 +166,18 @@ func (c contest) want(t *testing.T, golden []goldenRow) {
 func words(items []ItemResult) string {
 	var out []string
 	for _, i := range items {
+		if i.Subtasks != nil && i.Attempts > 0 {
+			var gave []string
+			for _, p := range i.Subtasks {
+				gave = append(gave, p.String())
+			}
+			sign := "-"
+			if i.Solved {
+				sign = "+"
+			}
+			out = append(out, strings.Join(gave, "/")+sign+fmt.Sprint(i.Attempts))
+			continue
+		}
 		switch {
 		case i.Solved && i.Minute != nil:
 			out = append(out, "+"+Points(i.Attempts*Scale).String()+"@"+Points(*i.Minute*Scale).String())
@@ -506,10 +534,103 @@ func TestProblemsDecayLimits(t *testing.T) {
 	}
 }
 
+// The example of the IOI's own rules (docs/competitions.md "The IOI rules"):
+// 30 and 10 points for the two subtasks, then 0 and 40, are 70.
+func TestProblemsIOIExample(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "ioi"}`,
+		questions: []string{"A=30,70"},
+		entrants:  []string{"one"},
+		runs:      []string{"one A 30,10 10:00", "one A 0,40 20:00"},
+		noStart:   true,
+	}.want(t, []goldenRow{{1, "one", "70", "30/40-2"}})
+}
+
+// Worked out by hand from the same rules: the best of every submission for
+// each subtask, and no time. B is in one piece, 100 points.
+//
+//	bora   A accepted: 100; B a plain rejected run: 0; C 10.5 + 39.5 and then
+//	       the last 50: solved by two runs, none of which solved it: 200
+//	ada    A 30 + 40 = 70, B 100: 170
+//	cem    the same, B an hour later and A the other way round: a tie
+//	deniz  B 33.335 rounds to 33.34 and 33.334 to 33.33: the better one
+//	fulya  no subtask and a bonus of 10
+//	ece    a compile error only: 0
+//	gizem  no run: no score, not in the table
+func TestProblemsIOIGoldenTable(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "ioi"}`,
+		questions: []string{"A=30,70", "B", "C=10.5,39.5,50"},
+		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya", "gizem"},
+		runs: []string{
+			"ada A 30,10 10:00", "ada A 0,40 20:00", "ada B + 30:00", "ada A 0,0 40:00",
+			"bora A + 5:00", "bora B - 6:00", "bora C 10.5,39.5,0 7:00", "bora C 0,0,50 8:00",
+			"cem A 0,40 1:00", "cem A 30,10 2:00", "cem A 0,0 3:00", "cem B + 90:00",
+			"deniz B 33.335 1:00", "deniz B 33.334 2:00", "deniz B ! 3:00",
+			"ece A ! 1:00",
+			"fulya A 0,0 1:00",
+		},
+		bonus: map[string]Points{"fulya": 10_000},
+	}.want(t, []goldenRow{
+		{1, "bora", "200", "30/70+1 0-1 10.5/39.5/50+2"},
+		{2, "ada", "170", "30/40-3 100+1 ."},
+		{2, "cem", "170", "30/40-3 100+1 ."},
+		{4, "deniz", "33.34", ". 33.34-2 ."},
+		{5, "fulya", "10", "0/0-1 . ."},
+		{6, "ece", "0", ". . ."},
+	})
+}
+
+// The subtasks were changed after the submissions: what each got counts up
+// to what the subtask gives now, and one that is new has none of it. An
+// accepted one has them all, whatever they are.
+func TestProblemsIOIOtherSubtasksLater(t *testing.T) {
+	t.Parallel()
+	for question, want := range map[string]string{"A=20,70": "20/10-1", "A=30,10,60": "30/10/0-1", "A=40,60": "30/10-1", "A": "30-1"} {
+		c := contest{config: `{"preset": "ioi"}`, questions: []string{question}, entrants: []string{"ada", "bora"}, runs: []string{"ada A 30,10 1:00", "bora A + 1:00"}}
+		got := c.ranked(t, c.input(t))
+		if words(got[1].Items) != want || !got[0].Items[0].Solved || got[0].Score != 100_000 && question != "A=20,70" {
+			t.Errorf("%s: %s, want %s; accepted %s", question, words(got[1].Items), want, words(got[0].Items))
+		}
+	}
+}
+
+func TestProblemsValidSubtasks(t *testing.T) {
+	t.Parallel()
+	ioi, item := `{"preset":"ioi"}`, `{"subtasks":[30,70]}`
+	for _, tc := range []struct {
+		config, item string
+		verdict      Verdict
+		scores       []Points
+		want         bool
+	}{
+		{ioi, item, Rejected, nil, true},
+		{ioi, item, Accepted, nil, true},
+		{`{"preset":"fixed"}`, `{}`, Rejected, nil, true},
+		{ioi, item, Rejected, []Points{30_000, 10_500}, true},
+		{ioi, item, Rejected, []Points{0, 0}, true},
+		{ioi, `{}`, Rejected, []Points{99_990}, true},
+		{ioi, item, Rejected, []Points{30_000, 70_000}, false}, // is accepted
+		{ioi, item, Accepted, []Points{30_000, 70_000}, false},
+		{ioi, item, CompileError, []Points{0, 0}, false},
+		{ioi, item, Rejected, []Points{30_000}, false},
+		{ioi, item, Rejected, []Points{30_000, 0, 0}, false},
+		{ioi, item, Rejected, []Points{30_001, 0}, false},
+		{ioi, item, Rejected, []Points{-1, 0}, false},
+		{`{"preset":"fixed"}`, `{}`, Rejected, []Points{1}, false},
+	} {
+		if got := (Problems{}).ValidSubtasks(json.RawMessage(tc.config), json.RawMessage(tc.item), tc.verdict, tc.scores); got != tc.want {
+			t.Errorf("%+v = %t", tc, got)
+		}
+	}
+}
+
 // Without a start there is nothing to count the times from.
 func TestProblemsNeedsAStart(t *testing.T) {
 	t.Parallel()
-	for preset, want := range map[string]bool{"icpc": true, "atcoder": true, "decay": true, "fixed": false, "": false} {
+	for preset, want := range map[string]bool{"icpc": true, "atcoder": true, "decay": true, "ioi": false, "fixed": false, "": false} {
 		config := `{"preset": "` + preset + `"}`
 		if got := (Problems{}).NeedsStart(json.RawMessage(config)); got != want {
 			t.Errorf("NeedsStart(%s) = %t", config, got)
@@ -591,20 +712,21 @@ func TestProblemsValidate(t *testing.T) {
 	for _, ok := range []string{`{"preset":"fixed"}`, `{"preset":"fixed","tieChain":[]}`, `{"preset":"fixed","tieChain":["last_accepted","shared"]}`,
 		`{"preset":"icpc"}`, `{"preset":"icpc","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["last_accepted","penalty_time","shared"]}`, `{"preset":"icpc","penaltyMinutes":1000}`,
 		`{"preset":"atcoder"}`, `{"preset":"atcoder","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["penalty_time","last_accepted"]}`,
-		`{"preset":"decay"}`, `{"preset":"decay","attemptPenalty":0,"minimumPercent":100,"durationMinutes":1,"compileErrorPenalty":true,"tieChain":["last_accepted"]}`} {
+		`{"preset":"ioi"}`, `{"preset":"decay"}`, `{"preset":"decay","attemptPenalty":0,"minimumPercent":100,"durationMinutes":1,"compileErrorPenalty":true,"tieChain":["last_accepted"]}`} {
 		if err := (Problems{}).Validate(json.RawMessage(ok)); err != nil {
 			t.Errorf("Validate(%s) = %v", ok, err)
 		}
 	}
 	for bad, fields := range map[string][]string{
-		``:                                   {"preset"},
-		`null`:                               {"preset"},
-		`{}`:                                 {"preset"},
-		`[]`:                                 nil,
-		`{"preset":"ioi"}`:                   {"preset"},
-		`{"preset":"Fixed"}`:                 {"preset"},
-		`{"preset":null}`:                    {"preset"},
-		`{"preset":"fixed","tieChain":null}`: {"tieChain"},
+		``:                    {"preset"},
+		`null`:                {"preset"},
+		`{}`:                  {"preset"},
+		`[]`:                  nil,
+		`{"preset":"kattis"}`: {"preset"},
+		`{"preset":"ioi","tieChain":["shared"],"penaltyMinutes":0}`: {"penaltyMinutes", "tieChain"},
+		`{"preset":"Fixed"}`:                                                              {"preset"},
+		`{"preset":null}`:                                                                 {"preset"},
+		`{"preset":"fixed","tieChain":null}`:                                              {"tieChain"},
 		`{"preset":"fixed","tieChain":["higher_item"]}`:                                   {"tieChain"},
 		`{"preset":"fixed","tieChain":["fewer_submissions"]}`:                             {"tieChain"},
 		`{"preset":"fixed","tieChain":["shared","last_accepted"]}`:                        {"tieChain"},
@@ -653,6 +775,36 @@ func TestProblemsValidateItem(t *testing.T) {
 		if got := refusedSettings(t, (Problems{}).ValidateItem(fixed, json.RawMessage(bad))); !slices.Equal(got, fields) {
 			t.Errorf("ValidateItem(%s) names %v, want %v", bad, got, fields)
 		}
+	}
+}
+
+func TestProblemsValidateSubtasks(t *testing.T) {
+	t.Parallel()
+	ioi := json.RawMessage(`{"preset":"ioi"}`)
+	fifty := `{"subtasks":[` + strings.Repeat("1,", MaxSubtasks-1) + `1]}`
+	for _, ok := range []string{`{}`, `{"subtasks":[100]}`, `{"subtasks":[10.25,89.75]}`, `{"subtasks":[999999999,1]}`, fifty} {
+		if err := (Problems{}).ValidateItem(ioi, json.RawMessage(ok)); err != nil {
+			t.Errorf("ValidateItem(%s) = %v", ok, err)
+		}
+	}
+	for bad, fields := range map[string][]string{
+		`{"subtasks":[]}`:                     {"subtasks"},
+		`{"subtasks":null}`:                   {"subtasks"},
+		`{"subtasks":[null]}`:                 {"subtasks"},
+		`{"subtasks":100}`:                    {"subtasks"},
+		`{"subtasks":[30,0]}`:                 {"subtasks"},
+		`{"subtasks":[30,null]}`:              {"subtasks"},
+		`{"subtasks":[0.125]}`:                {"subtasks"},
+		`{"subtasks":[1000000000,1]}`:         {"subtasks"},
+		strings.Replace(fifty, "[", "[1,", 1): {"subtasks"},
+		`{"points":100}`:                      {"points"},
+	} {
+		if got := refusedSettings(t, (Problems{}).ValidateItem(ioi, json.RawMessage(bad))); !slices.Equal(got, fields) {
+			t.Errorf("ValidateItem(%s) names %v, want %v", bad, got, fields)
+		}
+	}
+	if got := refusedSettings(t, (Problems{}).ValidateItem(json.RawMessage(`{"preset":"fixed"}`), json.RawMessage(`{"subtasks":[1]}`))); !slices.Equal(got, []string{"subtasks"}) {
+		t.Errorf("subtasks by the fixed preset name %v", got)
 	}
 }
 

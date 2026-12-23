@@ -52,6 +52,8 @@ const (
 	// Stage.
 	ErrUnknownItem InvalidReason = "unknown_item"
 	ErrVerdict     InvalidReason = "verdict_invalid"
+	// ErrVerdictSubtasks is a verdict whose Subtasks the Item cannot give.
+	ErrVerdictSubtasks InvalidReason = "verdict_subtasks_invalid"
 	// ErrVerdictTime is a verdict from outside the Stage's dates.
 	ErrVerdictTime InvalidReason = "verdict_outside_stage"
 	// ErrVerdictFuture is a verdict on a submission that is not made yet
@@ -156,6 +158,9 @@ type VerdictInput struct {
 	EntrantID uuid.UUID
 	ItemID    uuid.UUID
 	Verdict   scoring.Verdict
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item, in their order; none is nothing.
+	Subtasks []scoring.Points
 	// OccurredAt is when it was submitted; nil is now, while the Stage has an
 	// end and the Competition is not closed.
 	OccurredAt *time.Time
@@ -172,6 +177,7 @@ type VerdictWrite struct {
 	EntrantID     uuid.UUID
 	ItemID        uuid.UUID
 	Verdict       scoring.Verdict
+	Subtasks      []scoring.Points
 	OccurredAt    time.Time
 	// Timed is whether OccurredAt is the submission's own, not now.
 	Timed bool
@@ -343,6 +349,9 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 	fmt.Fprintf(w, "item %s %s %t %d %d %d\n", r.ItemID, r.Key, r.Solved, r.Attempts, int64(r.Points), accepted)
 	if r.Minute != nil {
 		fmt.Fprintf(w, "minute %d\n", *r.Minute)
+	}
+	for _, p := range r.Subtasks {
+		fmt.Fprintf(w, "subtask %d\n", int64(p))
 	}
 }
 
@@ -539,10 +548,14 @@ func (w VerdictWrite) check(status Status, stage Stage) error {
 	if stage.StartsAt == nil && strategy.NeedsStart(stage.Config) {
 		return ErrStageNeedsStart
 	}
-	if at := itemIndex(stage.items, w.ItemID); at < 0 || stage.items[at].ArchivedAt != nil {
+	at := itemIndex(stage.items, w.ItemID)
+	if at < 0 || stage.items[at].ArchivedAt != nil {
 		return ErrUnknownItem
 	}
 	switch {
+	// One that comes back is what it was, whatever the Item gives now.
+	case w.RestoresID == nil && !strategy.ValidSubtasks(stage.Config, stage.items[at].Config, w.Verdict, w.Subtasks):
+		return ErrVerdictSubtasks
 	case !w.Timed && (stage.EndsAt == nil || status == StatusClosed):
 		return ErrVerdictUntimed
 	case !stage.during(w.OccurredAt):
@@ -562,7 +575,7 @@ func (w VerdictWrite) prior(rows []Entry) (Entry, bool, error) {
 	}
 	row := rows[0]
 	if len(rows) > 1 || row.StageID != w.StageID || row.EntrantID != w.EntrantID || row.ItemID == nil || *row.ItemID != w.ItemID ||
-		row.Verdict != w.Verdict || w.Timed && !row.OccurredAt.Equal(w.OccurredAt) {
+		row.Verdict != w.Verdict || !slices.Equal(row.Subtasks, w.Subtasks) || w.Timed && !row.OccurredAt.Equal(w.OccurredAt) {
 		return Entry{}, false, ErrIdempotencyConflict
 	}
 	return row, true, nil
@@ -589,7 +602,7 @@ func (s *service) AddVerdict(ctx context.Context, p authz.Principal, id, stageID
 		return Entry{}, ErrOwnEntrant
 	}
 	w := VerdictWrite{
-		CompetitionID: c.ID, StageID: stageID, EntrantID: in.EntrantID, ItemID: in.ItemID, Verdict: in.Verdict,
+		CompetitionID: c.ID, StageID: stageID, EntrantID: in.EntrantID, ItemID: in.ItemID, Verdict: in.Verdict, Subtasks: in.Subtasks,
 		OccurredAt: momentOf(time.Now()), Actor: lifecycle.ActorID(p.ID), Basis: string(basis), RequestHash: hash,
 	}
 	if in.OccurredAt != nil {
@@ -628,7 +641,7 @@ func (s *service) restoreVerdict(ctx context.Context, row Entry, replacesID *uui
 		return Entry{}, &ScoreChangedError{}
 	}
 	return s.store.AddVerdict(ctx, VerdictWrite{
-		CompetitionID: row.CompetitionID, StageID: row.StageID, EntrantID: row.EntrantID, ItemID: *row.ItemID, Verdict: row.Verdict,
+		CompetitionID: row.CompetitionID, StageID: row.StageID, EntrantID: row.EntrantID, ItemID: *row.ItemID, Verdict: row.Verdict, Subtasks: row.Subtasks,
 		OccurredAt: row.OccurredAt, Timed: true, Actor: actor, Basis: basis, RestoresID: &row.ID, Reason: reason,
 	})
 }

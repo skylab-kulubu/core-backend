@@ -113,7 +113,7 @@ func (s *MemoryStore) AddVerdict(_ context.Context, w VerdictWrite) (Entry, erro
 	}
 	entry := Entry{
 		ID: uuid.New(), CompetitionID: w.CompetitionID, StageID: w.StageID, EntrantID: w.EntrantID,
-		Source: scoring.SourceManual, ItemID: &w.ItemID, Verdict: w.Verdict, OccurredAt: w.OccurredAt, RecordedAt: time.Now().UTC(),
+		Source: scoring.SourceManual, ItemID: &w.ItemID, Verdict: w.Verdict, Subtasks: w.Subtasks, OccurredAt: w.OccurredAt, RecordedAt: time.Now().UTC(),
 		RecordedBy: w.Actor, Basis: w.Basis, RestoresID: w.RestoresID, RestoreReason: w.Reason, RequestHash: w.RequestHash,
 	}
 	s.entries[w.CompetitionID] = append(rows, entry)

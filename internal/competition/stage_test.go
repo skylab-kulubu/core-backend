@@ -630,6 +630,109 @@ func runAtCoder(t *testing.T, f fixture) {
 	check(1, 34*60, 35*60)
 }
 
+func TestServiceIOI(t *testing.T) {
+	t.Parallel()
+	runIOI(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresIOI(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runIOI(t, f)
+}
+
+// Subtasks end to end: what each submission got is a part of its row, comes
+// back with it and tells two requests apart; the best of each is on the
+// table and in a published version, and is news when it changes.
+func runIOI(t *testing.T, f fixture) {
+	ctx := t.Context()
+	pr := f.problems(t, 2)
+	for _, item := range []competition.Item{pr.a, pr.b} {
+		if _, err := pr.edit(t, item.ID, competition.ItemInput{Config: json.RawMessage(`{}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"ioi"}`), StartsAt: sent(nil)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pr.edit(t, pr.a.ID, competition.ItemInput{Config: json.RawMessage(`{"subtasks":[30,70]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	add := func(entrant int, key string, verdict scoring.Verdict, subtasks ...float64) (competition.Entry, error) {
+		in := competition.VerdictInput{EntrantID: pr.entrants[entrant], ItemID: pr.a.ID, Verdict: verdict, OccurredAt: minute(5), RequestKey: key}
+		for _, p := range subtasks {
+			in.Subtasks = append(in.Subtasks, pts(p))
+		}
+		return f.svc.AddVerdict(ctx, agcLeader, pr.id, pr.stage, in)
+	}
+	for name, subtasks := range map[string][]float64{"too few": {30}, "too much": {31, 0}, "everything": {30, 70}, "less than nothing": {-1, 0}} {
+		_, err := add(0, "", scoring.Rejected, subtasks...)
+		if wantInvalidReason(t, err, competition.ErrVerdictSubtasks); t.Failed() {
+			t.Fatal(name)
+		}
+	}
+	_, err := add(0, "", scoring.Accepted, 30, 70)
+	wantInvalidReason(t, err, competition.ErrVerdictSubtasks)
+
+	first, err := add(0, "k", scoring.Rejected, 30, 10.5)
+	if err != nil || !slices.Equal(first.Subtasks, []scoring.Points{pts(30), pts(10.5)}) {
+		t.Fatalf("row %+v %v", first, err)
+	}
+	if again, err := add(0, "k", scoring.Rejected, 30, 10.5); err != nil || again.ID != first.ID {
+		t.Errorf("the same request: %+v %v", again, err)
+	}
+	if _, err := add(0, "k", scoring.Rejected, 30, 10); !errors.Is(err, competition.ErrIdempotencyConflict) {
+		t.Errorf("other points with the key: %v", err)
+	}
+	if _, err := add(0, "", scoring.Rejected, 0, 40); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := add(1, "", scoring.Rejected); err != nil {
+		t.Fatal(err)
+	}
+	wantTable(t, "the best of each", pr.table(t), "1 70 a2", "2 0 a1")
+	if _, err := f.svc.Revoke(ctx, agcLeader, pr.id, first.ID, "Yanlış"); err != nil {
+		t.Fatal(err)
+	}
+	wantTable(t, "one revoked", pr.table(t), "1 40 a1", "2 0 a1")
+	back, err := f.svc.RestoreEntry(ctx, agcLeader, pr.id, first.ID, nil, "Doğruymuş")
+	if err != nil || !slices.Equal(back.Subtasks, first.Subtasks) {
+		t.Fatalf("back %+v %v", back, err)
+	}
+	entries, err := f.svc.Entries(ctx, agcLeader, pr.id)
+	if err != nil || !slices.Equal(entries[0].Subtasks, first.Subtasks) || entries[2].Subtasks != nil {
+		t.Errorf("ledger %+v %v", entries, err)
+	}
+
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	gave := func(version int, want ...float64) {
+		t.Helper()
+		row := f.result(t, pr.id, version).Rows[0]
+		var got []float64
+		for _, p := range row.Items[0].Subtasks {
+			got = append(got, float64(p)/scoring.Scale)
+		}
+		if !slices.Equal(got, want) || row.Items[0].Minute != nil || row.Items[0].AcceptedAt != nil {
+			t.Errorf("version %d: %+v", version, row)
+		}
+	}
+	gave(1, 30, 40)
+	// The points of the subtasks move, nobody's score does.
+	if _, err := pr.edit(t, pr.a.ID, competition.ItemInput{Config: json.RawMessage(`{"subtasks":[25,75]}`), Reason: "Puanlar"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := add(0, "", scoring.Rejected, 0, 45); err != nil {
+		t.Fatal(err)
+	}
+	wantTable(t, "the same score", pr.table(t), "1 70 a3", "2 0 a1")
+	if !f.get(t, pr.id).UnpublishedChanges {
+		t.Error("other subtasks are no change")
+	}
+	f.publish(t, pr.id, "Puanlar")
+	gave(2, 25, 45)
+	gave(1, 30, 40)
+}
+
 func TestServiceStageRefusals(t *testing.T) {
 	t.Parallel()
 	runStageRefusals(t, newFixture(t, memoryStore))
@@ -1005,7 +1108,7 @@ func TestPostgresManualResultsAreAsBefore(t *testing.T) {
 	}
 	raw, err := json.Marshal(map[string]any{"board": board.Rows[0], "entry": entries[0]})
 	if err != nil || strings.Contains(string(raw), "items") || strings.Contains(string(raw), "itemId") || strings.Contains(string(raw), "verdict") ||
-		strings.Contains(string(raw), "penaltyTime") {
+		strings.Contains(string(raw), "penalty") || strings.Contains(string(raw), "subtasks") {
 		t.Errorf("a manual answer has the questions' fields: %s %v", raw, err)
 	}
 }

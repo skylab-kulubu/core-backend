@@ -18,9 +18,10 @@ var errNoStart = errors.New("scoring: a Stage that is counted from its start has
 
 // Problems scores the verdicts on the Stage's Items (docs/competitions.md
 // "Questions and verdicts"): the first accepted submission to an Item gives
-// its points, later ones nothing more. The score is what the solved Items
-// gave, with the Entrant's bonuses and penalties. An Entrant without a verdict on
-// any of them is not in the standings: it has no score yet.
+// its points, later ones nothing more; in ioi every submission may add to
+// them. The score is what the Items gave, with the Entrant's bonuses and
+// penalties. An Entrant without a verdict on any of them is not in the
+// standings: it has no score yet.
 type Problems struct{}
 
 func (Problems) Key() string { return StrategyProblems }
@@ -36,12 +37,20 @@ func (Problems) Describe() Description {
 			"properties": {
 				"points": {
 					"title": "Puan",
-					"description": "ICPC kuralında her soru 1 sayılır, puan verilmez.",
+					"description": "ICPC kuralında her soru 1 sayılır, puan verilmez. IOI kuralında puan alt görevlere verilir.",
 					"type": "number",
 					"exclusiveMinimum": 0,
 					"maximum": 1000000000,
 					"multipleOf": 0.001,
 					"default": 1
+				},
+				"subtasks": {
+					"title": "Alt görevlerin puanları",
+					"description": "Yalnız IOI kuralında: her alt görevin tam puanı, sırasıyla. Verilmezse soru tek parça ve 100 puandır.",
+					"type": "array",
+					"minItems": 1,
+					"maxItems": 50,
+					"items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000000, "multipleOf": 0.01}
 				}
 			}
 		}`),
@@ -68,22 +77,51 @@ func (Problems) NeedsStart(config json.RawMessage) bool {
 	return err == nil && c.needsStart
 }
 
-// itemPoints are what an Item gives: 1 unless its setting says, and icpc has
-// no such setting.
-func (c problemsConfig) itemPoints(item json.RawMessage) (Points, error) {
+// itemWorth is what an Item gives: points once it is solved, or in ioi each
+// subtask its own.
+type itemWorth struct {
+	points   Points
+	subtasks []Points
+}
+
+// readItem reads an Item's setting. Without one it gives 1, in ioi 100 in
+// one piece; so it is a setting every preset takes, and icpc takes no other.
+func (c problemsConfig) readItem(item json.RawMessage) (itemWorth, error) {
 	all, err := settings(item)
 	if err != nil {
-		return 0, err
+		return itemWorth{}, err
 	}
-	points := Points(Scale)
-	if c.key == PresetICPC {
-		return points, checkSettings(all, nil)
-	}
+	worth := itemWorth{points: Scale}
 	var bad []string
-	if !readSetting(all, "points", &points) || points <= 0 {
-		bad = append(bad, "points")
+	switch c.key {
+	case PresetICPC:
+		return worth, checkSettings(all, nil)
+	case PresetIOI:
+		worth.subtasks = []Points{100 * Scale}
+		if !readSetting(all, "subtasks", &worth.subtasks) || !validSubtasks(worth.subtasks) {
+			bad = append(bad, "subtasks")
+		}
+		return worth, checkSettings(all, bad, "subtasks")
+	default:
+		if !readSetting(all, "points", &worth.points) || worth.points <= 0 {
+			bad = append(bad, "points")
+		}
+		return worth, checkSettings(all, bad, "points")
 	}
-	return points, checkSettings(all, bad, "points")
+}
+
+// hundredth is the least a subtask's score differs by.
+const hundredth Points = Scale / 100
+
+func validSubtasks(points []Points) bool {
+	sum := Points(0)
+	for _, p := range points {
+		sum += p
+		if p <= 0 || p%hundredth != 0 || sum > MaxPoints {
+			return false
+		}
+	}
+	return len(points) > 0 && len(points) <= MaxSubtasks
 }
 
 func (Problems) ValidateItem(config, item json.RawMessage) error {
@@ -91,8 +129,31 @@ func (Problems) ValidateItem(config, item json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	_, err = c.itemPoints(item)
+	_, err = c.readItem(item)
 	return err
+}
+
+// ValidSubtasks takes them for a rejected submission in ioi: one score for
+// each subtask of the Item, at most its points, and not all of them, since
+// that is an accepted one.
+func (Problems) ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool {
+	if len(scores) == 0 {
+		return true
+	}
+	c, err := readProblems(config)
+	if err != nil || c.key != PresetIOI || v != Rejected {
+		return false
+	}
+	worth, err := c.readItem(item)
+	if err != nil || len(scores) != len(worth.subtasks) {
+		return false
+	}
+	for i, p := range scores {
+		if p < 0 || p > worth.subtasks[i] {
+			return false
+		}
+	}
+	return !slices.Equal(scores, worth.subtasks)
 }
 
 // verdicts are the verdicts that count, by Entrant and Item: on an Item of
@@ -113,9 +174,39 @@ func (in Input) verdicts() map[uuid.UUID]map[uuid.UUID][]Entry {
 	return out
 }
 
-// result is what an Entrant did on an Item worth points, from its verdicts
-// on it in whatever order.
-func (c problemsConfig) result(start time.Time, item Item, points Points, rows []Entry) ItemResult {
+// bySubtask is what an Entrant did on an Item in ioi: every subtask gives
+// the best any submission got from it. When a submission was made has no say.
+func bySubtask(item Item, subtasks []Points, rows []Entry) ItemResult {
+	r := ItemResult{ItemID: item.ID, Key: item.Key, Solved: true, Subtasks: make([]Points, len(subtasks))}
+	for _, e := range rows {
+		if e.Verdict != CompileError {
+			r.Attempts++
+		}
+	}
+	for i, all := range subtasks {
+		for _, e := range rows {
+			got := Points(0)
+			if e.Verdict == Accepted {
+				got = all
+			} else if i < len(e.Subtasks) {
+				// Rounded to two decimals; the subtask may give less by now
+				// than when this was written.
+				got = min(all, (e.Subtasks[i]+hundredth/2)/hundredth*hundredth)
+			}
+			r.Subtasks[i] = max(r.Subtasks[i], got)
+		}
+		r.Points += r.Subtasks[i]
+		r.Solved = r.Solved && r.Subtasks[i] == all
+	}
+	return r
+}
+
+// result is what an Entrant did on an Item, from its verdicts on it in
+// whatever order.
+func (c problemsConfig) result(start time.Time, item Item, worth itemWorth, rows []Entry) ItemResult {
+	if c.key == PresetIOI {
+		return bySubtask(item, worth.subtasks, rows)
+	}
 	r := ItemResult{ItemID: item.ID, Key: item.Key}
 	for _, e := range rows {
 		if e.Verdict == Accepted && (r.AcceptedAt == nil || e.OccurredAt.Before(*r.AcceptedAt)) {
@@ -134,12 +225,12 @@ func (c problemsConfig) result(start time.Time, item Item, points Points, rows [
 	if r.AcceptedAt == nil {
 		return r
 	}
-	r.Solved, r.Points = true, points
+	r.Solved, r.Points = true, worth.points
 	if !start.IsZero() {
 		r.Minute = new(int64(max(0, r.AcceptedAt.Sub(start)) / time.Minute))
 	}
 	if c.key == PresetDecay {
-		r.Points = c.decayed(points, *r.Minute, r.Attempts)
+		r.Points = c.decayed(worth.points, *r.Minute, r.Attempts)
 	}
 	r.Attempts++
 	return r
@@ -162,6 +253,9 @@ func (c problemsConfig) decayed(points Points, minute int64, rejected int) Point
 
 // rankBy fills what breaks the standing's ties, from its Items.
 func (c problemsConfig) rankBy(start time.Time, s *Standing) {
+	if len(c.ties) == 0 {
+		return
+	}
 	// last is the last accepted submission that solved an Item, sum all of
 	// theirs in minutes, rejected the rejected ones before them.
 	last, sum, rejected := int64(math.MinInt64), int64(0), int64(0)
@@ -208,9 +302,9 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 	if c.needsStart && in.StartsAt.IsZero() && len(in.Entries) > 0 {
 		return nil, errNoStart
 	}
-	points := make([]Points, len(in.Items))
+	worth := make([]itemWorth, len(in.Items))
 	for i, item := range in.Items {
-		if points[i], err = c.itemPoints(item.Config); err != nil {
+		if worth[i], err = c.readItem(item.Config); err != nil {
 			return nil, err
 		}
 	}
@@ -219,7 +313,7 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 	for entrant, on := range in.verdicts() {
 		s := Standing{EntrantID: entrant, Items: make([]ItemResult, 0, len(in.Items))}
 		for i, item := range in.Items {
-			r := c.result(in.StartsAt, item, points[i], on[item.ID])
+			r := c.result(in.StartsAt, item, worth[i], on[item.ID])
 			sum, ok := add(s.Score, r.Points)
 			if !ok {
 				return nil, errOverflow

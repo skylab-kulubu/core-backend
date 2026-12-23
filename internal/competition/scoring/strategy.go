@@ -60,6 +60,9 @@ type Entry struct {
 	// neither.
 	ItemID  uuid.UUID
 	Verdict Verdict
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item, in their order; none when nobody said, and that is nothing.
+	Subtasks []Points
 }
 
 // Item is a question of a Stage: what a verdict is on.
@@ -123,10 +126,14 @@ type ItemResult struct {
 	Key    string `json:"key" example:"A"`
 	Solved bool   `json:"solved" example:"true"`
 	// Attempts are the submissions that count: the accepted one and the
-	// rejected ones before it, or every rejected one without it.
+	// rejected ones before it, or every rejected one without it. Every one
+	// that ran counts where each subtask gives its best.
 	Attempts int `json:"attempts" example:"2"`
 	// Points is what the Item gave.
 	Points Points `json:"points" swaggertype:"number" example:"100"`
+	// Subtasks is what each subtask gave, in their order; absent where the
+	// rules have none.
+	Subtasks []Points `json:"subtasks,omitempty"`
 	// Minute is the whole minutes from the Stage's start to the accepted
 	// submission, rounded down; absent without one, or without a start.
 	Minute *int64 `json:"minute,omitempty" example:"47"`
@@ -173,6 +180,9 @@ type ItemStrategy interface {
 	// ValidateItem checks an Item's setting in a Stage of that config
 	// (SettingError).
 	ValidateItem(config, item json.RawMessage) error
+	// ValidSubtasks reports whether a submission to an Item of that setting
+	// can have got these scores from its subtasks; none is always fine.
+	ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool
 	// NeedsStart is whether the standings under a setting Validate accepted
 	// are counted from the Stage's start.
 	NeedsStart(config json.RawMessage) bool

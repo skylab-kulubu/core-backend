@@ -1265,6 +1265,9 @@ type competitionEntryDoc struct {
 	// on a score.
 	ItemID  *uuid.UUID `json:"itemId,omitempty"`
 	Verdict string     `json:"verdict,omitempty" enums:"accepted,rejected,compile_error" example:"accepted"`
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item; absent when nobody said.
+	Subtasks []float64 `json:"subtasks,omitempty" example:"30,12.5"`
 	// OccurredAt is the contest's time of it, RecordedAt when it was
 	// written.
 	OccurredAt time.Time  `json:"occurredAt"`
