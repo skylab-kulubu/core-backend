@@ -3157,6 +3157,15 @@ $guard$)
 		WHERE i.indexrelid = to_regclass('public.attendance_mails_summary_key')
 		  AND i.indrelid = to_regclass('public.attendance_mails')
 		  AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL`,
+	20261223180000: `
+		SELECT 1 FROM (VALUES
+			(to_regclass('public.access_reviews_one_open_idx')), (to_regclass('public.access_reviews_yearly_idx')),
+			(to_regclass('public.access_review_items_member_idx')), (to_regclass('public.access_review_items_assignment_idx')),
+			(to_regclass('public.access_review_items_user_idx')), (to_regclass('public.access_review_items_decider_idx'))
+		) AS index(found)
+		HAVING count(found) = 6 AND (SELECT count(*) FROM pg_trigger
+			WHERE tgname IN ('access_reviews_creator', 'access_review_items_decider')
+			  AND tgrelid IN (to_regclass('public.access_reviews'), to_regclass('public.access_review_items'))) = 2`,
 	// One row per Entrant of a bulk score write's Idempotency-Key.
 	20261223190000: `
 		SELECT 1

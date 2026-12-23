@@ -749,6 +749,15 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`DELETE FROM mail_outbox WHERE kind = 'guest_items_linked' AND ref_id = $1`,
 		`UPDATE privilege_notice_mails SET subject_id = NULL WHERE subject_id = $1`,
 		`UPDATE privilege_notice_mails SET actor_id = NULL WHERE actor_id = $1`,
+		// Access reviews (docs/access-reviews.md): what was asked about the
+		// person goes; an answer they gave to someone else's item stays
+		// without them, as does a review they started. The review's row
+		// before its items and those by id, as accessreview.PostgresStore
+		// locks them.
+		`UPDATE access_reviews SET created_by = NULL WHERE created_by = $1`,
+		`SELECT id FROM access_review_items WHERE user_id = $1 OR decided_by = $1 ORDER BY id FOR UPDATE`,
+		`DELETE FROM access_review_items WHERE user_id = $1`,
+		`UPDATE access_review_items SET decided_by = NULL WHERE decided_by = $1`,
 		// Management membership terms (docs/management-membership-terms.md):
 		// the person's terms and the mails that go to them or name them go;
 		// a term they granted forgets who granted it.

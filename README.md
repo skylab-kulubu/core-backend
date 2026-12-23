@@ -294,7 +294,7 @@ most:
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
 | Competitions | `/v1/competitions`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
 | SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
-| People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
+| People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/access-reviews`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
 | Team workspace | `/v1/workspaces` | [team-workspace](docs/team-workspace.md) |
 | News | `/v1/news` | [news-workflow](docs/news-workflow.md) |
 | Media | `/v1/media`, `/v1/uploads` | [media-lifecycle](docs/media-lifecycle.md) |
@@ -363,6 +363,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
 | `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
+| `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
@@ -495,6 +496,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [user-sync](docs/user-sync.md)
 
 **Permissions, Teams and Groups**
+[access-reviews](docs/access-reviews.md) ·
 [app-assignments](docs/app-assignments.md) ·
 [authz-roles](docs/authz-roles.md) ·
 [club-members](docs/club-members.md) ·
