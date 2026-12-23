@@ -36,6 +36,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
+	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
 	"github.com/skylab-kulubu/core-backend/internal/coorganizermail"
 	"github.com/skylab-kulubu/core-backend/internal/dashboard"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
@@ -1110,9 +1111,9 @@ func main() {
 	// The account security notices (docs/account-security-notices.md): a
 	// person is told that their password, a passkey, an authenticator app or
 	// an e-mail address changed, whoever changed it. Off unless
-	// SECURITY_NOTIFICATION is on. Three places queue them: Keycloak's
-	// credential events, the user sync's comparison of the e-mail addresses
-	// and the person card's administrator writes.
+	// SECURITY_NOTIFICATION is on. Four places queue them: Keycloak's
+	// credential events, the user sync's comparison of the e-mail addresses,
+	// the person card's administrator writes and the console audit.
 	securityNotification, err := securityNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1828,13 +1829,17 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
-		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
-	worker("keycloak console audit", consoleAuditStopped)
 	var accountNotices identity.AccountNotices
+	var consoleAccountNotices consoleaudit.AccountNotices
 	if tellSecurity {
-		accountNotices = securityNotices
+		accountNotices, consoleAccountNotices = securityNotices, securityNotices
+		if !consoleAudit.On {
+			log.Print("account security notices: a password or credential an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
+		}
 	}
+	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
+		teamMembership, managementTermsNotifier(terms), groupRolesNotice, consoleAccountNotices, log.Printf)
+	worker("keycloak console audit", consoleAuditStopped)
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
 		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,

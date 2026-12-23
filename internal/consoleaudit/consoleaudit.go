@@ -8,8 +8,9 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. Nothing is undone: the console stays the emergency door,
-// and this is its detection.
+// panel does. A person's password reset or credential removed there is told
+// to them (Config.Accounts) and is no row. Nothing is undone: the console
+// stays the emergency door, and this is its detection.
 package consoleaudit
 
 import (
@@ -27,11 +28,15 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
-// ResourceTypes are the admin events the reader asks Keycloak for.
+// ResourceTypes are the admin events of the record.
 var ResourceTypes = []string{
 	"GROUP", "GROUP_MEMBERSHIP", "REALM_ROLE_MAPPING", "CLIENT_ROLE_MAPPING",
 	"CLIENT", "CLIENT_ROLE", "REALM_ROLE",
 }
+
+// accountResource are the events of a person's account, asked for with
+// Config.Accounts only.
+const accountResource = "USER"
 
 const (
 	// DefaultInterval is how often the store is read.
@@ -77,15 +82,19 @@ type Source interface {
 type Cursor struct {
 	Time int64
 	IDs  []string
+	// AccountsSince is when Config.Accounts came to be told, in epoch
+	// milliseconds; 0 while it is not. Time does not say it: it stays at the
+	// last event of a quiet week.
+	AccountsSince int64
 }
 
 // advance is c past e.
 func (c Cursor) advance(e identity.AdminEvent) Cursor {
 	switch {
 	case e.Time > c.Time:
-		return Cursor{Time: e.Time, IDs: []string{e.ID}}
+		c.Time, c.IDs = e.Time, []string{e.ID}
 	case e.Time == c.Time && !slices.Contains(c.IDs, e.ID) && len(c.IDs) < maxCursorIDs:
-		return Cursor{Time: c.Time, IDs: append(slices.Clone(c.IDs), e.ID)}
+		c.IDs = append(slices.Clone(c.IDs), e.ID)
 	}
 	return c
 }
@@ -102,6 +111,13 @@ type Store interface {
 	Save(ctx context.Context, c Cursor) error
 }
 
+// AccountNotices tells a person what an administrator changed on their
+// account in Keycloak's console (securitynotice.Notices). The same event
+// again has no second effect; on an error the event is read again.
+type AccountNotices interface {
+	ConsoleChanged(ctx context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) error
+}
+
 // Config is what the reader needs. Membership, Terms and Roles may be nil
 // (the membership mail, the management terms and the privilege notice off):
 // the rows are written all the same.
@@ -115,6 +131,10 @@ type Config struct {
 	Membership identity.MembershipNotifier
 	Terms      identity.MembershipNotifier
 	Roles      identity.GroupRolesNotifier
+	// Accounts tells a person of their password reset and of a credential of
+	// theirs removed; nil when that is off, and their events are not read.
+	// Only what comes after it was turned on is told.
+	Accounts AccountNotices
 	// AutomationClients are the confidential clients of the club's realm
 	// whose service accounts reconcile it (account-center-config), by
 	// client id (resolved to Keycloak's internal id with view-clients; a
@@ -150,6 +170,14 @@ type Service struct {
 	lagSecs float64
 }
 
+// ResourceTypes are the admin events s reads.
+func (s *Service) ResourceTypes() []string {
+	if s.cfg.Accounts == nil {
+		return ResourceTypes
+	}
+	return append(slices.Clone(ResourceTypes), accountResource)
+}
+
 // NewService checks cfg.
 func NewService(cfg Config) (*Service, error) {
 	if cfg.Source == nil || cfg.Store == nil || cfg.Audit == nil {
@@ -170,6 +198,7 @@ func NewService(cfg Config) (*Service, error) {
 // Outcomes of one event (skylab_console_audit_events_total).
 const (
 	outcomeRecorded      = "recorded"
+	outcomeAccountNotice = "account_notice"
 	outcomeDuplicate     = "duplicate"
 	outcomeSkippedSelf   = "skipped_self"
 	outcomeSkippedError  = "skipped_error"
@@ -208,9 +237,21 @@ func (s *Service) pass(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("consoleaudit: cursor: %w", err)
 	}
+	accountsSince := int64(0)
+	if s.cfg.Accounts != nil {
+		accountsSince = now.UnixMilli()
+	}
 	if !ok {
 		s.cfg.Logf("keycloak console audit: first pass; changes from now on are read (%s)", now.UTC().Format(time.RFC3339))
-		return s.cfg.Store.Save(ctx, Cursor{Time: now.UnixMilli()})
+		return s.cfg.Store.Save(ctx, Cursor{Time: now.UnixMilli(), AccountsSince: accountsSince})
+	}
+	if (cursor.AccountsSince == 0) != (accountsSince == 0) {
+		// Just turned on, or off. Kept before anything is read: a Keycloak
+		// that is down does not move it.
+		cursor.AccountsSince = accountsSince
+		if err := s.cfg.Store.Save(ctx, cursor); err != nil {
+			return fmt.Errorf("consoleaudit: cursor: %w", err)
+		}
 	}
 	if s.self == uuid.Nil {
 		self, err := s.cfg.Source.ServiceAccountSubject(ctx)
@@ -234,7 +275,7 @@ func (s *Service) pass(ctx context.Context) error {
 	from := max(0, cursor.Time-Overlap.Milliseconds())
 	handled := map[string]bool{}
 	for page := 0; page < MaxPages; page++ {
-		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, ResourceTypes)
+		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, s.ResourceTypes())
 		if err != nil {
 			return fmt.Errorf("consoleaudit: read: %w", err)
 		}
@@ -246,7 +287,7 @@ func (s *Service) pass(ctx context.Context) error {
 			if _, done := s.recent[e.ID]; done {
 				continue
 			}
-			if err := s.handle(ctx, e); err != nil {
+			if err := s.handle(ctx, e, cursor.AccountsSince); err != nil {
 				// The cursor stays at or before e: the next pass reads it
 				// again.
 				if saveErr := s.cfg.Store.Save(ctx, cursor); saveErr != nil {
@@ -286,8 +327,9 @@ func (s *Service) pass(ctx context.Context) error {
 }
 
 // handle writes e's row and, for a new one, tells the notifiers. An error
-// is a row that could not be written: the pass stops before e.
-func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
+// is a row that could not be written, or a person who could not be told: the
+// pass stops before e.
+func (s *Service) handle(ctx context.Context, e identity.AdminEvent, accountsSince int64) error {
 	switch {
 	case e.Error != "":
 		s.countEvent(outcomeSkippedError)
@@ -296,6 +338,8 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 		// core's own write: its row names the person already.
 		s.countEvent(outcomeSkippedSelf)
 		return nil
+	case e.ResourceType == accountResource:
+		return s.tellAccount(ctx, e, accountsSince)
 	}
 	actor, err := uuid.Parse(e.AuthUserID)
 	if err != nil || actor == uuid.Nil {
@@ -330,6 +374,44 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	s.countEvent(outcomeRecorded)
 	s.notify(ctx, c, actor.String(), at, automation)
 	return nil
+}
+
+// tellAccount tells the person whose password e reset or whose credential it
+// removed. Any other event of an account, and one from before they were told
+// (since), is passed over. A reconciler's change is told as anybody's: none
+// touches a person's credentials, so one that does is not its work.
+func (s *Service) tellAccount(ctx context.Context, e identity.AdminEvent, since int64) error {
+	person, change, ok := accountChange(e)
+	if !ok || e.Time < since {
+		s.countEvent(outcomeUnsupported)
+		return nil
+	}
+	if err := s.cfg.Accounts.ConsoleChanged(ctx, e.ID, person, change, time.UnixMilli(e.Time).UTC()); err != nil {
+		s.countEvent(outcomeWriteFailed)
+		return fmt.Errorf("consoleaudit: account notice: %w", err)
+	}
+	s.countEvent(outcomeAccountNotice)
+	return nil
+}
+
+// accountChange is whose account e changed and how: users/{user}/reset-password
+// or users/{user}/credentials/{credential}, both of an ACTION. False: another
+// event of an account.
+func accountChange(e identity.AdminEvent) (uuid.UUID, identity.AccountChange, bool) {
+	parts := strings.Split(strings.Trim(e.ResourcePath, "/"), "/")
+	if e.OperationType != "ACTION" || len(parts) < 3 || parts[0] != "users" {
+		return uuid.Nil, "", false
+	}
+	person, err := uuid.Parse(parts[1])
+	switch {
+	case err != nil:
+		return uuid.Nil, "", false
+	case len(parts) == 3 && parts[2] == "reset-password":
+		return person, identity.AccountChangePassword, true
+	case len(parts) == 4 && parts[2] == "credentials":
+		return person, identity.RemovedCredentialChange(e.CredentialType), true
+	}
+	return uuid.Nil, "", false
 }
 
 // automationIDs are AutomationClients (client ids of the club's realm) as
@@ -693,7 +775,7 @@ func (s *Service) countPass(outcome string)  { s.count(func() { s.passes[outcome
 
 // eventOutcomes and passOutcomes are every label the metrics carry.
 var (
-	eventOutcomes = []string{outcomeRecorded, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed}
+	eventOutcomes = []string{outcomeRecorded, outcomeAccountNotice, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed}
 	passOutcomes  = []string{passOK, passFailed, passLocked}
 )
 

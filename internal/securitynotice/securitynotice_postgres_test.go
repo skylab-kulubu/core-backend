@@ -278,6 +278,90 @@ func TestCredentialEventIsTold(t *testing.T) {
 	r.nothing("a second pass")
 }
 
+func (r *rig) console(event string, id uuid.UUID, what identity.AccountChange, at time.Time) {
+	r.t.Helper()
+	if err := r.notices.ConsoleChanged(r.t.Context(), event, id, what, at); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func TestConsoleChangeIsToldOnce(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	// Two cores read the same event at once, and one of them again after
+	// the notice has gone.
+	var both sync.WaitGroup
+	for range 2 {
+		both.Go(func() {
+			if err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	both.Wait()
+	got := r.sent()
+	if len(got) != 1 {
+		t.Fatalf("told %d times", len(got))
+	}
+	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+	if detail := got[0].Variables["EventDetail"]; detail != "Parolan yönetici tarafından yenilendi." {
+		t.Fatalf("told %q", detail)
+	}
+	r.exec(`DELETE FROM account_security_notices`)
+	r.console("e1", id, identity.AccountChangePassword, r.now)
+	r.nothing("the same event")
+
+	r.console("e2", id, identity.AccountChangeCredentialRemoved, r.now)
+	got = r.sent()
+	if len(got) != 1 || got[0].Variables["EventDetail"] != "Giriş yöntemlerinden biri yönetici tarafından kaldırıldı." {
+		t.Fatalf("told %+v", got)
+	}
+	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+}
+
+func TestConsoleChangeNotTold(t *testing.T) {
+	r := newRig(t)
+	id, erased := r.person(oldPrimary, ""), r.person("silinen@example.test", "")
+	r.exec(`UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now() WHERE id = $1`, erased)
+	r.console("old", id, identity.AccountChangePassword, r.now.Add(-24*time.Hour-time.Second))
+	r.metric(`skylab_security_notices_not_told_total{reason="too_old"} 1`)
+	r.console("erased", erased, identity.AccountChangePassword, r.now)
+	r.console("gone", uuid.New(), identity.AccountChangePassword, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="no_account"} 2`)
+	opened := r.now.Add(-time.Minute)
+	r.change(id, func(u *identity.AccountUser) { u.CreatedAt = &opened })
+	r.console("first password", id, identity.AccountChangePassword, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
+	r.nothing("nobody is told")
+}
+
+// Keycloak not answering leaves the event to be read again.
+func TestConsoleChangeWaitsForKeycloak(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.realm.err = errors.New("GET /users/" + id.String() + ": 503")
+	if err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err == nil || strings.Contains(err.Error(), id.String()) {
+		t.Fatalf("err = %v", err)
+	}
+	r.realm.err = nil
+	r.console("e1", id, identity.AccountChangePassword, r.now)
+	if got := r.sent(); len(got) != 1 {
+		t.Fatalf("told %d times", len(got))
+	}
+}
+
+// Whoever closed the account may have reset the password too: the e-mail
+// goes alone.
+func TestConsoleChangeOfAClosedAccount(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.console("e1", id, identity.AccountChangePassword, r.now)
+	if got := r.sent(); len(got) != 1 || got[0].path != "/v1/mail_tasks/single" || got[0].To != oldPrimary {
+		t.Fatalf("told %+v", got)
+	}
+}
+
 func TestCredentialEventNotTold(t *testing.T) {
 	r := newRig(t)
 	id := r.person(oldPrimary, "")

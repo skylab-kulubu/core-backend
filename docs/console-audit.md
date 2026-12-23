@@ -16,7 +16,8 @@ change made in the panel. Nothing is undone.
   which core's service account holds) for the events from where it stopped,
   oldest first, 200 a page, at most 10 pages a pass. Resource types:
   `GROUP`, `GROUP_MEMBERSHIP`, `REALM_ROLE_MAPPING`, `CLIENT_ROLE_MAPPING`,
-  `CLIENT`, `CLIENT_ROLE`, `REALM_ROLE`.
+  `CLIENT`, `CLIENT_ROLE`, `REALM_ROLE`, and `USER` while
+  `SECURITY_NOTIFICATION` is on (below).
 - One core reads at a time (a Postgres session advisory lock); another
   core's pass is skipped (`outcome="locked"`).
 - Each pass starts two minutes before where it stopped. Keycloak stamps an
@@ -30,6 +31,10 @@ change made in the panel. Nothing is undone.
   read, in epoch milliseconds, and the ids read at that millisecond). The
   first pass after the switch is turned on only sets it to now: the 30 days
   Keycloak already keeps are not read, so no old change is mailed.
+- The realm has to keep its admin events (`adminEventsEnabled`), and their
+  representation (`adminEventsDetailsEnabled`) for a role's name or a Group's
+  path. core does not check either: with the first off it reads nothing and
+  says so nowhere.
 - An event made by core's own service account (the `sub` of core's token)
   is skipped: core's write has its row already, naming the person. An event
   of a write that failed (`error`) is skipped.
@@ -67,6 +72,26 @@ not sent. Rows and notices go through the same writers as the panel's
 the notice of a console change names the console ("Keycloak konsolu") and
 keeps Keycloak's time.
 
+## A person's password and credentials
+
+With `SECURITY_NOTIFICATION=on` a person is told when their password is reset or
+a credential of theirs removed in the console: a `USER` `ACTION` on
+`users/{u}/reset-password` or `users/{u}/credentials/{c}`. It is told by the
+[account security notices](account-security-notices.md) and is no row of the
+record; who did it is in Keycloak's own admin events, for 30 days. The other
+`USER` events are read past: their representation, the person's names and
+addresses, is dropped as it is read.
+
+- Told from the moment the setting is first on: `accounts_since` in
+  `console_audit_cursor`, empty while it is off. The place where the reader
+  stopped does not do for that, since it may be days old.
+- The event's id goes into `consumed_events` with the notice, so an event is told
+  once whichever core reads it.
+- A person who cannot be told (the database or Keycloak failing) stops the pass as
+  a row that cannot be written does. An event more than 24 hours old is passed.
+- A reconciler's change is told as well (below): none of them touches a person's
+  credentials.
+
 ## Reconcilers
 
 A change made by a reconciler, an automation that signs in with a
@@ -74,7 +99,8 @@ A change made by a reconciler, an automation that signs in with a
 recorded with `client` `keycloak:reconcile` and **sends no mail** (no
 membership mail, no privilege notice, no direct-role warning: reconcilers
 map roles to Groups and service accounts by design). The
-management terms still hear of a membership.
+management terms still hear of a membership, and a person of their password or
+credential.
 
 `KEYCLOAK_CONSOLE_AUDIT_AUTOMATION_CLIENTS` names those clients. Today that
 is `account-center-config` (e-skylab-keycloak
@@ -112,9 +138,13 @@ in-memory directory) it says OFF and reads nothing.
 ## Metrics (`/v1/metrics`, internal)
 
 - `skylab_console_audit_enabled`
-- `skylab_console_audit_events_total{outcome}`: `recorded`, `duplicate`,
-  `skipped_self`, `skipped_error`, `unsupported` (an event the record does
-  not keep, or one without an author), `write_failed`
+- `skylab_console_audit_events_total{outcome}`: `recorded`, `account_notice`
+  (given to the account security notices, whose own metrics say what became of
+  it), `duplicate`, `skipped_self`, `skipped_error`, `unsupported` (an event
+  neither the record nor a notice has a use for, or one without an author),
+  `write_failed`. With `SECURITY_NOTIFICATION=on` every change of an account is
+  read, most of them core's own, so `skipped_self` and `unsupported` rise with
+  them.
 - `skylab_console_audit_pass_total{outcome}`: `ok`, `failed`, `locked`
 - `skylab_console_audit_gap_total`, `skylab_console_audit_direct_user_roles_total`
 - `skylab_console_audit_last_success_timestamp_seconds`,
@@ -139,8 +169,8 @@ few intervals, or `pass_total{outcome="failed"}` rising.
 
 ## Rollout and rollback
 
-1. Release core (migration `20261126110000`, after `20261126101700`) with
-   the switch off.
+1. Release core (migration `20261126110000`, after `20261126101700`, and
+   `20261224810000` for `accounts_since`) with the switch off.
 2. `KEYCLOAK_CONSOLE_AUDIT_AUTOMATION_CLIENTS=account-center-config`, then
    `KEYCLOAK_CONSOLE_AUDIT=on`. The first pass sets
    the cursor to now.

@@ -2,10 +2,10 @@
 // password, a passkey, an authenticator app or an e-mail address, whether
 // they changed it or an administrator did (docs/account-security-notices.md).
 //
-// A change reaches it one of three ways: a credential event of Keycloak's
+// A change reaches it one of four ways: a credential event of Keycloak's
 // (CredentialChanged), the user sync's comparison of the addresses
-// (TellAddressChanges) and core's own administrator writes (AccountChanged).
-// Each queues a mail_outbox row of kind security_notice, which DeliverMail
+// (TellAddressChanges), core's own administrator writes (AccountChanged) and
+// an administrator's in Keycloak's console (ConsoleChanged). Each queues a mail_outbox row of kind security_notice, which DeliverMail
 // sends.
 package securitynotice
 
@@ -25,6 +25,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 const (
@@ -93,15 +94,36 @@ func (n *Notices) CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.
 		n.notTold(otherCredential)
 		return nil
 	}
-	now := n.now()
 	if at.IsZero() {
-		at = now
+		at = n.now()
 	}
-	if now.Sub(at) > maxAge {
+	return n.queueFound(ctx, tx, notice{person: person, change: what, at: at})
+}
+
+// The admin events ConsoleChanged has told, in consumed_events.
+const (
+	consoleConsumer = "core.console-audit"
+	consoleSource   = "/keycloak/admin-events"
+)
+
+// ConsoleChanged queues what an administrator changed on person's account in
+// Keycloak's console, by the admin event of at with that id. The same event
+// again changes nothing, whichever core reads it. No error names the person.
+func (n *Notices) ConsoleChanged(ctx context.Context, event string, person uuid.UUID, what identity.AccountChange, at time.Time) error {
+	_, err := events.NewPostgres(n.pool).Consume(ctx, consoleConsumer, consoleSource, event, func(tx pgx.Tx) error {
+		return n.queueFound(ctx, tx, notice{person: person, change: change(what), at: at})
+	})
+	return err
+}
+
+// queueFound queues w, a change Keycloak told of after it was made, unless it
+// is too old, belongs to a sign-up or is nobody's.
+func (n *Notices) queueFound(ctx context.Context, tx pgx.Tx, w notice) error {
+	if n.now().Sub(w.at) > maxAge {
 		n.notTold(tooOld)
 		return nil
 	}
-	account, err := n.directory.AccountUser(ctx, person)
+	account, err := n.directory.AccountUser(ctx, w.person)
 	switch {
 	case errors.Is(err, identity.ErrNotFound):
 		n.notTold(noAccount)
@@ -111,11 +133,11 @@ func (n *Notices) CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.
 	case account.ServiceAccount:
 		n.notTold(noAccount)
 		return nil
-	case signingUp(account.CreatedAt, at):
+	case signingUp(account.CreatedAt, w.at):
 		n.notTold(signUp)
 		return nil
 	}
-	return n.queue(ctx, tx, notice{person: person, change: what, at: at})
+	return n.queue(ctx, tx, w)
 }
 
 // signingUp reports whether a change of at belongs to the sign-up of an
