@@ -151,6 +151,8 @@ func TestSharedGroupsRead(t *testing.T) {
 				t.Errorf("%v", got)
 			}
 			time.Sleep(8 * time.Second)
+			// The read is through with answer before it changes.
+			synctest.Wait()
 		}
 		answered := func(code int) error {
 			return &gocloak.APIError{Code: code, Message: "500: ada@example.test"}
