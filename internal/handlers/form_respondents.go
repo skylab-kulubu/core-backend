@@ -66,16 +66,14 @@ type respondentPage struct {
 type respondentJobStarted struct {
 	JobID uuid.UUID `json:"jobId" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	FormRespondentJobStarted
-func (h *FormRespondentHandler) event(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
-	p, err := caller(c)
-	if err != nil {
-		return authz.Principal{}, uuid.Nil, eventError(c, err)
+func (h *FormRespondentHandler) event(c fiber.Ctx) (p authz.Principal, eventID uuid.UUID, ok bool, err error) {
+	if p, err = caller(c); err != nil {
+		return authz.Principal{}, uuid.Nil, false, eventError(c, err)
 	}
-	eventID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return authz.Principal{}, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+	if eventID, err = uuid.Parse(c.Params("id")); err != nil {
+		return authz.Principal{}, uuid.Nil, false, badID(c, "id")
 	}
-	return p, eventID, nil
+	return p, eventID, true, nil
 }
 
 func invalidRespondents(c fiber.Ctx) error {
@@ -104,8 +102,8 @@ func invalidRespondents(c fiber.Ctx) error {
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
 //	@Router			/events/{id}/respondents [get]
 func (h *FormRespondentHandler) List(c fiber.Ctx) error {
-	p, eventID, err := h.event(c)
-	if err != nil {
+	p, eventID, ok, err := h.event(c)
+	if !ok {
 		return err
 	}
 	q := formsfeed.RespondentQuery{FormsStatus: c.Query("formsStatus"), Q: c.Query("q"), After: c.Query("after")}
@@ -184,8 +182,8 @@ func (h *FormRespondentHandler) selection(c fiber.Ctx) (formsfeed.Selection, boo
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/respondents/tickets/preview [post]
 func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
-	p, eventID, err := h.event(c)
-	if err != nil {
+	p, eventID, ok, err := h.event(c)
+	if !ok {
 		return err
 	}
 	sel, ok := h.selection(c)
@@ -223,8 +221,8 @@ func (h *FormRespondentHandler) Preview(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"Denetim kaydı açılamadı; bir şey yazılmadı (audit_unavailable)"
 //	@Router			/events/{id}/respondents/tickets [post]
 func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
-	p, eventID, err := h.event(c)
-	if err != nil {
+	p, eventID, ok, err := h.event(c)
+	if !ok {
 		return err
 	}
 	sel, ok := h.selection(c)
@@ -259,8 +257,8 @@ func (h *FormRespondentHandler) Send(c fiber.Ctx) error {
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak; ya da iş bu etkinliğin değil (ticket_job_not_found)"
 //	@Router			/events/{id}/respondents/ticket-jobs/{jobId} [get]
 func (h *FormRespondentHandler) Job(c fiber.Ctx) error {
-	p, eventID, err := h.event(c)
-	if err != nil {
+	p, eventID, ok, err := h.event(c)
+	if !ok {
 		return err
 	}
 	jobID, err := uuid.Parse(c.Params("jobId"))
