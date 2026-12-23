@@ -128,6 +128,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusNotFound, "Not Found", "not_found")
 	case errors.Is(err, competition.ErrResultChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
+	case errors.Is(err, competition.ErrStageChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrSlugTaken):

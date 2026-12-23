@@ -74,6 +74,8 @@ var (
 	// ErrItemNotFound is an Item that is not the Stage's, or an archived one
 	// where only a live one will do.
 	ErrItemNotFound = errors.New("competition: item not found")
+	// ErrStageChanged is a change made on another StageInput.ConfigVersion.
+	ErrStageChanged = errors.New("competition: the stage changed since it was read")
 )
 
 // SettingError is an InvalidReason with the settings at fault, by their path
@@ -134,6 +136,9 @@ type StageInput struct {
 	ClearItemConfigs bool
 	// StartsAt and EndsAt are taken off with null.
 	StartsAt, EndsAt optional.Field[time.Time]
+	// ConfigVersion is the Stage's the change was made on, nil without a
+	// check: another one now is ErrStageChanged.
+	ConfigVersion *int
 	// Reason is needed once the change is a rescore (rescoreNeedsReason).
 	Reason string
 }
@@ -398,6 +403,9 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
 	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry) ([]audit.Data, bool, error) {
+		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion {
+			return nil, false, ErrStageChanged
+		}
 		old, rows, data := *stage, []audit.Data{}, audit.Data{}
 		if in.ClearItemConfigs {
 			for i := range stage.items {

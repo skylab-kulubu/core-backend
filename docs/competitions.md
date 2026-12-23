@@ -59,10 +59,12 @@ the Team setting, and not staff. The panel reads the Competition's
 | On their Competition | Staff |
 |---|---|
 | Read it, its Entrants, scores, history and result versions, the Event's Tickets as entrant candidates | yes |
-| Edit it, move its status, cancel it | yes |
-| Add Entrants, change their status | yes |
+| Edit it, its Stage, questions and Awards, move its status, cancel it | yes |
+| Add Entrants, change their status; add teams, one by one or from a list, change their name and members | yes, but never a team they are in (`403 own_entrant`) |
 | Write, correct and revoke scores, penalties, bonuses and tiebreaks | yes, but never for an Entrant they are in (`403 own_entrant`) |
+| Give a manual Award or take it back | yes, but never for an Entrant they are in (`403 own_entrant`) |
 | Publish the result | yes |
+| Issue the Awards' certificates | no |
 | Assign or take back staff | no |
 | Put it into a Series or take it out, archive, restore, hide a published name | no |
 | Create a Competition, list the Event's, open another one | no |
@@ -324,7 +326,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
-| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
+| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, configVersion?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
 | `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
@@ -472,7 +474,7 @@ Competitions the same way).
 |---|---|
 | Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config and config version, and its questions but the archived ones |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
-| Not copied | staff, Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
+| Not copied | staff, Entrants, members, scores, adjustments, Awards, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
 - **Who:** an organizer of both Events' Competitions (**Who** above); the two
   may have different Owner teams. Without the right on the target: `403`. Who
@@ -736,6 +738,10 @@ It is a new computation over the same ledger:
   that had a setting is a row of the history, as if it were edited alone. An
   archived Item keeps its setting: take it back with
   `{"archived": false, "config": {}}` where the preset does not take it.
+- `configVersion`, optional, is the Stage's the change was made on. Every edit
+  of the Stage or of a question makes a new one, so another one now is
+  `409 stage_changed` and nothing is written: send it with
+  `clearItemConfigs`, or a question added meanwhile loses its points unseen.
 - A setting the strategy does not take is `400 competition_invalid` with
   `reason` `stage_config_invalid` and the settings at fault in `fields`
   (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out
@@ -1221,8 +1227,8 @@ Migration `20261224500000_competition_staff` adds `competition_staff`
 Competition. Its person and actor columns follow the account lifecycle guard;
 erasing an account deletes the person's own rows and clears the actor
 columns of the others. The rows go 90 days after the Event
-([retention-sweep.md](retention-sweep.md)). The down migration drops the
-table; the lifecycle record keeps its rows.
+([retention-sweep.md](retention-sweep.md)). The down migration refuses while
+an assignment exists, one taken back included.
 
 Migration `20261224700000_certificate_awards` adds the Awards' certificates:
 [award-certificates.md](award-certificates.md#migration-and-rollback).

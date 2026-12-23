@@ -631,6 +631,10 @@ func runClearItemConfigs(t *testing.T, f fixture) {
 	wantFields(t, err, competition.ErrStageNeedsStart, "startsAt")
 	_, err = pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, EndsAt: sent(minute(29)), Reason: "ICPC"})
 	wantInvalidReason(t, err, competition.ErrStageWindow)
+	// The questions were read before the last one was added or archived.
+	if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, ConfigVersion: new(version - 1), Reason: "ICPC"}); !errors.Is(err, competition.ErrStageChanged) {
+		t.Errorf("on an older version: %v", err)
+	}
 	if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true}); !errors.Is(err, competition.ErrReasonRequired) {
 		t.Errorf("without a reason: %v", err)
 	}
@@ -638,8 +642,8 @@ func runClearItemConfigs(t *testing.T, f fixture) {
 		t.Fatalf("a refused change left %s", got)
 	}
 
-	for range 2 { // the second time changes nothing
-		if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, Reason: "ICPC"}); err != nil {
+	for i := range 2 { // the second time changes nothing
+		if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, ConfigVersion: new(version + i), Reason: "ICPC"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := configs(); got != `{"preset":"icpc"} A{} B{} C{} D{"points":5}` || f.get(t, pr.id).Stages[0].ConfigVersion != version+1 {

@@ -143,6 +143,9 @@ type stageBody struct {
 	// StartsAt and EndsAt are the contest's time; null takes one off.
 	StartsAt optional.Field[time.Time] `json:"startsAt" swaggertype:"string" format:"date-time"`
 	EndsAt   optional.Field[time.Time] `json:"endsAt" swaggertype:"string" format:"date-time"`
+	// ConfigVersion is the stage's the change was made on: another one now is
+	// 409 stage_changed. Without it nothing is checked.
+	ConfigVersion *int `json:"configVersion" example:"4"`
 	// Reason is required once the Competition runs or is closed, or the
 	// Stage has a live row in its ledger.
 	Reason string `json:"reason" maxLength:"1000" example:"Kural duyurudaki gibi düzeltildi"`
@@ -151,7 +154,7 @@ type stageBody struct {
 // UpdateStage is PATCH /v1/competitions/{id}/stages/{stageId}.
 //
 //	@Summary		Aşamanın puanlamasını düzenle
-//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -165,7 +168,7 @@ type stageBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Aşama ya da bir sorusu configVersion okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages/{stageId} [patch]
 func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {
@@ -175,7 +178,7 @@ func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {
 	}
 	return h.withStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
 		got, err := h.svc.UpdateStage(c.Context(), p, id, stageID, competition.StageInput{
-			Strategy: body.Strategy, Config: body.Config, ClearItemConfigs: body.ClearItemConfigs, StartsAt: body.StartsAt, EndsAt: body.EndsAt, Reason: body.Reason,
+			Strategy: body.Strategy, Config: body.Config, ClearItemConfigs: body.ClearItemConfigs, StartsAt: body.StartsAt, EndsAt: body.EndsAt, ConfigVersion: body.ConfigVersion, Reason: body.Reason,
 		})
 		return got, fiber.StatusOK, err
 	})

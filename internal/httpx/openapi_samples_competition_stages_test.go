@@ -112,6 +112,7 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"reason":"ICPC"}`, fiber.StatusBadRequest, "item_config_invalid", `"fields":["items.A.config.points"]`)
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":"evet","reason":"ICPC"}`, fiber.StatusBadRequest, "invalid_body")
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":true,"startsAt":null,"reason":"ICPC"}`, fiber.StatusBadRequest, "stage_start_required", `"fields":["startsAt"]`)
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":true,"configVersion":1,"reason":"ICPC"}`, fiber.StatusConflict, "stage_changed")
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":true,"reason":"ICPC"}`, fiber.StatusOK)
 	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"minute":47,"penaltyTime":47`)
 	sample(yk, get, "/competitions/{id}/results/preview", comp+"/results/preview", "", fiber.StatusOK, `"penaltyTime":47`)

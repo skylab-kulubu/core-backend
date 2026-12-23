@@ -331,6 +331,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
 | 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
+| 409 | `stage_changed` | | The Stage or one of its questions changed after the `configVersion` of an edit. Nothing is written; reload the Competition and its questions. |
 | 404 | `stage_not_found` | | The Competition has no Stage with that id. |
 | 404 | `item_not_found` | | The Stage has no question with that id, or it is archived and the request changes something else of it. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
