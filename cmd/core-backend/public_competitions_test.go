@@ -18,6 +18,9 @@ func TestPublicCompetitionsSwitch(t *testing.T) {
 		"own ttl":      {env: map[string]string{"PUBLIC_COMPETITIONS": "on", "PUBLIC_COMPETITIONS_CACHE_TTL": "30s"}, on: true},
 		"unknown word": {env: map[string]string{"PUBLIC_COMPETITIONS": "true"}, bad: true},
 		"no ttl":       {env: map[string]string{"PUBLIC_COMPETITIONS_CACHE_TTL": "0s"}, bad: true},
+		"live ttl":     {env: map[string]string{"PUBLIC_COMPETITIONS": "on", "PUBLIC_COMPETITIONS_LIVE_TTL": "5s"}, on: true},
+		"no live ttl":  {env: map[string]string{"PUBLIC_COMPETITIONS": "on", "PUBLIC_COMPETITIONS_LIVE_TTL": "0s"}, bad: true},
+		"old live ttl": {env: map[string]string{"PUBLIC_COMPETITIONS_LIVE_TTL": "2m"}, bad: true},
 		"long ttl":     {env: map[string]string{"PUBLIC_COMPETITIONS_CACHE_TTL": "1h"}, bad: true},
 	} {
 		public, err := publicCompetitions(func(key string) string { return tc.env[key] }, competition.NewMemoryStore(nil, nil, nil))

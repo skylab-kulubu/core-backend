@@ -109,3 +109,75 @@ func publicCompetitionAnswer(c fiber.Ctx, body any, err error) error {
 	c.Set(fiber.HeaderCacheControl, PublicCompetitionsCacheControl)
 	return c.JSON(body)
 }
+
+// LiveTableCacheControl is the Cache-Control of a live table: a copy is as old
+// as core's own at most, twice that while a cache reads the next one.
+const LiveTableCacheControl = "public, max-age=10, stale-while-revalidate=10"
+
+// PublicTablesPerClientMinute is the leaderboard's budget a minute per client
+// address: a page open in a contest hall reads it every ten seconds or so,
+// and the hall is behind one address. An answer from memory costs little.
+const PublicTablesPerClientMinute = 1200
+
+// Leaderboard is GET /v1/public/competitions/{slug}/leaderboard.
+//
+//	@Summary		Yarışmanın puan tablosunu herkese açık al
+//	@Description	Sonuç ilan edilene kadar düzenleyicinin seçtiği tablo, ilandan sonra yalnız ilan edilen son sürüm (GET /public/competitions/{slug} ile aynı satırlar). state: live canlı tablo; frozen dondurulmuş tablo, freezeAt'ten sonra yazılan hiçbir kayıt, düzeltme, geri alma ya da durum değişikliği yanıtta yoktur; ended yarışma bitti, sonuç ilan edilmedi, tablo son görünen hâlindedir; published ilan edilmiş sonuç. Dondurma anını sunucu bilir, istekteki hiçbir parametre tabloyu değiştirmez. Tabloda yalnız puanı olanlar vardır; gösterim adı ilana kadar kişinin bugünkü adıdır, hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Tablo gizliyse ya da yalnız yarışmacılara açıksa 404. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 1200 istek; ETag ve Cache-Control (canlı tabloda public, max-age=10, stale-while-revalidate=10; ötekilerde max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
+//	@ID				getPublicCompetitionLeaderboard
+//	@Tags			Yarışmalar
+//	@Security
+//	@Produce		json
+//	@Param			slug			path		string	true	"Yarışmanın adresi"
+//	@Param			If-None-Match	header		string	false	"Önceki yanıtın ETag'i"
+//	@Success		200				{object}	competition.PublicLeaderboard
+//	@Header			200				{string}	ETag	"Yanıtın sürümü"
+//	@Success		304				"If-None-Match'teki sürüm değişmedi"
+//	@Failure		404				{object}	openapi.Problem	"Böyle bir yarışma yok ya da tablosu herkese açık değil; hangisi olduğu söylenmez (not_found)"
+//	@Failure		429				{object}	openapi.Problem	"İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
+//	@Router			/public/competitions/{slug}/leaderboard [get]
+func (h *PublicCompetitionHandler) Leaderboard(c fiber.Ctx) error {
+	if h.public == nil {
+		return competitionError(c, competition.ErrNotFound)
+	}
+	table, err := h.public.Leaderboard(c.Context(), c.Params("slug"))
+	if err != nil || table.State != competition.TableLive {
+		return publicCompetitionAnswer(c, table, err)
+	}
+	c.Set(fiber.HeaderCacheControl, LiveTableCacheControl)
+	return c.JSON(table)
+}
+
+// MyLeaderboard is GET /v1/competitions/{id}/me/leaderboard.
+//
+//	@Summary		Katıldığım yarışmanın puan tablosunu al
+//	@Description	Yarışmacının görebildiği tablo: tablo yarışmacılara açıksa canlı, herkese açıksa herkesin gördüğü, sonuç ilan edildiyse ilan edilen son sürüm. Alanlar ve state GET /public/competitions/{slug}/leaderboard ile aynıdır; yanıtta kişinin kendi satırını gösteren bir işaret yoktur. Tablo gizliyse, kişinin etkin bileti bu yarışmanın etkin bir yarışmacısında değilse ya da PUBLIC_COMPETITIONS kapalıysa 404; hangisi olduğu söylenmez. Yanıt saklanmaz (no-store); canlı tablo sunucuda 10 saniyede bir hesaplanır. Yetki: girişli yarışmacı; servis hesabı 403 alır.
+//	@ID				getMyCompetitionLeaderboard
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Success		200		{object}	competition.PublicLeaderboard
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı"
+//	@Failure		404		{object}	openapi.Problem	"Kişinin görebileceği bir tablo yok (not_found)"
+//	@Router			/competitions/{id}/me/leaderboard [get]
+func (h *PublicCompetitionHandler) MyLeaderboard(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	id, ok := pathID(c, "id")
+	if !ok {
+		return badID(c, "id")
+	}
+	if h.public == nil {
+		return competitionError(c, competition.ErrNotFound)
+	}
+	table, err := h.public.MyLeaderboard(c.Context(), p, id)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(table)
+}
