@@ -45,6 +45,10 @@ type Service interface {
 	// themselves into one that is there.
 	AddTeam(ctx context.Context, p authz.Principal, id uuid.UUID, name string, ticketIDs []uuid.UUID) (Entrant, error)
 	ChangeTeam(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, in TeamInput) (Entrant, error)
+	// ImportTeams makes the teams of a list (docs/competitions.md "Teams from
+	// a list"), or with dryRun only says what it would make. A list with a bad
+	// row writes nothing: TeamImportRefusedError.
+	ImportTeams(ctx context.Context, p authz.Principal, id uuid.UUID, text string, dryRun bool) (TeamImport, error)
 	// AddEntrantsFromAttendance adds the Event's Tickets of scope that are
 	// not in the Competition yet; the others are counted, not refused.
 	AddEntrantsFromAttendance(ctx context.Context, p authz.Principal, id uuid.UUID, scope AttendanceScope) (AttendanceEntrants, error)

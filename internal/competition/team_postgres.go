@@ -45,27 +45,62 @@ func insertMembers(ctx context.Context, tx pgx.Tx, competitionID, entrantID uuid
 	return tx.SendBatch(ctx, batch).Close()
 }
 
-func (s *PostgresStore) AddTeam(ctx context.Context, in TeamWrite) (uuid.UUID, error) {
-	id := uuid.New()
+func (s *PostgresStore) AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, actor *uuid.UUID) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(teams))
+	var tickets []uuid.UUID
+	for _, team := range teams {
+		tickets = append(tickets, team.TicketIDs...)
+	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockToWrite(ctx, tx, in.CompetitionID, entrantStatuses, nil); err != nil {
+		if err := lockToWrite(ctx, tx, competitionID, entrantStatuses, nil); err != nil {
 			return err
 		}
-		if err := checkKind(ctx, tx, in.CompetitionID, KindTeam); err != nil {
+		if err := checkKind(ctx, tx, competitionID, KindTeam); err != nil {
 			return err
 		}
-		if err := holdTickets(ctx, tx, in.TicketIDs); err != nil {
+		if err := holdTickets(ctx, tx, tickets); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO competition_entrants (id, competition_id, kind, team_name, created_by, created_at, updated_at)
-			VALUES ($1, $2, 'team', $3, $4, clock_timestamp(), clock_timestamp())`,
-			id, in.CompetitionID, in.Name, in.Actor); err != nil {
-			return err
+		for i, team := range teams {
+			ids[i] = uuid.New()
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO competition_entrants (id, competition_id, kind, team_name, created_by, created_at, updated_at)
+				VALUES ($1, $2, 'team', $3, $4, clock_timestamp(), clock_timestamp())`,
+				ids[i], competitionID, team.Name, actor); err != nil {
+				return err
+			}
+			if err := insertMembers(ctx, tx, competitionID, ids[i], team.TicketIDs); err != nil {
+				return err
+			}
 		}
-		return insertMembers(ctx, tx, in.CompetitionID, id, in.TicketIDs)
+		return nil
 	})
-	return id, writeErr(err)
+	if err != nil {
+		return nil, writeErr(err)
+	}
+	return ids, nil
+}
+
+func (s *PostgresStore) TicketsByEmail(ctx context.Context, eventID uuid.UUID, emails []string) (map[string][]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT i.email, t.id
+		FROM (SELECT DISTINCT unnest($2::text[]) AS email) i
+		JOIN tickets t ON t.event_id = $1 AND t.status = 'active' AND (
+			(t.ticket_type = 'GUEST' AND lower(btrim(t.guest_email)) = i.email)
+			OR t.owner_id IN (SELECT u.id FROM users u WHERE u.account_state = 'active' AND lower(u.email) = i.email))
+		WHERE i.email <> ''
+		ORDER BY t.created_at, t.id`, eventID, emails)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]uuid.UUID{}
+	var email string
+	var id uuid.UUID
+	_, err = pgx.ForEachRow(rows, []any{&email, &id}, func() error {
+		out[email] = append(out[email], id)
+		return nil
+	})
+	return out, err
 }
 
 func (s *PostgresStore) ChangeTeam(ctx context.Context, in TeamChange) error {

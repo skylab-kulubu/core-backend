@@ -164,6 +164,41 @@ moves members, all or none:
 Since an Entrant is never deleted, a person added on their own to a `both`
 Competition cannot join a team of it later: withdraw frees no Ticket.
 
+### Teams from a list
+
+`POST …/entrants/import` with `{text}` makes the teams of a CSV file's text,
+or of rows pasted from a spreadsheet. The first row names the columns:
+`takim`, and `ticketId` or `eposta` (with both, `ticketId` is read). A row is a
+member; rows of one team name, case aside, are one team. The separator and
+the limits are the attendee import's ([attendee-import.md](attendee-import.md)):
+2 MB and 1000 rows.
+
+`?dryRun=true` writes nothing and answers `200`:
+
+```json
+{
+  "dryRun": true,
+  "teams": [{ "teamName": "Kediler", "members": [{ "line": 2, "ticketId": "…", "displayName": "Ayşe Işık" }] }],
+  "errors": [{ "line": 3, "code": "ticket_invalid" }]
+}
+```
+
+Without it one bad row refuses the whole list: `400 team_import_refused` with
+the same `errors`. A good one is `201`, each team with its `entrantId`.
+
+| `code` of a row | Meaning |
+|---|---|
+| `team_name_required`, `team_name_too_long`, `team_name_invalid` | the team's name, as when one is added |
+| `team_name_taken` | the Competition has a team of the name; a list does not add to a team that is there |
+| `ticket_invalid` | no active Ticket of the Event has the id or the e-mail |
+| `email_ambiguous` | the e-mail has more than one Ticket: use `ticketId` |
+| `ticket_taken` | the Ticket is in an Entrant already |
+| `duplicate_ticket` | an earlier row has the Ticket |
+
+**An e-mail is only compared** with the Event's Tickets: a guest's address, or
+the account's of a member. No answer, log line or error repeats it, and core
+keeps nothing of the list.
+
 ### Adding who came
 
 `POST …/entrants/from-attendance` adds an individual Entrant for each active
@@ -204,6 +239,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
 | `PATCH /v1/competitions/{id}/entrants/{entrantId}` | `{teamName?, addTicketIds?, removeTicketIds?, reason?}` | `200` the team. See **Teams** above |
+| `POST /v1/competitions/{id}/entrants/import[?dryRun=true]` | `{text}` | `201` the teams, `200` in a dry run. See **Teams from a list** above |
 | `POST /v1/competitions/{id}/entrants/from-attendance` | `{scope: "checked_in"\|"all"}` | `200` `{added, skipped}`. See **Adding who came** above |
 | `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |

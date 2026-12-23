@@ -268,10 +268,18 @@ func TestOpenAPISampleCompetitionTeams(t *testing.T) {
 		call(get, one+"/entrant-candidates", ""), fiber.StatusOK), "ticketId")
 	competitionsSampleStatus(t, post, entrants, call(post, one+"/entrants", `{"ticketIds":["`+ticketID+`"]}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, post, entrants, call(post, one+"/entrants", `{"teamName":"Kediler","ticketIds":["`+ticketID+`"]}`), fiber.StatusBadRequest)
+	const list = "/competitions/{id}/entrants/import"
+	competitionsSampleStatus(t, post, list, call(post, one+"/entrants/import?dryRun=true", `{"text":"takim,eposta\nKuşlar,ada@example.com\nKuşlar,yok@example.com"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, post, list, call(post, one+"/entrants/import", `{"text":"takim,eposta\nKuşlar,yok@example.com"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, list, call(post, one+"/entrants/import?dryRun=1", `{"text":""}`), fiber.StatusBadRequest)
 	teamID := competitionsSampleField(t, competitionsSampleStatus(t, post, entrants,
 		call(post, one+"/entrants", `{"kind":"team","teamName":"Kediler","ticketIds":["`+ticketID+`"]}`), fiber.StatusCreated), "id")
 	competitionsSampleStatus(t, patch, "/competitions/{id}", call(patch, one, `{"entrantMode":"both"}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, patch, "/competitions/{id}", call(patch, one, `{"teamMax":0}`), fiber.StatusOK)
+
+	other := competitionsSampleField(t, competitionsSampleStatus(t, post, "/events/{eventId}/competitions",
+		call(post, "/v1/events/"+eventID+"/competitions", `{"name":"İkinci","entrantMode":"team"}`), fiber.StatusCreated), "id")
+	competitionsSampleStatus(t, post, list, call(post, "/v1/competitions/"+other+"/entrants/import", `{"text":"takim,eposta\nKuşlar,ada@example.com"}`), fiber.StatusCreated)
 
 	const team = "/competitions/{id}/entrants/{entrantId}"
 	target := one + "/entrants/" + teamID

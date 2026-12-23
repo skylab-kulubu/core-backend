@@ -41,6 +41,7 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrTeamEmpty:             "Takımda en az bir üye kalmalı. Takımı çıkarmak için yarışmadan çekin.",
 	competition.ErrNotTeam:               "Bu yarışmacı takım değil; adı ve üyeleri değişmez.",
 	competition.ErrTicketNotMember:       "Çıkarılacak kişi bu takımda değil. Takımı yenileyin.",
+	competition.ErrImportColumns:         "Listede takım sütunu ile ticketId ya da e-posta sütunu olmalı. İlk satıra sütun adlarını yazın.",
 	errEntrantKind:                       "Yarışmacı türü geçersiz. Takım için kind değerini team gönderin.",
 	competition.ErrTicketListEmpty:       "Yarışmacı eklemek için en az bir bilet seçin.",
 	competition.ErrTooManyTickets:        fmt.Sprintf("Tek seferde en fazla %d bilet seçin.", competition.MaxEntrantsPerRequest),
@@ -68,6 +69,7 @@ const errEntrantKind competition.InvalidReason = "entrant_kind_invalid"
 func competitionError(c fiber.Ctx, err error) error {
 	var key *ticket.InvalidError
 	var scores *competition.ScoresError
+	var teams *competition.TeamImportRefusedError
 	var owner *ownerteam.Error
 	switch {
 	case errors.As(err, &owner):
@@ -89,6 +91,12 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu adresi başka bir seri kullanıyor. Başka bir adres seçin.", "slug_taken")
 	case errors.As(err, &scores):
 		return scoresProblem(c, scores)
+	case errors.As(err, &teams):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Listede yazılamayan satırlar var; hiçbir takım eklenmedi.",
+			"team_import_refused", fiber.Map{"errors": teams.Rows})
+	case errors.Is(err, ticket.ErrImportTooLarge), errors.Is(err, ticket.ErrImportTooManyRows), errors.Is(err, ticket.ErrImportEmpty),
+		errors.Is(err, ticket.ErrImportUnreadable):
+		return importError(c, err)
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", "unauthorized")
 	case errors.Is(err, competition.ErrOwnEntrant):
@@ -714,6 +722,53 @@ func (h *CompetitionHandler) ChangeEntrant(c fiber.Ctx) error {
 			Name: body.TeamName, AddTicketIDs: body.AddTicketIDs, RemoveTicketIDs: body.RemoveTicketIDs, Reason: body.Reason,
 		})
 		return team, fiber.StatusOK, err
+	})
+}
+
+// teamImportBody is POST /v1/competitions/{id}/entrants/import's body.
+type teamImportBody struct {
+	// Text is the list: a CSV file's text or rows pasted from a spreadsheet,
+	// the column names first.
+	Text string `json:"text" example:"takim,eposta"`
+} //	@name	CompetitionTeamImportRequest
+
+// ImportEntrants is POST /v1/competitions/{id}/entrants/import?dryRun=true.
+//
+//	@Summary		Takımları listeden ekle
+//	@Description	CSV dosyasının metnindeki ya da hesap tablosundan yapıştırılan satırlardaki takımları ekler. İlk satır sütun adlarıdır: takim ile ticketId ya da eposta (ikisi de varsa ticketId okunur); öteki sütunlar okunmaz. Her satır bir üyedir; adı aynı olan satırlar (büyük/küçük harf ayrılmaz) tek takım olur. E-posta yalnız bu etkinliğin etkin biletleriyle eşleşir ve hiçbir yanıtta dönmez. dryRun=true hiçbir şey yazmaz: kurulacak takımları (teams) ve hatalı satırları (errors: line, code) döner. dryRun olmadan tek hatalı satır bütün listeyi durdurur (400 team_import_refused; errors). Satır kodları: team_name_required, team_name_too_long, team_name_invalid, team_name_taken (yarışmada bu adda takım var; liste var olan takıma üye eklemez), ticket_invalid (etkinliğin etkin bileti değil ya da e-postanın bileti yok), email_ambiguous (e-postanın birden çok bileti var), ticket_taken (bilet zaten bir yarışmacıda), duplicate_ticket (bilet listede daha önce geçti). En çok 2 MB ve 1000 satır. Core listeyi saklamaz. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				importCompetitionEntrants
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string							true	"Yarışma"	format(uuid)
+//	@Param			dryRun	query		string							false	"Yalnız önizle, yazma"	Enums(true,false)
+//	@Param			body	body		CompetitionTeamImportRequest	true	"Liste"
+//	@Success		200		{object}	competition.TeamImport	"Önizleme (dryRun=true)"
+//	@Success		201		{object}	competition.TeamImport	"Takımlar eklendi"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id), dryRun (invalid_query) ya da gövde (invalid_body) geçersiz; sütunlar eksik (competition_invalid; reason: import_columns_missing), listede satır yok (import_empty), liste okunamadı (import_unreadable) ya da hatalı satır var (team_import_refused; errors)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinliği yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status), yarışma takım almıyor (entrant_mode) ya da liste yazılırken bir bilet ya da ad başkasına geçti (ticket_taken, team_name_taken)"
+//	@Failure		413		{object}	openapi.Problem	"Liste 2 MB'tan (import_too_large, maxBytes) ya da 1000 satırdan uzun (import_too_many_rows, maxRows); gövde 4 MiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/import [post]
+func (h *CompetitionHandler) ImportEntrants(c fiber.Ctx) error {
+	raw := c.Query("dryRun")
+	if raw != "" && raw != "true" && raw != "false" {
+		return badQuery(c, "dryRun")
+	}
+	var body teamImportBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		dryRun, status := raw == "true", fiber.StatusCreated
+		if dryRun {
+			status = fiber.StatusOK
+		}
+		out, err := h.svc.ImportTeams(c.Context(), p, id, body.Text, dryRun)
+		return out, status, err
 	})
 }
 
