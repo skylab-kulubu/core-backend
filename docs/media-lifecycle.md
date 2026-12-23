@@ -105,6 +105,11 @@ flagged. Purged blobs are skipped and a missing object counts as done. A row
 that fails is logged with its id and skipped, so it never holds up the rows
 after it; passes repeat a minute apart until one ends with nothing failed.
 Every step is idempotent, so the backfills are safe to interrupt and re-run.
+One replica at a time makes a backfill's pass, under a session advisory lock
+on a connection of its own (`internal/sessionlock`; the cover colour, size and
+legacy purpose backfills too). The others skip the pass and ask again a minute
+later: they finish the work if the holder stopped half way, and find nothing
+to do if it did not.
 Upload and template publishing flag what they write themselves.
 
 Known gap: until Skyforms sends the `answer_file` purpose, Answer
