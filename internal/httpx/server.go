@@ -201,6 +201,12 @@ type Deps struct {
 	// (docs/guest-self-check-in.md). Nil leaves them out.
 	GuestCheckInMetrics interface{ Prometheus() string }
 
+	// AttendanceDisplays are the Events' attendance display links and their
+	// screens (docs/attendance-display.md), their metrics
+	// AttendanceDisplayMetrics; nil (ATTENDANCE_DISPLAY_URL unset) leaves
+	// the routes out.
+	AttendanceDisplays       handlers.AttendanceDisplays
+	AttendanceDisplayMetrics interface{ Prometheus() string }
 	// DoorQRLimits are the door QR routes' budgets. Nil uses
 	// handlers.DefaultDoorQRLimits.
 	DoorQRLimits *handlers.DoorQRLimits
@@ -522,7 +528,7 @@ func New(deps Deps) *fiber.App {
 		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
 	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
-		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
+		deps.GuestCheckInMetrics != nil || deps.AttendanceDisplayMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
@@ -541,6 +547,9 @@ func New(deps Deps) *fiber.App {
 			text += deps.GuestApplyMetrics.Prometheus()
 			if deps.GuestCheckInMetrics != nil {
 				text += deps.GuestCheckInMetrics.Prometheus()
+			}
+			if deps.AttendanceDisplayMetrics != nil {
+				text += deps.AttendanceDisplayMetrics.Prometheus()
 			}
 			if deps.DoorScanMetrics != nil {
 				text += deps.DoorScanMetrics.Prometheus()
@@ -640,6 +649,13 @@ func New(deps Deps) *fiber.App {
 		// The holder cancels from the page (kontenjan-iptal-hatirlatma 03):
 		// the key is the right, a small budget per client.
 		app.Post("/v1/public/tickets/:key/cancel", body16K, perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
+	}
+	if deps.AttendanceDisplays != nil {
+		// An attendance display's screen takes no sign-in: the key in the
+		// path is the right to read. A budget per client address, and one
+		// per link (docs/attendance-display.md).
+		app.Get("/v1/attendance-displays/:displayKey/current", perClientLimit(trustedProxies), handlers.AttendanceDisplayLimit(),
+			handlers.NewAttendanceDisplayHandler(deps.AttendanceDisplays).Current)
 	}
 	// The calendar feed (docs/public-events.md): no sign-in, the same to
 	// anyone. A budget per client address, and an ETag a subscriber's
@@ -1321,6 +1337,12 @@ func New(deps Deps) *fiber.App {
 		doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
 		doorQRLimits.GuestCheckInLimit(trustedProxies), tickets.CheckInGuest)
 	app.Post("/v1/sessions/:sessionId/door-qr", body16K, doorQRLimits.MintLimit(), tickets.MintDoorQR)
+	if deps.AttendanceDisplays != nil {
+		displays := handlers.NewAttendanceDisplayHandler(deps.AttendanceDisplays)
+		app.Post("/v1/events/:id/attendance-displays", body16K, displays.Create)
+		app.Get("/v1/events/:id/attendance-displays", displays.List)
+		app.Delete("/v1/events/:id/attendance-displays/:displayId", body16K, displays.Revoke)
+	}
 	app.Post("/v1/sessions/:sessionId/check-in/resolve", body16K, tickets.ResolveAndCheckIn)
 	app.Get("/v1/sessions/:sessionId/check-ins", tickets.DoorActivity)
 	app.Delete("/v1/sessions/:sessionId/check-ins/:checkInId", body16K, tickets.UndoCheckInByID)
