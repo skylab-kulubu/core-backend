@@ -58,7 +58,7 @@ The names are a contract with Keycloak: the role list in e-skylab-keycloak's rec
 | `ticket:manage` | `allowTicket`: Read and Assign | `GET /v1/events/{id}/tickets`, `GET /v1/events/{id}/assignable-users`, `POST …/applications/users/{id}`, dashboard summary scope, Guest apply trust (Ticket assign) |
 | `ticket:validate` | `allowDoorCheckIn` (`Validate`) | door check-in routes, guest door QR (`/v1/sessions/{id}/door-qr`), `POST /v1/skypass/verify`, `GET /v1/skypass/card` |
 | `competitor:manage` | `allowCompetitor`: every action | `/v1/competitors…` |
-| `competition:manage` | `allowCompetition` (`TypeCompetition`): every action for every Owner team and none; `allowCompetitor` too | `/v1/events/{id}/competitions`, `/v1/competitions…` ([competitions.md](competitions.md)) |
+| `competition:manage` | `allowCompetition` (`TypeCompetition`): every action for every Owner team and none; `allowCompetitor` too. No role is needed for the staff of one Competition ([competitions.md](competitions.md#staff)) | `/v1/events/{id}/competitions`, `/v1/competitions…` ([competitions.md](competitions.md)) |
 | `media:manage` | `allowMedia`: List, Delete | `GET /v1/media`, `DELETE /v1/media/{id}` |
 | `media:private:read` | `TypeMediaReadLink` Read, people only | a private core Media opened by an admin (certificate assets) |
 | `certificate:manage` | `allowCertificate` (Read; Issue/Revoke), `allowCertificateTemplate` (every action) for every Owner team and none | `/v1/events/{id}/certificates…`, `/v1/certificate-templates…`, `/v1/certificate-template-bindings…`; certificate template media uploads |

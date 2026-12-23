@@ -3100,6 +3100,21 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events')
 					AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check')))
 		  ) = 3`,
+	// A Competition's staff, one live row per person, and the guards of the
+	// row's three account links.
+	20261224500000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_staff') IS NOT NULL
+		  AND to_regclass('public.competition_staff_user_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_staff_live_key') AND indisunique AND indisvalid
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_staff')
+			  AND tgname IN ('competition_staff_require_active_subject', 'competition_staff_require_active_granter', 'competition_staff_require_active_revoker')
+		  ) = 3`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

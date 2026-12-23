@@ -222,6 +222,10 @@ one that is not a UUID or comes with a `period`.
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
+| 409 | `staff_assigned` | | The person already is the Competition's staff. |
+| 404 | `staff_not_found` | | The person is not the Competition's staff now. |
+| 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
+| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff search and an assignment. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
 `POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
@@ -254,6 +258,10 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
 | `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
+| `staff_query_too_short` | staff candidates | `q` has fewer than 3 characters, or no word of 2. |
+| `staff_query_too_long` | staff candidates | `q` is longer than 64 characters. |
+| `staff_not_member` | assign staff | The person is not a Member, or their account is closed. |
+| `staff_no_account` | assign staff | The person never signed in to core, or their account is being deleted. |
 | `owner_team_required` | create a Series | `ownerTeam` is empty. |
 | `aggregation_invalid` | Series | `aggregation` is not a known rule. |
 | `tie_rule_invalid` | Series | `tieRule` is not `shared` or `more_rounds`. |

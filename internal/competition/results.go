@@ -66,6 +66,10 @@ type Can struct {
 	// AttachSeries is putting it into a Series, or taking it out of the one
 	// it is in; each Series' own can.attach says which take it.
 	AttachSeries bool `json:"attachSeries"`
+	// AssignStaff is assigning its staff and taking them back, Archive
+	// archiving and restoring it: the organizers', never its staff's.
+	AssignStaff bool `json:"assignStaff"`
+	Archive     bool `json:"archive"`
 }
 
 // ResultRow is an Entrant's place in a result: a published one, or the one a

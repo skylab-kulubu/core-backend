@@ -10,7 +10,7 @@ func competitionAllowCases() []allowCase {
 	noOwner := Resource{Type: TypeCompetition}
 	agcLeader := Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
 	var out []allowCase
-	for _, a := range []Action{Read, Create, Update, Delete} {
+	for _, a := range []Action{Read, Create, Update, Delete, Assign} {
 		out = append(out,
 			allowCase{name: "the Owner team's Leader manages its competition " + string(a), p: agcLeader, r: agc, a: a, want: true},
 			allowCase{name: "the Owner team's coordinator manages its competition " + string(a),
@@ -33,7 +33,7 @@ func competitionAllowCases() []allowCase {
 			allowCase{name: "anonymous does not manage " + string(a), r: agc, a: a, want: false},
 		)
 	}
-	for _, a := range []Action{ReadMe, Assign, Issue, Validate} {
+	for _, a := range []Action{ReadMe, Issue, Validate} {
 		out = append(out, allowCase{name: "no other competition action " + string(a),
 			p: Principal{ID: "u1", Groups: []string{"/UYELER/YK"}}, r: agc, a: a, want: false})
 	}

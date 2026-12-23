@@ -49,6 +49,10 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrTooManyScores:         fmt.Sprintf("Tek seferde en fazla %d puan gönderin.", competition.MaxScoresPerRequest),
 	competition.ErrAttendanceScope:       "Kimlerin ekleneceğini seçin: giriş yapanlar ya da bütün biletler.",
 	competition.ErrSlugInvalid:           fmt.Sprintf("Adres yalnız küçük harf (a-z), rakam ve kısa çizgi içerir, en fazla %d karakterdir.", competition.MaxSlugLength),
+	competition.ErrStaffQueryTooShort:    fmt.Sprintf("Aramak için adın en az %d harfini yazın.", competition.MinStaffQueryRunes),
+	competition.ErrStaffQueryTooLong:     fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxStaffQueryRunes),
+	competition.ErrStaffNotMember:        "Yalnız kulüp üyeleri görevli olabilir.",
+	competition.ErrStaffNoAccount:        "Bu kişi henüz SKY LAB hesabıyla giriş yapmadı. Bir kez giriş yaptıktan sonra yeniden deneyin.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -59,6 +63,8 @@ func competitionError(c fiber.Ctx, err error) error {
 	var scores *competition.ScoresError
 	var owner *ownerteam.Error
 	switch {
+	case isStaffError(err):
+		return staffError(c, err)
 	case errors.As(err, &owner):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "owner_team_invalid",
 			fiber.Map{"reason": owner.Reason})

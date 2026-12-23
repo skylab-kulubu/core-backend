@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v27)
+## Rules (rule set v34)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -228,6 +228,12 @@ Published competition results (rule set v27)
 It runs after `guest_identity`, so a guest's name leaves the published results
 in the run that empties their Ticket. Account erasure clears a member's rows
 itself. A team's name stays.
+
+A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34; the versions between are taken by rules of parallel changes)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
 
 ## Schedule, lock and periods
 

@@ -36,6 +36,10 @@ const (
 	// and taken out of it.
 	SeriesAttached Kind = "series_attached"
 	SeriesDetached Kind = "series_detached"
+	// StaffGranted and StaffRevoked are a person assigned as the
+	// Competition's staff and taken back.
+	StaffGranted Kind = "staff_granted"
+	StaffRevoked Kind = "staff_revoked"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -72,6 +76,9 @@ type Data struct {
 	EventID       *uuid.UUID `json:"eventId,omitempty"`
 	// SeriesID is the Series (series_attached, series_detached).
 	SeriesID *uuid.UUID `json:"seriesId,omitempty"`
+	// StaffID is the assignment, never the person (staff_granted,
+	// staff_revoked).
+	StaffID *uuid.UUID `json:"staffId,omitempty"`
 }
 
 // Record adds a row for the Competition within tx, the change's own
