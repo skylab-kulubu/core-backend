@@ -324,7 +324,7 @@ PATCH /v1/groups/{id}/profile
   area or a root is `400`.
 - **Which fields.** Only those above. A field left out keeps its value;
   `null` or `""` clears it (`logoMediaId: null` removes the logo); at least
-  one is given. Any other field is `400` and nothing is written, so the
+  one is given. Any other field is `400 invalid_body` and nothing is written, so the
   attributes that stay Privileged's (`public_listing`, `public_leaders`,
   `team_door_scan`) are never written here.
 - **How.** Keycloak writes a Group's attributes as a whole. The Group is

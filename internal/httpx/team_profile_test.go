@@ -133,12 +133,17 @@ func TestTeamProfileRefusesOtherFields(t *testing.T) {
 	} {
 		for _, as := range []string{"webLeader", "yk"} {
 			for _, body := range []string{`{` + field + `}`, `{"displayNameTr":"Yeni ad",` + field + `}`} {
-				wantStatus(t, as+" "+body, e.profile(as, profileWeb, body), fiber.StatusBadRequest, "")
+				wantStatus(t, as+" "+body, e.profile(as, profileWeb, body), fiber.StatusBadRequest, "invalid_body")
 			}
 		}
 	}
-	for _, body := range []string{``, `{}`, `null`, `[]`, `{"displayNameTr":5}`, `{"logoMediaId":"logo"}`, `{"displayNameTr":"X"}{"displayNameTr":"Y"}`} {
-		wantStatus(t, body, e.profile("yk", profileWeb, body), fiber.StatusBadRequest, "")
+	for body, code := range map[string]string{
+		``: "invalid_body", `[]`: "invalid_body", `{"displayNameTr":5}`: "invalid_body", `{"logoMediaId":"logo"}`: "invalid_body",
+		`{"displayNameTr":"X"}{"displayNameTr":"Y"}`: "invalid_body",
+		// Read, but it asks for nothing.
+		`{}`: "", `null`: "",
+	} {
+		wantStatus(t, body, e.profile("yk", profileWeb, body), fiber.StatusBadRequest, code)
 	}
 	if after := e.attributes(profileWeb); !maps.Equal(before, after) || len(e.audit.Rows()) != rows {
 		t.Fatalf("a 400 wrote %v, %d rows", after, len(e.audit.Rows())-rows)

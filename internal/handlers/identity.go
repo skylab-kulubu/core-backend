@@ -879,7 +879,7 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
 //	@Param			body	body	teamProfileBody	true	"Değişecek alanlar"
 //	@Success		200	{object}	identity.TeamProfile
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, alan bilinmiyor, hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da alan bilinmiyor (invalid_body), hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Profil yazma yetkisi yok ya da korunan grup (protected_group)"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
@@ -904,7 +904,7 @@ func (h *IdentityHandler) SetTeamProfile(c fiber.Ctx) error {
 	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_body")
 	}
 	profile, err := h.svc.SetTeamProfile(auditContext(c, p), p, c.Params("groupId"), identity.TeamProfileChange{
 		DisplayNameTr: sent(body.DisplayNameTr), DisplayNameEn: sent(body.DisplayNameEn),

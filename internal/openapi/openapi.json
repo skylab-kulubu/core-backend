@@ -34340,7 +34340,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde okunamadı, alan bilinmiyor, hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
+                        "description": "Gövde okunamadı ya da alan bilinmiyor (invalid_body), hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
                     },
                     "401": {
                         "content": {

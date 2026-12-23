@@ -261,6 +261,7 @@ The delegated writes' other codes are in the same document.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
+| 400 | `invalid_body` | | `PATCH /v1/groups/{groupId}/profile`: the body is not JSON, or has a field that is not the profile's |
 | 400 | `team_profile_invalid` | `field`; `reason`: `too_long` (with `max`) or `invalid_characters` | a name or a description cannot be stored |
 | 400 | `group_attribute_too_long` | `attribute`, `max` | `PATCH /v1/groups/{groupId}` only: an attribute value is longer than Keycloak stores (255 characters) |
 | 422 | `media_not_linkable` | `mediaId`, `role` | the logo does not exist, is archived or expired, or someone else uploaded it |
