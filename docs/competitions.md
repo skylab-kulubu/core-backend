@@ -303,7 +303,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/mine-staff` | | `200` the Competitions the caller is staff of. See **Staff** above |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has or its table was ever set for everyone ([public-competitions.md](public-competitions.md) "The slug"). `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event that is not cancelled itself: `409 event_cancelled` |
@@ -641,7 +641,8 @@ Anyone reads it at `GET /v1/public/competitions/{slug}/leaderboard`
 ([public-competitions.md](public-competitions.md)), a participant at
 `GET /v1/competitions/{id}/me/leaderboard`
 ([mobile-competitions.md](mobile-competitions.md)). Both answer `404` while
-`PUBLIC_COMPETITIONS` is off. Whatever `visibility` is:
+`PUBLIC_COMPETITIONS` is off, and `public` below says `hidden` for `nobody`.
+Whatever `visibility` is:
 
 - there is a table only while the Competition is `running` or `closed`, not
   archived, and its Event is published. `publicResults` off closes it to
@@ -651,7 +652,10 @@ Anyone reads it at `GET /v1/public/competitions/{slug}/leaderboard`
   again, those included. One closed by a release before this rule has no such
   moment and shows no table;
 - once published it is the last published version, for everyone (with
-  `publicResults` off, for the participants of a `participants` one).
+  `publicResults` off, for the participants of a `participants` one);
+- a submission typed in a little ahead of its time is in it from that time on;
+- a name an organizer hid, or the Series hides, reads `Gizli yarışmacı`, a team
+  member's too.
 
 **A frozen table is computed, not kept**: the standings of the ledger as it was
 at `freezeAt`. A row that was recorded later, or occurred later, is not in it,
@@ -682,7 +686,9 @@ and the new value.
 - `public` is the table outside: `{state, audience, asOf}`, `state` `hidden`,
   `live`, `frozen`, `ended` (closed, not published) or `published`, `audience`
   `nobody`, `participants` or `everyone`, `asOf` the last moment it shows.
-- `aheadOfPublic` is `true` when the rows may hold what not everyone sees.
+- `aheadOfPublic` is `true` when the rows may hold what not everyone sees: a
+  record the public table has not, an Entrant without a score, a hidden name (a
+  person's or a team member's, hidden in the Competition or in its Series).
   **Never put such a table on a screen others see**: project the public page
   instead. A client shows it with a clear mark.
 - `?asOf=` (RFC 3339) answers the table of that moment by the rule above; the
@@ -1149,7 +1155,14 @@ it was closed last, taken from the lifecycle record for the ones that are) and
 (**Who sees the table**). A row of the last is written with the change, only for
 a Stage that has a row in the ledger; it holds settings and questions, nobody's
 name or account. The down migration refuses while a Stage's `visibility` is not
-`hidden`.
+`hidden`, whatever its Competition's status, the archived ones included. Set
+each to `hidden` first (`PATCH …/stages/{stageId}`); an archived Competition has
+to be restored for that and can be archived again, and a cancelled one takes no
+change, so its Stage is set in the database: `UPDATE competition_stages SET
+visibility = 'hidden', freeze_at = NULL WHERE id = …`. While a deploy still runs
+a release without the migration beside the new one, do not reopen and close a
+Competition: that release does not write `closed_at`, so the table would be that
+of an earlier closing, or none.
 
 Migration `20261224500000_competition_staff` adds `competition_staff`
 (**Staff**): one row an assignment, at most one live row a person and

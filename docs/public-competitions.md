@@ -125,7 +125,8 @@ The table to show while a Competition runs, at the same address after it:
 
 - `404` while the organizers do not show it, or show it to the participants
   alone, and for everything "What is public" leaves out but the published
-  version.
+  version. Such a table is not computed: the answer takes as long as for a slug
+  nobody has.
 - `rows` are as above and hold only who has a score. `awards` is empty until
   the result is published. Before it a name is the person's name now; a hidden
   or an erased one is hidden here as well, in a frozen table too.
@@ -243,10 +244,14 @@ read now.
 ## The slug
 
 core makes it with the Competition: the name in plain letters and six random
-characters. Until the first publication a new name makes a new slug, and an
-organizer may give one of their own (`PATCH /v1/competitions/{id}` with
-`slug`; [competitions.md](competitions.md)), which a new name then keeps.
-After it the slug never changes: `409 slug_fixed`.
+characters. A new name makes a new slug until the organizers first choose a
+table for everyone (`live` or `frozen`), hidden again later or not: from then on
+a link or a QR code that was shared keeps working whatever the Competition is
+called. Until the first publication an organizer may still give a slug of their
+own (`PATCH /v1/competitions/{id}` with `slug`;
+[competitions.md](competitions.md)), which a new name keeps as well; the old
+address then answers `404`. After the publication the slug never changes:
+`409 slug_fixed`.
 
 ## Cache
 
@@ -264,10 +269,12 @@ After it the slug never changes: `409 slug_fixed`.
   from a site**. A `404` carries no `Cache-Control`.
 - A **table** (`…/leaderboard`) is kept apart, 64 at most: a live one for 10
   seconds (`PUBLIC_COMPETITIONS_LIVE_TTL`, 1s to 1m), the others as long as any
-  answer. It is computed once in that time, however many ask at once and
-  however many scores come in: a score does not drop it. A change of who sees
-  the table does, with all of the above. A live one is answered with
-  `Cache-Control: public, max-age=10, stale-while-revalidate=10`. So a table
+  answer. It is computed once in that time for anyone and once for the
+  participants, however many ask at once and however many scores come in: a
+  score does not drop it. A change of who sees
+  the table does, with all of the above. A live or an ended one is answered with
+  `Cache-Control: public, max-age=10, stale-while-revalidate=10`, so that the
+  result, or a reopened table, is seen soon. So a table
   that is closed to the public, or whose freeze is moved back, may be read for
   up to about half a minute more, and one that was frozen or published up to
   the six minutes above.
@@ -278,7 +285,8 @@ After it the slug never changes: `409 slug_fixed`.
 
 120 requests a minute per client address for all these reads together, then `429`
 with `Retry-After`. A Competition's table has 1200 of its own: a hall that
-watches one is behind one address. The address is only counted in memory; it is neither
+watches one is behind one address. That is about 200 people who read it every
+ten seconds; for more, show it on one screen. The address is only counted in memory; it is neither
 stored nor logged. An `Authorization` header is not read: the answer is the
 same to anyone.
 
