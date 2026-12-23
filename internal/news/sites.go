@@ -69,6 +69,27 @@ type SurfaceRequest struct {
 	Note      *string    `json:"note,omitempty"`
 }
 
+// SurfaceOutcome is what YK's approval would do with one surface of the
+// version waiting for it.
+type SurfaceOutcome struct {
+	Surface string `json:"surface"`
+	// Answer is the request's state when there is one (waiting, accepted,
+	// declined); without one, not_needed (a surface the owner Team targets
+	// by itself) or not_asked (another Team's site).
+	Answer string `json:"answer" enums:"not_needed,accepted,waiting,declined,not_asked"`
+	// Drops: an approval now leaves the surface out. With every surface left
+	// out the approval is refused (409 news_surface_not_accepted).
+	Drops bool `json:"drops"`
+	// CanAnswer: the caller may accept or decline for the site now.
+	CanAnswer bool `json:"canAnswer"`
+}
+
+// The answers of a SurfaceOutcome that are no request's state.
+const (
+	AnswerNotNeeded = "not_needed"
+	AnswerNotAsked  = "not_asked"
+)
+
 func requestOf(list []SurfaceRequest, key string) (SurfaceRequest, bool) {
 	i := slices.IndexFunc(list, func(r SurfaceRequest) bool { return r.Surface == key })
 	if i < 0 {
@@ -88,9 +109,21 @@ func withoutRemoved(keys []string, requests []SurfaceRequest) []string {
 // site reports whether x is a Team's own site, whose Team can be asked.
 func (x Surface) site() bool { return !x.Everyone && len(x.DefaultTeams) > 0 }
 
-// siteTeam is the Team whose site key is, as Keycloak has it now: found
-// false when the key left the register or its Team was closed.
+// siteTeam is the Team whose site key is, as Keycloak has it now, read once
+// per request: found false when the key left the register or its Team was
+// closed.
 func (s *Service) siteTeam(ctx context.Context, c *caller, key string) (identity.WorkspaceGroup, bool, error) {
+	if e, ok := c.sites[key]; ok {
+		return e.g, e.found, nil
+	}
+	g, found, err := s.readSiteTeam(ctx, c, key)
+	if err == nil {
+		c.sites[key] = teamEntry{g: g, found: found}
+	}
+	return g, found, err
+}
+
+func (s *Service) readSiteTeam(ctx context.Context, c *caller, key string) (identity.WorkspaceGroup, bool, error) {
 	x, ok := s.surfaces.Get(key)
 	if !ok || !x.site() {
 		return identity.WorkspaceGroup{}, false, nil
@@ -374,14 +407,18 @@ func (s *Service) openSites(ctx context.Context, p authz.Principal, id, versionI
 	if err != nil || n.Pending == nil || n.Pending.ID != versionID {
 		return siteTeams{}, err
 	}
-	keys, err := s.foreignSites(ctx, c, n, *n.Pending)
+	return s.siteTeamsOf(ctx, c, n, *n.Pending)
+}
+
+func (s *Service) siteTeamsOf(ctx context.Context, c *caller, n News, v Version) (siteTeams, error) {
+	keys, err := s.foreignSites(ctx, c, n, v)
 	if err != nil {
 		return siteTeams{}, err
 	}
-	for _, r := range n.Pending.SurfaceRequests {
+	for _, r := range v.SurfaceRequests {
 		keys = append(keys, r.Surface)
 	}
-	out := siteTeams{version: versionID, open: map[string]bool{}}
+	out := siteTeams{version: v.ID, open: map[string]bool{}}
 	for _, key := range keys {
 		if _, out.open[key], err = s.siteTeam(ctx, c, key); err != nil {
 			return siteTeams{}, err
@@ -390,36 +427,106 @@ func (s *Service) openSites(ctx context.Context, p authz.Principal, id, versionI
 	return out, nil
 }
 
-// sentByManager: news:manage submitted v, which targets every site without
-// asking.
-func (w *wtx) sentByManager(v Version) (bool, error) {
-	var sent bool
-	err := w.tx.QueryRow(w.ctx, `SELECT EXISTS (SELECT 1 FROM news_events WHERE version_id = $1 AND kind = $2 AND actor_basis = $3)`,
-		v.ID, EventSubmitted, BasisManager).Scan(&sent)
-	return sent, err
+// drops reports whether YK's approval of v leaves the surface key out: the one
+// rule of the approval (acceptedSurfaces) and of what the News says before it
+// (outcomes). A site that did not accept v is left out, and so is one whose
+// Team is gone since it was asked. A site with a Team that was never asked (a
+// core before the requests sent v on) did not accept either, but for YK's own
+// version; one without a Team that was never asked is YK's to decide (asksOf),
+// and a request no Team was asked (TeamID nil) is as it was answered.
+func (t siteTeams) drops(v Version, key string) bool {
+	r, asked := requestOf(v.SurfaceRequests, key)
+	if asked {
+		return r.State != RequestAccepted || r.TeamID != nil && !t.open[key]
+	}
+	return t.open[key] && !v.sentByManager
 }
 
-// acceptedSurfaces are keys without the sites that did not accept v, or whose
-// Team is gone: YK approves the version without them. The record names them,
-// and the answer warns. Nothing left is a refusal: YK waits for the site or
-// returns the version. A site with a Team that was never asked (a core before
-// the requests sent v on) did not accept either, but for YK's own version;
-// one without a Team that was never asked is YK's to decide (asksOf), and a
-// request no Team was asked (TeamID nil) is as it was answered. A
-// request for a site YK left out by hand ends too, without a warning.
+// answer is the SurfaceOutcome's: the request's state, else whether the site
+// is another Team's.
+func (t siteTeams) answer(v Version, key string) string {
+	if r, asked := requestOf(v.SurfaceRequests, key); asked {
+		return r.State
+	}
+	if _, foreign := t.open[key]; foreign {
+		return AnswerNotAsked
+	}
+	return AnswerNotNeeded
+}
+
+// outcomesTimeout is how long a request reads Keycloak for its outcomes at
+// most, all its News together.
+const outcomesTimeout = 3 * time.Second
+
+// outcomes fills in what YK's approval would do now with each surface of the
+// version waiting for it, in the version's order. A version waiting for its
+// Leader has asked nobody yet and an approved one is decided: they have none.
+// They only add to the News: when Keycloak cannot be read, or not in time,
+// they are left out of it and of the request's next ones (a list), and the
+// News is answered. YK's approval reads the Teams itself (openSites) and is
+// refused without them.
+func (s *Service) outcomes(ctx context.Context, c *caller, n News) error {
+	if n.Pending == nil || n.Pending.State != StateInReview || c.outcomesDown {
+		return nil
+	}
+	start := time.Now()
+	limited, cancel := context.WithTimeout(ctx, outcomesTimeout-c.outcomesSpent)
+	defer cancel()
+	out, err := s.outcomesOf(limited, c, n, *n.Pending)
+	c.outcomesSpent += time.Since(start)
+	if errors.Is(err, ErrUnavailable) {
+		c.outcomesDown = true
+		s.logf("news: the surfaces' outcomes are left out from %s on: %v", n.ID, err)
+		return nil
+	}
+	n.Pending.SurfaceOutcomes = out
+	return err
+}
+
+func (s *Service) outcomesOf(ctx context.Context, c *caller, n News, v Version) ([]SurfaceOutcome, error) {
+	sites, err := s.siteTeamsOf(ctx, c, n, v)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SurfaceOutcome, 0, len(v.Surfaces))
+	for _, key := range v.Surfaces {
+		can, err := s.canAnswer(ctx, c, v, key)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, SurfaceOutcome{Surface: key, Answer: sites.answer(v, key), Drops: sites.drops(v, key), CanAnswer: can})
+	}
+	return out, nil
+}
+
+// canAnswer reports whether AnswerSurface takes the caller's answer for the
+// surface key of v, waiting for YK: YK's and ADMIN's for any Team's site it
+// goes to, a site's Leader's only when it was asked.
+func (s *Service) canAnswer(ctx context.Context, c *caller, v Version, key string) (bool, error) {
+	if x, ok := s.surfaces.Get(key); !ok || !x.site() {
+		return false, nil
+	}
+	if c.manage || c.approve {
+		return true, nil
+	}
+	if _, asked := requestOf(v.SurfaceRequests, key); !asked {
+		return false, nil
+	}
+	ev, err := s.leadsSite(ctx, c, key)
+	return ev != nil, err
+}
+
+// acceptedSurfaces are keys without those YK's approval of v leaves out
+// (drops). The record names them, and the answer warns. Nothing left is a
+// refusal: YK waits for the site or returns the version. A request for a site
+// YK left out by hand ends too, without a warning.
 func (w *wtx) acceptedSurfaces(v Version, keys []string, sites siteTeams, ev Event) ([]string, error) {
 	if sites.version != v.ID {
 		return nil, problem(409, CodeVersionChanged, "the version waiting changed: read the News again")
 	}
-	manager, err := w.sentByManager(v)
-	if err != nil {
-		return nil, err
-	}
 	var kept, dropped []string
 	for _, key := range keys {
-		r, asked := requestOf(v.SurfaceRequests, key)
-		gone := r.TeamID != nil && !sites.open[key]
-		if asked && (r.State != RequestAccepted || gone) || !asked && sites.open[key] && !manager {
+		if sites.drops(v, key) {
 			dropped = append(dropped, key)
 			continue
 		}

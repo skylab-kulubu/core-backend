@@ -337,6 +337,9 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if err != nil {
 		return View{}, err
 	}
+	if err := s.outcomes(ctx, c, n); err != nil {
+		return View{}, err
+	}
 	v, err := s.view(ctx, c, n, a)
 	if err != nil {
 		return View{}, err
@@ -432,6 +435,9 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 	case errors.Is(err, ErrMediaGone):
 		return View{}, problem(422, CodeMediaInvalid, "a Media can no longer be linked")
 	case err != nil:
+		return View{}, err
+	}
+	if err := s.outcomes(ctx, c, saved); err != nil {
 		return View{}, err
 	}
 	v, err := s.view(ctx, c, saved, a)
@@ -614,6 +620,10 @@ type PendingSummary struct {
 	LeaderReviewedAt *time.Time `json:"leaderReviewedAt,omitempty"`
 	// SurfaceRequests are the other Teams' sites it asks for.
 	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
+	// SurfaceOutcomes are what YK's approval would do now with each of its
+	// surfaces: only while it waits for YK (in_review), and left out when the
+	// Teams could not be read from Keycloak.
+	SurfaceOutcomes []SurfaceOutcome `json:"surfaceOutcomes,omitempty"`
 }
 
 func pendingSummaryOf(v *Version) *PendingSummary {
@@ -627,7 +637,7 @@ func pendingSummaryOf(v *Version) *PendingSummary {
 	return &PendingSummary{ID: v.ID, Number: v.Number, State: v.State, Title: v.Title, Surfaces: surfaces,
 		EmailRequested: v.Email != nil && v.Email.Requested, ChangeNote: v.ChangeNote, SubmittedBy: v.SubmittedBy,
 		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt,
-		SurfaceRequests: v.SurfaceRequests}
+		SurfaceRequests: v.SurfaceRequests, SurfaceOutcomes: v.SurfaceOutcomes}
 }
 
 var states = []string{StateDraft, StateLeaderReview, StateInReview, StateApproved, StateLive, StateSuperseded, StateReturned,
@@ -702,6 +712,9 @@ func (s *Service) List(ctx context.Context, p authz.Principal, params ListParams
 		}
 		if !a.Read {
 			continue
+		}
+		if err := s.outcomes(ctx, c, n); err != nil {
+			return Page{}, err
 		}
 		v, err := s.view(ctx, c, n, a)
 		if err != nil {
