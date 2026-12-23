@@ -221,7 +221,8 @@ type capabilitiesAnswer struct {
 	// menu. A hint: every request is decided again.
 	Workspace workspace.Capabilities `json:"workspace"`
 	// News is the News switch, the Teams whose News the caller writes and
-	// reviews, whether they approve and manage, and the surfaces they may
+	// reviews, whether they approve and manage, whether a News may be e-mailed,
+	// and the surfaces they may
 	// target (docs/news-workflow.md): the panel's News menu. A hint: every
 	// request is decided again.
 	News news.Capabilities `json:"news"`

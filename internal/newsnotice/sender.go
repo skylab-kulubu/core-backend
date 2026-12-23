@@ -204,7 +204,7 @@ func (s *Sender) url(kind string, items []Item) string {
 		return items[0].URL
 	case kind == news.NoticeSyncFailing || kind == news.NoticeSyncDrift:
 		return s.link(healthPath)
-	case kind == news.NoticeRestricted:
+	case kind == news.NoticeRestricted || kind == news.NoticeMailFailed:
 		return s.link(newsPath)
 	}
 	return s.link(queuePath)

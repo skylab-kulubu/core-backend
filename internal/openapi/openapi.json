@@ -3203,7 +3203,7 @@
                     },
                     "news": {
                         "$ref": "#/components/schemas/news.Capabilities",
-                        "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, and the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again."
+                        "description": "News is the News switch, the Teams whose News the caller writes and\nreviews, whether they approve and manage, whether a News may be e-mailed,\nand the surfaces they may\ntarget (docs/news-workflow.md): the panel's News menu. A hint: every\nrequest is decided again."
                     },
                     "noOwnerTeam": {
                         "$ref": "#/components/schemas/authz.ScopeCapabilities",
@@ -11070,6 +11070,9 @@
                     "canReadAll": {
                         "type": "boolean"
                     },
+                    "email": {
+                        "$ref": "#/components/schemas/news.MailCapabilities"
+                    },
                     "mode": {
                         "$ref": "#/components/schemas/news.Mode"
                     },
@@ -11452,10 +11455,139 @@
                 },
                 "type": "object"
             },
+            "news.EmailCount": {
+                "properties": {
+                    "alreadySent": {
+                        "description": "AlreadySent: the News went, or is about to go, to this audience.",
+                        "type": "boolean"
+                    },
+                    "audience": {
+                        "$ref": "#/components/schemas/news.EmailAudience"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/commpref.AudienceCounts"
+                    },
+                    "format": {
+                        "description": "Format is what was asked for; SentFormat what goes: a summary goes as the\nwhole text while the sites have no page to read on.",
+                        "type": "string"
+                    },
+                    "sentFormat": {
+                        "type": "string"
+                    },
+                    "skipped": {
+                        "$ref": "#/components/schemas/commpref.AudienceSkipped"
+                    }
+                },
+                "type": "object"
+            },
             "news.EmailDecision": {
                 "properties": {
                     "approved": {
                         "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "news.EmailDelivery": {
+                "properties": {
+                    "checkedAt": {
+                        "type": "string"
+                    },
+                    "failed": {
+                        "type": "integer"
+                    },
+                    "sent": {
+                        "type": "integer"
+                    },
+                    "status": {
+                        "description": "Status is SkyNotify's: sending, sent, scheduled, failed, fire_failed or\ncancelled.",
+                        "type": "string"
+                    },
+                    "undelivered": {
+                        "description": "Undelivered came back; null while it is not known.",
+                        "type": "integer"
+                    },
+                    "waiting": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.EmailSend": {
+                "properties": {
+                    "audience": {
+                        "$ref": "#/components/schemas/news.EmailAudience"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/news.EmailSendCounts",
+                        "description": "Counts are who it went to when it was handed over; Delivery how the\nsending went since."
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "delivery": {
+                        "$ref": "#/components/schemas/news.EmailDelivery"
+                    },
+                    "doneAt": {
+                        "type": "string"
+                    },
+                    "format": {
+                        "description": "Format is what was asked for; SentFormat what went.",
+                        "type": "string"
+                    },
+                    "sentFormat": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "description": "State is waiting (approved, the version not published yet), pending\n(being handed to the mail service), sent, failed or cancelled.",
+                        "type": "string"
+                    },
+                    "subject": {
+                        "type": "string"
+                    },
+                    "taskId": {
+                        "description": "TaskID is the send in SkyNotify; Code why it failed, or why the last try\ndid.",
+                        "type": "string"
+                    },
+                    "versionNumber": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.EmailSendCounts": {
+                "properties": {
+                    "alreadyReceived": {
+                        "type": "integer"
+                    },
+                    "failed": {
+                        "type": "integer"
+                    },
+                    "followers": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "type": "integer"
+                    },
+                    "queued": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.EmailTest": {
+                "properties": {
+                    "sentFormat": {
+                        "type": "string"
+                    },
+                    "sentTo": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -11562,6 +11694,28 @@
                 },
                 "type": "object"
             },
+            "news.ForwardEmail": {
+                "properties": {
+                    "audience": {
+                        "$ref": "#/components/schemas/news.EmailAudience"
+                    }
+                },
+                "type": "object"
+            },
+            "news.ForwardInput": {
+                "properties": {
+                    "email": {
+                        "$ref": "#/components/schemas/news.ForwardEmail"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "versionId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.GalleryImage": {
                 "properties": {
                     "alt": {
@@ -11619,6 +11773,18 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "news.MailCapabilities": {
+                "properties": {
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "summary": {
+                        "description": "Summary false: a summary goes as the whole text, the sites have no page\nto read on yet.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -12098,6 +12264,10 @@
                     "id": {
                         "type": "string"
                     },
+                    "leaderEmail": {
+                        "$ref": "#/components/schemas/news.Email",
+                        "description": "LeaderEmail is the request as the Leader passed a member's version on,\nwith the audience they chose; nil: the version's own."
+                    },
                     "leaderReviewedAt": {
                         "type": "string"
                     },
@@ -12350,6 +12520,10 @@
                     "id": {
                         "type": "string"
                     },
+                    "leaderEmail": {
+                        "$ref": "#/components/schemas/news.Email",
+                        "description": "LeaderEmail is the request as the Leader passed a member's version on,\nwith the audience they chose; nil: the version's own."
+                    },
                     "leaderReviewedAt": {
                         "type": "string"
                     },
@@ -12464,6 +12638,14 @@
                     },
                     "draftVersionId": {
                         "type": "string"
+                    },
+                    "emailSends": {
+                        "description": "EmailSends are the News's e-mails, the latest first: on GET only.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.EmailSend"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "expiredAt": {
                         "description": "ExpiredAt: the live version's end passed and the scheduler took the\nNews off the readers' surfaces.",
@@ -44453,7 +44635,7 @@
                 ]
             },
             "post": {
-                "description": "Yeni haberi (haber ya da duyuru) ve ilk taslağını yazar; kind sonradan değişmez. ownerTeamId yoksa kulübün haberidir ve yalnız news:manage (ADMIN, YK) yazar; ekip değilse 422 news_team_invalid. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Servis hesabı 403 news_not_writable alır. surfaces gönderilmezse sahibi ekibin kendi siteleri, ana site ve SkyApp; duyurunun bitişi gönderilmezse yayından 30 gün sonrası. body HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt'lı img; img yalnız https adresi sürümün kendi news_image Medyası ve alt metni olduğunda kalır, yoksa çıkarılır ve yanıtın warnings'inde news_body_images_removed döner. Başka her şey temizlenir (script, style, iframe içerikleriyle; on* öznitelikleri, style, class, göreli ve javascript:/data: adresler). body en çok 200 000 bayt gönderilir, temizlenince en çok 100 000 karakter kalır. Sınırlar: title 1–120, summary 280 karakter; en çok 8 etiket (40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri, geçmiş tarih yalnız news:manage; featuredUntil yalnız news:approve (yoksa 403 news_featured_not_allowed), yayından en çok 30 gün sonra; duyurunun bitişi (expiresAt) olmalı ve yayından sonra olmalı. Medya (kapak, galeri, dosya, gövde görselleri) kişinin kullanabildiği news_image/news_file Medyası olmalı. 512 KiB'den büyük gövde 413 (news_body_too_large, max). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Yeni haberi (haber ya da duyuru) ve ilk taslağını yazar; kind sonradan değişmez. ownerTeamId yoksa kulübün haberidir ve yalnız news:manage (ADMIN, YK) yazar; ekip değilse 422 news_team_invalid. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Servis hesabı 403 news_not_writable alır. surfaces gönderilmezse sahibi ekibin kendi siteleri, ana site ve SkyApp; duyurunun bitişi gönderilmezse yayından 30 gün sonrası. body HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt'lı img; img yalnız https adresi sürümün kendi news_image Medyası ve alt metni olduğunda kalır, yoksa çıkarılır ve yanıtın warnings'inde news_body_images_removed döner. Başka her şey temizlenir (script, style, iframe içerikleriyle; on* öznitelikleri, style, class, göreli ve javascript:/data: adresler). body en çok 200 000 bayt gönderilir, temizlenince en çok 100 000 karakter kalır. Sınırlar: title 1–120, summary 280 karakter; en çok 8 etiket (40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri, geçmiş tarih yalnız news:manage; featuredUntil yalnız news:approve (yoksa 403 news_featured_not_allowed), yayından en çok 30 gün sonra; duyurunun bitişi (expiresAt) olmalı ve yayından sonra olmalı. email \"yayımla ve e-postala\" isteğidir: requested, audience (all ya da en çok 20 teamIds), format (full ya da summary; gönderilmezse duyuruda full, haberde summary), subject, preheader, commercialContentAbsent (ticari içerik yok beyanı; onaya sunarken zorunlu). Kitleyi Lider yalnız yönettiği ekiplerden (altındakilerle), news:manage ve news:approve (ADMIN, YK) serbestçe seçer; üye yazar kitle seçmez, Lideri iletirken seçer. Medya (kapak, galeri, dosya, gövde görselleri) kişinin kullanabildiği news_image/news_file Medyası olmalı. 512 KiB'den büyük gövde 413 (news_body_too_large, max). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "createNews",
                 "requestBody": {
                     "content": {
@@ -44522,6 +44704,16 @@
                         },
                         "description": "Bu ekibin ya da kulübün haberini yazamaz (news_not_writable); ekipte üye ama ayar Liderlerde (news_member_authoring_off); featuredUntil yalnız news:approve (news_featured_not_allowed)"
                     },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "E-posta isteniyor ama haber e-postaları kapalı (news_email_off)"
+                    },
                     "413": {
                         "content": {
                             "application/problem+json": {
@@ -44540,7 +44732,7 @@
                                 }
                             }
                         },
-                        "description": "Alan geçersiz (news_field_invalid, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
+                        "description": "Alan geçersiz (news_field_invalid, news_email_audience_not_allowed, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
                     },
                     "503": {
                         "content": {
@@ -44832,7 +45024,7 @@
         },
         "/news/{id}": {
             "get": {
-                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), e-postalarını (emailSends, en yenisi önce: waiting onaylı ama henüz yayımlanmadı, pending gönderiliyor, sent, failed, cancelled; istenen format ve giden sentFormat, kaç kişiye gittiği, gönderimin son durumu), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNews",
                 "parameters": [
                     {
@@ -44919,7 +45111,7 @@
         },
         "/news/{id}/approve": {
             "post": {
-                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), email.approved false e-posta isteğini kaldırır (istenmemişse true 422 news_email_not_requested), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), email.approved false e-posta isteğini kaldırır (istenmemişse true 422 news_email_not_requested); onaylanan e-posta, sürüm yayımlandıktan sonra bir kez gider (emailSends), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya (news_media_left_out) ya da haber e-postaları kapalı olduğu için düşen e-posta isteği (news_email_off) olabilir. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "approveNews",
                 "parameters": [
                     {
@@ -45020,7 +45212,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), arşivde (news_archived), YK önünde sürüm yok (news_not_pending), bekleyen başka sürüm (news_version_changed), 5 haber öne çıkarılmış (news_featured_limit) ya da başlık için boş adres yok (news_slug_unavailable)"
+                        "description": "Çöpte (news_trashed), arşivde (news_archived), YK önünde sürüm yok (news_not_pending), bekleyen başka sürüm (news_version_changed), 5 haber öne çıkarılmış (news_featured_limit), haber bu kitleye zaten gitmiş (news_email_already_sent), haber e-postaları kapalı (news_email_off) ya da başlık için boş adres yok (news_slug_unavailable)"
                     },
                     "412": {
                         "content": {
@@ -45050,7 +45242,7 @@
                                 }
                             }
                         },
-                        "description": "Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta istenmemiş (news_email_not_requested), zaman geçersiz (news_schedule_invalid, field), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta istenmemiş (news_email_not_requested), kitlesi ya da ticari içerik beyanı yok (news_email_audience_required, news_incomplete), zaman geçersiz (news_schedule_invalid, field), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {
@@ -45351,7 +45543,7 @@
         },
         "/news/{id}/draft": {
             "patch": {
-                "description": "Haberin taslağına JSON merge patch (RFC 7396; içerik türü application/json ya da application/merge-patch+json) yazar: gönderilmeyen alan kalır, null siler, nesne birleşir, liste bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayında) o sürümün okurlara gösterdiğinden yeni taslak açılır. kind ve ownerTeamId değişmez (422 news_kind_immutable); taslakta olmayan alan 400 invalid_body. If-Match zorunlu: okunan ETag; yoksa 428 news_if_match_required, haber o arada değiştiyse 412 news_version_conflict. Çöpteki haber 409 news_trashed, arşivdeki 409 news_archived. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). body HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt'lı img; img yalnız https adresi sürümün kendi news_image Medyası ve alt metni olduğunda kalır, yoksa çıkarılır ve yanıtın warnings'inde news_body_images_removed döner. Başka her şey temizlenir (script, style, iframe içerikleriyle; on* öznitelikleri, style, class, göreli ve javascript:/data: adresler). body en çok 200 000 bayt gönderilir, temizlenince en çok 100 000 karakter kalır. Sınırlar: title 1–120, summary 280 karakter; en çok 8 etiket (40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri, geçmiş tarih yalnız news:manage; featuredUntil yalnız news:approve (yoksa 403 news_featured_not_allowed), yayından en çok 30 gün sonra; duyurunun bitişi (expiresAt) olmalı ve yayından sonra olmalı. Medya (kapak, galeri, dosya, gövde görselleri) kişinin kullanabildiği news_image/news_file Medyası olmalı. 512 KiB'den büyük gövde 413 (news_body_too_large, max). Kişinin koyamayacağı değerler (başka yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir: Liderin düzenlemesi YK'nın koyduğunu korur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin taslağına JSON merge patch (RFC 7396; içerik türü application/json ya da application/merge-patch+json) yazar: gönderilmeyen alan kalır, null siler, nesne birleşir, liste bütün olarak değişir. Taslak yoksa (son sürüm onayda ya da yayında) o sürümün okurlara gösterdiğinden yeni taslak açılır. kind ve ownerTeamId değişmez (422 news_kind_immutable); taslakta olmayan alan 400 invalid_body. If-Match zorunlu: okunan ETag; yoksa 428 news_if_match_required, haber o arada değiştiyse 412 news_version_conflict. Çöpteki haber 409 news_trashed, arşivdeki 409 news_archived. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). body HTML alt kümesidir: p, br, strong, em, s, code, pre, h2, h3, ul, ol, li, blockquote, hr, figure, figcaption, href'li a (https, http, mailto) ve src ile alt'lı img; img yalnız https adresi sürümün kendi news_image Medyası ve alt metni olduğunda kalır, yoksa çıkarılır ve yanıtın warnings'inde news_body_images_removed döner. Başka her şey temizlenir (script, style, iframe içerikleriyle; on* öznitelikleri, style, class, göreli ve javascript:/data: adresler). body en çok 200 000 bayt gönderilir, temizlenince en çok 100 000 karakter kalır. Sınırlar: title 1–120, summary 280 karakter; en çok 8 etiket (40 karakter), 10 bağlantı (https, http, mailto), 40 galeri fotoğrafı, 10 dosya, 10 ilgili ekip. publishAt en çok 90 gün ileri, geçmiş tarih yalnız news:manage; featuredUntil yalnız news:approve (yoksa 403 news_featured_not_allowed), yayından en çok 30 gün sonra; duyurunun bitişi (expiresAt) olmalı ve yayından sonra olmalı. email \"yayımla ve e-postala\" isteğidir: requested, audience (all ya da en çok 20 teamIds), format (full ya da summary; gönderilmezse duyuruda full, haberde summary), subject, preheader, commercialContentAbsent (ticari içerik yok beyanı; onaya sunarken zorunlu). Kitleyi Lider yalnız yönettiği ekiplerden (altındakilerle), news:manage ve news:approve (ADMIN, YK) serbestçe seçer; üye yazar kitle seçmez, Lideri iletirken seçer. Medya (kapak, galeri, dosya, gövde görselleri) kişinin kullanabildiği news_image/news_file Medyası olmalı. 512 KiB'den büyük gövde 413 (news_body_too_large, max). Kişinin koyamayacağı değerler (başka yüzey, öne çıkarma, geçmiş yayın tarihi) yalnız değiştirildiğinde reddedilir: Liderin düzenlemesi YK'nın koyduğunu korur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "updateNewsDraft",
                 "parameters": [
                     {
@@ -45453,7 +45645,7 @@
                                 }
                             }
                         },
-                        "description": "Haber çöpte (news_trashed) ya da arşivde (news_archived)"
+                        "description": "Haber çöpte (news_trashed) ya da arşivde (news_archived); e-posta isteniyor ama haber e-postaları kapalı (news_email_off) ya da haber bu kitleye zaten gitmiş (news_email_already_sent)"
                     },
                     "412": {
                         "content": {
@@ -45483,7 +45675,7 @@
                                 }
                             }
                         },
-                        "description": "kind ya da ownerTeamId gönderildi (news_kind_immutable); alan geçersiz (news_field_invalid, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
+                        "description": "kind ya da ownerTeamId gönderildi (news_kind_immutable); alan geçersiz (news_field_invalid, news_email_audience_not_allowed, news_link_invalid, news_surface_not_allowed, news_team_invalid, news_event_not_published, news_season_invalid, news_schedule_invalid, news_expires_required, news_media_invalid, news_media_rejected); field düzeltilecek alanı söyler"
                     },
                     "428": {
                         "content": {
@@ -45512,6 +45704,280 @@
                     }
                 ],
                 "summary": "Taslağı düzenle",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/email/count": {
+            "get": {
+                "description": "Haberin e-postası bugün kaç kişiye gider: sürümün istediği kitleye, ya da all=true veya teams ile sorulan kitleye (onay vermeden önce seçerken). skipped, neden dışarıda kaldıklarıyla atlananlardır; kitle gönderim anında yeniden okunur. Bu haberi daha önce alanlar sayıda durur, gönderimde ikinci kez almaz. format istenen, sentFormat gidecek biçimdir: sitelerin haber sayfaları açılana kadar (capabilities news.email.summary false) özet isteği tam metin gider. alreadySent: haber bu kitleye gitti ya da gitmek üzere, ikinci istek 409 news_email_already_sent alır. Kitle kuralı: Lider yalnız yönettiği ekipleri (altındakilerle) sorar, news:manage ve news:approve (ADMIN, YK) herkesi; ekibin üye yazarı yalnız seçilmiş kitleyi görür. Haberi yazabilen, ön onaylayan ya da onaylayan sorar. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "countNewsEmail",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "E-postası sorulan sürüm",
+                        "in": "query",
+                        "name": "version",
+                        "schema": {
+                            "default": "latest",
+                            "enum": [
+                                "latest",
+                                "draft",
+                                "pending",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bütün üyeler",
+                        "in": "query",
+                        "name": "all",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Ekip kimlikleri, virgülle ayrılmış, en çok 20",
+                        "in": "query",
+                        "name": "teams",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.EmailCount"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id) ya da sorgu geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haberi yalnız okuyabiliyor (news_not_writable, news_member_authoring_off)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok, okunamıyor ya da istenen sürüm yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber e-postaları kapalı (news_email_off)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kitle seçilmemiş (news_email_audience_required), seçilemez (news_email_audience_not_allowed), ekip yok (news_team_invalid) ya da 20 ekipten çok (news_field_invalid)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30) ya da iletişim tercihleri kapalı (news_email_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haber e-postasının kaç kişiye gideceği",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/email/test": {
+            "post": {
+                "description": "Sürümün e-postasını okurların alacağı hâliyle, konusunun başında [Deneme] ile, yalnız isteyenin kendi Birincil adresine gönderir; başka adres verilemez. E-posta istenmemiş sürümde türün varsayılan biçimiyle gider (duyuru tam metin, haber özet). sentFormat giden biçimdir: sitelerin haber sayfaları açılana kadar özet tam metin gider. Kişi başına dakikada en çok üç deneme; her deneme haberin kaydına yazılır (email_test). Haberi yazabilen, ön onaylayan ya da onaylayan ister. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "testNewsEmail",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Gönderilen sürüm",
+                        "in": "query",
+                        "name": "version",
+                        "schema": {
+                            "default": "latest",
+                            "enum": [
+                                "latest",
+                                "draft",
+                                "pending",
+                                "live"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.EmailTest"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id) ya da version geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haberi yalnız okuyabiliyor (news_not_writable, news_member_authoring_off)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok, okunamıyor ya da istenen sürüm yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber e-postaları kapalı (news_email_off) ya da hesabın Birincil e-postası yok (news_email_no_address)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada üçten çok deneme (news_email_test_limit; Retry-After 60)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30) ya da posta servisi denemeyi almadı (news_email_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haber e-postasının denemesini kendine gönder",
                 "tags": [
                     "Haberler"
                 ]
@@ -46035,7 +46501,7 @@
         },
         "/news/{id}/restrict": {
             "post": {
-                "description": "Yayındaki haberi onaysız hemen daraltır: kalacak yüzeyler (surfaces, yayındakilerin boş olmayan bir parçası), daha erken bitiş (expiresAt, gelecekte), öne çıkarmayı bitirme (endFeatured), e-posta isteğini geri çekme (withdrawEmail). Yeni yayın sürümü yazılır (approval restricted), zamanını bekleyen onay düşer, YK günün özetinde (09:00) bilgilenir. Genişleten değişiklik 422 news_not_restrictive (onaya sunulur), değişiklik yoksa 409 news_no_change, yayında değilse 409 news_not_published. Kısıtlayabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de), news:manage ve news:approve (ADMIN, YK); üye yazar ve DK, DK olarak kısıtlayamaz. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Yayındaki haberi onaysız hemen daraltır: kalacak yüzeyler (surfaces, yayındakilerin boş olmayan bir parçası), daha erken bitiş (expiresAt, gelecekte), öne çıkarmayı bitirme (endFeatured), henüz gitmemiş e-postayı geri çekme (withdrawEmail; başka daraltma e-postayı durdurmaz). Yeni yayın sürümü yazılır (approval restricted), zamanını bekleyen onay düşer, YK günün özetinde (09:00) bilgilenir. Genişleten değişiklik 422 news_not_restrictive (onaya sunulur), değişiklik yoksa 409 news_no_change, yayında değilse 409 news_not_published. Kısıtlayabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de), news:manage ve news:approve (ADMIN, YK); üye yazar ve DK, DK olarak kısıtlayamaz. If-Match isteğe bağlı. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "restrictNews",
                 "parameters": [
                     {
@@ -46136,7 +46602,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), yayında değil (news_not_published) ya da değişiklik yok (news_no_change)"
+                        "description": "Çöpte (news_trashed), yayında değil (news_not_published) değişiklik yok (news_no_change), e-posta gitmiş (news_email_already_sent) ya da gitmekte (news_email_sending)"
                     },
                     "412": {
                         "content": {
@@ -46369,7 +46835,7 @@
         },
         "/news/{id}/review/forward": {
             "post": {
-                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. Üye e-posta istemişse kitleyi Lider burada seçer (email.audience: all ya da teamIds): Lider yalnız yönettiği ekipleri (altındakilerle), news:manage ve news:approve (ADMIN, YK) herkesi; kitlesi olmayan istek seçilmeden iletilemez (422 news_email_audience_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "forwardNewsReview",
                 "parameters": [
                     {
@@ -46395,12 +46861,12 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/news.DecisionInput",
-                                "description": "versionId: karar verilen bekleyen sürüm; note isteğe bağlı"
+                                "$ref": "#/components/schemas/news.ForwardInput",
+                                "description": "versionId: karar verilen bekleyen sürüm; note isteğe bağlı; email.audience: üyenin e-posta isteğinin kitlesi"
                             }
                         }
                     },
-                    "description": "versionId: karar verilen bekleyen sürüm; note isteğe bağlı",
+                    "description": "versionId: karar verilen bekleyen sürüm; note isteğe bağlı; email.audience: üyenin e-posta isteğinin kitlesi",
                     "required": true
                 },
                 "responses": {
@@ -46470,7 +46936,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+                        "description": "Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) bekleyen başka sürüm (news_version_changed), haber e-postaları kapalıyken kitle verilmiş (news_email_off) ya da haber bu kitleye zaten gitmiş (news_email_already_sent)"
                     },
                     "412": {
                         "content": {
@@ -46500,7 +46966,7 @@
                                 }
                             }
                         },
-                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "Kitle seçilmemiş (news_email_audience_required), seçilemez (news_email_audience_not_allowed), ekip yok (news_team_invalid) ya da e-posta istenmemiş (news_email_not_requested); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {
@@ -46870,7 +47336,7 @@
         },
         "/news/{id}/submit": {
             "post": {
-                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı ya da e-posta isteğini kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); E-posta isteyen sürüm ticari içerik beyanını (commercialContentAbsent) ve, üye yazarınki dışında, gönderenin seçebildiği bir kitleyi taşır. Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "submitNews",
                 "parameters": [
                     {
@@ -46971,7 +47437,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft) ya da yayındakiyle aynı (news_no_change)"
+                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft), yayındakiyle aynı (news_no_change), haber e-postaları kapalı (news_email_off) ya da haber bu kitleye zaten gitmiş (news_email_already_sent)"
                     },
                     "412": {
                         "content": {
@@ -47001,7 +47467,7 @@
                                 }
                             }
                         },
-                        "description": "Eksik alan (news_incomplete, field), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), değişiklik notu yok (news_change_note_required), Medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "Eksik alan (news_incomplete, field), e-postanın kitlesi yok ya da seçilemez (news_email_audience_required, news_email_audience_not_allowed), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), değişiklik notu yok (news_change_note_required), Medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {

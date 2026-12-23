@@ -3246,6 +3246,25 @@ $guard$)
 	20261224600000: `
 		SELECT 1 FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'news_notices' AND column_name = 'batch_id'`,
+	// "Publish and e-mail" (docs/news-workflow.md "E-mail").
+	20261224610000: `
+		SELECT 1
+		WHERE to_regclass('public.news_mail_outbox_audience_key') IS NOT NULL
+		  AND to_regclass('public.news_mail_outbox_due_idx') IS NOT NULL
+		  AND to_regclass('public.news_mail_outbox_check_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name IN ('leader_email', 'email_due')
+		  ) = 2
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%mail_failed%'
+		  )`,
+	20261224611000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%mail_failed%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

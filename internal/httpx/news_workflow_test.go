@@ -651,6 +651,9 @@ func (e *newsEnv) serviceIn(mode news.Mode, notifier news.Notifier) *news.Servic
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	if !e.mailOff {
+		svc.SendMailWith(e.mail())
+	}
 	return svc
 }
 

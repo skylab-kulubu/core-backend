@@ -50,6 +50,7 @@ const (
 	CoOrganizerNotifications = "co_organizer_notifications"
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
+	NewsMailOutbox           = "news_mail_outbox"
 	// NewsRevalidations are the messages to the sites that show a News.
 	NewsRevalidations = "news_revalidations"
 	MediaCDNPurges    = "media_cdn_purges"
@@ -98,6 +99,7 @@ var (
 		{NewsPublications, []Reason{Refused}},
 		// A notice Notify does not take is tried for a day.
 		{NewsNotices, expiredOrRefused},
+		{NewsMailOutbox, expiredOrRefused},
 		{NewsRevalidations, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
 		{MailOutbox, expiredOrRefused},

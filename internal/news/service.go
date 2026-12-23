@@ -78,6 +78,8 @@ type Service struct {
 	// nightSeen is the last night (its date) whose consistency check this
 	// core ran or found taken.
 	nightSeen atomic.Value
+	// mail sends the News e-mails; nil: off (SendMailWith).
+	mail *Mail
 }
 
 // NewService wires a Service; a nil Now is time.Now.
@@ -173,6 +175,8 @@ type View struct {
 	// take off, an older version's included. Only for whoever removes
 	// (can.removeMedia).
 	Media []LinkedMediaRef `json:"media,omitempty"`
+	// EmailSends are the News's e-mails, the latest first: on GET only.
+	EmailSends []EmailSend `json:"emailSends,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -280,7 +284,7 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 		end := start.Add(DefaultAnnouncementLife).Truncate(time.Second)
 		content.ExpiresAt = &end
 	}
-	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now, history: history}.validate(ctx, content)
+	content, warnings, err := check{s: s, c: c, kind: in.Kind, basis: a.Basis, owner: owner, now: now, history: history}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
@@ -333,6 +337,9 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 		return View{}, err
 	}
 	v.LastDecided = n.removed.shown(v.LastDecided)
+	if v.EmailSends, err = s.store.mails(ctx, s.store.pool, id); err != nil {
+		return View{}, err
+	}
 	return s.named(ctx, v)
 }
 
@@ -379,6 +386,10 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		if v.State != StateDraft {
 			base.ChangeNote = ""
 		}
+		if v.State == StateLive {
+			// Its e-mail was that version's: another is asked for anew.
+			base.Email = nil
+		}
 	}
 	next, err := applyPatch(base, patch)
 	if err != nil {
@@ -395,7 +406,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, basis: a.Basis, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
 		history: Imported(n)}.validate(ctx, next)
 	if err != nil {
 		return View{}, err

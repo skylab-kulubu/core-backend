@@ -848,6 +848,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_resources SET archived_by = NULL WHERE archived_by = $1`,
 		// A Team's status updates stay, without who wrote them.
 		`UPDATE team_status_updates SET written_by = NULL WHERE written_by = $1`,
+		// A News e-mail forgets who approved and who asked for it
+		// (docs/news-workflow.md "E-mail"); one not sent yet still goes.
+		`UPDATE news_mail_outbox SET approved_by = NULL WHERE approved_by = $1`,
+		`UPDATE news_mail_outbox SET requested_by = NULL WHERE requested_by = $1`,
 		// Remove a person's reports, including their device details and
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,

@@ -201,7 +201,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 	if err != nil {
 		return View{}, err
 	}
-	if err := s.submittableMedia(ctx, p, id, revision); err != nil {
+	if err := s.submittable(ctx, p, id, revision); err != nil {
 		return View{}, err
 	}
 	return s.transitionOf(ctx, p, id, &revision, func(w *wtx, c *caller, a Access) error {
@@ -222,12 +222,18 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 		ev.Note = text
 		if published(w.n) && restricts(a) {
 			live := *w.n.Live
-			change := Classify(live.Terms(), d.Content)
+			// The live version's e-mail is its own: a draft that asks for none
+			// does not take it back (withdrawEmail does), one that asks needs YK.
+			terms, next := live.Terms(), d.Content
+			mail := terms.Email
+			terms.Email = nil
+			change := Classify(terms, next)
 			if change.None() {
 				return problem(409, CodeNoChange, "the draft says what the live News says")
 			}
 			if change.OnlyRestrictive() {
-				return s.restrictTo(w, live, *d, d.Content, ev)
+				next.Email = mail
+				return s.restrictTo(w, live, *d, next, ev)
 			}
 		}
 		to := StateInReview
@@ -258,12 +264,13 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 	})
 }
 
-// submittableMedia checks the draft's Media again before it is submitted:
+// submittable checks the draft's e-mail request and its Media again before it
+// is submitted:
 // a Media no longer there, or a file the malware scan
 // rejected since it was written, is refused (422 news_media_invalid,
 // news_media_rejected). The draft checked is the one at revision: the
 // transition refuses another (412).
-func (s *Service) submittableMedia(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64) error {
+func (s *Service) submittable(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64) error {
 	c := s.callerOf(p)
 	n, a, err := s.read(ctx, c, id)
 	if err != nil {
@@ -280,9 +287,11 @@ func (s *Service) submittableMedia(ctx context.Context, p authz.Principal, id uu
 		return err
 	}
 	content := n.Draft.Content
-	_, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content,
-		now: s.now().UTC()}.media(ctx, &content)
-	return err
+	if _, _, err = (check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content,
+		now: s.now().UTC()}).media(ctx, &content); err != nil {
+		return err
+	}
+	return s.submittableEmail(ctx, c, a, n)
 }
 
 // queueNotice tells a version's queue that it waits: the owner Team's
@@ -376,9 +385,12 @@ func pendingIn(w *wtx, state string, versionID uuid.UUID) (Version, error) {
 
 // Forward is the Leader's "YK'ya ilet" (POST /v1/news/{id}/review/forward):
 // a member's version goes on to YK.
-func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, in DecisionInput) (View, error) {
+func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, in ForwardInput) (View, error) {
 	text, err := note(in.Note, false)
 	if err != nil {
+		return View{}, err
+	}
+	if err := s.forwardable(ctx, p, id, in.Email); err != nil {
 		return View{}, err
 	}
 	return s.transitionOf(ctx, p, id, nil, func(w *wtx, c *caller, a Access) error {
@@ -389,8 +401,16 @@ func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		mail, err := s.passOn(w, v, in.Email)
+		if err != nil {
+			return err
+		}
+		raw, err := jsonOrNil(mail)
+		if err != nil {
+			return err
+		}
 		if err := w.exec(`UPDATE news_versions SET state = 'in_review', leader_reviewed_by = $2, leader_reviewed_at = $3,
-			reminded_at = NULL, updated_at = $3 WHERE id = $1`, v.ID, c.id, w.now); err != nil {
+			reminded_at = NULL, updated_at = $3, leader_email = $4::jsonb WHERE id = $1`, v.ID, c.id, w.now, raw); err != nil {
 			return err
 		}
 		ev := reviewer(c, a)
@@ -509,8 +529,8 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 			return err
 		}
 		if err := w.exec(`UPDATE news_versions SET state = 'approved', approval = 'approved', decided_by = $2, decided_at = $3,
-			decision_note = $4, self_approved = $5, approved_surfaces = $6, approved_email = $7::jsonb, approved_publish_at = $8,
-			approved_featured_until = $9, updated_at = $3 WHERE id = $1`,
+			decision_note = $4, self_approved = $5, approved_surfaces = $6, approved_email = $7::jsonb, email_due = $7::jsonb IS NOT NULL,
+			approved_publish_at = $8, approved_featured_until = $9, updated_at = $3 WHERE id = $1`,
 			v.ID, c.id, w.now, text, self, terms.surfaces, terms.email, terms.publishAt, terms.featuredUntil); err != nil {
 			return err
 		}
@@ -569,19 +589,14 @@ func (s *Service) approvalTerms(w *wtx, v Version, in ApproveInput) (approvalTer
 			}
 		}
 	}
-	mail := requested(v.Email)
-	switch {
-	case in.Email != nil && in.Email.Approved && mail == nil:
-		return out, fieldProblem(422, CodeEmailNotRequested, "email", "the version asks for no e-mail")
-	case mail != nil && in.Email != nil && !in.Email.Approved:
-		out.emailDecision = EmailDecisionRemoved
-	case mail != nil:
-		raw, err := jsonOrNil(mail)
-		if err != nil {
-			return out, err
-		}
-		out.email, out.emailDecision = raw, EmailDecisionApproved
+	mail, decision, err := s.approvedMail(w, v, in.Email)
+	if err != nil {
+		return out, err
 	}
+	if out.email, err = jsonOrNil(mail); err != nil {
+		return out, err
+	}
+	out.emailDecision = decision
 	if in.PublishAt.Set {
 		out.publishAt = in.PublishAt.Value
 	}
@@ -761,11 +776,21 @@ func (s *Service) Restrict(ctx context.Context, p authz.Principal, id uuid.UUID,
 		if in.EndFeatured {
 			next.FeaturedUntil = nil
 		}
+		withdrawn := false
 		if in.WithdrawEmail {
+			ev := restrictor(c, a)
+			ev.Note = text
+			var err error
+			if withdrawn, err = w.withdrawMail(next.Email, ev); err != nil {
+				return err
+			}
 			next.Email = nil
 		}
 		change := Classify(live.Terms(), next)
 		switch {
+		case change.None() && withdrawn:
+			// An earlier version's mail, still waiting: nothing readers see changes.
+			return nil
 		case change.None():
 			return problem(409, CodeNoChange, "nothing to narrow")
 		case !change.OnlyRestrictive():
@@ -1005,7 +1030,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 		return View{}, err
 	}
 	content := old.Terms()
-	content.ChangeNote = ""
+	content.ChangeNote, content.Email = "", nil
 	owner, err := s.ownerOf(ctx, c, n)
 	if err != nil {
 		return View{}, err
@@ -1013,7 +1038,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 	now := s.now().UTC().Truncate(time.Microsecond)
 	// What the version had passes again (YK's surfaces and featuring, a
 	// time now past): the checks refuse only what changes.
-	content, _, err = check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: content, now: now,
+	content, _, err = check{s: s, c: c, kind: n.Kind, basis: a.Basis, owner: owner, news: &n.ID, before: content, now: now,
 		history: Imported(n), removed: n.removed.addresses}.validate(ctx, content)
 	if err != nil {
 		return View{}, err

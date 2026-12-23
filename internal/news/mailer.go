@@ -1,0 +1,282 @@
+package news
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/outbox"
+	"github.com/skylab-kulubu/core-backend/internal/user"
+)
+
+// The News e-mails' sending (docs/news-workflow.md "E-mail"). A row is written
+// as inscribed takes the approved version (oweMails) and sent here, once.
+
+// The states of an e-mail (EmailSend.State).
+const (
+	// MailWaiting: approved, its version not at inscribed yet (no row).
+	MailWaiting   = "waiting"
+	MailPending   = "pending"
+	MailSent      = "sent"
+	MailFailed    = "failed"
+	MailCancelled = "cancelled"
+)
+
+// The sending's bounds.
+const (
+	// MailInterval is how often the due e-mails are looked for.
+	MailInterval = 15 * time.Second
+	mailLease    = 2 * time.Minute
+	// mailBudget bounds one try, within its lease.
+	mailBudget = 90 * time.Second
+	// mailGiveUp: a mail not taken this long after it was due is old news.
+	mailGiveUp = 24 * time.Hour
+	mailBatch  = 100
+	// How SkyNotify's sending goes is asked every few minutes the first day,
+	// then hourly for a week; one that ended is asked for an hour more, while
+	// mails may still come back.
+	mailCheckFirst  = time.Minute
+	mailCheckEarly  = 5 * time.Minute
+	mailCheckLate   = time.Hour
+	mailCheckFor    = 7 * 24 * time.Hour
+	mailCheckSettle = time.Hour
+	mailCheckBudget = 20 * time.Second
+)
+
+// The codes of a mail core itself gave up (SkyNotify's are its own).
+const (
+	mailExpired  = "expired"
+	mailTeamGone = "team_gone"
+)
+
+// SkyNotify's 409s that do not refuse the mail.
+const (
+	notifyCancelFinishing = "news_send.cancel_finishing"
+	notifyAlreadySent     = "news_send.already_sent"
+)
+
+// MailReport is what one pass did.
+type MailReport struct{ Sent, Retried, Failed, Checked int }
+
+func (r MailReport) String() string {
+	return fmt.Sprintf("%d sent, %d tried again, %d given up", r.Sent, r.Retried, r.Failed)
+}
+
+// MailPass hands the due e-mails to SkyNotify and asks how those gone stand.
+// Two cores may run it at once. With e-mails off (NEWS_MAIL) it only gives up
+// what has waited a day: while one deployment replaces another, the core that
+// does not send yet leaves the rest to the one that does.
+func (s *Service) MailPass(ctx context.Context) (MailReport, error) {
+	var report MailReport
+	if !s.Enabled() {
+		return report, nil
+	}
+	var errs []error
+	for i := 0; i < mailBatch && ctx.Err() == nil; i++ {
+		now := s.now().UTC().Truncate(time.Microsecond)
+		m, err := s.store.claimMail(ctx, now, s.mail != nil)
+		if errors.Is(err, ErrNotFound) {
+			break
+		}
+		if err != nil {
+			errs = append(errs, err)
+			break
+		}
+		r := mailResult{state: MailFailed, code: mailExpired}
+		if now.Sub(m.createdAt) < mailGiveUp {
+			tryCtx, cancel := context.WithTimeout(ctx, mailBudget)
+			r = s.tryMail(tryCtx, m)
+			cancel()
+			if ctx.Err() != nil && r.state == MailPending {
+				// Stopping: the lease runs out and the mail goes again, under its key.
+				break
+			}
+		}
+		now = s.now().UTC().Truncate(time.Microsecond)
+		if r.state == MailPending {
+			r.next = now.Add(retryAfter(m.attempts))
+		}
+		// An answer is recorded though the core stops.
+		held, err := s.store.finishMail(context.WithoutCancel(ctx), m, now, r)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("mail of %s: %w", m.newsID, err))
+			continue
+		}
+		if !held {
+			continue
+		}
+		switch r.state {
+		case MailSent:
+			report.Sent++
+		case MailPending:
+			report.Retried++
+			s.logf("news mail: %s version %d not taken (%d %s), tried again", m.newsID, m.number, r.status, r.code)
+		case MailFailed:
+			report.Failed++
+			reason := outbox.Refused
+			if r.code == mailExpired {
+				reason = outbox.Expired
+			}
+			outbox.GaveUp(outbox.NewsMailOutbox, reason, 1)
+			s.logf("news mail: %s version %d given up (%d %s)", m.newsID, m.number, r.status, r.code)
+		}
+	}
+	if s.mail != nil && ctx.Err() == nil {
+		if err := s.checkMails(ctx, &report); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return report, errors.Join(errs...)
+}
+
+// tryMail makes one try of m. The body is the same on every try but for the
+// people, whose accounts may be erased meanwhile: SkyNotify does not compare
+// them.
+func (s *Service) tryMail(ctx context.Context, m newsMail) mailResult {
+	again := func(code string, err error) mailResult {
+		s.logf("news mail: %s: %v", m.newsID, err)
+		return mailResult{state: MailPending, code: code}
+	}
+	audience := mail.NewsSendAudience{Type: "members"}
+	if !m.audience.All {
+		if len(m.teams) == 0 {
+			c := s.callerOf(systemPrincipal)
+			for _, id := range m.audience.TeamIDs {
+				g, found, err := c.team(ctx, id)
+				if err != nil {
+					return again("directory_unavailable", err)
+				}
+				if !found {
+					return mailResult{state: MailFailed, code: mailTeamGone}
+				}
+				m.teams = append(m.teams, g.Path)
+			}
+			if err := s.store.keepMailTeams(ctx, m); err != nil {
+				return again("database", err)
+			}
+		}
+		audience = mail.NewsSendAudience{Type: "teams", Teams: m.teams}
+	}
+	// SkyNotify wants an approver: one whose account was erased is nobody.
+	by := user.DeletedSubject
+	if m.by != nil {
+		by = *m.by
+	}
+	sent, err := s.mail.Mailer.SendNews(ctx, m.key, mail.NewsSend{Slug: m.slug, Audience: audience, Format: m.format, Subject: m.subject,
+		Preheader: m.preheader, CommercialContentAbsent: true, ExpectedVersion: m.inscribed, ApprovedIn: "core", ApprovedBy: by,
+		RequestedBy: m.request, SelfApproved: m.self})
+	if err == nil {
+		return mailResult{state: MailSent, task: &sent.ID, format: sent.Format, counts: &EmailSendCounts{Members: sent.Counts.Members,
+			Followers: sent.Counts.Followers, Total: sent.Counts.Total, AlreadyReceived: sent.Counts.AlreadyReceived,
+			Queued: sent.Queued, Failed: sent.Failed}}
+	}
+	var refused *mail.NewsSendError
+	if !errors.As(err, &refused) {
+		return again("not_configured", err)
+	}
+	return resultOf(refused)
+}
+
+// resultOf is what SkyNotify's refusal makes of a mail.
+func resultOf(refused *mail.NewsSendError) mailResult {
+	r := mailResult{state: MailPending, status: refused.Status, code: refused.Code}
+	switch {
+	case refused.Code == notifyAlreadySent && refused.TaskID != nil:
+		// This audience has it: by an earlier try whose answer was lost, or by a
+		// send made in SkyNotify itself.
+		r.state, r.task = MailSent, refused.TaskID
+	case refused.Status == 0, refused.Status >= 500 && refused.Code == "":
+		// No answer, or a proxy's: SkyNotify may have taken it.
+		r.unanswered = true
+	case refused.Status >= 500, refused.Code == notifyCancelFinishing,
+		// Not allowed or not there yet: the settings are mended, not the mail.
+		slices.Contains([]int{401, 403, 404, 405, 408, 425, 429}, refused.Status):
+	default:
+		if r.state = MailFailed; r.code == "" {
+			r.code = "refused"
+		}
+	}
+	return r
+}
+
+// nextMailCheck is when a send is asked about again; nil: no more.
+func nextMailCheck(doneAt, now time.Time, status string) *time.Time {
+	age := now.Sub(doneAt)
+	over := slices.Contains([]string{"sent", "failed", "cancelled", "fire_failed"}, status)
+	if age >= mailCheckFor || over && age >= mailCheckSettle {
+		return nil
+	}
+	next := now.Add(mailCheckEarly)
+	if age >= 24*time.Hour {
+		next = now.Add(mailCheckLate)
+	}
+	return &next
+}
+
+// checkMails reads how the e-mails gone stand.
+func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
+	for i := 0; i < mailBatch && ctx.Err() == nil; i++ {
+		now := s.now().UTC().Truncate(time.Microsecond)
+		id, task, done, err := s.store.claimMailCheck(ctx, now)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		readCtx, cancel := context.WithTimeout(ctx, mailCheckBudget)
+		got, err := s.mail.Mailer.NewsSendStatus(readCtx, task)
+		cancel()
+		var refused *mail.NewsSendError
+		if errors.As(err, &refused) && refused.Status == 404 {
+			// A send that is not core's own: there is nothing to learn.
+			if err := s.store.nextMailCheck(ctx, id, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			// SkyNotify does not answer now: the others wait too.
+			return s.store.nextMailCheck(ctx, id, nextMailCheck(done, now, ""))
+		}
+		d := EmailDelivery{Status: got.Status, Waiting: got.Recipients.Pending + got.Recipients.Processing, Sent: got.Recipients.Sent,
+			Failed: got.Recipients.Failed, Undelivered: got.Recipients.Undelivered, CheckedAt: now}
+		if err := s.store.saveDelivery(ctx, id, d, nextMailCheck(done, now, got.Status)); err != nil {
+			return err
+		}
+		report.Checked++
+	}
+	return ctx.Err()
+}
+
+// RunMailer runs MailPass every MailInterval until ctx is cancelled; the
+// channel closes once it has stopped. With the workflow off it does nothing.
+func (s *Service) RunMailer(ctx context.Context) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if !s.Enabled() {
+			return
+		}
+		ticker := time.NewTicker(MailInterval)
+		defer ticker.Stop()
+		for {
+			report, err := s.MailPass(ctx)
+			if err != nil && ctx.Err() == nil {
+				s.logf("news mail: %v", err)
+			}
+			if report.Sent+report.Retried+report.Failed > 0 {
+				s.logf("news mail: %s", report)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return done
+}

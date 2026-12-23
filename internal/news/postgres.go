@@ -83,11 +83,11 @@ const versionColumns = `v.id, v.news_id, v.number, v.state, v.title, v.summary, 
 	v.featured_until, v.seo, v.credits, v.email, v.change_note, v.submitted_by, v.submitted_at, v.leader_reviewed_by,
 	v.leader_reviewed_at, v.decided_by, v.decided_at, v.decision_note, v.self_approved, v.approved_surfaces, v.approved_email,
 	v.created_by, v.created_at, v.updated_by, v.updated_at, v.body_images::text[], v.approval, v.restricted_from_version_id,
-	v.approved_publish_at, v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at`
+	v.approved_publish_at, v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at, v.leader_email`
 
 func scanVersion(row pgx.Row) (Version, error) {
 	var v Version
-	var cover, gallery, attachments, links, cta, seo, email, approvedEmail []byte
+	var cover, gallery, attachments, links, cta, seo, email, approvedEmail, leaderEmail []byte
 	var related, bodyImages []string
 	var approval *string
 	err := row.Scan(&v.ID, &v.NewsID, &v.Number, &v.State, &v.Title, &v.Summary, &v.Body, &cover, &gallery, &attachments, &links,
@@ -95,7 +95,7 @@ func scanVersion(row pgx.Row) (Version, error) {
 		&v.FeaturedUntil, &seo, &v.Credits, &email, &v.ChangeNote, &v.SubmittedBy, &v.SubmittedAt, &v.LeaderReviewedBy,
 		&v.LeaderReviewedAt, &v.DecidedBy, &v.DecidedAt, &v.DecisionNote, &v.SelfApproved, &v.ApprovedSurfaces, &approvedEmail,
 		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt, &bodyImages, &approval, &v.RestrictedFrom, &v.ApprovedPublishAt,
-		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
+		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt, &leaderEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Version{}, ErrNotFound
 	}
@@ -111,6 +111,7 @@ func scanVersion(row pgx.Row) (Version, error) {
 	}{
 		{cover, &v.Cover}, {gallery, &v.Gallery}, {attachments, &v.Attachments}, {links, &v.Links}, {cta, &v.CTA},
 		{seo, &v.SEO}, {email, &v.Email}, {approvedEmail, &v.ApprovedEmail},
+		{leaderEmail, &v.LeaderEmail},
 	} {
 		if len(field.raw) == 0 {
 			continue

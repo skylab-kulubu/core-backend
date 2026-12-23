@@ -328,6 +328,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	newsMail, newsMailSummary, err := newsMailOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	recordNotices, err := recordNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1701,6 +1705,11 @@ func main() {
 		}
 		newsAuthors.svc = newsSvc
 		newsTeams.news = newsSvc
+		// Before the workers and the routes, which read it.
+		newsSky := newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), newsMailTimeout)
+		prepareNewsMail(newsMail, newsSky.NewsSendConfigured(), newsSvc, news.Mail{Mailer: newsSky, Audiences: newsAudience,
+			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary}, log.Printf)
+		worker("news mail", newsSvc.RunMailer(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))

@@ -144,6 +144,15 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(3 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO news_notices (id, kind, news_id, audience, created_at, due_at, done_at, outcome) VALUES ($1, 'reminder', $2, 'approvers', $3, $3, $4, 'failed')`,
 				[]any{id(), id(), ago(30 * time.Hour), ago(6 * time.Hour)}},
+			// A News e-mail waits since it was due, tried again later; one sent.
+			{`WITH n AS (INSERT INTO news (id, kind, created_at, updated_at) VALUES ($2, 'haber', now(), now()) RETURNING id)
+				INSERT INTO news_mail_outbox (id, news_id, version_id, version_number, audience_key, idempotency_key, audience, format, slug,
+				inscribed_version, created_at, next_attempt_at, attempts) SELECT $1::uuid, n.id, $1::uuid, 1, 'members', 'a', '{"all":true}', 'full', 'a', 1, $3::timestamptz, $4::timestamptz, 3 FROM n`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
+			{`WITH n AS (INSERT INTO news (id, kind, created_at, updated_at) VALUES ($2, 'haber', now(), now()) RETURNING id)
+				INSERT INTO news_mail_outbox (id, news_id, version_id, version_number, audience_key, idempotency_key, audience, format, slug,
+				inscribed_version, created_at, next_attempt_at, state, done_at, task_id) SELECT $1::uuid, n.id, $1::uuid, 1, 'members', 'b', '{"all":true}', 'full', 'a', 1, $3::timestamptz, $3::timestamptz, 'sent', $4::timestamptz, $1::uuid FROM n`,
+				[]any{id(), id(), ago(20 * time.Hour), ago(19 * time.Hour)}},
 			{`INSERT INTO news_revalidations (id, news_id, surface, slug, kind, event, created_at, next_attempt_at, attempts) VALUES ($1, $2, 'ana-site', 'a', 'haber', 'published', $3, $4, 2)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Minute)}},
 			{`INSERT INTO media_cdn_purges (url, queued_at, next_attempt_at, attempts) VALUES ('https://cdn.example/a.webp', $1, $2, 5)`,
@@ -217,6 +226,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		CoOrganizerNotifications: {1, 2*time.Hour - 2*time.Minute},
 		NewsPublications:         {2, 2 * time.Hour},
 		NewsNotices:              {2, 2 * time.Hour},
+		NewsMailOutbox:           {1, 2 * time.Hour},
 		NewsRevalidations:        {1, 2 * time.Hour},
 		MediaCDNPurges:           {1, 2 * time.Hour},
 		MailOutbox:               {6, 2 * time.Hour},

@@ -114,9 +114,9 @@ assigned to a person, their submission returned, or accepted. They are
 optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
-The News workflow's nine `news.*` types go the same way, off until
+The News workflow's ten `news.*` types go the same way, off until
 `NEWS_NOTIFICATION=on`: a version waiting for a Leader or an approver, the
-decision and the publication to its submitter, and the publisher's trouble to
+decision and the publication to its submitter, and the publisher's or an e-mail's trouble to
 the approvers. See [news-workflow.md](news-workflow.md#notices).
 
 `core.guest-items-linked` goes to the inbox alone, off until

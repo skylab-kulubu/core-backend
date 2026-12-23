@@ -227,6 +227,11 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 				return err
 			}
 		}
+		if r.State == InscribedLive && r.Version != nil && r.Written != nil {
+			if err := oweMails(ctx, tx, j.NewsID, r.Written.Number, r.Slug, *r.Version, now); err != nil {
+				return err
+			}
+		}
 		if len(r.Revalidate) > 0 {
 			var live *uuid.UUID
 			if r.Written != nil {

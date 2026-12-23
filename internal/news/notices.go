@@ -44,6 +44,9 @@ const (
 	// someone else and wrote core's over it (what it found is kept with
 	// the job): told to YK.
 	NoticeSyncDrift = "sync_drift"
+	// NoticeMailFailed: an approved e-mail did not go (Decision is why): told
+	// to YK.
+	NoticeMailFailed = "mail_failed"
 )
 
 // NoticeTemplates are the Notify types (and template keys) of the notices;
@@ -51,6 +54,7 @@ const (
 var NoticeTemplates = map[string]string{
 	NoticeSyncFailing:       "news.sync-failing",
 	NoticeSyncDrift:         "news.sync-drift",
+	NoticeMailFailed:        "news.mail-failed",
 	NoticeReviewRequested:   "news.review-requested",
 	NoticeApprovalRequested: "news.approval-requested",
 	NoticeReminder:          "news.reminder",
@@ -155,7 +159,8 @@ const (
 )
 
 // batched are the kinds gathered into one notification per audience.
-var batched = []string{NoticeReviewRequested, NoticeApprovalRequested, NoticeRestricted, NoticeSyncFailing, NoticeSyncDrift}
+var batched = []string{NoticeReviewRequested, NoticeApprovalRequested, NoticeRestricted, NoticeSyncFailing, NoticeSyncDrift,
+	NoticeMailFailed}
 
 // claimNotices takes the next notice that was due by due and, for a gathered
 // kind, every other one of its kind and audience written by now that is in no

@@ -300,6 +300,12 @@ func (w *wtx) supersede() error {
 // publication writes a job for the publisher in the
 // transition.
 func (w *wtx) publication(op, reason string, v *Version) error {
+	if op == PublishArchive {
+		// Off the surfaces: a mail that has not gone does not go.
+		if err := w.cancelMails(Event{ActorBasis: BasisSystem, Source: SourceSystem, Note: &reason}); err != nil {
+			return err
+		}
+	}
 	job := Publication{ID: uuid.New(), NewsID: w.n.ID, Op: op, Reason: reason, At: w.now}
 	if v != nil {
 		job.VersionID, job.VersionNumber = &v.ID, &v.Number
