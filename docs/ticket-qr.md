@@ -62,22 +62,26 @@ The order, as for SkyPass:
    earlier ends them earlier. Past it: `401 ticket_qr_expired`.
 5. `qv` must be the Ticket's QR version: otherwise `410
    ticket_qr_superseded`.
-6. The check-in: Ticket × Session, the same row a SkyPass scan, the
+6. The Ticket must be active: a cancelled one is `409 ticket_cancelled`, one
+   on the waiting list `409 ticket_waitlisted`; nothing is written.
+7. The check-in: Ticket × Session, the same row a SkyPass scan, the
    Session QR or the desk writes. `201` with the check-in (`id`, `ticketId`,
    `sessionId`, `eventDayId`, `createdAt`, as SkyPass's, and `kind`);
-   already in: `409`. The Event's entry mode decides what the scan writes
+   already in: `409 already_checked_in`. The Event's entry mode decides what the scan writes
    ([venue-entry.md](venue-entry.md)): `per_session` writes the Check-in
    and the day's Venue entry if there is none (`kind: "check_in"`);
    `venue` writes the day's Venue entry alone (`kind: "entry"`, `id` is the
    entry's) and a second scan that day is `409 already_entered`.
 
-| Status | `code` | Meaning | What today's sky-app shows |
+| Status | `code` | Meaning | What the scanner shows |
 |---|---|---|---|
 | 201 | | checked in (`kind: "check_in"`) or, in the venue mode, entered today (`kind: "entry"`) | "Giriş alındı" and the name (from `/check-ins`) |
-| 409 | `already_entered` in the venue mode | this Ticket is already in for this Session (venue: today) | "Zaten giriş yapmış" |
+| 409 | `already_checked_in`; `already_entered` in the venue mode | this Ticket is already in for this Session (venue: today) | "Zaten giriş yapmış" |
+| 409 | `ticket_cancelled` | the Ticket is cancelled | "Bilet iptal edilmiş" |
+| 409 | `ticket_waitlisted` | the Ticket is on the waiting list | "Bekleme listesinde" |
 | 404 | | another Event's Ticket, or none | "Bu etkinliğe kaydı yok" |
 | 401 | `ticket_qr_invalid`, `ticket_qr_expired` | not core's code, or past its Event | "Kodun süresi dolmuş" |
-| 410 | `ticket_qr_superseded` | the link was renewed; `detail`: "Bu bilet yenilenmiş; kişiden son postadaki bileti açmasını iste." | the generic error (`detail`) |
+| 410 | `ticket_qr_superseded` | the link was renewed; `detail`: "Bu bilet yenilenmiş; kişiden son postadaki bileti açmasını iste." | `detail`; sky-app shows its general error message today |
 | 403 | `session_closed` | draft or cancelled Event | as today |
 | 403 | | this scanner may not take check-ins here | as today |
 
@@ -88,7 +92,8 @@ non-empty `sub`. A Ticket QR is one (a Go test mirrors the rule).
 **Asked of the scanner, not urgent**:
 
 - (a) "Tanınmayan kod" instead of "SkyPass kodu değil".
-- (b) For `410 ticket_qr_superseded`: show `detail`.
+- (b) For `410 ticket_qr_superseded`: show `detail`. A `409` has more than
+  one meaning: choose the text by `code`.
 - (c) On-device verification and Queued check-in ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)): the key from
   the JWKS by `kid`; for a `tk-*` kid, `evt` must be the selected Event and
   `exp` in the future. Offline, `exp` is all the device has: a code sent
