@@ -275,6 +275,8 @@ type metrics struct {
 	differences  map[string]int
 	checkedAt    *time.Time
 	checkFailed  bool
+	// revalidations: the messages to the sites by outcome since the start.
+	revalidations RevalidateReport
 }
 
 func newMetrics() *metrics {
@@ -292,6 +294,15 @@ func (m *metrics) publisherAdd(r PublisherReport) {
 			m.publications[outcome] += int64(n)
 		}
 	}
+}
+
+// revalidated counts a RevalidatePass.
+func (m *metrics) revalidated(r RevalidateReport) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revalidations.Sent += r.Sent
+	m.revalidations.Retried += r.Retried
+	m.revalidations.GaveUp += r.GaveUp
 }
 
 func (m *metrics) setQueue(q QueueStats) {
@@ -372,6 +383,12 @@ func (s *Service) Prometheus() string {
 	sort.Strings(outcomes)
 	for _, k := range outcomes {
 		fmt.Fprintf(&b, "skylab_news_publications_total{outcome=%q} %d\n", k, m.publications[k])
+	}
+	if len(s.revalidate) > 0 {
+		b.WriteString("# TYPE skylab_news_revalidations_total counter\n")
+		fmt.Fprintf(&b, "skylab_news_revalidations_total{outcome=\"sent\"} %d\n", m.revalidations.Sent)
+		fmt.Fprintf(&b, "skylab_news_revalidations_total{outcome=\"retried\"} %d\n", m.revalidations.Retried)
+		fmt.Fprintf(&b, "skylab_news_revalidations_total{outcome=\"given_up\"} %d\n", m.revalidations.GaveUp)
 	}
 	if q := m.queue; q != nil {
 		b.WriteString("# TYPE skylab_news_publications_pending gauge\n")
