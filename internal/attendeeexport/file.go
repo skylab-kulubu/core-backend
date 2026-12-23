@@ -26,9 +26,13 @@ const (
 
 // Make writes t in d's format, named after the Event, the report and now.
 func Make(d *ticket.ExportData, t Table, now time.Time) (File, error) {
-	out := File{Rows: len(t.Rows), Name: FileName(d.Event.Name, d.Request.Report, d.Request.Format, now)}
+	return write(t, d.Request.Format, FileName(d.Event.Name, d.Request.Report, d.Request.Format, now))
+}
+
+func write(t Table, format, name string) (File, error) {
+	out := File{Rows: len(t.Rows), Name: name}
 	var err error
-	switch d.Request.Format {
+	switch format {
 	case "xlsx":
 		out.Body, err = XLSX(t)
 		out.ContentType = XLSXType
@@ -36,7 +40,7 @@ func Make(d *ticket.ExportData, t Table, now time.Time) (File, error) {
 		out.Body, err = CSV(t)
 		out.ContentType = CSVType
 	default:
-		err = fmt.Errorf("attendeeexport: unknown format %q", d.Request.Format)
+		err = fmt.Errorf("attendeeexport: unknown format %q", format)
 	}
 	return out, err
 }
@@ -48,7 +52,11 @@ func FileName(eventName, report, format string, now time.Time) string {
 	if slug == "" {
 		slug = "etkinlik"
 	}
-	return fmt.Sprintf("%s-%s-%s.%s", slug, fileSlugs[report], now.In(istanbul).Format("20060102-1504"), format)
+	return stamped(slug, fileSlugs[report], format, now)
+}
+
+func stamped(subject, report, format string, now time.Time) string {
+	return fmt.Sprintf("%s-%s-%s.%s", subject, report, now.In(istanbul).Format("20060102-1504"), format)
 }
 
 var fold = strings.NewReplacer(

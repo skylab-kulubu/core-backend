@@ -13502,6 +13502,55 @@
                     "AttendancePending"
                 ]
             },
+            "workspace.AttendanceTally": {
+                "properties": {
+                    "absent": {
+                        "type": "integer"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "present": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.AttendanceTrend": {
+                "properties": {
+                    "absent": {
+                        "type": "integer"
+                    },
+                    "change": {
+                        "type": "number"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "present": {
+                        "type": "integer"
+                    },
+                    "previous": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTally"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "recent": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTally"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.AttendanceView": {
                 "properties": {
                     "counts": {
@@ -13526,6 +13575,17 @@
                     },
                     "status": {
                         "$ref": "#/components/schemas/workspace.Status"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.Attention": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -14310,6 +14370,111 @@
                 },
                 "type": "object"
             },
+            "workspace.Progress": {
+                "properties": {
+                    "assignments": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ProgressAssignment"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "attendance": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTrend",
+                        "description": "Attendance and Meetings are of the closed meetings they have a row\nof, by start; Tasks and Assignments of the published tasks, by due."
+                    },
+                    "meetings": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ProgressMeeting"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/workspace.ReportPeriod"
+                    },
+                    "person": {
+                        "$ref": "#/components/schemas/workspace.ProgressPerson"
+                    },
+                    "tasks": {
+                        "$ref": "#/components/schemas/workspace.TaskTally"
+                    },
+                    "team": {
+                        "$ref": "#/components/schemas/workspace.TeamRef"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ProgressAssignment": {
+                "properties": {
+                    "dueAt": {
+                        "description": "DueAt is the person's due; State, Late and Score are as in the\ntask's table.",
+                        "type": "string"
+                    },
+                    "late": {
+                        "type": "boolean"
+                    },
+                    "maxScore": {
+                        "type": "integer"
+                    },
+                    "outOfScope": {
+                        "type": "boolean"
+                    },
+                    "score": {
+                        "type": "integer"
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "taskId": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ProgressMeeting": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/workspace.AttendanceStatus"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ProgressPerson": {
+                "properties": {
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "former": {
+                        "type": "boolean"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.PublishInput": {
                 "properties": {
                     "version": {
@@ -14343,6 +14508,302 @@
                         "type": "string"
                     },
                     "teamId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.Report": {
+                "properties": {
+                    "attendance": {
+                        "$ref": "#/components/schemas/workspace.ReportAttendance"
+                    },
+                    "meetings": {
+                        "description": "Meetings are the closed meetings counted, by start: the matrix's\ncolumns.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ReportMeeting"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "members": {
+                        "$ref": "#/components/schemas/workspace.ReportMembers"
+                    },
+                    "people": {
+                        "description": "People are the members now, then the former ones, each by name: the\nmatrix's rows.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ReportPerson"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/workspace.ReportPeriod"
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/workspace.TeamRef",
+                        "description": "Scope is the Sub-team the report is of; null for the whole Team."
+                    },
+                    "tasks": {
+                        "$ref": "#/components/schemas/workspace.ReportTasks"
+                    },
+                    "team": {
+                        "$ref": "#/components/schemas/workspace.TeamRef"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportAttendance": {
+                "properties": {
+                    "absent": {
+                        "type": "integer"
+                    },
+                    "change": {
+                        "type": "number"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "present": {
+                        "type": "integer"
+                    },
+                    "previous": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTally"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "recent": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTally"
+                    },
+                    "weeks": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ReportWeek"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportMeeting": {
+                "properties": {
+                    "absent": {
+                        "type": "integer"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "present": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportMembers": {
+                "properties": {
+                    "active": {
+                        "type": "integer"
+                    },
+                    "activeSince": {
+                        "type": "string"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportPeriod": {
+                "properties": {
+                    "asOf": {
+                        "type": "string"
+                    },
+                    "from": {
+                        "type": "string"
+                    },
+                    "noSeason": {
+                        "description": "NoSeason: nothing was asked for and no Season holds today, so no\nmeeting and no task is counted, rather than every year's.",
+                        "type": "boolean"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportPerson": {
+                "properties": {
+                    "active": {
+                        "description": "Active: they are one of ReportMembers.Active.",
+                        "type": "boolean"
+                    },
+                    "attendance": {
+                        "$ref": "#/components/schemas/workspace.AttendanceTrend"
+                    },
+                    "attention": {
+                        "description": "Attention is why the person needs their Leader's attention, for the\nscope's managers and Privileged readers only; empty for none and for\na former member.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.Attention"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "former": {
+                        "type": "boolean"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "meetings": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/workspace.AttendanceStatus"
+                        },
+                        "description": "Meetings is their status by meeting id; a meeting they were not\nexpected at is absent from it.",
+                        "type": "object"
+                    },
+                    "tasks": {
+                        "$ref": "#/components/schemas/workspace.TaskTally"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportTask": {
+                "properties": {
+                    "archived": {
+                        "type": "boolean"
+                    },
+                    "dueAt": {
+                        "type": "string"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "missing": {
+                        "type": "integer"
+                    },
+                    "onTime": {
+                        "type": "integer"
+                    },
+                    "outOfScope": {
+                        "type": "integer"
+                    },
+                    "pending": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportTasks": {
+                "properties": {
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ReportTask"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "missing": {
+                        "type": "integer"
+                    },
+                    "onTime": {
+                        "type": "integer"
+                    },
+                    "open": {
+                        "type": "integer"
+                    },
+                    "outOfScope": {
+                        "type": "integer"
+                    },
+                    "pending": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ReportWeek": {
+                "properties": {
+                    "absent": {
+                        "type": "integer"
+                    },
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "meetings": {
+                        "type": "integer"
+                    },
+                    "present": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    },
+                    "week": {
                         "type": "string"
                     }
                 },
@@ -14672,6 +15133,32 @@
                     "TaskDraft",
                     "TaskPublished"
                 ]
+            },
+            "workspace.TaskTally": {
+                "properties": {
+                    "excused": {
+                        "type": "integer"
+                    },
+                    "late": {
+                        "type": "integer"
+                    },
+                    "missing": {
+                        "type": "integer"
+                    },
+                    "onTime": {
+                        "type": "integer"
+                    },
+                    "outOfScope": {
+                        "type": "integer"
+                    },
+                    "pending": {
+                        "type": "integer"
+                    },
+                    "rate": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
             },
             "workspace.TaskView": {
                 "properties": {
@@ -53962,6 +54449,160 @@
                 ]
             }
         },
+        "/workspaces/{groupId}/exports/{file}": {
+            "get": {
+                "description": "Ekip raporunun bir tablosunu CSV ya da XLSX dosyası olarak döner; dosya bellekte yapılır, saklanmaz. attendance: üye × toplantı (Ad, Soyad, Üyelik, toplantı başına Var, Geç, Mazeretli ya da Yok, sonda sayılar ve devam oranı). tasks: kişi ve görev başına bir satır (görev, kişinin son tarihi, Ad, Soyad, Üyelik, durum, teslim zamanı, geç mi, puan, en yüksek puan). Satırlar aynı süzgeçli raporunkilerdir; e-posta yazılmaz, hesabı silinen kişinin satırı yoktur. CSV'de formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır; kayıt açılamazsa dosya verilmez (503 audit_unavailable). Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: raporu okuyan kişi: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "exportWorkspaceReport",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Tablo ve biçim",
+                        "in": "path",
+                        "name": "file",
+                        "required": true,
+                        "schema": {
+                            "enum": [
+                                "attendance.csv",
+                                "attendance.xlsx",
+                                "tasks.csv",
+                                "tasks.xlsx"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönem kimliği; season, from ve to yoksa bugünün dönemi",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan itibaren (RFC 3339)",
+                        "in": "query",
+                        "name": "from",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan önce (RFC 3339)",
+                        "in": "query",
+                        "name": "to",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Alt ekibin Keycloak grup kimliği; yoksa bütün ekip",
+                        "in": "query",
+                        "name": "scope",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            },
+                            "text/csv": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "CSV ya da XLSX dosya",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment; dosya adı",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süzgeç geçersiz (invalid_query, param); scope ekibin alt ekibi değil (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapsamı yönetmiyor, Privileged okuyucu değil ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir dosya yok; grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip raporunu indir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
         "/workspaces/{groupId}/meeting-series": {
             "get": {
                 "description": "Ekibin haftalık toplantı serilerinden çağıranın kapsamını okuduklarını döner (kapsamın üyesi, yöneten Lider, Privileged, Privileged okuyucu). archived=true yalnız arşivlenmiş serileri verir. Yetki: çalışma alanını okuyan kişi; çalışma alanını okuyamayan kişi (ekipte değil, Lider değil, Privileged değil) ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
@@ -56411,6 +57052,131 @@
                 ]
             }
         },
+        "/workspaces/{groupId}/members/{userId}/progress": {
+            "get": {
+                "description": "Bir kişinin ekipteki kartı: kapanmış toplantılardaki yoklaması (attendance: sayılar, oran, son dört hafta, önceki dört hafta ve fark; meetings tek tek) ve yayımlanmış görevlerdeki atamaları (tasks: sayılar ve zamanında teslim oranı; assignments tek tek: durum, geç mi, puan). person'da former (artık ekipte değil) ve active (son 28 günde bir toplantıya gelmiş ya da görev teslim etmiş; oy vermek sayılmaz). Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param). Yetki: kişinin kendisi; bütün ekibi yöneten Lider, Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read) herkesinkini; alt ekip Lideri şimdi kendi alt ekibinde olanlarınkini, yalnız o alt ekibi de kapsayan toplantı ve görevlerle. Başkasınınki, ekipte hiç kaydı olmayan ve hesabı silinen kişininki 404; çalışma alanını okuyamayan kişi ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getWorkspaceMemberProgress",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin kimliği",
+                        "in": "path",
+                        "name": "userId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönem kimliği; season, from ve to yoksa bugünün dönemi",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan itibaren (RFC 3339)",
+                        "in": "query",
+                        "name": "from",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan önce (RFC 3339)",
+                        "in": "query",
+                        "name": "to",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.Progress"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "userId (invalid_id, param) ya da süzgeç geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin kartı yok ya da çağıran göremez; grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üye kartını getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
         "/workspaces/{groupId}/minutes": {
             "get": {
                 "description": "Çalışma alanının tutanakları, en yeni toplantı önce, en çok 200. q toplantının başlığında ve gündeminde, tutanağın notlarında ve kararlarında aranır; büyük-küçük harf ve Türkçe harf farkı gözetilmez (cozum, Çözüm'ü bulur). excerpt metnin geçtiği ilk satırdır (en çok 200 karakter); metin yalnız başlıktaysa ya da q yoksa boş. Yetki: yayımlanmış tutanağı toplantının kapsamını okuyan kişi (kapsamın üyesi, kapsamı yöneten Lider, Privileged: ADMIN, YK, DK, global:read), taslağı yalnız toplantıyı yönetenler görür. Çalışma alanını okuyamayana ve servis hesabına 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
@@ -57824,6 +58590,130 @@
                     }
                 ],
                 "summary": "Oy ver",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/report": {
+            "get": {
+                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, ya da en az bir görev teslim etmiş; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getWorkspaceReport",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönem kimliği; season, from ve to yoksa bugünün dönemi",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan itibaren (RFC 3339)",
+                        "in": "query",
+                        "name": "from",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Bu zamandan önce (RFC 3339)",
+                        "in": "query",
+                        "name": "to",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Alt ekibin Keycloak grup kimliği; yoksa bütün ekip",
+                        "in": "query",
+                        "name": "scope",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.Report"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süzgeç geçersiz (invalid_query, param); scope ekibin alt ekibi değil (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapsamı yönetmiyor, Privileged okuyucu değil ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip raporunu getir",
                 "tags": [
                     "Çalışma alanı"
                 ]

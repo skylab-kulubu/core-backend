@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/skylab-kulubu/core-backend/internal/csvtext"
 )
 
 // Reading an attendee list (docs/attendee-import.md): a CSV file's text or
@@ -193,7 +195,9 @@ func classifyHeader(cell string) columnKind {
 }
 
 // cleanCell is a cell without the blanks around it and the invisible
-// characters spreadsheets leave (a zero-width space, a byte order mark).
+// characters spreadsheets leave (a zero-width space, a byte order mark), and
+// without the apostrophe core's own CSV export put before a phone, a number
+// or a date ('+905551112233), so an exported list reads back as it was.
 func cleanCell(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch r {
@@ -205,7 +209,7 @@ func cleanCell(s string) string {
 		}
 		return r
 	}, s)
-	return strings.TrimSpace(s)
+	return strings.TrimSpace(csvtext.Unescape(strings.TrimSpace(s)))
 }
 
 // detectDelimiter is the list's separator, read from its first line: a tab

@@ -2970,6 +2970,17 @@ $guard$)
 		  AND to_regclass('public.team_poll_options') IS NOT NULL
 		  AND to_regclass('public.team_poll_votes_user_idx') IS NOT NULL
 		  AND to_regclass('public.team_poll_option_totals') IS NOT NULL`,
+	// The Team audit record's workspace.export (docs/team-workspace.md
+	// "Report").
+	20261222200000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
+	// The check 20261222200000 widened NOT VALID, validated.
+	20261222201000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
 	// The Competitions' lifecycle record, with its kinds and the triggers
 	// that keep it append-only and its actor an active account.
 	20261223100000: `
