@@ -20,9 +20,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/testinscribed"
 )
 
-// The News collection of a real inscribed (docs/news-workflow.md "Against a
-// real inscribed"): only core's publisher writes it, and it holds only what
-// is published. Opt-in, behind the inscribedit build tag (Docker, Linux):
+// The News collection of a real inscribed (docs/ci.md "Inscribed"): only
+// core's publisher writes it, and it holds only what is published. Opt-in, behind the inscribedit build tag (Docker, Linux):
 //
 //	go test -tags inscribedit -run '^TestInscribed' ./internal/httpx/
 
@@ -43,7 +42,7 @@ type inscribedWrite struct {
 	refused, publisher int
 }
 
-// inscribedWrites is every write path of a record. The records are at
+// inscribedWrites is every write path of the collection. The records are at
 // version 1: "duran" and "silinecek" live, "arsivdeki" archived.
 func inscribedWrites() []inscribedWrite {
 	const data = `"data":{"title":"Başlık","body":"<p>Gövde</p>","kind":"haber"}`
@@ -60,12 +59,18 @@ func inscribedWrites() []inscribedWrite {
 		{"restore", http.MethodPost, "/arsivdeki/restore?version=1", "", 403, 200},
 		{"draft of a new record", http.MethodPost, "/drafts", `{` + data + `}`, 403, 204},
 		{"draft of a record", http.MethodPut, "/duran/draft", `{` + data + `}`, 403, 204},
+		// A draft is its writer's: an editor discards their own, here none,
+		// and never the publisher's.
+		{"discard the draft of a new record", http.MethodDelete, "/drafts", "", 204, 204},
+		{"discard the draft of a record", http.MethodDelete, "/duran/draft", "", 204, 204},
+		// No slug changed, so none left an alias to release.
+		{"release an alias", http.MethodDelete, "/duran/alias", "", 404, 404},
 	}
 }
 
 // Whoever is not core's publisher writes nothing, whatever roles they hold:
-// every write path refuses them and the collection stays as it was. The
-// same requests go through with the publisher's token.
+// after each write path the collection, the publisher's drafts included, is
+// as it was. The same requests go through with the publisher's token.
 func TestInscribedRefusesEveryoneButThePublisher(t *testing.T) {
 	srv := testinscribed.Start(t)
 	publisher := publisherToken(t, srv)
@@ -78,6 +83,14 @@ func TestInscribedRefusesEveryoneButThePublisher(t *testing.T) {
 	if status, body := srv.Do(t, publisher, http.MethodDelete, inscribedNews+"/arsivdeki?version=1", ""); status != 200 {
 		t.Fatalf("archiving: %d %s", status, body)
 	}
+	const draft = "taslakmetni"
+	for _, w := range []struct{ method, path string }{{http.MethodPost, "/drafts"}, {http.MethodPut, "/duran/draft"}} {
+		if status, body := srv.Do(t, publisher, w.method, inscribedNews+w.path, `{"data":{"title":"`+draft+`"}}`); status != 204 {
+			t.Fatalf("the publisher's draft at %s: %d %s", w.path, status, body)
+		}
+	}
+	// What the publisher reads: the records, the archived ones and its
+	// drafts.
 	collection := func() string {
 		out := ""
 		for _, archived := range []string{"false", "true"} {
@@ -90,8 +103,8 @@ func TestInscribedRefusesEveryoneButThePublisher(t *testing.T) {
 		return out
 	}
 	before := collection()
-	if strings.Count(before, `"slug":"`) < 3 {
-		t.Fatalf("the seeded records are not listed: %s", before)
+	if strings.Count(before, `"slug":"`) < 3 || strings.Count(before, draft) != 2 {
+		t.Fatalf("the seeded records and drafts are not listed: %s", before)
 	}
 
 	person := func(azp string, roles ...string) string {
@@ -129,6 +142,10 @@ func TestInscribedRefusesEveryoneButThePublisher(t *testing.T) {
 		if status, body := srv.Do(t, publisher, w.method, inscribedNews+w.path, w.body); status != w.publisher {
 			t.Errorf("the publisher, %s: %d, want %d: %s", w.name, status, w.publisher, body)
 		}
+	}
+
+	if after := collection(); strings.Contains(after, "draftData") {
+		t.Errorf("the publisher's drafts are still there: %s", after)
 	}
 
 	// The publisher writes News and nothing else: neither a Team's page

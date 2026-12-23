@@ -74,8 +74,8 @@ and a Redis of its own, with production's settings and the `news` and `teams`
 definitions production has (`internal/testinscribed/collections`; the test
 signs the tokens, with a key made for the run):
 
-- every write path of the collection refuses whoever is not core's publisher,
-  whatever roles they hold, and changes nothing;
+- whoever is not core's publisher, whatever roles they hold, changes nothing
+  on any of the collection's eleven write paths;
 - a reader without a token gets what is published and nothing else: no version
   in any state before that, no News taken off or past its end, no person and
   no workflow field.
