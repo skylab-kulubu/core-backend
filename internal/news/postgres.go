@@ -336,7 +336,7 @@ func (s *PostgresStore) withVersions(ctx context.Context, q querier, list []News
 	if err := withRemovals(ctx, q, list); err != nil {
 		return nil, err
 	}
-	return list, nil
+	return list, withRequests(ctx, q, list)
 }
 
 func collect[T any](rows pgx.Rows, scan func(pgx.Row) (T, error)) ([]T, error) {

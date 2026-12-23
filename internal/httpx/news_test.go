@@ -121,6 +121,13 @@ func (d newsDirectory) WorkspaceMemberships(ctx context.Context, userID uuid.UUI
 	return d.TeamDelegation.WorkspaceMemberships(ctx, userID)
 }
 
+func (d newsDirectory) TeamWithCode(ctx context.Context, code string) (string, error) {
+	if d.down.Load() {
+		return "", errKeycloakDown
+	}
+	return d.TeamDelegation.TeamWithCode(ctx, code)
+}
+
 // now moves a second on each read, so that the lists' order (the latest
 // change first) is the order of the writes.
 func (e *newsEnv) now() time.Time {

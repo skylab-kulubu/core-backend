@@ -210,6 +210,7 @@ func TestNewsWorkflowMigration(t *testing.T) {
 // foundation's down can run; applying again brings it back.
 func undoNewsWorkflow(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoNewsSurfaceRequests(t, pool)
 	undoNewsPublisher(t, pool)
 	if _, err := pool.Exec(context.Background(), readDown(t, newsWorkflowDown)); err != nil {
 		t.Fatalf("news workflow down: %v", err)

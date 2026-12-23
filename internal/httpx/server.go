@@ -964,6 +964,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
 			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
+		// Another Team's site: what it is asked and what it shows.
+		app.Get("/v1/news/surface-requests", nh.SiteRequests)
+		app.Get("/v1/news/sites/:surface", nh.SiteNews)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
@@ -988,6 +991,10 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/:id/events", nh.Events)
 		// "Görseli kaldır" (ticket 11).
 		app.Post("/v1/news/:id/media/:mediaId/remove", body1M, nh.RemoveMedia)
+		app.Get("/v1/news/:id/surface-requests/:surface/preview", nh.SiteRequestPreview)
+		app.Post("/v1/news/:id/surface-requests/:surface/accept", body1M, nh.AcceptSurface)
+		app.Post("/v1/news/:id/surface-requests/:surface/decline", body1M, nh.DeclineSurface)
+		app.Post("/v1/news/:id/surfaces/:surface/remove", body1M, nh.RemoveFromSite)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.

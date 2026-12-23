@@ -372,6 +372,9 @@ type Version struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 	Content
 	Workflow
+	// SurfaceRequests are the other Teams' sites the version asks for and
+	// their answers (sites.go): on the version waiting only.
+	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
 }
 
 // InscribedState is the record's side in inscribed (ticket 10): its slug

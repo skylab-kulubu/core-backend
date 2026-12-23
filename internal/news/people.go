@@ -93,7 +93,11 @@ func versionPeople(v *Version) []*uuid.UUID {
 	if v == nil {
 		return nil
 	}
-	return []*uuid.UUID{v.CreatedBy, v.UpdatedBy, v.SubmittedBy, v.LeaderReviewedBy, v.DecidedBy}
+	out := []*uuid.UUID{v.CreatedBy, v.UpdatedBy, v.SubmittedBy, v.LeaderReviewedBy, v.DecidedBy}
+	for _, r := range v.SurfaceRequests {
+		out = append(out, r.DecidedBy)
+	}
+	return out
 }
 
 // viewPeople are the people a News's answer names: its author and those of

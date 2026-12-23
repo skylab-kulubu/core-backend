@@ -97,7 +97,7 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 	}
 	var items []told
 	for i, n := range records {
-		if n != nil && holds(b, n) {
+		if n != nil && holds(b, b.Items[i], n) {
 			items = append(items, told{b.Items[i], n})
 		}
 	}
@@ -115,8 +115,10 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 		var theirs []Item
 		count := 0
 		for _, t := range items {
-			// Nobody is asked to look at what they submitted themselves.
-			if asks(b.Kind) && t.news.SubmittedBy != nil && *t.news.SubmittedBy == person {
+			// Nobody is asked to look at what they submitted themselves,
+			// but for their other Team's site.
+			site := t.item.Decision == news.NoticeForSite
+			if asks(b.Kind) && !site && t.news.SubmittedBy != nil && *t.news.SubmittedBy == person {
 				continue
 			}
 			if count++; count > maxItems {
@@ -130,8 +132,12 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 			if b.Kind == news.NoticeReminder {
 				change = t.news.Waiting
 			}
-			theirs = append(theirs, Item{Title: t.news.Title, NewsKind: t.news.Kind, TeamName: team, Change: change,
-				URL: s.link(newsPath + "/" + t.item.NewsID.String())})
+			page := newsPath + "/" + t.item.NewsID.String()
+			if site {
+				// A site's Leaders do not read the News itself.
+				page = queuePath
+			}
+			theirs = append(theirs, Item{Title: t.news.Title, NewsKind: t.news.Kind, TeamName: team, Change: change, URL: s.link(page)})
 		}
 		if count == 0 {
 			continue
@@ -178,11 +184,14 @@ func asks(kind string) bool {
 	return kind == news.NoticeReviewRequested || kind == news.NoticeApprovalRequested
 }
 
-// holds: what b says of n is still so. A version decided, withdrawn or
+// holds: what item of b says of n is still so. A version decided, withdrawn or
 // passed on since is not asked about any more; the rest tell of what happened.
-func holds(b news.NoticeBatch, n *news.NoticeNews) bool {
+func holds(b news.NoticeBatch, item news.NoticeItem, n *news.NoticeNews) bool {
 	if !asks(b.Kind) && b.Kind != news.NoticeReminder {
 		return true
+	}
+	if b.Audience == news.AudienceLeaders && item.Decision == news.NoticeForSite {
+		return n.Waiting == news.StateInReview
 	}
 	if b.Audience == news.AudienceLeaders {
 		return n.Waiting == news.StateLeaderReview

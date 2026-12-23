@@ -236,6 +236,13 @@ type Capabilities struct {
 	CanManage     bool              `json:"canManage"`
 	CanReadAll    bool              `json:"canReadAll"`
 	Surfaces      []ProjectedTarget `json:"surfaces"`
+	// RequestableSurfaces are the Teams' sites a News may ask for: one
+	// outside its owner Team's own surfaces (WritableTeams) waits for that
+	// site's Leaders.
+	RequestableSurfaces []ProjectedTarget `json:"requestableSurfaces"`
+	// Sites are the Teams' sites the caller answers for: they accept what
+	// asks for them and take News off them.
+	Sites []ProjectedTarget `json:"sites"`
 }
 
 // WritableTeam is a Team the caller writes News for, and on what basis:
@@ -243,12 +250,15 @@ type Capabilities struct {
 type WritableTeam struct {
 	TeamRef
 	Basis string `json:"basis"`
+	// Surfaces are the keys the Team's News targets without asking.
+	Surfaces []string `json:"surfaces"`
 }
 
 // CapabilitiesFor never fails: Teams that cannot be read answer none, and
 // err says so for the log.
 func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capabilities, error) {
-	out := Capabilities{Mode: s.mode, WritableTeams: []WritableTeam{}, ReviewTeams: []TeamRef{}, Surfaces: []ProjectedTarget{}}
+	out := Capabilities{Mode: s.mode, WritableTeams: []WritableTeam{}, ReviewTeams: []TeamRef{}, Surfaces: []ProjectedTarget{},
+		RequestableSurfaces: []ProjectedTarget{}, Sites: []ProjectedTarget{}}
 	if !s.Enabled() {
 		return out, nil
 	}
@@ -299,8 +309,9 @@ func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capab
 			if basis == "" {
 				continue
 			}
-			out.WritableTeams = append(out.WritableTeams, WritableTeam{TeamRef: *refOf(g), Basis: basis})
-			for _, k := range s.surfaces.TeamSurfaces(g.Path) {
+			own := s.surfaces.TeamSurfaces(g.Path)
+			out.WritableTeams = append(out.WritableTeams, WritableTeam{TeamRef: *refOf(g), Basis: basis, Surfaces: own})
+			for _, k := range own {
 				keys[k] = true
 			}
 		}
@@ -315,5 +326,5 @@ func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capab
 			out.Surfaces = append(out.Surfaces, ProjectedTarget{Key: x.Key, Name: x.Name, URL: x.URL})
 		}
 	}
-	return out, err
+	return out, errors.Join(err, s.siteCapabilities(ctx, c, &out))
 }

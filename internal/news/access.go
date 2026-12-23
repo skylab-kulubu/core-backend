@@ -18,6 +18,7 @@ type Directory interface {
 	WorkspaceManagesVia(ctx context.Context, userID uuid.UUID, g identity.WorkspaceGroup) (string, error)
 	WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
+	TeamWithCode(ctx context.Context, code string) (string, error)
 }
 
 // Access is what the caller may do with one News (spec §6.1). It is the

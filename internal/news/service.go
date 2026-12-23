@@ -591,6 +591,8 @@ type PendingSummary struct {
 	SubmittedAt      *time.Time `json:"submittedAt,omitempty"`
 	LeaderReviewedBy *uuid.UUID `json:"leaderReviewedBy,omitempty"`
 	LeaderReviewedAt *time.Time `json:"leaderReviewedAt,omitempty"`
+	// SurfaceRequests are the other Teams' sites it asks for.
+	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
 }
 
 func pendingSummaryOf(v *Version) *PendingSummary {
@@ -603,7 +605,8 @@ func pendingSummaryOf(v *Version) *PendingSummary {
 	}
 	return &PendingSummary{ID: v.ID, Number: v.Number, State: v.State, Title: v.Title, Surfaces: surfaces,
 		EmailRequested: v.Email != nil && v.Email.Requested, ChangeNote: v.ChangeNote, SubmittedBy: v.SubmittedBy,
-		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt}
+		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt,
+		SurfaceRequests: v.SurfaceRequests}
 }
 
 var states = []string{StateDraft, StateLeaderReview, StateInReview, StateApproved, StateLive, StateSuperseded, StateReturned,
@@ -703,6 +706,9 @@ func pagePeople(items []Summary) []*uuid.UUID {
 		out = append(out, item.CreatedBy)
 		if item.Pending != nil {
 			out = append(out, item.Pending.SubmittedBy, item.Pending.LeaderReviewedBy)
+			for _, r := range item.Pending.SurfaceRequests {
+				out = append(out, r.DecidedBy)
+			}
 		}
 	}
 	return out

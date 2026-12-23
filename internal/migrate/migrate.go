@@ -3481,6 +3481,12 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
+	// The other Teams' sites a News version asks for.
+	20261224780000: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_requests') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_surface_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
