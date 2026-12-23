@@ -22,6 +22,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 const myRequests = "/v1/users/me/access-requests"
@@ -112,6 +113,17 @@ func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
 	deps.AccessRequests = svc
 	e.app, e.svc, e.delegation = httpx.New(deps), svc, delegation
 	return e
+}
+
+// join adds people who are in no Group, with their rows.
+func (e *requestsEnv) join(names ...string) {
+	e.t.Helper()
+	for _, name := range names {
+		id := e.person(name, "")
+		if _, _, err := user.NewService(e.rows).Ensure(e.t.Context(), id, user.Profile{Email: name + "@example.test", FirstName: name, LastName: "Kişi"}); err != nil {
+			e.t.Fatal(err)
+		}
+	}
 }
 
 // put puts g in the directory, under the id its path already has.
@@ -295,10 +307,7 @@ func TestAccessRequestDecisions(t *testing.T) {
 
 	// What stands in a Leader's way for the person's sake: the request waits,
 	// and no denied row is written.
-	e.person("crowded", "")
-	if _, err := e.pool.Exec(t.Context(), `INSERT INTO users (id, email, first_name, last_name) VALUES ($1, 'crowded@example.test', 'C', 'D')`, e.people["crowded"]); err != nil {
-		t.Fatal(err)
-	}
+	e.join("crowded")
 	for i := range identity.DefaultDelegatedGroupLimit {
 		g := identity.Group{ID: uuid.NewString(), Name: "R" + uuid.NewString(), Path: "/ROLLER/R" + string(rune('A'+i))}
 		e.dir.PutGroup(g)
@@ -640,8 +649,10 @@ func TestAccessRequestMails(t *testing.T) {
 // An approver has one mail in 24 hours, about all that still waits then.
 func TestAccessRequestDigest(t *testing.T) {
 	e := newRequestsEnv(t, true)
-	const web, mob, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/MOBILAB", "/UYELER/ARGE/BOSLAB"
+	const web, mob, empty, guarded = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/MOBILAB", "/UYELER/ARGE/BOSLAB", "/UYELER/ARGE/KORULAB"
 	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
+	e.put(identity.Group{Name: "KORULAB", Path: guarded, Attributes: map[string]string{"public_listing": "true"}})
+	e.join("joiner")
 	cancel := func(who, id string) {
 		t.Helper()
 		wantStatus(t, "cancel", e.send(e.token(who), fiber.MethodDelete, myRequests+"/"+id, ""), 204, "")
@@ -663,9 +674,9 @@ func TestAccessRequestDigest(t *testing.T) {
 	e.wantMails("the same person again", e.mails(time.Hour))
 	e.asked("outsider", web, "")
 	e.asked("exLeader", web, "")
-	closed := e.asked("mobMember", web, "")
+	closed := e.asked("joiner", web, "")
 	e.wantMails("others", e.mails(time.Hour))
-	if err := e.dir.AddMember(t.Context(), e.ids[web], e.people["mobMember"]); err != nil {
+	if err := e.dir.AddMember(t.Context(), e.ids[web], e.people["joiner"]); err != nil {
 		t.Fatal(err)
 	}
 	e.wantMails("within the day", e.mails(21*time.Hour))
@@ -684,10 +695,11 @@ func TestAccessRequestDigest(t *testing.T) {
 	e.asked("dk", web, "")
 	got = e.mails(0)
 	e.wantMails("the next one", got, "webleader new", "webcoord new")
-	count("the next one", got, "webcoord new", 1, "dk")
+	count("the next one", got, "webcoord new", 4, "newcomer")
 
-	// The board is written to the same way. A failed mail is tried again as
-	// it was: what came since has the next one.
+	// The board is written to the same way, and may decide every request. A
+	// failed mail is tried again under its key, and tells of what came since
+	// too: that has no mail of its own any more.
 	e.asked("newcomer", empty, "")
 	e.asked("outsider", empty, "")
 	e.post.err, e.post.keys = &mail.SendError{Status: 503}, nil
@@ -695,14 +707,12 @@ func TestAccessRequestDigest(t *testing.T) {
 	e.asked("exLeader", empty, "")
 	got = e.mails(time.Hour)
 	e.wantMails("tried again", got, "yk new")
-	count("tried again", got, "yk new", 2, "newcomer")
+	count("tried again", got, "yk new", 7, "newcomer")
 	if len(e.post.keys) != 2 || e.post.keys[0] != e.post.keys[1] {
 		t.Errorf("keys %v", e.post.keys)
 	}
 	e.wantMails("within the board's day", e.mails(22*time.Hour))
-	got = e.mails(2 * time.Hour)
-	e.wantMails("the board's next day", got, "yk new")
-	count("the board's next day", got, "yk new", 1, "exLeader")
+	e.wantMails("the board's next day", e.mails(2*time.Hour))
 
 	// One reminder for all that waits.
 	e.now = e.now.Add(accessrequest.ReminderAfter)
@@ -710,7 +720,7 @@ func TestAccessRequestDigest(t *testing.T) {
 	got = e.mails(0)
 	e.wantMails("the reminders", got, "webleader reminder", "webcoord reminder", "yk reminder")
 	count("the reminders", got, "webleader reminder", 4, "newcomer")
-	count("the reminders", got, "yk reminder", 3, "newcomer")
+	count("the reminders", got, "yk reminder", 7, "newcomer")
 	var turns int
 	e.now = e.now.Add(24 * time.Hour)
 	e.svc.Sweep(t.Context())
@@ -725,9 +735,72 @@ func TestAccessRequestDigest(t *testing.T) {
 	}
 	e.delegation.ForgetAll()
 	e.asked("newcomer", mob, "")
+	e.asked("outsider", guarded, "")
 	e.now = e.now.Add(15 * 24 * time.Hour)
 	e.svc.Sweep(t.Context())
+	if err := e.dir.SetGroupClientRoles(t.Context(), e.ids[guarded], []identity.ClientRole{{ClientID: "core", Role: authz.RoleEventManage}}); err != nil {
+		t.Fatal(err)
+	}
 	e.put(identity.Group{Name: "WEBLAB", Path: web, Attributes: map[string]string{"public_listing": "false"}})
 	e.delegation.ForgetAll()
 	e.wantMails("expired", e.mails(0), "newcomer expired")
+}
+
+// What happens to an approver's mail between the request and the send.
+func TestAccessRequestMailWaits(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, leaders, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/LIDERLER", "/UYELER/ARGE/BOSLAB"
+	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
+	e.join("second", "third", "fourth", "fifth", "sixth")
+
+	// One who leads no more has no mail, and whoever leads now has it; one
+	// who had their own is not written to twice.
+	e.asked("newcomer", web, "")
+	e.wantMails("the first", e.mails(0), "webleader new", "webcoord new")
+	e.asked("second", web, "")
+	e.wantMails("the second", e.mails(time.Hour))
+	if err := e.dir.RemoveMember(t.Context(), e.ids[leaders], e.people["webLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.dir.AddMember(t.Context(), e.ids[leaders], e.people["exLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	got := e.mails(23 * time.Hour)
+	e.wantMails("a change of Leader", got, "exleader new", "webcoord new")
+	if got["exleader new"].Waiting != 2 || got["webcoord new"].Waiting != 2 {
+		t.Errorf("a change of Leader: %+v", got)
+	}
+	e.wantMails("a day after it", e.mails(25*time.Hour))
+	if !strings.Contains(e.svc.Prometheus(), `mails_total{result="moved"} 1`) {
+		t.Error("the moved mail is not counted")
+	}
+
+	// A worker that stopped while it sent: its mail goes under its own key,
+	// and what came since brings no second one.
+	e.asked("newcomer", empty, "")
+	e.wantMails("the board", e.mails(0), "yk new")
+	e.asked("third", empty, "")
+	e.wantMails("the third", e.mails(time.Hour))
+	e.now = e.now.Add(23 * time.Hour)
+	stopped, err := accessrequest.NewPostgresStore(e.pool).ClaimMail(t.Context(), e.now, 2*time.Minute)
+	if err != nil || stopped == nil || len(stopped.Rows) != 1 {
+		t.Fatalf("claimed %+v: %v", stopped, err)
+	}
+	e.asked("fourth", empty, "")
+	e.post.keys = nil
+	e.wantMails("while it is held", e.mails(time.Minute))
+	e.wantMails("after the stop", e.mails(2*time.Minute), "yk new")
+	if key := "core:access-request:" + stopped.Rows[0].ID.String() + ":v1"; !slices.Equal(e.post.keys, []string{key}) {
+		t.Errorf("after the stop: keys %v, want %s", e.post.keys, key)
+	}
+	e.wantMails("the day after the stop", e.mails(25*time.Hour))
+
+	// The 72 hours start when the mail could go.
+	e.asked("fifth", web, "")
+	e.wantMails("the fifth", e.mails(0), "exleader new", "webcoord new")
+	e.asked("sixth", web, "")
+	e.wantMails("the sixth", e.mails(time.Hour))
+	e.now = e.now.Add(90 * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.wantMails("after a long stop", e.mails(0), "exleader new", "webcoord new")
 }

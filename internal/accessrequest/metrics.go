@@ -44,12 +44,15 @@ const (
 	mailSkippedClosed   = "skipped_closed"
 	mailSkippedInactive = "skipped_" + string(teammail.SkipInactive)
 	mailSkippedNoEmail  = "skipped_" + string(teammail.SkipNoEmail)
+	// mailMoved: the recipient may not decide any more, and the approvers are
+	// found again.
+	mailMoved = "moved"
 	// mailExpanded is no mail: the approvers were found, and a row for each
 	// queued.
 	mailExpanded = ""
 )
 
-var mailResults = []string{mailSent, mailFailed, mailRejected, mailExpired, mailSkippedClosed, mailSkippedInactive, mailSkippedNoEmail}
+var mailResults = []string{mailSent, mailFailed, mailRejected, mailExpired, mailSkippedClosed, mailSkippedInactive, mailSkippedNoEmail, mailMoved}
 
 // The groups of skylab_access_request_approvers_total: whom a request's mail
 // went to.

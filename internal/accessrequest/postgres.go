@@ -1,11 +1,9 @@
 package accessrequest
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -116,15 +114,6 @@ func (s *PostgresStore) Waiting(ctx context.Context, now time.Time) ([]Request, 
 	return s.list(ctx, `status = 'pending' AND expires_at >= $1`, now)
 }
 
-// WaitingOf are those of ids that wait at now, the first last day first.
-func (s *PostgresStore) WaitingOf(ctx context.Context, ids []uuid.UUID, now time.Time) ([]Request, error) {
-	out, err := s.list(ctx, `status = 'pending' AND expires_at >= $1 AND id = ANY($2)`, now, ids)
-	slices.SortFunc(out, func(a, b Request) int {
-		return cmp.Or(a.ExpiresAt.Compare(b.ExpiresAt), a.CreatedAt.Compare(b.CreatedAt))
-	})
-	return out, err
-}
-
 // Of are the requests of a person that wait or finished since.
 func (s *PostgresStore) Of(ctx context.Context, person uuid.UUID, since time.Time) ([]Request, error) {
 	return s.list(ctx, `requester_id = $1 AND (status = 'pending' OR finished_at > $2)`, person, since)
@@ -188,7 +177,8 @@ func (s *PostgresStore) Remind(ctx context.Context, now, before time.Time) (int,
 // faster.
 const claimTries = 5
 
-// ClaimMail leases the mail that is due first; nil when none is. One to an
+// ClaimMail leases the mail that is due first; nil when none is. Approvers
+// are found before any mail goes, so that a mail has all its rows. One to an
 // approver has every row that is due for them, and leases their turn.
 func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time.Duration) (*Mail, error) {
 	for range claimTries {
@@ -199,7 +189,7 @@ func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time
 			WHERE next_attempt_at <= $1 AND NOT (notice IN ('new', 'reminder') AND EXISTS (
 				SELECT 1 FROM access_request_approvers a
 				WHERE a.recipient_id = m.recipient_id AND GREATEST(a.quiet_until, a.claimed_until) > $1))
-			ORDER BY next_attempt_at, occurred_at, id LIMIT 1`, now).Scan(&id, &approver)
+			ORDER BY (recipient_id IS NOT NULL), next_attempt_at, occurred_at, id LIMIT 1`, now).Scan(&id, &approver)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -225,11 +215,11 @@ func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time
 }
 
 // claimDigest takes approver's turn, then the rows due for them;
-// pgx.ErrNoRows when another worker has either. A try that failed keeps its
-// rows and so its key: those queued since wait for the next mail.
+// pgx.ErrNoRows when another worker has either. A try that was cut off (its
+// rows are claimed still) or failed keeps its rows and so its key.
 func claimDigest(ctx context.Context, tx pgx.Tx, m *Mail, approver uuid.UUID, now, until time.Time) error {
 	var turn time.Time
-	if err := tx.QueryRow(ctx, `INSERT INTO access_request_approvers (recipient_id, quiet_until, claimed_until) VALUES ($1, $2, $3)
+	if err := tx.QueryRow(ctx, `INSERT INTO access_request_approvers (recipient_id, quiet_until, claimed_until) VALUES ($1, '-infinity', $3)
 		ON CONFLICT (recipient_id) DO UPDATE SET claimed_until = EXCLUDED.claimed_until
 		WHERE GREATEST(access_request_approvers.quiet_until, access_request_approvers.claimed_until) <= $2
 		RETURNING claimed_until`, approver, now, until).Scan(&turn); err != nil {
@@ -237,7 +227,8 @@ func claimDigest(ctx context.Context, tx pgx.Tx, m *Mail, approver uuid.UUID, no
 	}
 	const due = `recipient_id = $1 AND notice IN ('new', 'reminder') AND next_attempt_at <= $2`
 	err := m.scan(tx.Query(ctx, `UPDATE access_request_mails SET next_attempt_at = $3, claimed_at = $2
-		WHERE `+due+` AND attempts = (SELECT max(attempts) FROM access_request_mails WHERE `+due+`)
+		WHERE `+due+` AND (claimed_at IS NOT NULL, attempts) = (
+			SELECT claimed_at IS NOT NULL, attempts FROM access_request_mails WHERE `+due+` ORDER BY 1 DESC, 2 DESC LIMIT 1)
 		RETURNING `+mailColumns, approver, now, until))
 	m.turn = &turn
 	return err
@@ -286,19 +277,34 @@ func (m Mail) giveTurn(ctx context.Context, tx pgx.Tx, quiet, claimed time.Time)
 	return tag.RowsAffected() == 1, err
 }
 
-// CompleteMail deletes m, and puts a row for each of recipients in its place.
-// An approver who was written to is left alone until quiet.
-func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, recipients []uuid.UUID, now, quiet time.Time) error {
+// CompleteMail deletes m and writes what out has: a row for each approver
+// found, but for those found before; the moved rows without a recipient; and
+// no other row about a request the approver was told of. An approver who was
+// written to is left alone until quiet.
+func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, now, quiet time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if held, err := m.giveTurn(ctx, tx, quiet, now); err != nil || !held {
 			return err
 		}
+		if len(out.moved) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE access_request_mails SET recipient_id = NULL, occurred_at = $3, next_attempt_at = $3, attempts = 0, claimed_at = NULL
+				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now); err != nil {
+				return err
+			}
+		}
+		if len(out.told) > 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM access_request_mails WHERE recipient_id = $1 AND request_id = ANY($2) AND notice IN ('new', 'reminder')`,
+				m.RecipientID, out.told); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `WITH done AS (
-				DELETE FROM access_request_mails WHERE id = ANY($1) AND claimed_at = $2 RETURNING request_id, notice, occurred_at
+				DELETE FROM access_request_mails WHERE id = ANY($1) AND claimed_at = $2 RETURNING request_id, notice, occurred_at, found
 			)
-			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
-			SELECT gen_random_uuid(), request_id, recipient, notice, occurred_at, $4 FROM done, unnest($3::uuid[]) recipient`,
-			m.ids(), m.ClaimedAt, recipients, now)
+			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at, found)
+			SELECT gen_random_uuid(), request_id, approver, notice, occurred_at, $4, found || $3::uuid[]
+			FROM done, unnest($3::uuid[]) approver WHERE approver <> ALL (found)`,
+			m.ids(), m.ClaimedAt, out.approvers, now)
 		return err
 	})
 }
@@ -315,13 +321,17 @@ func (s *PostgresStore) RetryMail(ctx context.Context, m Mail, at time.Time) err
 	})
 }
 
-// DropMailsBefore gives up on the mails queued before, and forgets the
-// approvers' turns that are over at now.
+// DropMailsBefore gives up on the mails that could have gone before, and
+// forgets the approvers' turns that are over at now. A turn stays while a
+// mail waits for it: it has when the mail could go.
 func (s *PostgresStore) DropMailsBefore(ctx context.Context, before, now time.Time) (int, error) {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM access_request_approvers WHERE GREATEST(quiet_until, claimed_until) <= $1`, now); err != nil {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM access_request_mails m WHERE occurred_at < $1 AND NOT (notice IN ('new', 'reminder') AND EXISTS (
+			SELECT 1 FROM access_request_approvers a WHERE a.recipient_id = m.recipient_id AND a.quiet_until >= $1))`, before)
+	if err != nil {
 		return 0, err
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM access_request_mails WHERE occurred_at < $1`, before)
+	_, err = s.pool.Exec(ctx, `DELETE FROM access_request_approvers a WHERE GREATEST(quiet_until, claimed_until) <= $1
+		AND NOT EXISTS (SELECT 1 FROM access_request_mails m WHERE m.recipient_id = a.recipient_id)`, now)
 	return int(tag.RowsAffected()), err
 }
 

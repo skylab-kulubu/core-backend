@@ -47,6 +47,9 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO access_request_approvers VALUES ($1, now(), now()), ($2, now(), now())`, person, other); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE access_request_mails SET found = ARRAY[$1, $2]::uuid[]`, person, other); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +59,7 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 		}
 	}
 	var mails, theirs int
-	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE m.recipient_id = $1 AND r.requester_id = $1)
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE m.recipient_id = $1 AND r.requester_id = $1 AND m.found = ARRAY[$1]::uuid[])
 		FROM access_request_mails m JOIN access_requests r ON r.id = m.request_id`, other).Scan(&mails, &theirs); err != nil || mails != 1 || theirs != 1 {
 		t.Fatalf("%d mails left, %d the other's own: %v", mails, theirs, err)
 	}

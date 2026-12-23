@@ -1,6 +1,7 @@
 -- The access request mails waiting for SkyNotify (docs/access-requests.md):
 -- one row per request and recipient, leased, retried with backoff and
--- deleted once sent, skipped or refused, at most 72 hours. Ids only.
+-- deleted once sent, skipped or refused, at most 72 hours after it could
+-- go. Ids only.
 --
 -- Expand only: the release before this one neither reads nor writes the
 -- tables or the column.
@@ -17,7 +18,11 @@ CREATE TABLE IF NOT EXISTS access_request_mails (
     occurred_at TIMESTAMPTZ NOT NULL,
     next_attempt_at TIMESTAMPTZ NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    -- Set while a worker has the row, and still when that worker stopped.
     claimed_at TIMESTAMPTZ,
+    -- The approvers found for this mail so far: when one may not decide any
+    -- more and they are found again, only the others get a row.
+    found UUID[] NOT NULL DEFAULT '{}',
     CONSTRAINT access_request_mails_recipient_check CHECK (recipient_id IS NOT NULL OR notice IN ('new', 'reminder'))
 );
 CREATE INDEX IF NOT EXISTS access_request_mails_due_idx ON access_request_mails (next_attempt_at);
@@ -25,7 +30,7 @@ CREATE INDEX IF NOT EXISTS access_request_mails_request_idx ON access_request_ma
 CREATE INDEX IF NOT EXISTS access_request_mails_recipient_idx ON access_request_mails (recipient_id) WHERE recipient_id IS NOT NULL;
 
 -- An approver's turn: one mail in 24 hours has all that waits for them. The
--- row is deleted once both times have passed.
+-- row is deleted once both times have passed and no mail waits for them.
 CREATE TABLE IF NOT EXISTS access_request_approvers (
     recipient_id UUID PRIMARY KEY,
     -- 24 hours after their last mail.

@@ -811,6 +811,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`DELETE FROM access_requests WHERE requester_id = $1`,
 		`UPDATE access_requests SET decided_by = NULL WHERE decided_by = $1`,
 		`DELETE FROM access_request_mails WHERE recipient_id = $1`,
+		`UPDATE access_request_mails SET found = array_remove(found, $1) WHERE $1 = ANY (found)`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
