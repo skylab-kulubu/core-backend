@@ -3157,6 +3157,17 @@ $guard$)
 		WHERE i.indexrelid = to_regclass('public.attendance_mails_summary_key')
 		  AND i.indrelid = to_regclass('public.attendance_mails')
 		  AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL`,
+	// One row per Entrant of a bulk score write's Idempotency-Key.
+	20261223190000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions') AND convalidated
+			  AND conname = 'competition_submissions_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_submissions_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash, entrant_id) WHERE (request_hash IS NOT NULL)')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

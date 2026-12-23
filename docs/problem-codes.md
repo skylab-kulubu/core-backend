@@ -317,8 +317,15 @@ when it cannot be decoded.
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
-| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment of the Competition. |
+| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
+
+`POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
+items: `[{index, code, current?}]`, every refused item with its own code
+(`own_entrant`, `missing_field`, `invalid_points`, `duplicate_entrant`,
+`unknown_entrant`, `reason_required`, `score_changed`). The answer's `code`
+is one of them ([competitions.md](competitions.md) "Writing several scores").
+`duplicate_entrant` (400) is only this route's: an Entrant is named twice.
 
 | `reason` | Routes | Meaning |
 |---|---|---|
@@ -327,17 +334,20 @@ when it cannot be decoded.
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
 | `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write, adjustment, revoke, restore, Entrant status | The reason is longer than 1000 characters. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status | The reason is longer than 1000 characters. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
 | `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
 | `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
 | `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
 | `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
-| `stage_not_manual` | score write, restore | The stage does not take manual scores, or the row is not one. |
+| `stage_not_manual` | score write (single and bulk), restore | The stage does not take manual scores, or the row is not one. |
 | `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
 | `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
 | `tiebreak_points` | adjustment | A tiebreak with `points`. |
 | `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
+| `score_list_empty` | bulk score write | `items` is empty. |
+| `too_many_scores` | bulk score write | `items` has more than 500 scores. |
+| `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 

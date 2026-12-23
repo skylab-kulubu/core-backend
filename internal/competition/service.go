@@ -39,6 +39,9 @@ type Service interface {
 	History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
 
 	AddEntrants(ctx context.Context, p authz.Principal, id uuid.UUID, ticketIDs []uuid.UUID) ([]Entrant, error)
+	// AddEntrantsFromAttendance adds the Event's Tickets of scope that are
+	// not in the Competition yet; the others are counted, not refused.
+	AddEntrantsFromAttendance(ctx context.Context, p authz.Principal, id uuid.UUID, scope AttendanceScope) (AttendanceEntrants, error)
 	Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error)
 	// Withdraw and Disqualify take an Entrant out of the standings,
 	// Reinstate brings it back; its ledger rows stay as they are. Each needs
@@ -48,6 +51,10 @@ type Service interface {
 	Reinstate(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
 
 	SetScore(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoreInput) (Entry, error)
+	// SetScores is SetScore for several Entrants, all or none: on SetScore's
+	// terms for each (*ScoresError names the refused ones), but a live score
+	// is only replaced by the item that names it.
+	SetScores(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoresInput) ([]Entry, error)
 	Revoke(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, reason string) (Entry, error)
 	// RestoreEntry writes a revoked row's score again, as a new row.
 	// replacesID is the live score the caller saw and means to replace;
@@ -433,19 +440,7 @@ func (s *service) AddEntrants(ctx context.Context, p authz.Principal, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.store.Entrants(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[uuid.UUID]Entrant, len(all))
-	for _, e := range all {
-		byID[e.ID] = e
-	}
-	out := make([]Entrant, 0, len(newIDs))
-	for _, eid := range newIDs {
-		out = append(out, byID[eid])
-	}
-	return out, nil
+	return s.entrantsOf(ctx, c.ID, newIDs)
 }
 
 func (s *service) Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error) {

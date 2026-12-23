@@ -76,7 +76,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 var eventCols = `e.id, e.name, e.description, e.location, e.location_lat, e.location_lng, e.location_address, e.owner_team, e.form_url, e.capacity, e.start_date, e.end_date, e.linkedin, ` + activeSQL + `, e.status, e.published_at, e.published_by, e.cancelled_at, e.cancelled_by, e.cancel_reason, e.cancel_notified_at, e.copied_from_event_id, e.ranked, e.prize_info, e.feedback_mode, e.feedback_form_url, e.feedback_form_alias, e.feedback_auto_send, e.registration_closed, e.registration_closes_at, e.registration_closed_at, ` + registrationOpenSQL + `, e.season_id, e.cover_image_id, ` + media.ServedKeySQL("m") + `, ` + media.LinkedImageSQL("m") + `, COALESCE(m.cover_colors, '{}'), e.attendance_rule, e.attendance_ratio, e.attendance_min_count, e.attendance_auto_finalize, e.extra_form_urls, e.mail_list_id, e.archived_at, e.archived_by, e.created_at, e.updated_at, ` +
 	servableCountSQL(Files) + `, ` + servableCountSQL(Videos) + `, e.map_media_id, ` + media.ServableKeySQL("mm") + `, ` +
 	`e.waitlist_enabled, ` + ticketCountSQL("active") + `, ` + ticketCountSQL("waitlisted") + `, ` +
-	`e.entry_mode, ` + liveSessionsSQL + `, e.external_registration_url, e.attendance_welcome_mail, e.attendance_recorded_mail, e.attendee_note, e.form_responses_auto_ticket, ` +
+	`e.entry_mode, ` + LiveSessionsSQL + `, e.external_registration_url, e.attendance_welcome_mail, e.attendance_recorded_mail, e.attendee_note, e.form_responses_auto_ticket, ` +
 	`e.theme, e.ticket_accent_color, ` + media.LinkedImageSQL("etm") + `, e.ticket_note, e.attendance_summary_mail`
 
 // ticketCountSQL counts the Event's Tickets of status: a subquery on the

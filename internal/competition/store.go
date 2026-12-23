@@ -36,7 +36,7 @@ var (
 	// there are now. Nothing is written.
 	ErrTieChanged = errors.New("competition: the tie changed")
 	// ErrIdempotencyConflict is an Idempotency-Key its author already used
-	// for another adjustment of the Competition.
+	// for another adjustment, or other scores, of the Competition.
 	ErrIdempotencyConflict = errors.New("competition: idempotency key used for something else")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
@@ -47,6 +47,8 @@ var (
 	// Stage that is not an active one of this Competition.
 	ErrUnknownEntrant = fmt.Errorf("%w: not an active entrant of this competition", ErrInvalid)
 	ErrUnknownStage   = fmt.Errorf("%w: not a stage of this competition", ErrInvalid)
+	// ErrDuplicateEntrant is a bulk score write that names an Entrant twice.
+	ErrDuplicateEntrant = fmt.Errorf("%w: the entrant is named twice", ErrInvalid)
 )
 
 // InvalidReason identifies a correctable input error without carrying
@@ -74,6 +76,9 @@ const (
 	ErrAdjustmentPoints      InvalidReason = "adjustment_points_invalid"
 	ErrTiebreakPoints        InvalidReason = "tiebreak_points"
 	ErrAheadOfNotTiebreak    InvalidReason = "ahead_of_not_tiebreak"
+	ErrScoreListEmpty        InvalidReason = "score_list_empty"
+	ErrTooManyScores         InvalidReason = "too_many_scores"
+	ErrAttendanceScope       InvalidReason = "attendance_scope_invalid"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -102,8 +107,8 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // lifecycle record with it, or does not happen; one that changes nothing
 // writes none.
 //
-// The writes of Entrants and scores (AddIndividuals, SetEntrantStatus,
-// SetManualScore, Revoke) read the Competition again in their own
+// The writes of Entrants and scores (AddIndividuals, AddFromAttendance,
+// SetEntrantStatus, SetManualScore, SetManualScores, Revoke) read the Competition again in their own
 // transaction: ErrStatus when its status no longer allows them, ErrNotFound
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
@@ -130,6 +135,11 @@ type Store interface {
 	// ErrTicketTaken when one already is in an Entrant. It returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
+	// AddFromAttendance writes one individual Entrant per active Ticket of
+	// the Event in scope that is in none, oldest Ticket first, and returns
+	// their ids and how many Tickets of the scope it left out: already in an
+	// Entrant, or of a deleted account.
+	AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, actor *uuid.UUID) ([]uuid.UUID, int, error)
 	// Entrants are the Competition's Entrants, oldest first, with their
 	// members' names as they are now.
 	Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error)
@@ -148,6 +158,13 @@ type Store interface {
 	// it, a live score is revoked only when in.Reason is given; otherwise
 	// nothing is written (ScoreChangedError).
 	SetManualScore(ctx context.Context, in ManualScore) (Entry, error)
+	// SetManualScores writes the scores in one transaction, all or none, in
+	// the items' order, by SetManualScore's rule for each; *ScoresError
+	// names the ones it refuses. An item that names no live score never
+	// replaces one. A RequestHash its Actor already used in the Competition
+	// writes nothing and returns those rows (ErrIdempotencyConflict when the
+	// scores are others).
+	SetManualScores(ctx context.Context, w ManualScores) ([]Entry, error)
 	// Revoke revokes a live ledger row of the Competition (ErrConflict when
 	// it already is), keeping the revoker's basis.
 	Revoke(ctx context.Context, competitionID, entryID uuid.UUID, actor *uuid.UUID, basis, reason string) (Entry, error)

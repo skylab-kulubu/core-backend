@@ -140,6 +140,9 @@ type Entry struct {
 	// RestoreReason why.
 	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
 	RestoreReason string     `json:"restoreReason,omitempty"`
+	// RequestHash is the digest of the Idempotency-Key of the bulk write
+	// that wrote the row, "" without one. Never answered.
+	RequestHash string `json:"-"`
 }
 
 // Leaderboard is a Stage's live standings for its organizers.
@@ -260,14 +263,15 @@ type Candidate struct {
 	TicketID    uuid.UUID `json:"ticketId"`
 	DisplayName string    `json:"displayName"`
 	TicketType  string    `json:"ticketType"`
-	CheckedIn   bool      `json:"checkedIn"`
+	// CheckedIn is whether the Ticket came (AttendanceCheckedIn).
+	CheckedIn bool `json:"checkedIn"`
 	// Entrant is whether the Ticket already is in an Entrant of the
 	// Competition.
 	Entrant bool `json:"entrant"`
 }
 
 // CandidateFilter narrows the candidates: Query a part of the name (case
-// aside), CheckedIn whether the Ticket has a check-in.
+// aside), CheckedIn whether the Ticket came.
 type CandidateFilter struct {
 	Query     string
 	CheckedIn *bool
@@ -295,4 +299,13 @@ func memberName(ticketType string, ownerState user.AccountState, ownerFirst, own
 		return user.DeletedDisplayName
 	}
 	return name
+}
+
+// holderGone reports whether nobody is left behind the Ticket: its account
+// is deleted (or being deleted), or a guest's name was erased.
+func holderGone(ticketType string, ownerState user.AccountState, guestFirst, guestLast string) bool {
+	if ticketType == ticket.Registered {
+		return ownerState != user.AccountActive
+	}
+	return strings.TrimSpace(guestFirst+guestLast) == ""
 }
