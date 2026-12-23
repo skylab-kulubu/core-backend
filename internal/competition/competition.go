@@ -89,7 +89,14 @@ type Entrant struct {
 	Kind          string    `json:"kind"`
 	TeamName      string    `json:"teamName,omitempty"`
 	Status        string    `json:"status"`
-	StatusReason  string    `json:"statusReason,omitempty"`
+	// StatusReason, StatusChangedAt and StatusChangedBy are the last
+	// change's; absent on an Entrant whose status never changed.
+	StatusReason    string     `json:"statusReason,omitempty"`
+	StatusChangedAt *time.Time `json:"statusChangedAt,omitempty"`
+	StatusChangedBy *uuid.UUID `json:"statusChangedBy,omitempty"`
+	// StatusBasis is what the changer's right rested on, as an Entry's
+	// Basis.
+	StatusBasis string `json:"statusBasis,omitempty"`
 	// DisplayName is the person's name, or the team's.
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
@@ -129,6 +136,10 @@ type Entry struct {
 	RevokeReason string     `json:"revokeReason,omitempty"`
 	// RevokedBasis is the revoker's, as Basis.
 	RevokedBasis string `json:"revokedBasis,omitempty"`
+	// RestoresID is the revoked row whose score this one brings back,
+	// RestoreReason why.
+	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
+	RestoreReason string     `json:"restoreReason,omitempty"`
 }
 
 // Leaderboard is a Stage's live standings for its organizers.
@@ -220,6 +231,22 @@ type ManualScore struct {
 	// Basis is the Actor's (authz.CompetitionBasis), kept on the new row and
 	// on the revocation of the row it replaces.
 	Basis string
+	// RestoresID is the revoked row the score comes from, nil for a score
+	// typed in. Then Reason is the restoration's, and never stands in for
+	// ReplacesID.
+	RestoresID *uuid.UUID
+}
+
+// EntrantStatusChange is what the store writes for an Entrant's withdrawal,
+// disqualification or reinstatement.
+type EntrantStatusChange struct {
+	CompetitionID uuid.UUID
+	EntrantID     uuid.UUID
+	// From are the statuses the change starts from.
+	From   []string
+	To     string
+	Reason string
+	By     audit.Actor
 }
 
 // Candidate is a Ticket of the Event an organizer may add as an Entrant

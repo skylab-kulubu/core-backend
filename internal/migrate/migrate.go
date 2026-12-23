@@ -2984,6 +2984,37 @@ $guard$)
 			WHERE conrelid = to_regclass('public.competition_adjustments')
 			  AND conname = 'competition_adjustments_revoked_basis_revoked'
 		  )`,
+	// Who changed a Competition Entrant's status, on what right and when,
+	// and the revoked score a ledger row brings back.
+	20261223120000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public'
+			  AND ((table_name = 'competition_entrants' AND column_name IN ('status_changed_by', 'status_changed_at', 'status_basis'))
+				OR (table_name = 'competition_submissions' AND column_name IN ('restores_id', 'restore_reason')))
+		  ) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_entrants') AND NOT tgisinternal
+			  AND tgname = 'competition_entrants_require_active_status_changer'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_status_changed_by_fkey')
+			   OR (conrelid = to_regclass('public.competition_submissions')
+				AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason'))
+		  ) = 3`,
+	// The constraints 20261223120000 added NOT VALID, validated.
+	20261223121000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_status_changed_by_fkey')
+				OR (conrelid = to_regclass('public.competition_submissions')
+					AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason')))
+		  ) = 3`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
