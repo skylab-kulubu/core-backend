@@ -78,7 +78,7 @@ func (h *NewsHandler) SiteRequestPreview(c fiber.Ctx) error {
 // /v1/news/{id}/surface-requests/{surface}/accept.
 //
 //	@Summary		Haberi ekibin sitesine kabul et
-//	@Description	"Kabul et": başka ekibin, YK kararı bekleyen sürümünün sitede görünmesini kabul eder. YK onaylayınca haber sitede yayımlanır; kabul edilmeyen site onaydan düşer. Yanıt YK karar verene dek değiştirilebilir; yeni sürüm yeniden ister. Aynı yanıt yeniden verilirse bir şey yazılmaz. Denetim kaydına surface_accepted satırı düşer; haberi gönderen kendi sitesini kabul ettiyse selfApproved true. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	"Kabul et": başka ekibin, YK kararı bekleyen sürümünün sitede görünmesini kabul eder. YK onaylayınca haber sitede yayımlanır; kabul edilmeyen site onaydan düşer. Yanıt YK karar verene dek değiştirilebilir; yeni sürüm yeniden ister. ADMIN ve YK, sürümün gittiği ama sorulmamış siteye de yanıt verebilir. Aynı yanıt yeniden verilirse bir şey yazılmaz. Denetim kaydına surface_accepted satırı düşer; haberi gönderen kendi sitesini kabul ettiyse selfApproved true. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				acceptNewsSurface
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -185,7 +185,7 @@ func (h *NewsHandler) SiteNews(c fiber.Ctx) error {
 // RemoveFromSite answers POST /v1/news/{id}/surfaces/{surface}/remove.
 //
 //	@Summary		Haberi ekibin sitesinden kaldır
-//	@Description	Haberi yalnız bu siteden, onaysız ve hemen kaldırır; öteki yayın yerleri, haberin sahibi ve zamanını bekleyen onayı durur. Yayındaki sürüm bu site olmadan yeniden yayımlanır (kısıtlayan değişiklik); onaylı, zamanını bekleyen sürüm bu site olmadan yayına girer. Haber yalnız bu sitedeyse yayından kaldırılır, zamanını bekleyen sürüm taslağa döner. YK kararı bekleyen sürümün bu siteye isteği, önceden kabul edilmiş olsa da geri çevrilir (declined, note gerekçesidir; yeniden kabul edilebilir). Denetim kaydına surface_removed satırı düşer; gönderene bildirim, YK'ya günlük özet gider. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Haberi yalnız bu siteden, onaysız ve hemen kaldırır; öteki yayın yerleri, haberin sahibi ve zamanını bekleyen onayı durur. Yayındaki sürüm bu site olmadan yeniden yayımlanır (kısıtlayan değişiklik); onaylı, zamanını bekleyen sürüm bu site olmadan yayına girer. Haber yalnız bu sitedeyse yayından kaldırılır, zamanını bekleyen sürüm taslağa döner. YK kararı bekleyen sürüm bu siteye de gidiyorsa, önceden kabul edilmiş ya da hiç sorulmamış olsa da bu site için geri çevrilir (declined; note verildiyse gerekçesidir, yoksa boştur; yeniden kabul edilebilir). Denetim kaydına surface_removed satırı düşer; gönderene bildirim, YK'ya günlük özet gider. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				removeNewsFromSite
 //	@Tags			Haberler
 //	@Security		keycloak

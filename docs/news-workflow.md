@@ -369,8 +369,8 @@ note); a waiting version's are its `surfaceRequests`.
 2. **Answered** by the site's Leaders: those of its `defaultTeams` Team and of
    a Team above it, never a Sub-team's. `news:manage` and `news:approve`
    answer in their place (a Team without Leaders, an answer that does not
-   come), with their own basis in the record. DK reads. The answer may change
-   until YK decides.
+   come, a site the version goes to without having asked), with their own basis
+   in the record. DK reads. The answer may change until YK decides.
 3. **Approved**: YK's approval leaves out each site that did not accept, or
    whose Team was closed since (`dropped`, the answer's warning
    `news_surfaces_dropped`). A site with a Team that a version `news:manage`
@@ -391,10 +391,12 @@ too. The live version is narrowed by that site alone (a restrictive change,
 an `upsert` job). The owner Team's approval waiting for its time does not drop:
 YK's terms never change, so the request's row says `removed` and the version
 goes live without the site. A News that was only there is unpublished; one
-waiting for its time comes back as the draft. The site's request of a version
-that waits for YK meanwhile, accepted or not, is `declined` with the removal's
-note (an answer given before would bring the News back); the Leaders may accept
-it again. The history shows a version without the site that took it off before
+waiting for its time comes back as the draft. A version that waits for YK
+meanwhile and goes to the site is `declined` for it, with the removal's note if
+there is one: its request, accepted or not, and also when it had none (the
+owner Team may choose the site by itself, or `news:manage` submitted it).
+Otherwise YK's approval would bring the News back. The site's Leaders, or YK in
+their place, may accept it again. The history shows a version without the site that took it off before
 its time.
 
 **Going back to a release before the requests.** The schema stays (down

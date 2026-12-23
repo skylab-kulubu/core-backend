@@ -166,7 +166,7 @@ func TestNewsOffTheSiteDeclinesTheNextVersion(t *testing.T) {
 		live        string
 	}{
 		{"accepted", true, `{"note":"yer yok"}`, "yer yok", false, "[ana-site]"},
-		{"waiting", false, "", "the News was taken off the site", false, "[ana-site]"},
+		{"waiting", false, "", "", false, "[ana-site]"},
 		{"accepted again", true, `{"note":"yer yok"}`, "yer yok", true, "[ana-site artlab]"},
 	} {
 		id, v := e.asks("webLeader", `["ana-site","artlab"]`)
@@ -201,6 +201,58 @@ func TestNewsOffTheSiteDeclinesTheNextVersion(t *testing.T) {
 		if got := e.liveSurfaces(id); got != c.live {
 			t.Errorf("%s: live on %s, want %s", c.name, got, c.live)
 		}
+	}
+}
+
+// Nor does it come back with a version that goes to the site without asking:
+// the owner Team's own site, or YK's version. The Leaders, or YK in their
+// place, may accept it again, a site without a Team too.
+func TestNewsOffTheSiteDeclinesTheVersionThatAskedNobody(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	for _, c := range []struct{ name, team, author, editor, again, live string }{
+		{"the owner Team's own site", newsAirlab, "leader", "leader", "", "[ana-site]"},
+		{"YK's version", newsWeblab, "yk", "yk", "", "[ana-site]"},
+		{"accepted again by the Leader", newsAirlab, "leader", "leader", "artLeader", "[ana-site artlab]"},
+		{"accepted again by YK", newsWeblab, "yk", "yk", "yk", "[ana-site artlab]"},
+	} {
+		id, _ := e.mustCreate(c.author, c.team, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site","artlab"]}`)
+		e.mustAction(c.author, id, "submit", "")
+		wantStatus(t, "approves", e.approve("yk", id, "").rawResponse, 200, "")
+		v := e.edits(c.editor, id, `{"title":"İkinci","changeNote":"başlık"}`)
+		if got := e.requests("artLeader"); len(got) != 0 {
+			t.Fatalf("%s: asked %v", c.name, got)
+		}
+		e.off("artLeader", id, "artlab", "")
+		if got := e.liveSurfaces(id); got != "[ana-site]" {
+			t.Fatalf("%s: off it is live on %s", c.name, got)
+		}
+		if c.again != "" {
+			wantStatus(t, "accepts again", e.answer(c.again, id, "artlab", "accept", v).rawResponse, 200, "")
+		}
+		r := e.approve("yk", id, "")
+		wantStatus(t, "approves the next", r.rawResponse, 200, "")
+		if got := e.liveSurfaces(id); got != c.live {
+			t.Errorf("%s: live on %s, want %s", c.name, got, c.live)
+		}
+		if warned := strings.Contains(fmt.Sprint(newsDoc(t, r)["warnings"]), news.WarnSurfacesDropped); warned != (c.again == "") {
+			t.Errorf("%s: warned %v", c.name, warned)
+		}
+	}
+
+	id, _ := e.mustCreate("yk", newsWeblab, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site","skydays"]}`)
+	e.mustAction("yk", id, "submit", "")
+	wantStatus(t, "approves", e.approve("yk", id, "").rawResponse, 200, "")
+	v := e.edits("yk", id, `{"title":"İkinci","changeNote":"başlık"}`)
+	e.off("yk", id, "skydays", "")
+	if state, note := e.requestState(v, "skydays"); state != news.RequestDeclined || note != "" {
+		t.Errorf("skydays is %s, %q", state, note)
+	}
+	wantStatus(t, "YK accepts it again", e.answer("yk", id, "skydays", "accept", v).rawResponse, 200, "")
+	wantStatus(t, "approves the next", e.approve("yk", id, "").rawResponse, 200, "")
+	if got := e.liveSurfaces(id); got != "[ana-site skydays]" {
+		t.Errorf("without a Team: live on %s", got)
 	}
 }
 
@@ -306,6 +358,16 @@ func TestNewsSentOnWithoutAskingIsNotAccepted(t *testing.T) {
 	}
 	if got := e.liveSurfaces(id); got != "[ana-site arge]" {
 		t.Errorf("live on %s", got)
+	}
+	// YK may answer for the site it never asked; its Leaders have no request.
+	id, v = e.asks("webLeader", `["ana-site","artlab"]`)
+	forget(v)
+	wantStatus(t, "ARTLAB was not asked", e.answer("artLeader", id, "artlab", "accept", v).rawResponse, 404, "")
+	wantStatus(t, "a site it does not go to", e.answer("yk", id, "yildizjam", "accept", v).rawResponse, 404, "")
+	wantStatus(t, "YK accepts", e.answer("yk", id, "artlab", "accept", v).rawResponse, 200, "")
+	wantStatus(t, "approves", e.approve("yk", id, "").rawResponse, 200, "")
+	if got := e.liveSurfaces(id); got != "[ana-site artlab]" {
+		t.Errorf("YK accepted in their place, live on %s", got)
 	}
 	only, v := e.asks("webLeader", `["artlab"]`)
 	forget(v)

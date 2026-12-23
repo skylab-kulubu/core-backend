@@ -404,7 +404,8 @@ func (w *wtx) sentByManager(v Version) (bool, error) {
 // and the answer warns. Nothing left is a refusal: YK waits for the site or
 // returns the version. A site with a Team that was never asked (a core before
 // the requests sent v on) did not accept either, but for YK's own version;
-// one without a Team that was never asked is YK's to decide (asksOf). A
+// one without a Team that was never asked is YK's to decide (asksOf), and a
+// request no Team was asked (TeamID nil) is as it was answered. A
 // request for a site YK left out by hand ends too, without a warning.
 func (w *wtx) acceptedSurfaces(v Version, keys []string, sites siteTeams, ev Event) ([]string, error) {
 	if sites.version != v.ID {
@@ -417,7 +418,8 @@ func (w *wtx) acceptedSurfaces(v Version, keys []string, sites siteTeams, ev Eve
 	var kept, dropped []string
 	for _, key := range keys {
 		r, asked := requestOf(v.SurfaceRequests, key)
-		if asked && (r.State != RequestAccepted || !sites.open[key]) || !asked && sites.open[key] && !manager {
+		gone := r.TeamID != nil && !sites.open[key]
+		if asked && (r.State != RequestAccepted || gone) || !asked && sites.open[key] && !manager {
 			dropped = append(dropped, key)
 			continue
 		}
@@ -475,7 +477,8 @@ func (s *Service) siteTransition(ctx context.Context, p authz.Principal, id uuid
 // AnswerSurface is the site's Leader's "Kabul et" and "Geri çevir" (POST
 // /v1/news/{id}/surface-requests/{surface}/accept, …/decline): for the
 // version waiting for YK. The answer may change until YK decides; a later
-// version asks again.
+// version asks again. YK may also answer for a site the version goes to that
+// was never asked.
 func (s *Service) AnswerSurface(ctx context.Context, p authz.Principal, id uuid.UUID, key string, accept bool, in DecisionInput) (SiteRequest, error) {
 	text, err := note(in.Note, !accept)
 	if err != nil {
@@ -491,7 +494,8 @@ func (s *Service) AnswerSurface(ctx context.Context, p authz.Principal, id uuid.
 			w.n.ID, key).Scan(&asked); err != nil {
 			return err
 		}
-		if !asked {
+		yk := c.manage || c.approve
+		if !asked && !yk {
 			return ErrNotFound
 		}
 		v, err := pendingIn(w, StateInReview, in.VersionID)
@@ -499,7 +503,7 @@ func (s *Service) AnswerSurface(ctx context.Context, p authz.Principal, id uuid.
 			return err
 		}
 		r, ok := requestOf(v.SurfaceRequests, key)
-		if !ok {
+		if !ok && !(yk && slices.Contains(v.Surfaces, key)) {
 			return ErrNotFound
 		}
 		if r.State == state {
@@ -541,9 +545,9 @@ var errAnswered = errors.New("news: answered already")
 // their place. The live version is narrowed by that site alone, and an
 // approved one waiting for its time goes out without it; the owner Team keeps
 // everything else. A News that was only there is unpublished, a waiting one
-// comes back as the draft. The site's request of a version waiting for YK is
-// declined, or an answer given before would bring the News back; they may
-// accept it again.
+// comes back as the draft. A version waiting for YK that goes to the site,
+// asked, accepted or without asking, is declined for it, or YK's approval
+// would bring the News back; they may accept it again.
 func (s *Service) RemoveFromSite(ctx context.Context, p authz.Principal, id uuid.UUID, key string, in OffInput) error {
 	text, err := note(in.Note, false)
 	if err != nil {
@@ -625,17 +629,14 @@ func (w *wtx) approvedSubmitter(v Version) (*uuid.UUID, error) {
 	return by, err
 }
 
-// declineRemoved declines the request of v, waiting for YK, for the site key
-// its Leader takes the News off, with the removal's note; false when v does
-// not ask for it or it is declined already.
+// declineRemoved declines v, waiting for YK, for the site key its Leader
+// takes the News off, with the removal's note if it has one: its request, or a
+// row of its own when v targets the site without asking (the owner Team's own
+// site, YK's version). False when v does not go there or is declined already.
 func (w *wtx) declineRemoved(v Version, key string, ev Event) (bool, error) {
-	r, ok := requestOf(v.SurfaceRequests, key)
-	if !ok || r.State != RequestAccepted && r.State != RequestWaiting {
+	r, asked := requestOf(v.SurfaceRequests, key)
+	if !slices.Contains(v.Surfaces, key) || asked && r.State == RequestDeclined {
 		return false, nil
-	}
-	if ev.Note == nil {
-		why := "the News was taken off the site"
-		ev.Note = &why
 	}
 	if err := w.answerSite(v, key, RequestDeclined, ev); err != nil {
 		return false, err
