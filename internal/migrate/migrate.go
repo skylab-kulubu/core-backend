@@ -2950,6 +2950,12 @@ $guard$)
 		HAVING count(found) = 6 AND (SELECT count(*) FROM pg_trigger
 			WHERE tgname IN ('access_reviews_creator', 'access_review_items_decider')
 			  AND tgrelid IN (to_regclass('public.access_reviews'), to_regclass('public.access_review_items'))) = 2`,
+	20261223181000: `
+		SELECT 1
+		WHERE to_regclass('public.access_review_mails_due_idx') IS NOT NULL
+		  AND to_regclass('public.access_review_mails_recipient_idx') IS NOT NULL
+		  AND EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'access_reviews' AND column_name = 'last_notice')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

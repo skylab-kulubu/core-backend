@@ -29,6 +29,10 @@ type Service interface {
 	Members(ctx context.Context, p authz.Principal, groupRef string) ([]GroupMember, error)
 	AddMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	RemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
+	// RemoveDirectMember is RemoveMember for a person who is in the Group
+	// itself; one who is only in a Group under it, or in none of them, is
+	// ErrNotFound and nothing is written.
+	RemoveDirectMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	ListUsers(ctx context.Context, p authz.Principal, q string, seat ...ClientRole) ([]Person, error)
 	// UserDirectory is a page of the people core holds (GET
 	// /v1/users/directory), under ListUsers's read rule.
@@ -690,8 +694,18 @@ func (s *service) addNotification(ctx context.Context, groupRef string, userID u
 }
 
 func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+	return s.removeMember(ctx, p, groupRef, userID, false)
+}
+
+func (s *service) RemoveDirectMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+	return s.removeMember(ctx, p, groupRef, userID, true)
+}
+
+// removeMember takes userID out of the Group they are on groupRef's roster
+// by; direct, only out of groupRef itself.
+func (s *service) removeMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID, direct bool) error {
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
-		return s.delegatedRemoveMember(ctx, p, groupRef, userID)
+		return s.delegatedRemoveMember(ctx, p, groupRef, userID, direct)
 	}
 	defer s.forgetGroups(userID)
 	g, err := s.dir.GetGroup(ctx, groupRef)
@@ -701,6 +715,9 @@ func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef 
 	hits, err := s.memberHits(ctx, g)
 	if err != nil {
 		return err
+	}
+	if direct && !onRosterOf(hits, g, userID) {
+		return ErrNotFound
 	}
 	for _, h := range hits {
 		if h.person.ID == userID {
@@ -721,6 +738,11 @@ func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef 
 		return err
 	}
 	return s.dir.RemoveMember(ctx, g.ID, userID)
+}
+
+// onRosterOf reports whether userID is directly in g by hits, g's roster.
+func onRosterOf(hits []memberHit, g Group, userID uuid.UUID) bool {
+	return slices.ContainsFunc(hits, func(h memberHit) bool { return h.person.ID == userID && h.source.ID == g.ID })
 }
 
 // RemoveMemberAsSystem takes userID out of the Group groupRef for one of

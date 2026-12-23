@@ -57,12 +57,13 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviews.UseMemberships(identity.NewServiceWithOptions(dir, users, deps.Authz, identity.Options{Delegation: delegation}))
+	members := identity.NewServiceWithOptions(dir, users, deps.Authz, identity.Options{Delegation: delegation})
+	reviews.UseMemberships(members)
 	deps.AccessReviews = reviews
 	app := httpx.New(deps)
 	yk, other := groupToken(t, keys, ykSub, "/UYELER/YK"), groupToken(t, keys, member.String(), "/UYELER/ARGE/WEBLAB")
 
-	const list, items, decisions, closing = "/access-reviews", "/access-reviews/{reviewId}/items", "/access-reviews/{reviewId}/decisions", "/access-reviews/{reviewId}/close"
+	const list, items, decisions, closing, applying = "/access-reviews", "/access-reviews/{reviewId}/items", "/access-reviews/{reviewId}/decisions", "/access-reviews/{reviewId}/close", "/access-reviews/{reviewId}/apply"
 	call := func(token, method, path, documented, body string, want int) []byte {
 		t.Helper()
 		return sessionsSampleStatus(t, method, documented, sessionsSampleCall(t, app, token, method, "/v1"+path, body), want)
@@ -98,6 +99,7 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 		return `{"decisions":[{"itemId":"` + item.String() + `","decision":"` + decision + `"}]}`
 	}
 	code(call(yk, fiber.MethodPut, id+"/decisions", decisions, answer(uuid.New(), "keep"), fiber.StatusConflict), "review_not_open")
+	code(call(yk, fiber.MethodPost, id+"/apply", applying, "", fiber.StatusConflict), "review_not_open")
 	if err := reviews.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +148,8 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 	call(yk, fiber.MethodPut, id+"/decisions", decisions, batch(accessreview.MaxDecisions), fiber.StatusOK)
 	call(yk, fiber.MethodPut, id+"/decisions", decisions, answer(theirs.ID, "remove"), fiber.StatusOK)
 	call(yk, fiber.MethodGet, id+"/items", items, "", fiber.StatusOK)
+	code(call(yk, fiber.MethodPost, id+"/apply", applying, "", fiber.StatusConflict), "review_trial")
+	code(call(yk, fiber.MethodPost, list+"/x/apply", applying, "", fiber.StatusBadRequest), "invalid_id")
 
 	call(yk, fiber.MethodPost, id+"/close", closing, "", fiber.StatusOK)
 	code(call(yk, fiber.MethodPost, id+"/close", closing, "", fiber.StatusConflict), "review_closed")
@@ -155,6 +159,38 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 	}
 	if body := string(call(yk, fiber.MethodGet, list, list, "", fiber.StatusOK)); !strings.Contains(body, `"status":"closed"`) || !strings.Contains(body, `"remove":1`) {
 		t.Fatalf("closed %s", body)
+	}
+
+	// In apply the caller's own answers are carried out on request.
+	config.Mode = accessreview.ModeApply
+	if reviews, err = accessreview.NewService(config); err != nil {
+		t.Fatal(err)
+	}
+	reviews.UseMemberships(members)
+	deps.AccessReviews = reviews
+	app = httpx.New(deps)
+	if err := json.Unmarshal(call(yk, fiber.MethodPost, list, list, start(day(0), day(3), `"team_member"`), fiber.StatusCreated), &review); err != nil {
+		t.Fatal(err)
+	}
+	if err := reviews.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	id = list + "/" + review.ID.String()
+	if err := json.Unmarshal(call(yk, fiber.MethodGet, id+"/items?limit=200", items, "", fiber.StatusOK), &page); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range page.Items {
+		if !item.Self {
+			call(yk, fiber.MethodPut, id+"/decisions", decisions, answer(item.ID, "remove"), fiber.StatusOK)
+		}
+	}
+	call("", fiber.MethodPost, id+"/apply", applying, "", fiber.StatusUnauthorized)
+	call(yk, fiber.MethodPost, list+"/"+uuid.NewString()+"/apply", applying, "", fiber.StatusNotFound)
+	if body := string(call(yk, fiber.MethodPost, id+"/apply", applying, "", fiber.StatusOK)); !strings.Contains(body, `"removed":1`) || !strings.Contains(body, `"notApplied":[]`) {
+		t.Fatalf("applied %s", body)
+	}
+	if body := string(call(yk, fiber.MethodGet, id+"/items?state=gone", items, "", fiber.StatusOK)); !strings.Contains(body, `"outcome":"removed"`) {
+		t.Fatalf("after it %s", body)
 	}
 
 	config.Mode = accessreview.ModeOff

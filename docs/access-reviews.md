@@ -7,10 +7,7 @@ same round. The decision and its reasons:
 [access reviews run every season](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0085-access-reviews-run-every-season-with-reminders-and-apply-at-close.md).
 
 Code: `internal/accessreview`; routes: `/v1/access-reviews`; tables:
-`access_reviews`, `access_review_items`.
-
-**Not here yet:** the mails to reviewers and taking out the people answered
-`remove`. Until they are, answers are only collected and counted.
+`access_reviews`, `access_review_items`, `access_review_mails`.
 
 ## Switch
 
@@ -19,20 +16,25 @@ Code: `internal/accessreview`; routes: `/v1/access-reviews`; tables:
 | Value | What core does |
 |---|---|
 | `off`, or unset | nothing: no review opens, no row is written, the routes answer 404 and the capabilities' `accessReview` is `null` |
-| `dry-run` | reviews open and take answers; each is a **trial** (`dryRun`): it closes with its counts and takes nobody out, whatever the mode is by then |
+| `dry-run` | reviews open and take answers; each is a **trial** (`dryRun`): it closes with its counts and takes nobody out, whatever the mode is by then. No mail goes. A review started in `apply` that ends while the mode is `dry-run` takes nobody out either |
+| `apply` | a review started in this mode mails its reviewers, and the people answered `remove` are taken out |
 
-Any other value stops core, and so does `apply` for now: it comes with the
-version that takes people out. Without one, such a review would wait in
-`closing` and keep every other from starting. Turned off while a review runs,
-the review stays as it is; turned on again, the job takes it up where its
-dates say.
+Any other value stops core. Turned off while a review runs, the review stays
+as it is; turned on again, the job takes it up where its dates say. The
+answers of one that closed more than seven days ago are not carried out any
+more: it closes with them counted as `failed`.
+
+To stop removals at once, set `dry-run`. The version before `apply` existed
+does not start with it: set `dry-run` before going back to it.
 
 Turning the switch on opens nothing by itself unless the active season's
 last 30 days have begun. The order to roll out in: a manual three-day review
-on sandbox in `dry-run`, then production in `dry-run` in the months before
-the season's last 30 days, then `apply`, once core has it, **before those 30
+on sandbox in `dry-run`, then one in `apply`, then production in `dry-run` in
+the months before the season's last 30 days, then `apply` **before those 30
 days begin**. A yearly review that starts in `dry-run` stays a trial, and it
-is the only one that season gets.
+is the only one that season gets. Before `apply`, SkyNotify has the type
+`club.access-review` with its template, and `PANEL_URL` is the panel's
+origin, where `/access-reviews` is served.
 
 ## What is reviewed
 
@@ -63,15 +65,17 @@ is the only one that season gets.
 |---|---|
 | `opening` | started; its first day has not come, or Keycloak could not be read whole yet. It has no items |
 | `open` | takes answers until `closesAt` |
-| `closing` | takes no more answers |
+| `closing` | takes no more answers; the ones given are carried out |
 | `closed` | over. With `openedAt` `null` it never opened |
 
 One review runs at a time, and a season has one yearly review: two unique
 indexes hold both, whichever replica or person comes first.
 
 A yearly review that closed without having opened, at its last moment or by
-hand, is not the season's: the job starts another at its next hourly look if
-the dates still allow one.
+hand, is not the season's: the job starts another when it looks next, if the
+dates still allow one. That is within the hour, and sooner after a look that
+failed. So closing a yearly review that waits in `opening` does not keep it
+away: only `ACCESS_REVIEWS_MODE=off` does.
 
 **The yearly review** opens at the start of the 30th day before the active
 season's last day and closes at the end of that last day, in Istanbul: a
@@ -105,9 +109,11 @@ run cut short is taken up by the next:
    opens without it and names it in `missingApps`. Keycloak has none when its
    client list answers without it and shows core's own client; while core's
    is not shown either, the list is not trusted and the review waits;
-3. `open`: once a day, compare the items with Keycloak (below);
+3. `open`: once a day, and before a notice, compare the items with Keycloak
+   (below); queue the notice whose day it is ([Mails](#mails));
 4. `open` past its last moment: `closing`;
-5. `closing` and a trial: `closed`, with its counts.
+5. `closing`: carry out the answers ([Taking people out](#taking-people-out)),
+   then `closed`, with its counts.
 
 ## Items
 
@@ -124,24 +130,109 @@ What changes meanwhile:
   to the new path. Who answers is decided by where the Group is now;
 - **the person's account is erased**: their items are deleted at once.
   Someone whose erasure has begun gets none;
-- **the reviewer's account is erased**: the answer stays, without them;
-- **the reviewer loses the right to answer**: answers they gave stay.
+- **the reviewer's account is erased**: the answer stays, without them, and is
+  not carried out;
+- **the reviewer loses the right to answer**: answers they gave stay, and are
+  not carried out unless they have the right again when the review closes.
 
 An answer is `keep` or `remove`, without a reason, and can be changed until
 the review closes. When two reviewers answer the same item the later one
 stays, with who gave it and when. An item without an answer changes nothing.
 
+## Taking people out
+
+Only an answer `remove` takes anyone out. An item answered `keep`, or not
+answered, changes nothing.
+
+When the review closes the job takes the `remove` answers **one by one**, each
+in the name of whoever gave it. It reads that person's Groups and roles from
+Keycloak again (`identity.PrincipalFor`) and then uses the same functions as
+the member and app routes, so the right is checked, the change recorded and
+the membership mail sent there. A row of the Team audit record has the
+reviewer as its actor, `system:access-review` as its client and
+`access_review` as its way ([team-audit.md](team-audit.md)). A person is taken
+out of the Group the item names and of no other: a member of a Sub-team stays
+in it, and the Leader groups are never touched, so a Team keeps its Leaders.
+
+`outcome` says what became of an answer:
+
+| `outcome` | |
+|---|---|
+| `removed` | taken out |
+| `gone` | the membership or the assignment had ended already |
+| `skipped_reviewer_lost_right` | the reviewer may not answer it now, or has no active account |
+| `skipped_now_management` | since the review opened the person became YK, DK or a Leader, or the Group makes its members so |
+| `skipped_added_again` | someone added the person again after the answer; it waits for the next review |
+| `skipped_last_admin` | ADMIN would have nobody left who can sign in |
+| `failed` | Keycloak failed or refused (a Group that gives a Keycloak administration role is changed in its console only) |
+
+Whatever cannot be read leaves the person where they are, as `failed`. A
+failed one is tried once more a day later, and the review stays in `closing`
+until then. The try is written before the removal is made: a run cut short
+goes on with the ones not tried, and the one it was at is tried the next day.
+A Leader's removals share the limit of their other changes
+([team-delegation.md](team-delegation.md)); past it the job goes on a minute
+later.
+
+**Before the close** a reviewer may carry out their own answers with
+`POST …/apply`: every item whose last answer is theirs and `remove`, by the
+same rules, up to 50 a request. `notApplied` names those that were not, with
+the reason; they are tried again at the close. `remaining` above 0 asks for
+the request again. The job and these requests take turns: one that finds the
+other at work for five seconds is `review_busy`.
+
+## Mails
+
+Notification type `club.access-review`, by e-mail; SkyNotify has its template.
+In `apply` only, never for a trial. A mail has counts and Teams' names and
+names no person.
+
+| `Notice` | Yearly | Manual | To |
+|---|---|---|---|
+| `opened` | the day it opens | the same | the first reviewers with something to answer |
+| `reminder` | 14 days before the last day | halfway | the same |
+| `escalated` | 7 days before | at three quarters | the backup reviewers, with a line for each Team |
+| `closing` | 3 days before | the last day | both |
+| `summary` | the morning after it closed | the same | ADMIN and YK |
+
+They go from nine in the morning, Istanbul time, in the hour after. Someone
+who has answered everything gets none, and nobody hears of their own item. A
+notice goes once; of several due at once (core was down) only the last goes.
+
+Who is first and who the backup:
+
+- `team_member`: the Team's Leaders, then those of the Team above it, and so
+  on, then YK. The first level with anyone but the item's own person is
+  first, the next one the backup. Leaders count only with `TEAM_DELEGATION`.
+- `role_group`, `app_assignment`: YK, then ADMIN.
+- `admin`: ADMIN's other members, no backup; YK for ADMIN's only member.
+
+The summary counts by Team, package and app what stayed, what was taken out,
+what nobody answered and which `remove` answers were not carried out, and
+marks a target nobody finished in the review before either
+(`undecidedTwice`). Its reader's own item counts as unanswered.
+
+A mail waits in `access_review_mails` until SkyNotify takes it, tried after a
+minute and then up to every half hour, 48 hours at most. One that asks for
+answers is dropped once the review takes none.
+
 ## Routes
 
 `GET /v1/access-reviews`, `POST /v1/access-reviews`,
 `GET /v1/access-reviews/{reviewId}/items`,
-`PUT /v1/access-reviews/{reviewId}/decisions` and
+`PUT /v1/access-reviews/{reviewId}/decisions`,
+`POST /v1/access-reviews/{reviewId}/apply` and
 `POST /v1/access-reviews/{reviewId}/close`. The OpenAPI document has their
 fields; refusals are in [problem-codes.md](problem-codes.md#access-reviews).
 
 - A reader of Groups sees every item, anyone else those of the Teams whose
   membership they may change. The list's `counts` and `targets` follow the
   same line, and `pending` is what the caller may still answer.
+- `counts` has each item once: `keep`, `remove` (not carried out, or not
+  yet), `undecided`, `gone`, `removed`, `skipped` or `failed`.
+- `missingApps` are the apps Keycloak had no client of when the review
+  opened, and those whose client is found deleted or renamed while it runs;
+  the items of the latter are gone. One stays there until the review closes.
 - `missingApps` and `summary` are for a reader of Groups. `summary` is `null`
   until the items are deleted: it counts every answer, `counts` takes the
   caller's own item as undecided, and the difference would tell them what was
@@ -160,21 +251,25 @@ fields; refusals are in [problem-codes.md](problem-codes.md#access-reviews).
 
 ## Data
 
-Both tables hold ids only. A name, a masked e-mail address and the YTÜ mark
+The tables hold ids only. A name, a masked e-mail address and the YTÜ mark
 are read when a page is answered.
 
 | Kept | How long |
 |---|---|
-| the items: who was reviewed in which Group or app role, the answer, who gave it and when | 30 days after the review closed (`access_review_items_age`, [retention-sweep.md](retention-sweep.md)); a review that waits in `closing` counts from its last moment |
+| the items: who was reviewed in which Group or app role, the answer, who gave it and when, what became of it | 30 days after the review closed (`access_review_items_age`, [retention-sweep.md](retention-sweep.md)); a review that waits in `closing` counts from its last moment |
 | the review: its dates, scopes, status, who started it, and its counts by Team, package and app (`summary`), the apps left out | kept; nobody is named once the starter's account is erased |
+| a mail waiting to be sent: its reader's id, counts and Teams' names | until it is sent, 48 hours at most; deleted with the reader's account |
 
 ## Metrics
 
 On `/v1/metrics`: `skylab_access_reviews_mode{mode}`, and unless off
 `skylab_access_review_status{status}`, `skylab_access_review_undecided_items`,
-`skylab_access_review_missing_apps` (how many apps the running review was
-opened without), `skylab_access_review_late_seconds` (how long a review has
+`skylab_access_review_missing_app{app}` (1 for an app of the catalogue the
+running review is without, by client id), `skylab_access_review_late_seconds` (how long a review has
 waited to open past its first moment, or to end past its last: over a day
-means Keycloak cannot be read whole, or a review waits for a version that
-acts on it) and
-`skylab_access_review_run_failures_total`.
+means Keycloak cannot be read whole; a removal that failed holds a review for
+that day), `skylab_access_review_run_failures_total`,
+`skylab_access_review_apply_total{outcome}` (answers carried out, or not, by
+this process) and `skylab_access_review_mails_total{notice,result}` with
+`result` `sent`, `skipped`, `refused` or `expired`. The mail queue is in the
+[outbox metrics](outbox-metrics.md) too.

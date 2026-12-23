@@ -60,6 +60,12 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO management_term_mails (id, recipient_id, notice, occurred_at, next_attempt_at) VALUES ($1, $2, 'warning_14d', $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
+			// A summary written at night is due in the morning.
+			{`WITH review AS (INSERT INTO access_reviews (id, kind, scopes, dry_run, opens_at, closes_at, created_at) VALUES ($1, 'manual', '{admin}', false, $3, $4, $3) RETURNING id)
+				INSERT INTO access_review_mails (id, review_id, notice, recipient_id, content, due_at, next_attempt_at)
+				SELECT gen_random_uuid(), id, 'opened', $2::uuid, '{}'::jsonb, $3::timestamptz, $4::timestamptz FROM review
+				UNION ALL SELECT gen_random_uuid(), id, 'summary', $2, '{}', $4, $4 FROM review`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at) VALUES ($1, $2, 'cancelled', $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at, done_at) VALUES ($1, $2, 'cancelled', $3, $3, $4)`,
@@ -182,6 +188,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		TeamMembershipMails:      {2, 2 * time.Hour},
 		PrivilegeNoticeMails:     {1, 2 * time.Hour},
 		ManagementTermMails:      {1, 2 * time.Hour},
+		AccessReviewMails:        {2, 2 * time.Hour},
 		EventStatusMails:         {1, 2 * time.Hour},
 		TicketNotifications:      {1, 2 * time.Hour},
 		EventUpdateNotifications: {2, 2*time.Hour - 15*time.Minute},

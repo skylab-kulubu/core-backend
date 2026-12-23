@@ -33,6 +33,7 @@ const (
 	TeamMembershipMails      = "team_membership_mails"
 	PrivilegeNoticeMails     = "privilege_notice_mails"
 	ManagementTermMails      = "management_term_mails"
+	AccessReviewMails        = "access_review_mails"
 	EventStatusMails         = "event_status_mails"
 	TicketNotifications      = "ticket_notifications"
 	EventUpdateNotifications = "event_update_notifications"
@@ -73,6 +74,7 @@ var (
 		{TeamMembershipMails, expiredOrRefused},
 		{PrivilegeNoticeMails, expiredOrRefused},
 		{ManagementTermMails, expiredOrRefused},
+		{AccessReviewMails, expiredOrRefused},
 		{EventStatusMails, expiredOrRefused},
 		{TicketNotifications, expiredOrRefused},
 		{EventUpdateNotifications, expiredOrRefused},

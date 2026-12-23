@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,8 +15,8 @@ import (
 type gauges struct {
 	status    Status
 	undecided int
-	// missing is how many apps the review was opened without.
-	missing int
+	// missing are the clients of the apps left out of the review.
+	missing []string
 	// late is how long a review has been waiting to open past its first
 	// moment, or to end past its last.
 	late time.Duration
@@ -33,7 +34,7 @@ func (s *Service) Refresh(ctx context.Context) {
 		err = nil
 	case err == nil:
 		now := s.now()
-		g.status, g.missing = review.StatusAt(now), len(review.MissingApps)
+		g.status, g.missing = review.StatusAt(now), review.MissingApps
 		since := review.ClosesAt
 		if g.status == StatusOpening {
 			since = review.OpensAt
@@ -54,8 +55,8 @@ func (s *Service) Refresh(ctx context.Context) {
 	s.count(func() { s.gauges = g })
 }
 
-// Prometheus is /v1/metrics' part of the reviews: counts only, no person,
-// Group or app.
+// Prometheus is /v1/metrics' part of the reviews: counts, and the apps left
+// out by client id; no person and no Group.
 func (s *Service) Prometheus() string {
 	var out strings.Builder
 	set := func(b bool) int {
@@ -78,8 +79,21 @@ func (s *Service) Prometheus() string {
 		fmt.Fprintf(&out, "skylab_access_review_status{status=%q} %d\n", status, set(status == s.gauges.status))
 	}
 	fmt.Fprintf(&out, "# TYPE skylab_access_review_undecided_items gauge\nskylab_access_review_undecided_items %d\n", s.gauges.undecided)
-	fmt.Fprintf(&out, "# TYPE skylab_access_review_missing_apps gauge\nskylab_access_review_missing_apps %d\n", s.gauges.missing)
+	out.WriteString("# TYPE skylab_access_review_missing_app gauge\n")
+	for _, app := range s.config.Apps {
+		fmt.Fprintf(&out, "skylab_access_review_missing_app{app=%q} %d\n", app.Client, set(slices.Contains(s.gauges.missing, app.Client)))
+	}
 	fmt.Fprintf(&out, "# TYPE skylab_access_review_late_seconds gauge\nskylab_access_review_late_seconds %d\n", int64(s.gauges.late/time.Second))
 	fmt.Fprintf(&out, "# TYPE skylab_access_review_run_failures_total counter\nskylab_access_review_run_failures_total %d\n", s.failures)
+	out.WriteString("# TYPE skylab_access_review_apply_total counter\n")
+	for _, outcome := range Outcomes {
+		fmt.Fprintf(&out, "skylab_access_review_apply_total{outcome=%q} %d\n", outcome, s.outcomes[outcome])
+	}
+	out.WriteString("# TYPE skylab_access_review_mails_total counter\n")
+	for _, notice := range Notices {
+		for _, result := range mailResults {
+			fmt.Fprintf(&out, "skylab_access_review_mails_total{notice=%q,result=%q} %d\n", notice, result, s.mails[mailResult{notice, result}])
+		}
+	}
 	return out.String()
 }

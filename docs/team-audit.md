@@ -66,7 +66,7 @@ another way carries it (migration `20261123200000`):
 |---|---|---|
 | `invitation` | the `member.add` of an accepted Invitation | the person who sent the Invitation |
 | `access_request` | the `member.add` of an approved Access request | the person who approved it |
-| `access_review` | a removal an Access review decided (`member.remove`, `app.unassign`) | the person who decided it |
+| `access_review` | a removal an Access review decided (`member.remove`, `app.unassign`) | the person who decided it; `client` is `system:access-review` when the review carried it out as it closed, the panel's when they asked for it before ([access-reviews.md](access-reviews.md#taking-people-out)) |
 | `console` | a change made in Keycloak's console, outside core ([console-audit.md](console-audit.md)); the row also carries the Keycloak admin event's id (`keycloak_event_id`, once each) and the actions `user.roles`, `keycloak.client` and `keycloak.role` come only this way | whoever Keycloak names (basis `console`; `client` `keycloak:reconcile`, `keycloak:master` or `keycloak:realm`) |
 
 The actor and the basis are always those of the person who made or decided

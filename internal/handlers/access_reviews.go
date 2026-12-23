@@ -18,6 +18,7 @@ type AccessReviews interface {
 	Decide(ctx context.Context, p authz.Principal, id uuid.UUID, answers []accessreview.Answer) (accessreview.Receipt, error)
 	Start(ctx context.Context, p authz.Principal, in accessreview.StartInput) (accessreview.ReviewView, error)
 	Close(ctx context.Context, p authz.Principal, id uuid.UUID) (accessreview.ReviewView, error)
+	Apply(ctx context.Context, p authz.Principal, id uuid.UUID) (accessreview.ApplyReceipt, error)
 }
 
 // AccessReviewsHandler serves the review routes.
@@ -32,7 +33,7 @@ func NewAccessReviewsHandler(svc AccessReviews) *AccessReviewsHandler {
 // List answers GET /v1/access-reviews.
 //
 //	@Summary		Erişim gözden geçirmelerini listele
-//	@Description	Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, açılışta Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.
+//	@Description	Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Kapanınca remove kararları uygulanır; removed, skipped ve failed sayıları sonucu söyler. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run ya da apply iken vardır.
 //	@ID				listAccessReviews
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -59,7 +60,7 @@ func (h *AccessReviewsHandler) List(c fiber.Ctx) error {
 // Items answers GET /v1/access-reviews/{reviewId}/items.
 //
 //	@Summary		Gözden geçirmenin kalemlerini listele
-//	@Description	Kapsam, sonra grup yolu ya da uygulama sırasıyla kalemler: bir kişinin bir gruptaki doğrudan üyeliği ya da kendisine verilmiş bir uygulama rolü. Grupları okuyabilen hepsini, ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerin kalemlerini görür. Açık gözden geçirmede sayfadaki üyelikler Keycloak'tan yeniden okunur; bu arada bitmiş olan gone olur ve öyle kalır. since, core'un kaydındaki son eklemedir; bilinmiyorsa null. E-posta maskelidir. Hesabı kapatılmakta olan kişinin adı ve e-postası boş gelir.
+//	@Description	Kapsam, sonra grup yolu ya da uygulama sırasıyla kalemler: bir kişinin bir gruptaki doğrudan üyeliği ya da kendisine verilmiş bir uygulama rolü. Grupları okuyabilen hepsini, ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerin kalemlerini görür. Açık gözden geçirmede sayfadaki üyelikler Keycloak'tan yeniden okunur; bu arada bitmiş olan gone olur ve öyle kalır. outcome, remove kararının sonucudur; karar uygulanmadıysa ve kişinin kendi kaleminde null. since, core'un kaydındaki son eklemedir; bilinmiyorsa null. E-posta maskelidir. Hesabı kapatılmakta olan kişinin adı ve e-postası boş gelir.
 //	@ID				listAccessReviewItems
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -219,7 +220,7 @@ func (h *AccessReviewsHandler) Start(c fiber.Ctx) error {
 // Close answers POST /v1/access-reviews/{reviewId}/close.
 //
 //	@Summary		Gözden geçirmeyi erken kapat
-//	@Description	Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan doğrudan closed olur. Geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.
+//	@Description	Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan (opening) doğrudan closed olur; o yıllık gözden geçirmeyse sezonunki sayılmaz ve en geç bir saat içinde yenisi başlar. Yıllık olanın hiç başlamaması için ACCESS_REVIEWS_MODE=off gerekir. Kapanan geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.
 //	@ID				closeAccessReview
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -247,6 +248,39 @@ func (h *AccessReviewsHandler) Close(c fiber.Ctx) error {
 		return accessReviewError(c, err)
 	}
 	return c.JSON(review)
+}
+
+// Apply answers POST /v1/access-reviews/{reviewId}/apply.
+//
+//	@Summary		Kendi çıkarma kararlarını şimdi uygula
+//	@Description	Çağıranın bu gözden geçirmede verdiği "çıkar" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.
+//	@ID				applyAccessReview
+//	@Tags			Erişim gözden geçirme
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			reviewId	path		string	true	"Gözden geçirme kimliği"	format(uuid)
+//	@Success		200			{object}	accessreview.ApplyReceipt
+//	@Failure		400			{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Servis hesabı"
+//	@Failure		404			{object}	openapi.Problem	"Gözden geçirme yok ya da sunulmuyor"
+//	@Failure		409			{object}	openapi.Problem	"Henüz açılmadı (review_not_open), kapandı (review_closed), deneme (review_trial) ya da core'un işi sürüyor, az sonra yeniden denenir (review_busy)"
+//	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/access-reviews/{reviewId}/apply [post]
+func (h *AccessReviewsHandler) Apply(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return identityError(c, err)
+	}
+	id, err := uuid.Parse(c.Params("reviewId"))
+	if err != nil {
+		return badID(c, "reviewId")
+	}
+	receipt, err := h.svc.Apply(auditContext(c, p), p, id)
+	if err != nil {
+		return accessReviewError(c, err)
+	}
+	return c.JSON(receipt)
 }
 
 func accessReviewError(c fiber.Ctx, err error) error {

@@ -56,13 +56,13 @@ func (s *PostgresStore) Lock(ctx context.Context) (func(), bool, error) {
 }
 
 const reviewColumns = `id, kind, season_id, scopes, dry_run, opens_at, closes_at, status, created_by, created_at,
-	opened_at, missing_apps, checked_at, closed_at, summary`
+	opened_at, missing_apps, checked_at, closed_at, summary, COALESCE(last_notice, '')`
 
 func scanReview(row pgx.Row) (Review, error) {
 	var r Review
 	var summary []byte
 	err := row.Scan(&r.ID, &r.Kind, &r.SeasonID, &r.Scopes, &r.DryRun, &r.OpensAt, &r.ClosesAt, &r.Status, &r.CreatedBy, &r.CreatedAt,
-		&r.OpenedAt, &r.MissingApps, &r.CheckedAt, &r.ClosedAt, &summary)
+		&r.OpenedAt, &r.MissingApps, &r.CheckedAt, &r.ClosedAt, &summary, &r.LastNotice)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Review{}, ErrNotFound
 	}
@@ -117,8 +117,8 @@ func scopeNames(scopes []Scope) []string {
 // transaction: a review never has a part of its list. Someone whose account
 // is erased or being erased is left out; their account lock, which a
 // deletion request takes too, keeps a request made meanwhile waiting, so its
-// erasure finds the item. missing are the apps left out. It answers how many items were written, and false
-// when the review was closed meanwhile.
+// erasure finds the item. missing are the apps left out. It answers how many
+// items were written, and false when the review was closed meanwhile.
 func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, missing []string, now time.Time) (int, bool, error) {
 	n := len(items)
 	people := make([]uuid.UUID, n)
@@ -156,6 +156,18 @@ func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, mi
 		return err
 	})
 	return written, opened && err == nil, err
+}
+
+// AddMissing adds to the review's missing apps the clients Keycloak has no
+// more.
+func (s *PostgresStore) AddMissing(ctx context.Context, id uuid.UUID, clients []string) error {
+	if len(clients) == 0 {
+		return nil
+	}
+	_, err := s.pool.Exec(ctx, `UPDATE access_reviews
+		SET missing_apps = missing_apps || ARRAY(SELECT c FROM unnest($2::text[]) AS c WHERE c <> ALL (missing_apps))
+		WHERE id = $1`, id, clients)
+	return err
 }
 
 // Checked records what a comparison with Keycloak found: the items whose
@@ -210,9 +222,9 @@ func (s *PostgresStore) StopAnswers(ctx context.Context, id uuid.UUID, now time.
 	return tag.RowsAffected() == 1, err
 }
 
-// Close ends a review that is in from, with what stays of it; false when it
-// is not.
-func (s *PostgresStore) Close(ctx context.Context, id uuid.UUID, from Status, summary *Summary, now time.Time) (bool, error) {
+// Close ends a review that is in from, with what stays of it and the mails
+// that say so, in one transaction; false when it is not in from.
+func (s *PostgresStore) Close(ctx context.Context, id uuid.UUID, from Status, summary *Summary, mails []Mail, now time.Time) (bool, error) {
 	var kept []byte
 	if summary != nil {
 		var err error
@@ -220,14 +232,26 @@ func (s *PostgresStore) Close(ctx context.Context, id uuid.UUID, from Status, su
 			return false, err
 		}
 	}
-	tag, err := s.pool.Exec(ctx, `UPDATE access_reviews SET status = 'closed', closed_at = $3, summary = $4
-		WHERE id = $1 AND status = $2`, id, string(from), now, kept)
-	return tag.RowsAffected() == 1, err
+	closed := false
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := lockRecipients(ctx, tx, mails); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE access_reviews SET status = 'closed', closed_at = $3, summary = $4
+			WHERE id = $1 AND status = $2`, id, string(from), now, kept)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		closed = true
+		_, err = insertMails(ctx, tx, mails)
+		return err
+	})
+	return closed && err == nil, err
 }
 
 const (
 	itemColumns = `id, scope, group_id, COALESCE(group_path, ''), COALESCE(client_id, ''), COALESCE(role_name, ''),
-		user_id, COALESCE(decision, ''), decided_by, decided_at, gone_at`
+		user_id, COALESCE(decision, ''), decided_by, decided_at, gone_at, COALESCE(apply_outcome, ''), apply_attempts, applied_at`
 	// itemOrder lists the items by scope, then Group path or app, then role.
 	itemOrder = `array_position(ARRAY['team_member', 'role_group', 'app_assignment', 'admin'], scope),
 		COALESCE(group_path, client_id), COALESCE(role_name, ''), id`
@@ -236,7 +260,7 @@ const (
 func scanItem(row pgx.CollectableRow) (Item, error) {
 	var i Item
 	err := row.Scan(&i.ID, &i.Scope, &i.GroupID, &i.GroupPath, &i.ClientID, &i.Role,
-		&i.UserID, &i.Decision, &i.DecidedBy, &i.DecidedAt, &i.GoneAt)
+		&i.UserID, &i.Decision, &i.DecidedBy, &i.DecidedAt, &i.GoneAt, &i.Outcome, &i.Attempts, &i.AppliedAt)
 	return i, err
 }
 
@@ -331,9 +355,12 @@ func (s *PostgresStore) Progress(ctx context.Context, review, caller uuid.UUID, 
 	rows, err := s.pool.Query(ctx, `
 		SELECT scope, group_id, COALESCE(group_path, ''), COALESCE(client_id, ''),
 		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'keep' AND user_id <> $2),
-		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'remove' AND user_id <> $2),
+		       count(*) FILTER (WHERE gone_at IS NULL AND decision = 'remove' AND apply_outcome IS NULL AND user_id <> $2),
 		       count(*) FILTER (WHERE gone_at IS NULL AND (decision IS NULL OR user_id = $2)),
-		       count(*) FILTER (WHERE gone_at IS NOT NULL),
+		       count(*) FILTER (WHERE gone_at IS NOT NULL AND (apply_outcome IS DISTINCT FROM 'removed' OR user_id = $2)),
+		       count(*) FILTER (WHERE apply_outcome = 'removed' AND user_id <> $2),
+		       count(*) FILTER (WHERE gone_at IS NULL AND starts_with(apply_outcome, 'skipped_') AND user_id <> $2),
+		       count(*) FILTER (WHERE gone_at IS NULL AND apply_outcome = 'failed' AND user_id <> $2),
 		       count(*) FILTER (WHERE gone_at IS NULL AND user_id = $2)
 		FROM access_review_items
 		WHERE review_id = $1 AND ($3::uuid[] IS NULL OR (scope = 'team_member' AND group_id = ANY($3)))
@@ -345,7 +372,7 @@ func (s *PostgresStore) Progress(ctx context.Context, review, caller uuid.UUID, 
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (targetProgress, error) {
 		var t targetProgress
-		err := row.Scan(&t.Scope, &t.GroupID, &t.GroupPath, &t.ClientID, &t.Keep, &t.Remove, &t.Undecided, &t.Gone, &t.own)
+		err := row.Scan(&t.Scope, &t.GroupID, &t.GroupPath, &t.ClientID, &t.Keep, &t.Remove, &t.Undecided, &t.Gone, &t.Removed, &t.Skipped, &t.Failed, &t.own)
 		return t, err
 	})
 }

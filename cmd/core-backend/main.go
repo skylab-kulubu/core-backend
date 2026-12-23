@@ -1732,11 +1732,11 @@ func main() {
 	reviews, err := startAccessReviews(workers, os.Getenv, accessReviewsDeps{
 		pool: pool, dir: dir, seasons: seasons, users: users, teams: delegation, audit: teamAudit, az: az,
 		rules: accessreview.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups}, apps: apps,
+		members: identityService, sky: sky,
 	}, worker, log.Printf)
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	reviews.UseMemberships(identityService)
 
 	// The Co-organizer writes (EVENT_CO_ORGANIZERS_WRITE,
 	// docs/co-organizers.md): off until the decisions, the audit record and

@@ -120,6 +120,9 @@ func TestUnshownAppKeepsItsItems(t *testing.T) {
 	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE gone_at IS NOT NULL`); n != 1 {
 		t.Fatalf("%d gone without the client", n)
 	}
+	if got := f.running(t).MissingApps; !slices.Equal(got, []string{"forms"}) {
+		t.Fatalf("missing %q", got)
+	}
 }
 
 // An app of the catalogue Keycloak has no client of holds the review up no
@@ -154,11 +157,21 @@ func TestMissingAppIsLeftOut(t *testing.T) {
 		}
 	}
 	f.svc.Refresh(t.Context())
-	if text := f.svc.Prometheus(); !strings.Contains(text, "skylab_access_review_missing_apps 1\n") {
+	if text := f.svc.Prometheus(); !strings.Contains(text, `skylab_access_review_missing_app{app="old-app"} 1`) || !strings.Contains(text, `skylab_access_review_missing_app{app="forms"} 0`) {
 		t.Errorf("metrics\n%s", text)
 	}
 	if n := len(slices.DeleteFunc(logged, func(line string) bool { return !strings.Contains(line, "WARN app=old-app") })); n != 1 {
 		t.Errorf("%d warnings", n)
+	}
+	// A client deleted while the review runs joins it, by a page of items too.
+	f.dir.fail(func() { f.dir.absent = "forms" })
+	for range 2 {
+		if item := f.items(t, "yekta", r.ID, accessreview.ItemFilter{})["skyforms:access can"]; !item.Gone {
+			t.Errorf("%+v", item)
+		}
+	}
+	if got := f.running(t).MissingApps; !slices.Equal(got, []string{"old-app", "forms"}) {
+		t.Errorf("missing %q", got)
 	}
 }
 

@@ -32,9 +32,7 @@ func TestAccessReviewsAreOffByDefault(t *testing.T) {
 	if err != nil || reviews.On() || !strings.Contains(logged.String(), "access reviews: off") {
 		t.Fatalf("%v, on %v: %s", err, reviews.On(), logged.String())
 	}
-	for _, value := range []string{"on", "apply"} {
-		if _, err := startAccessReviews(t.Context(), func(string) string { return value }, deps, worker, logf); err == nil || !strings.Contains(err.Error(), accessreview.ModeEnv) {
-			t.Fatalf("%s: %v", value, err)
-		}
+	if _, err := startAccessReviews(t.Context(), func(string) string { return "on" }, deps, worker, logf); err == nil || !strings.Contains(err.Error(), accessreview.ModeEnv) {
+		t.Fatalf("on: %v", err)
 	}
 }
