@@ -34,7 +34,7 @@ func TestPostgresStatusMailQueue(t *testing.T) {
 	if changed, err := store.Cancel(ctx, ev.ID, nil, "", false); err != nil || !changed {
 		t.Fatalf("cancel: %v %v", changed, err)
 	}
-	if changed, err := store.Uncancel(ctx, ev.ID, true); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, true); err != nil || !changed {
 		t.Fatalf("uncancel: %v %v", changed, err)
 	}
 	if _, ok, err := store.ClaimStatusMail(ctx, time.Now(), time.Minute); err != nil || ok {
@@ -75,7 +75,7 @@ func TestPostgresStatusMailQueue(t *testing.T) {
 	}
 
 	// The undo queues the reinstated mail after it and clears the mark.
-	if changed, err := store.Uncancel(ctx, ev.ID, true); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, true); err != nil || !changed {
 		t.Fatalf("uncancel notified: %v %v", changed, err)
 	}
 	if read, err = store.Get(ctx, ev.ID); err != nil || read.CancelNotifiedAt != nil {
@@ -113,7 +113,7 @@ func TestPostgresStatusMailQueue(t *testing.T) {
 	if err := store.FinishStatusMail(ctx, reinstated, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if changed, err := store.Uncancel(ctx, ev.ID, true); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, ev.ID, nil, true); err != nil || !changed {
 		t.Fatalf("uncancel: %v %v", changed, err)
 	}
 	// Its lease run out, the cancellation mail is taken again; the
