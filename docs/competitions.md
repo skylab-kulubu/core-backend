@@ -297,7 +297,9 @@ included. The answer, field by field: [mobile-competitions.md](mobile-competitio
 - The Event that starts last comes first; one without a date comes last.
 - A service account is `403`; the answer is `Cache-Control: no-store`.
 
-The old `GET /v1/competitors/me` does not change.
+The old `GET /v1/competitors/me` answers these results too, in its own shape,
+for the versions of the mobile app that read it
+([mobile-competitions.md](mobile-competitions.md) "The old endpoint").
 
 ### Writing a score
 

@@ -693,7 +693,7 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 	rows, err := s.pool.Query(ctx, `
 		WITH own AS MATERIALIZED (SELECT id FROM tickets WHERE owner_id = $1 AND status = 'active')
 		SELECT c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
-			e.id, e.kind, NULLIF(e.team_name, ''),
+			e.id, e.kind, NULLIF(e.team_name, ''), e.created_at,
 			w.rank, w.score, r.version, r.published_at,
 			(SELECT count(*) FROM competition_result_rows n WHERE n.result_id = r.id)
 		FROM competition_entrants e
@@ -738,13 +738,13 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 		var entrants int
 		if err := rows.Scan(&m.Competition.ID, &m.Competition.Name, &m.Competition.Status,
 			&m.Event.ID, &m.Event.Name, &m.Event.StartDate, &m.Event.EndDate,
-			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName,
+			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName, &m.Entrant.EnteredAt,
 			&rank, &score, &version, &publishedAt, &entrants); err != nil {
 			return nil, err
 		}
 		if rank != nil {
-			m.Result = &MyResult{Rank: *rank, Score: scoring.Points(*score).String(), Entrants: entrants,
-				Version: *version, PublishedAt: *publishedAt}
+			m.Result = &MyResult{Rank: *rank, Score: scoring.Points(*score).String(), Points: scoring.Points(*score),
+				Entrants: entrants, Version: *version, PublishedAt: *publishedAt}
 		}
 		out = append(out, m)
 	}

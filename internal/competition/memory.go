@@ -661,7 +661,7 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 		m := MyCompetition{
 			Competition: MyCompetitionInfo{ID: e.competition.ID, Name: e.competition.Name, Status: e.competition.Status},
 			Event:       MyCompetitionEvent{ID: ev.ID, Name: ev.Name, StartDate: ev.StartDate, EndDate: ev.EndDate},
-			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind},
+			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind, EnteredAt: e.entrant.CreatedAt},
 			Result:      e.result,
 		}
 		if e.entrant.TeamName != "" {
@@ -696,8 +696,8 @@ func (s *MemoryStore) myResult(c Competition, entrantID uuid.UUID) *MyResult {
 	if at < 0 {
 		return nil
 	}
-	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Entrants: last.Entrants,
-		Version: last.Version, PublishedAt: last.PublishedAt}
+	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Points: last.Rows[at].Score,
+		Entrants: last.Entrants, Version: last.Version, PublishedAt: last.PublishedAt}
 }
 
 // publishedTeams are the members' teams, by Ticket, in c's last published

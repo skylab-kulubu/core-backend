@@ -2,6 +2,7 @@ package competitor
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -144,6 +145,7 @@ func (s *MemoryStore) ListByUser(_ context.Context, userID uuid.UUID) ([]Competi
 			out = append(out, c)
 		}
 	}
+	slices.SortFunc(out, func(a, b Competitor) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out, nil
 }
 

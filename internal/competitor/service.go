@@ -33,10 +33,16 @@ type service struct {
 	competitors Store
 	events      event.Store
 	authz       authz.Authorizer
+	// competitions is nil without WithCompetitions.
+	competitions Competitions
 }
 
-func NewService(competitors Store, events event.Store, az authz.Authorizer) Service {
-	return &service{competitors: competitors, events: events, authz: az}
+func NewService(competitors Store, events event.Store, az authz.Authorizer, opts ...Option) Service {
+	s := &service{competitors: competitors, events: events, authz: az}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // visibleEvent is the current Event id names, ErrNotFound when p may not see
@@ -320,6 +326,9 @@ func (s *service) Mine(ctx context.Context, p authz.Principal) ([]Competitor, er
 	}
 	comps, err := s.competitors.ListByUser(ctx, userID)
 	if err != nil {
+		return nil, err
+	}
+	if comps, err = s.withResults(ctx, userID, comps); err != nil {
 		return nil, err
 	}
 	return s.withEvents(ctx, p, comps), nil
