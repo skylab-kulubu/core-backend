@@ -319,11 +319,13 @@ to one Item:
 | `fixed` | its `points` (in the Item's `config`, `1` without them) | `last_accepted`: whose last accepted submission that counted came earlier is ahead |
 | `icpc` | `1`; an Item takes no `points` | `penalty_time`, then `last_accepted` in whole minutes. See **The ICPC rules** below |
 | `atcoder` | its `points`, as `fixed` | `penalty_time` in seconds. See **The AtCoder rules** below |
+| `decay` | its `points`, less by the minute and by each rejected submission until it is solved. See **The Codeforces rules** below | the rank is shared |
 
 - The first accepted submission solves an Item. Whatever is submitted to it
   later changes nothing.
 - The score is what the solved Items gave, plus the Entrant's bonuses, minus
-  its penalties. A rejected submission takes nothing off it.
+  its penalties. Only by `decay` does a rejected submission take something
+  off it.
 - `tieChain` in the `config` sets another order of the rules, or fewer:
   `["shared"]` lets equal scores share the rank. A preset's own `config` in
   `GET /v1/competition-strategies` has every setting it takes, with its
@@ -400,6 +402,51 @@ Source, read on 2026-12-23:
 whose two examples are in the tests. It does not say what happens when the
 score and the time are both equal, nor how a part of a second is rounded:
 the shared rank and the rounding are ours.
+
+#### The Codeforces rules
+
+`{"preset": "decay", "attemptPenalty": 50, "minimumPercent": 30,
+"durationMinutes": 120, "compileErrorPenalty": false}` is a Codeforces round
+with classic scoring. An Item worth `points`, solved in minute *t* after *w*
+rejected submissions, gives
+
+```text
+max(points × minimumPercent / 100,
+    points − ⌊points × 120 × t / (250 × durationMinutes)⌋ − attemptPenalty × w)
+```
+
+- In a contest of 120 minutes that is a 250th of the points each minute. In a
+  longer one the drop is spread over it: set `durationMinutes` to its length.
+  It is a setting and not read from the Stage's dates, so extending the
+  contest changes nobody's score, as there.
+- *t* is the whole minutes from the Stage's `startsAt`, rounded down, and the
+  drop is whole points, rounded down too: give a question hundreds of points,
+  as they do, or the drop comes in steps.
+- An Item that is not solved gives 0 and its rejected submissions cost
+  nothing. A compile error is no attempt, unless `compileErrorPenalty` is
+  `true`.
+- Equal scores share the rank; `last_accepted` may be added to the
+  `tieChain`.
+
+Sources: [Codeforces Contest Rules](https://codeforces.com/blog/entry/4088)
+(the 250th, the 50 points, the 30 %) and
+[Everything about Codeforces scoring system](https://codeforces.com/blog/entry/133094)
+(the length of the round in the formula). On 2026-12-23 the formula gave
+every one of the 32 183 question scores of the rounds 2279, 2280, 2297 and
+2302 (120, 150 and 180 minutes) in the
+[site's API](https://codeforces.com/apiHelp/methods#contest.standings); some of
+them are tests.
+
+What differs here:
+
+- There the last accepted submission counts and the ones before it are
+  rejected ones; here, as by every other rule, the first accepted one counts
+  and nothing after it does.
+- There a submission that fails the very first test is no attempt. Here
+  whoever writes the verdicts leaves it out, or writes it as
+  `compile_error`.
+- Points for hacks are not computed; an organizer gives them as a bonus or a
+  penalty (`…/adjustments`).
 
 #### Verdicts
 

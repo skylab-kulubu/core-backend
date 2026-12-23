@@ -377,10 +377,139 @@ func TestProblemsAtCoderSettings(t *testing.T) {
 	}.want(t, []goldenRow{{1, "bora", "1 30:00", "+3@10"}, {2, "ada", "1 30:00", "+2@20"}})
 }
 
+// Four rows of the final standings of Codeforces round 2279 (150 minutes), as
+// the site's own API gives them: times to the second, rejected submissions
+// and what each question gave.
+func TestProblemsDecayIsCodeforces(t *testing.T) {
+	t.Parallel()
+	c := contest{
+		config:    `{"preset": "decay", "durationMinutes": 150}`,
+		questions: []string{"A=750", "B=1000", "C=1250", "D=1750", "E=2250", "F=3000"},
+		entrants:  []string{"1st", "2nd", "60th", "300th"},
+		runs: []string{
+			"1st A + 16:29", "1st B + 28:20", "1st C + 36:20", "1st D + 60:12", "1st E + 94:34", "1st F + 132:02",
+			"2nd A + 7:15", "2nd B + 14:27", "2nd C + 18:55", "2nd D + 44:55", "2nd E - 79:00", "2nd E + 80:10",
+			"60th A + 15:19", "60th B + 27:38", "60th C + 42:29", "60th D - 80:00", "60th D - 81:00", "60th D + 85:22",
+			"300th A + 31:06", "300th B + 56:17", "300th C + 67:36", "300th D - 100:00",
+		},
+	}
+	c.want(t, []goldenRow{
+		{1, "1st", "7450", "+1@16 +1@28 +1@36 +1@60 +1@94 +1@132"},
+		{2, "2nd", "5996", "+1@7 +1@14 +1@18 +1@44 +2@80 ."},
+		{3, "60th", "3884", "+1@15 +1@27 +1@42 +3@85 . ."},
+		{4, "300th", "2479", "+1@31 +1@56 +1@67 -1 . ."},
+	})
+	for i, want := range [][]Points{{712, 911, 1106, 1414, 1574, 1733}, {734, 956, 1178, 1504, 1624, 0}, {714, 914, 1082, 1174, 0, 0}, {676, 821, 982, 0, 0, 0}} {
+		for q, item := range c.ranked(t, c.input(t))[i].Items {
+			if item.Points != want[q]*Scale {
+				t.Errorf("row %d %s = %s, want %d", i+1, item.Key, item.Points, want[q])
+			}
+		}
+	}
+	// And single questions of rounds of 120, 150 and 180 minutes.
+	for _, q := range []struct {
+		duration, points, second int64
+		rejected                 int
+		want                     Points
+	}{
+		{120, 2500, 6129, 4, 1280}, {120, 750, 5027, 3, 351}, {120, 750, 6848, 4, 225}, {120, 500, 3958, 5, 150},
+		{150, 2250, 8077, 3, 1136}, {150, 2250, 8284, 5, 1007}, {150, 1250, 6179, 12, 375}, {150, 1250, 8926, 10, 375},
+		{180, 500, 320, 0, 494}, {180, 1750, 1593, 1, 1579}, {180, 2750, 10707, 3, 1295}, {180, 1250, 5845, 14, 375},
+	} {
+		c, err := readProblems(fmt.Appendf(nil, `{"preset": "decay", "durationMinutes": %d}`, q.duration))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.decayed(Points(q.points*Scale), q.second/60, q.rejected); got != q.want*Scale {
+			t.Errorf("%+v = %s", q, got)
+		}
+	}
+}
+
+// Worked out by hand: in a contest of two hours a question loses a 250th of
+// its points each minute, 50 for each rejected run, and keeps 30 %.
+//
+//	ada    A 500 - 10x2 = 480, B 1000 - 60x4 - 2x50 = 660: 1140
+//	bora   A 500 in minute 0, B 1000 - 90x4 = 640: 1140, a tie
+//	deniz  A 500 - 5x2 = 490; neither the compile error nor what came after
+//	       the accepted run costs anything
+//	cem    A 500 - 249x2 = 2, so 150; B 1000 - 100x4 - 10x50 = 100, so 300
+//	fulya  A 500 - 100x2 = 300 and a bonus of 50
+//	ece    nothing solved: 0
+func TestProblemsDecayGoldenTable(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "decay"}`,
+		questions: []string{"A=500", "B=1000"},
+		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya"},
+		runs: []string{
+			"ada A + 10:59", "ada B - 20:00", "ada B - 30:00", "ada B + 60:00",
+			"bora A + 0:30", "bora B + 90:00",
+			"cem B - 1:00", "cem B - 2:00", "cem B - 3:00", "cem B - 4:00", "cem B - 5:00", "cem B - 6:00", "cem B - 7:00", "cem B - 8:00",
+			"cem B - 9:00", "cem B - 10:00", "cem B + 100:00", "cem A + 249:00",
+			"deniz A ! 4:00", "deniz A + 5:00", "deniz A - 6:00", "deniz A + 100:00",
+			"ece A - 1:00", "ece A - 2:00",
+			"fulya A + 100:00",
+		},
+		bonus: map[string]Points{"fulya": 50_000},
+	}.want(t, []goldenRow{
+		{1, "ada", "1140", "+1@10 +3@60"},
+		{1, "bora", "1140", "+1@0 +1@90"},
+		{3, "deniz", "490", "+1@5 ."},
+		{4, "cem", "450", "+1@249 +11@100"},
+		{5, "fulya", "350", "+1@100 ."},
+		{6, "ece", "0", "-2 ."},
+	})
+}
+
+// Every setting another: an hour, so a 125th of the points a minute, 10 a
+// rejected run, a compile error one of them, nothing kept.
+//
+//	ada   100 - 10x0.8 - 10 = 82, done first
+//	bora  100 - 23x0.8 = 81.6, but the drop of 18.4 is 18: 82
+//	cem   100 - 125x0.8 = 0
+func TestProblemsDecaySettings(t *testing.T) {
+	t.Parallel()
+	contest{
+		config: `{"preset": "decay", "attemptPenalty": 10, "minimumPercent": 0, "durationMinutes": 60, "compileErrorPenalty": true,
+			"tieChain": ["last_accepted"]}`,
+		questions: []string{"A=100"},
+		entrants:  []string{"ada", "bora", "cem"},
+		runs:      []string{"ada A ! 1:00", "ada A + 10:00", "bora A + 23:59", "cem A + 125:00"},
+	}.want(t, []goldenRow{{1, "ada", "82", "+2@10"}, {2, "bora", "82", "+1@23"}, {3, "cem", "0", "+1@125"}})
+}
+
+// The largest settings there are do not overflow, and a question that gives
+// less than a point keeps its share.
+func TestProblemsDecayLimits(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		config   string
+		points   Points
+		minute   int64
+		rejected int
+		want     Points
+	}{
+		{`{"preset":"decay","durationMinutes":20160}`, MaxPoints, 41_999, 0, MaxPoints * 3 / 10},
+		{`{"preset":"decay","durationMinutes":20160,"attemptPenalty":0}`, MaxPoints, 21_000, 1 << 30, MaxPoints / 2},
+		{`{"preset":"decay","attemptPenalty":1000000000}`, MaxPoints, 0, 1 << 30, MaxPoints * 3 / 10},
+		{`{"preset":"decay"}`, MaxPoints, 1 << 40, 0, MaxPoints * 3 / 10},
+		{`{"preset":"decay"}`, 5, 0, 1, 2}, // 0.0015 is 0.002
+	} {
+		c, err := readProblems(json.RawMessage(tc.config))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.decayed(tc.points, tc.minute, tc.rejected); got != tc.want {
+			t.Errorf("%+v = %s", tc, got)
+		}
+	}
+}
+
 // Without a start there is nothing to count the times from.
 func TestProblemsNeedsAStart(t *testing.T) {
 	t.Parallel()
-	for preset, want := range map[string]bool{"icpc": true, "atcoder": true, "fixed": false, "": false} {
+	for preset, want := range map[string]bool{"icpc": true, "atcoder": true, "decay": true, "fixed": false, "": false} {
 		config := `{"preset": "` + preset + `"}`
 		if got := (Problems{}).NeedsStart(json.RawMessage(config)); got != want {
 			t.Errorf("NeedsStart(%s) = %t", config, got)
@@ -461,7 +590,8 @@ func TestProblemsValidate(t *testing.T) {
 	t.Parallel()
 	for _, ok := range []string{`{"preset":"fixed"}`, `{"preset":"fixed","tieChain":[]}`, `{"preset":"fixed","tieChain":["last_accepted","shared"]}`,
 		`{"preset":"icpc"}`, `{"preset":"icpc","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["last_accepted","penalty_time","shared"]}`, `{"preset":"icpc","penaltyMinutes":1000}`,
-		`{"preset":"atcoder"}`, `{"preset":"atcoder","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["penalty_time","last_accepted"]}`} {
+		`{"preset":"atcoder"}`, `{"preset":"atcoder","penaltyMinutes":0,"compileErrorPenalty":true,"tieChain":["penalty_time","last_accepted"]}`,
+		`{"preset":"decay"}`, `{"preset":"decay","attemptPenalty":0,"minimumPercent":100,"durationMinutes":1,"compileErrorPenalty":true,"tieChain":["last_accepted"]}`} {
 		if err := (Problems{}).Validate(json.RawMessage(ok)); err != nil {
 			t.Errorf("Validate(%s) = %v", ok, err)
 		}
@@ -475,21 +605,26 @@ func TestProblemsValidate(t *testing.T) {
 		`{"preset":"Fixed"}`:                 {"preset"},
 		`{"preset":null}`:                    {"preset"},
 		`{"preset":"fixed","tieChain":null}`: {"tieChain"},
-		`{"preset":"fixed","tieChain":["higher_item"]}`:                   {"tieChain"},
-		`{"preset":"fixed","tieChain":["fewer_submissions"]}`:             {"tieChain"},
-		`{"preset":"fixed","tieChain":["shared","last_accepted"]}`:        {"tieChain"},
-		`{"preset":"fixed","tieChain":["last_accepted","last_accepted"]}`: {"tieChain"},
-		`{"preset":"fixed","tieChain":["penalty_time"]}`:                  {"tieChain"},
-		`{"preset":"fixed","penaltyMinutes":20}`:                          {"penaltyMinutes"},
-		`{"preset":"icpc","penaltyMinutes":-1}`:                           {"penaltyMinutes"},
-		`{"preset":"icpc","penaltyMinutes":1001}`:                         {"penaltyMinutes"},
-		`{"preset":"icpc","penaltyMinutes":2.5}`:                          {"penaltyMinutes"},
-		`{"preset":"icpc","penaltyMinutes":null}`:                         {"penaltyMinutes"},
-		`{"preset":"icpc","compileErrorPenalty":1}`:                       {"compileErrorPenalty"},
-		`{"preset":"icpc","tieChain":["higher_item"]}`:                    {"tieChain"},
-		`{"preset":"atcoder","penaltyMinutes":1001}`:                      {"penaltyMinutes"},
-		`{"preset":"fixed","tieChain":"shared","b":1,"a":1}`:              {"tieChain", "a", "b"},
-		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                    {"preset"},
+		`{"preset":"fixed","tieChain":["higher_item"]}`:                                   {"tieChain"},
+		`{"preset":"fixed","tieChain":["fewer_submissions"]}`:                             {"tieChain"},
+		`{"preset":"fixed","tieChain":["shared","last_accepted"]}`:                        {"tieChain"},
+		`{"preset":"fixed","tieChain":["last_accepted","last_accepted"]}`:                 {"tieChain"},
+		`{"preset":"fixed","tieChain":["penalty_time"]}`:                                  {"tieChain"},
+		`{"preset":"fixed","penaltyMinutes":20}`:                                          {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":-1}`:                                           {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":1001}`:                                         {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":2.5}`:                                          {"penaltyMinutes"},
+		`{"preset":"icpc","penaltyMinutes":null}`:                                         {"penaltyMinutes"},
+		`{"preset":"icpc","compileErrorPenalty":1}`:                                       {"compileErrorPenalty"},
+		`{"preset":"icpc","tieChain":["higher_item"]}`:                                    {"tieChain"},
+		`{"preset":"atcoder","penaltyMinutes":1001}`:                                      {"penaltyMinutes"},
+		`{"preset":"decay","attemptPenalty":-1,"minimumPercent":101,"durationMinutes":0}`: {"attemptPenalty", "minimumPercent", "durationMinutes"},
+		`{"preset":"decay","minimumPercent":-1,"durationMinutes":20161}`:                  {"minimumPercent", "durationMinutes"},
+		`{"preset":"decay","penaltyMinutes":5}`:                                           {"penaltyMinutes"},
+		`{"preset":"decay","tieChain":["penalty_time"]}`:                                  {"tieChain"},
+		`{"preset":"fixed","durationMinutes":120}`:                                        {"durationMinutes"},
+		`{"preset":"fixed","tieChain":"shared","b":1,"a":1}`:                              {"tieChain", "a", "b"},
+		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                                    {"preset"},
 	} {
 		if got := refusedSettings(t, (Problems{}).Validate(json.RawMessage(bad))); !slices.Equal(got, fields) {
 			t.Errorf("Validate(%s) names %v, want %v", bad, got, fields)

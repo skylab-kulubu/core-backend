@@ -20,9 +20,16 @@ const (
 	// PresetAtCoder gives each Item its own points, and ranks equal scores by
 	// the lower penalty time in seconds ("The AtCoder rules").
 	PresetAtCoder = "atcoder"
+	// PresetDecay lets an Item's points drop by the minute and by each
+	// rejected submission until it is solved ("The Codeforces rules").
+	PresetDecay = "decay"
 )
 
-const maxPenaltyMinutes = 1000
+const (
+	maxPenaltyMinutes = 1000
+	// maxDurationMinutes is two weeks.
+	maxDurationMinutes = 14 * 24 * 60
+)
 
 // problemsPreset is a ready setting of Problems, and what is not a setting
 // about it.
@@ -54,6 +61,12 @@ var problemsPresets = []problemsPreset{
 		ties:       []TieRule{PenaltyTime, LastAccepted, Shared},
 		needsStart: true,
 	},
+	{
+		key: PresetDecay, title: "Azalan puan (Codeforces)",
+		config:     `{"preset": "decay", "attemptPenalty": 50, "minimumPercent": 30, "durationMinutes": 120, "compileErrorPenalty": false, "tieChain": ["shared"]}`,
+		ties:       []TieRule{LastAccepted, Shared},
+		needsStart: true,
+	},
 }
 
 // defaults are the preset's settings by name; preset itself is one.
@@ -70,6 +83,12 @@ type problemsConfig struct {
 	// costs, compileErrors whether one that never ran is rejected too.
 	penaltyMinutes int64
 	compileErrors  bool
+	// attemptPenalty is what each rejected submission before the accepted
+	// one takes off the Item's points, minimumPercent how much of them stays
+	// whatever happens, durationMinutes the contest the drop is spread over.
+	attemptPenalty  Points
+	minimumPercent  int64
+	durationMinutes int64
 }
 
 func readProblems(config json.RawMessage) (problemsConfig, error) {
@@ -95,6 +114,9 @@ func readProblems(config json.RawMessage) (problemsConfig, error) {
 		valid func() bool
 	}{
 		{"penaltyMinutes", &c.penaltyMinutes, func() bool { return c.penaltyMinutes >= 0 && c.penaltyMinutes <= maxPenaltyMinutes }},
+		{"attemptPenalty", &c.attemptPenalty, func() bool { return c.attemptPenalty >= 0 }},
+		{"minimumPercent", &c.minimumPercent, func() bool { return c.minimumPercent >= 0 && c.minimumPercent <= 100 }},
+		{"durationMinutes", &c.durationMinutes, func() bool { return c.durationMinutes >= 1 && c.durationMinutes <= maxDurationMinutes }},
 		{"compileErrorPenalty", &c.compileErrors, func() bool { return true }},
 		{"tieChain", &c.chain, func() bool { return validChain(c.chain, c.ties...) }},
 	} {
@@ -113,6 +135,28 @@ const problemsProperties = `
 		"type": "integer",
 		"minimum": 0,
 		"maximum": 1000
+	},
+	"attemptPenalty": {
+		"title": "Reddedilen deneme başına düşen puan",
+		"description": "Çözülen soruda, kabulden önceki her ret için sorunun puanından düşer.",
+		"type": "number",
+		"minimum": 0,
+		"maximum": 1000000000,
+		"multipleOf": 0.001
+	},
+	"minimumPercent": {
+		"title": "En az kalan puan (yüzde)",
+		"description": "Çözülen soru, ne kadar geç çözülürse çözülsün puanının en az bu kadarını verir.",
+		"type": "integer",
+		"minimum": 0,
+		"maximum": 100
+	},
+	"durationMinutes": {
+		"title": "Yarışmanın süresi (dakika)",
+		"description": "Puanın düşme hızını belirler: 120 dakikada her dakika puanın 1/250'si düşer, daha uzun yarışmada düşüş yavaşlar. Yarışma uzatılırsa bu değer değişmez.",
+		"type": "integer",
+		"minimum": 1,
+		"maximum": 20160
 	},
 	"compileErrorPenalty": {
 		"title": "Derleme hatası ret sayılsın",

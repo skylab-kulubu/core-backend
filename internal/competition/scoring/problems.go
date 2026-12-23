@@ -134,11 +134,30 @@ func (c problemsConfig) result(start time.Time, item Item, points Points, rows [
 	if r.AcceptedAt == nil {
 		return r
 	}
-	r.Solved, r.Attempts, r.Points = true, r.Attempts+1, points
+	r.Solved, r.Points = true, points
 	if !start.IsZero() {
 		r.Minute = new(int64(max(0, r.AcceptedAt.Sub(start)) / time.Minute))
 	}
+	if c.key == PresetDecay {
+		r.Points = c.decayed(points, *r.Minute, r.Attempts)
+	}
+	r.Attempts++
 	return r
+}
+
+// decayed is what an Item worth points gives when it is solved in that
+// minute, after so many rejected submissions: a 250th of the points less for
+// each minute of a contest of two hours, in a longer one slower by as much,
+// rounded down to whole points; the attempts' penalty; and never less than
+// the minimum.
+func (c problemsConfig) decayed(points Points, minute int64, rejected int) Points {
+	least := (points*Points(c.minimumPercent) + 50) / 100
+	of := 250 * c.durationMinutes
+	if 120*minute >= of || c.attemptPenalty > 0 && Points(rejected) > points/c.attemptPenalty {
+		return least // nothing is left, and the products below would grow
+	}
+	drop := points * Points(120*minute) / Points(of*Scale) * Scale
+	return max(least, points-drop-Points(rejected)*c.attemptPenalty)
 }
 
 // rankBy fills what breaks the standing's ties, from its Items.
