@@ -14,7 +14,9 @@ const (
 	GuestItemsLinkedType = "core.guest-items-linked"
 	AppRoleType          = "club.app-role"
 	// CertificateRevokedType also goes by address to a guest.
-	CertificateRevokedType = "core.certificate-revoked"
+	CertificateRevokedType      = "core.certificate-revoked"
+	CompetitionEntryAddedType   = "competition.entry-added"
+	CompetitionEntryRemovedType = "competition.entry-removed"
 )
 
 const kindRecordNotice = "record_notice"
