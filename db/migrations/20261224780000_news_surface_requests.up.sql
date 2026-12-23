@@ -11,7 +11,8 @@ SET LOCAL lock_timeout = '5s';
 -- are rows of their own.
 --
 -- The release before neither reads nor writes the table; its versions ask
--- for no other Team's site.
+-- for no other Team's site. A code rollback looks at the waiting and removed
+-- rows first (the down's comment).
 CREATE TABLE IF NOT EXISTS news_surface_requests (
     news_id       UUID        NOT NULL,
     version_id    UUID        NOT NULL,
