@@ -147,6 +147,9 @@ func (s *Service) publishDue(w *wtx) error {
 	if err := w.goLive(v, ReasonPublished, systemActor); err != nil {
 		return err
 	}
+	if err := s.leaveRemoved(w, v); err != nil {
+		return err
+	}
 	return w.tellSubmitter(NoticePublished, v, "", nil, false)
 }
 
@@ -194,6 +197,9 @@ func (s *Service) remind(w *wtx) error {
 	n := Notice{Kind: NoticeReminder, VersionID: &v.ID, VersionNumber: &v.Number, Audience: AudienceApprovers, Decision: v.State}
 	if v.State == StateLeaderReview && w.n.OwnerTeamID != nil {
 		n.Audience, n.TeamID = AudienceLeaders, w.n.OwnerTeamID
+	}
+	if err := w.remindSites(v); err != nil {
+		return err
 	}
 	return w.notice(n)
 }

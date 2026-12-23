@@ -144,9 +144,9 @@ func (e *newsEnv) mailPassOf(svc *news.Service) news.MailReport {
 	return report
 }
 
-// asks is the draft's e-mail request, to the Teams of paths (none: every
+// asksMail is the draft's e-mail request, to the Teams of paths (none: every
 // member).
-func (e *newsEnv) asks(extra string, paths ...string) string {
+func (e *newsEnv) asksMail(extra string, paths ...string) string {
 	// A merge patch: each names the other away.
 	audience := `"all":true,"teamIds":null`
 	if len(paths) > 0 {
@@ -163,7 +163,7 @@ func (e *newsEnv) asks(extra string, paths ...string) string {
 // for YK.
 func (e *newsEnv) submitted(extra string) string {
 	e.t.Helper()
-	id, _ := e.mustCreate("leader", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asks(extra, newsAirlab)+`}`)
+	id, _ := e.mustCreate("leader", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asksMail(extra, newsAirlab)+`}`)
 	e.mustAction("leader", id, "submit", "")
 	return id
 }
@@ -227,19 +227,19 @@ func TestNewsEmailAudienceRule(t *testing.T) {
 		status         int
 		code           string
 	}{
-		{"another Team's", "leader", e.asks("", newsWeblab), 422, news.CodeEmailAudienceNotAllowed},
-		{"one of theirs and one that is not", "leader", e.asks("", newsAirlab, newsWeblab), 422, news.CodeEmailAudienceNotAllowed},
-		{"an area, which is no Team", "leader", e.asks("", "/UYELER/ARGE"), 422, news.CodeTeamInvalid},
-		{"a protected Team below", "leader", e.asks("", newsAirlab+"/SECURE"), 422, news.CodeEmailAudienceNotAllowed},
-		{"every member", "leader", e.asks(""), 422, news.CodeEmailAudienceNotAllowed},
+		{"another Team's", "leader", e.asksMail("", newsWeblab), 422, news.CodeEmailAudienceNotAllowed},
+		{"one of theirs and one that is not", "leader", e.asksMail("", newsAirlab, newsWeblab), 422, news.CodeEmailAudienceNotAllowed},
+		{"an area, which is no Team", "leader", e.asksMail("", "/UYELER/ARGE"), 422, news.CodeTeamInvalid},
+		{"a protected Team below", "leader", e.asksMail("", newsAirlab+"/SECURE"), 422, news.CodeEmailAudienceNotAllowed},
+		{"every member", "leader", e.asksMail(""), 422, news.CodeEmailAudienceNotAllowed},
 		{"nobody", "leader", `"email":{"requested":true,"audience":{},"commercialContentAbsent":true}`, 422, news.CodeFieldInvalid},
-		{"the Leaders' own Group", "leader", e.asks("", newsAirlab+"/LIDERLER"), 422, news.CodeTeamInvalid},
-		{"their Team", "leader", e.asks("", newsAirlab), 200, ""},
-		{"the Team below", "leader", e.asks("", newsAirlab, newsCV), 200, ""},
-		{"YK: another Team", "yk", e.asks("", newsWeblab), 200, ""},
-		{"YK: every member", "yk", e.asks(""), 200, ""},
+		{"the Leaders' own Group", "leader", e.asksMail("", newsAirlab+"/LIDERLER"), 422, news.CodeTeamInvalid},
+		{"their Team", "leader", e.asksMail("", newsAirlab), 200, ""},
+		{"the Team below", "leader", e.asksMail("", newsAirlab, newsCV), 200, ""},
+		{"YK: another Team", "yk", e.asksMail("", newsWeblab), 200, ""},
+		{"YK: every member", "yk", e.asksMail(""), 200, ""},
 		{"the Leader's edit keeps YK's audience", "leader", `"title":"Yeni başlık"`, 200, ""},
-		{"YK: the Leaders' own Group", "yk", e.asks("", newsAirlab+"/LIDERLER"), 422, news.CodeTeamInvalid},
+		{"YK: the Leaders' own Group", "yk", e.asksMail("", newsAirlab+"/LIDERLER"), 422, news.CodeTeamInvalid},
 	} {
 		wantStatus(t, c.name, e.draftAsks(c.as, id, c.body).rawResponse, c.status, c.code)
 	}
@@ -259,7 +259,7 @@ func TestNewsEmailMemberAudienceIsTheLeaders(t *testing.T) {
 		t.Fatalf("setting: %d %s", r.status, r.body)
 	}
 	asked := strings.TrimSuffix(fullHaber, "}") + `,"email":{"requested":true,"audience":{},"commercialContentAbsent":true}}`
-	wantStatus(t, "a member's audience", e.create("member", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asks("", newsAirlab)+`}`).rawResponse,
+	wantStatus(t, "a member's audience", e.create("member", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asksMail("", newsAirlab)+`}`).rawResponse,
 		422, news.CodeEmailAudienceNotAllowed)
 	id, _ := e.mustCreate("member", newsAirlab, asked)
 	e.mustAction("member", id, "submit", "")
@@ -358,7 +358,7 @@ func TestNewsEmailGoesOnceAfterPublication(t *testing.T) {
 
 	// Corrected without an e-mail: nothing more goes. Asked again: refused.
 	wantStatus(t, "a correction", e.draftAsks("leader", id, `"title":"Düzeltme","changeNote":"yazım"`).rawResponse, 200, "")
-	wantStatus(t, "the same audience", e.draftAsks("leader", id, e.asks("", newsAirlab)).rawResponse, 409, news.CodeEmailAlreadySent)
+	wantStatus(t, "the same audience", e.draftAsks("leader", id, e.asksMail("", newsAirlab)).rawResponse, 409, news.CodeEmailAlreadySent)
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
 	e.publish(30 * time.Minute)
@@ -366,7 +366,7 @@ func TestNewsEmailGoesOnceAfterPublication(t *testing.T) {
 		t.Fatalf("a correction was e-mailed: %+v", r)
 	}
 	// Another audience goes.
-	wantStatus(t, "another audience", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asks("", newsCV)).rawResponse, 200, "")
+	wantStatus(t, "another audience", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsCV)).rawResponse, 200, "")
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
 	e.publish(40 * time.Minute)
@@ -384,7 +384,7 @@ func TestNewsEmailSecondRequestIsRefusedAtApproval(t *testing.T) {
 	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
 	e.mustAction("leader", id, "submit", "")
 	e.approved(id)
-	wantStatus(t, "asked", e.draftAsks("leader", id, `"title":"Bir","changeNote":"yazım",`+e.asks("", newsAirlab)).rawResponse, 200, "")
+	wantStatus(t, "asked", e.draftAsks("leader", id, `"title":"Bir","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse, 200, "")
 	e.mustAction("leader", id, "submit", "")
 	// Meanwhile it went to them.
 	if _, err := e.pool.Exec(context.Background(), `INSERT INTO news_mail_outbox (id, news_id, version_id, version_number, audience_key, idempotency_key,
@@ -498,7 +498,7 @@ func TestNewsEmailEnds(t *testing.T) {
 			continue
 		}
 		// Given up, the same audience may be asked for again.
-		wantStatus(t, c.name+", asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asks("", newsAirlab)).rawResponse, 200, "")
+		wantStatus(t, c.name+", asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse, 200, "")
 		at += time.Hour
 	}
 }
@@ -702,7 +702,7 @@ func TestNewsEmailWithdrawIsOffered(t *testing.T) {
 func TestNewsEmailAudienceIsNamed(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
-	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asks("", newsAirlab, newsWeblab)+`}`)
+	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asksMail("", newsAirlab, newsWeblab)+`}`)
 	gone := uuid.New()
 	if _, err := e.pool.Exec(context.Background(), `UPDATE news_versions SET email = jsonb_set(email, '{audience,teamIds}',
 		email #> '{audience,teamIds}' || to_jsonb($2::text)) WHERE news_id = $1`, id, gone.String()); err != nil {
@@ -729,7 +729,7 @@ func TestNewsEmailAudienceIsNamed(t *testing.T) {
 func TestNewsEmailTeamsDoNotHoldTheAnswerUp(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
-	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asks("", newsAirlab, newsWeblab)+`}`)
+	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asksMail("", newsAirlab, newsWeblab)+`}`)
 	etag := e.send("yk", fiber.MethodGet, "/v1/news/"+id, "").etag
 	e.hangs.Store(true)
 	for name, ask := range map[string]func() newsResponse{
@@ -801,7 +801,7 @@ func TestNewsEmailCountAndTest(t *testing.T) {
 	wantStatus(t, "a reader", count("dkOnly", "?all=true").rawResponse, 403, news.CodeNotWritable)
 	wantStatus(t, "someone else", count("outsider", "?all=true").rawResponse, 404, "")
 
-	wantStatus(t, "asked", e.draftAsks("leader", id, e.asks("", newsAirlab)).rawResponse, 200, "")
+	wantStatus(t, "asked", e.draftAsks("leader", id, e.asksMail("", newsAirlab)).rawResponse, 200, "")
 	got := newsDoc(t, count("leader", ""))
 	if c := got["counts"].(map[string]any); c["total"] != 14.0 || got["format"] != "summary" || got["sentFormat"] != "full" || got["alreadySent"] != false {
 		t.Fatalf("count %v", got)

@@ -124,7 +124,7 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 	if next.Tags, err = tags(next.Tags); err != nil {
 		return Content{}, nil, err
 	}
-	if err := k.surfaces(next.Surfaces); err != nil {
+	if err := k.surfaces(ctx, next.Surfaces); err != nil {
 		return Content{}, nil, err
 	}
 	if err := k.linked(ctx, &next); err != nil {
@@ -289,7 +289,7 @@ func tags(in []string) ([]string, error) {
 	return out, nil
 }
 
-// targetable are the surfaces the caller may add: every one with
+// targetable are the surfaces the caller may add without asking: every one with
 // news:manage, else the owner Team's own and those open to everyone.
 func (k check) targetable() []string {
 	if k.c.manage {
@@ -302,7 +302,7 @@ func (k check) targetable() []string {
 	return k.s.surfaces.TeamSurfaces(path)
 }
 
-func (k check) surfaces(keys []string) error {
+func (k check) surfaces(ctx context.Context, keys []string) error {
 	if len(keys) > MaxSurfaces {
 		return fieldProblem(422, CodeFieldInvalid, "surfaces", "too many surfaces")
 	}
@@ -313,11 +313,22 @@ func (k check) surfaces(keys []string) error {
 			return fieldProblem(422, CodeFieldInvalid, "surfaces", "a surface named twice")
 		}
 		seen[key] = true
-		if _, ok := k.s.surfaces.Get(key); !ok {
+		x, ok := k.s.surfaces.Get(key)
+		if !ok {
 			return fieldProblem(422, CodeSurfaceNotAllowed, "surfaces", "no such surface: "+key)
 		}
-		if !slices.Contains(allowed, key) && !slices.Contains(k.before.Surfaces, key) {
+		if slices.Contains(allowed, key) || slices.Contains(k.before.Surfaces, key) {
+			continue
+		}
+		if !x.site() {
 			return fieldProblem(422, CodeSurfaceNotAllowed, "surfaces", "this News may not target "+key)
+		}
+		// Another Team's site: its Leaders are asked once the version waits
+		// for YK (siteAsks).
+		if _, found, err := k.s.siteTeam(ctx, k.c, key); err != nil {
+			return err
+		} else if !found {
+			return siteClosed(key)
 		}
 	}
 	return nil

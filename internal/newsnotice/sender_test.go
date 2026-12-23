@@ -240,6 +240,51 @@ func TestOnlyWhatStillWaits(t *testing.T) {
 	}
 }
 
+// A site's Leaders are asked while the version waits for YK, beside their own
+// members' versions, and led to the queue: they do not read the News itself.
+// Whoever submitted it is asked too when they lead that site.
+func TestAnotherTeamsSite(t *testing.T) {
+	t.Parallel()
+	own := waiting(news.StateInReview)
+	own.SubmittedBy = &leader
+	s, _, m := newSender(t, own, waiting(news.StateInReview), waiting(""), waiting(news.StateLeaderReview))
+	b := batch(news.NoticeReviewRequested, news.AudienceLeaders, &team, 4)
+	b.Items[0].Decision, b.Items[2].Decision = news.NoticeForSite, news.NoticeForSite
+	if err := s.NewsNotice(t.Context(), "k", b); err != nil {
+		t.Fatal(err)
+	}
+	items := m.calls[0].vars["Items"].([]Item)
+	if len(items) != 2 || items[0].Change != news.NoticeForSite || items[0].URL != "https://panel.test/news/queue" ||
+		items[1].URL != "https://panel.test/news/"+b.Items[3].NewsID.String() {
+		t.Fatalf("%+v", items)
+	}
+	s, _, m = newSender(t, waiting(news.StateInReview))
+	b = batch(news.NoticeReminder, news.AudienceLeaders, &team, 1)
+	b.Items[0].Decision = news.NoticeForSite
+	if err := s.NewsNotice(t.Context(), "k", b); err != nil || m.calls[0].vars["Decision"] != news.StateInReview {
+		t.Fatalf("reminded: %v %+v", err, m.calls)
+	}
+}
+
+// A site that declined a version or took it off is no approval: the notice
+// says so and never that the News is live, though the version went out.
+func TestASiteTakingItOffIsNotLive(t *testing.T) {
+	t.Parallel()
+	for decision, live := range map[string]string{news.EventApproved: "yes", news.EventSurfaceRemoved: "", news.EventSurfaceDeclined: "", news.EventForwarded: ""} {
+		n := waiting("")
+		n.Live = true
+		s, _, m := newSender(t, n)
+		b := batch(news.NoticeDecided, news.AudiencePerson, nil, 1)
+		b.PersonID, b.Items[0].Decision = &leader, decision
+		if err := s.NewsNotice(t.Context(), "k", b); err != nil {
+			t.Fatal(err)
+		}
+		if vars := m.calls[0].vars; vars["Decision"] != decision || vars["Live"] != live {
+			t.Errorf("%s: %v", decision, vars)
+		}
+	}
+}
+
 // One person's failure does not keep the others from being told; the batch is
 // tried again under the same keys. A used key is a notice that went; a
 // refusal of everyone ends it. Keycloak out of reach tells nobody.

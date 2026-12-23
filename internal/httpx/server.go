@@ -697,6 +697,11 @@ func New(deps Deps) *fiber.App {
 	// own, larger.
 	app.Get("/v1/public/competitions/:slug/leaderboard", perClientLimitOf(trustedProxies, handlers.PublicTablesPerClientMinute, nil),
 		publicResultsETag, publicResults.Leaderboard)
+	if deps.News != nil && deps.News.Enabled() {
+		// What a Team pinned on its own site (docs/news-workflow.md): the
+		// site reads it, the same to anyone.
+		app.Get("/v1/news/pinned", perClientLimit(trustedProxies), etag.New(), handlers.NewNewsHandler(deps.News).Pinned)
+	}
 	app.Get("/v1/public/series/:slug", publicResultsLimit, publicResultsETag, publicResults.Series)
 	app.Get("/v1/public/series/:slug/leaderboard", publicResultsLimit, publicResultsETag, publicResults.SeriesLeaderboard)
 	app.Get("/v1/public/series/:slug/competitions", publicResultsLimit, publicResultsETag, publicResults.SeriesCompetitions)
@@ -969,6 +974,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
 			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
+		// Another Team's site: what it is asked and what it shows.
+		app.Get("/v1/news/surface-requests", nh.SiteRequests)
+		app.Get("/v1/news/sites/:surface", nh.SiteNews)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
@@ -995,6 +1003,12 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/email/test", body16K, nh.EmailTest)
 		// "Görseli kaldır" (ticket 11).
 		app.Post("/v1/news/:id/media/:mediaId/remove", body1M, nh.RemoveMedia)
+		app.Get("/v1/news/:id/surface-requests/:surface/preview", nh.SiteRequestPreview)
+		app.Post("/v1/news/:id/surface-requests/:surface/accept", body16K, nh.AcceptSurface)
+		app.Post("/v1/news/:id/surface-requests/:surface/decline", body16K, nh.DeclineSurface)
+		app.Post("/v1/news/:id/surfaces/:surface/remove", body16K, nh.RemoveFromSite)
+		app.Put("/v1/news/:id/surfaces/:surface/pin", body16K, nh.PinOnSite)
+		app.Delete("/v1/news/:id/surfaces/:surface/pin", body16K, nh.UnpinOnSite)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.

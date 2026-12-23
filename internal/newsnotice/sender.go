@@ -97,7 +97,7 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 	}
 	var items []told
 	for i, n := range records {
-		if n != nil && holds(b, n) {
+		if n != nil && holds(b, b.Items[i], n) {
 			items = append(items, told{b.Items[i], n})
 		}
 	}
@@ -116,8 +116,9 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 		count := 0
 		for _, t := range items {
 			// Nobody is asked to look at what they submitted themselves,
-			// nor reminded of it.
-			if asks(b.Kind) && t.news.SubmittedBy != nil && *t.news.SubmittedBy == person {
+			// nor reminded of it, but for their other Team's site.
+			site := t.item.Decision == news.NoticeForSite
+			if asks(b.Kind) && !site && t.news.SubmittedBy != nil && *t.news.SubmittedBy == person {
 				continue
 			}
 			if count++; count > maxItems {
@@ -131,8 +132,12 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 			if b.Kind == news.NoticeReminder {
 				change = t.news.Waiting
 			}
-			theirs = append(theirs, Item{Title: t.news.Title, NewsKind: t.news.Kind, TeamName: team, Change: change,
-				URL: s.link(newsPath + "/" + t.item.NewsID.String())})
+			page := newsPath + "/" + t.item.NewsID.String()
+			if site {
+				// A site's Leaders do not read the News itself.
+				page = queuePath
+			}
+			theirs = append(theirs, Item{Title: t.news.Title, NewsKind: t.news.Kind, TeamName: team, Change: change, URL: s.link(page)})
 		}
 		if count == 0 {
 			continue
@@ -144,7 +149,9 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 		if b.Items[0].Late {
 			vars["Late"] = "yes"
 		}
-		if b.Kind == news.NoticeDecided && items[0].news.Live {
+		// Live is said of an approval alone: a site's removal speaks of a
+		// version that went out too.
+		if b.Kind == news.NoticeDecided && theirs[0].Change == news.EventApproved && items[0].news.Live {
 			vars["Live"] = "yes"
 		}
 		err := s.Mailer.NewsNotice(ctx, b.Template, key+":"+person.String()+":v1", person, vars)
@@ -179,11 +186,14 @@ func asks(kind string) bool {
 	return kind == news.NoticeReviewRequested || kind == news.NoticeApprovalRequested || kind == news.NoticeReminder
 }
 
-// holds: what b says of n is still so. A version decided, withdrawn or
+// holds: what item of b says of n is still so. A version decided, withdrawn or
 // passed on since is not asked about any more; the rest tell of what happened.
-func holds(b news.NoticeBatch, n *news.NoticeNews) bool {
+func holds(b news.NoticeBatch, item news.NoticeItem, n *news.NoticeNews) bool {
 	if !asks(b.Kind) {
 		return true
+	}
+	if b.Audience == news.AudienceLeaders && item.Decision == news.NoticeForSite {
+		return n.Waiting == news.StateInReview
 	}
 	if b.Audience == news.AudienceLeaders {
 		return n.Waiting == news.StateLeaderReview

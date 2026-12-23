@@ -204,6 +204,10 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 	if err := s.submittable(ctx, p, id, revision); err != nil {
 		return View{}, err
 	}
+	asks, err := s.submitAsks(ctx, p, id, revision)
+	if err != nil {
+		return View{}, err
+	}
 	return s.transitionOf(ctx, p, id, &revision, func(w *wtx, c *caller, a Access) error {
 		if err := writable(a); err != nil {
 			return err
@@ -254,6 +258,11 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 		ev.Surfaces = d.Surfaces
 		if err := w.versionEvent(EventSubmitted, *d, ev); err != nil {
 			return err
+		}
+		if to == StateInReview {
+			if err := w.askSites(*d, asks, a.Basis, ev); err != nil {
+				return err
+			}
 		}
 		if w.source == SourceImport {
 			// An import's version is approved by the same person right
@@ -393,6 +402,10 @@ func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err := s.forwardable(ctx, p, id, in.Email); err != nil {
 		return View{}, err
 	}
+	asks, err := s.forwardAsks(ctx, p, id, in.VersionID)
+	if err != nil {
+		return View{}, err
+	}
 	return s.transitionOf(ctx, p, id, nil, func(w *wtx, c *caller, a Access) error {
 		if !a.LeaderReview {
 			return problem(403, CodeNotReviewer, "the Team's Leaders and YK review a member's News")
@@ -416,6 +429,9 @@ func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		ev := reviewer(c, a)
 		ev.Note = text
 		if err := w.versionEvent(EventForwarded, v, ev); err != nil {
+			return err
+		}
+		if err := w.askSites(v, asks, a.Basis, ev); err != nil {
 			return err
 		}
 		if err := w.tellSubmitter(NoticeDecided, v, EventForwarded, &c.id, false); err != nil {
@@ -509,6 +525,10 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return View{}, err
 	}
+	sites, err := s.openSites(ctx, p, id, in.VersionID)
+	if err != nil {
+		return View{}, err
+	}
 	return s.transitionOf(ctx, p, id, nil, func(w *wtx, c *caller, a Access) error {
 		if !a.Approve {
 			return problem(403, CodeNotApprover, "YK approves News")
@@ -522,6 +542,9 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		}
 		terms, err := s.approvalTerms(w, v, in)
 		if err != nil {
+			return err
+		}
+		if terms.surfaces, err = w.acceptedSurfaces(v, terms.surfaces, sites, approver(c)); err != nil {
 			return err
 		}
 		self := v.SubmittedBy != nil && *v.SubmittedBy == c.id || v.CreatedBy != nil && *v.CreatedBy == c.id
@@ -813,6 +836,17 @@ func (s *Service) restrictTo(w *wtx, live, d Version, next Content, ev Event) er
 	if err := s.dropApproved(w, ev, "the live News was narrowed"); err != nil {
 		return err
 	}
+	if err := s.narrowTo(w, live, d, next, ev, EventRestricted, next.Surfaces); err != nil {
+		return err
+	}
+	s.metrics.add("restricted")
+	return w.notice(Notice{Kind: NoticeRestricted, VersionID: w.n.LiveVersionID, VersionNumber: &w.n.Live.Number, Audience: AudienceApprovers,
+		Decision: EventRestricted, DueAt: nextDigest(w.now)})
+}
+
+// narrowTo writes the narrowed version and puts it live, with its audit row
+// of kind about surfaces; an approval waiting for its time stays.
+func (s *Service) narrowTo(w *wtx, live, d Version, next Content, ev Event, kind string, surfaces []string) error {
 	// The live version gives way first: one live version per record.
 	if err := w.supersede(); err != nil {
 		return err
@@ -866,13 +900,9 @@ func (s *Service) restrictTo(w *wtx, live, d Version, next Content, ev Event) er
 	if err := w.goLive(v, ReasonRestricted, ev); err != nil {
 		return err
 	}
-	ev.Surfaces = v.ApprovedSurfaces
-	if err := w.versionEvent(EventRestricted, v, ev); err != nil {
-		return err
-	}
-	s.metrics.add("restricted")
-	return w.notice(Notice{Kind: NoticeRestricted, VersionID: &v.ID, VersionNumber: &v.Number, Audience: AudienceApprovers,
-		Decision: EventRestricted, DueAt: nextDigest(w.now)})
+	w.n.Live = &v
+	ev.Surfaces = surfaces
+	return w.versionEvent(kind, v, ev)
 }
 
 // OffInput is the body of unpublishing, archiving and unarchiving.

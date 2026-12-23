@@ -13397,9 +13397,25 @@
                     "mode": {
                         "$ref": "#/components/schemas/news.Mode"
                     },
+                    "requestableSurfaces": {
+                        "description": "RequestableSurfaces are the Teams' sites a News may ask for: one\noutside its owner Team's own surfaces (WritableTeams) waits for that\nsite's Leaders.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.ProjectedTarget"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "reviewTeams": {
                         "items": {
                             "$ref": "#/components/schemas/news.TeamRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "sites": {
+                        "description": "Sites are the Teams' sites the caller answers for: they accept what\nasks for them and take News off them.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.ProjectedTarget"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -14184,6 +14200,14 @@
                     "submittedBy": {
                         "type": "string"
                     },
+                    "surfaceRequests": {
+                        "description": "SurfaceRequests are the other Teams' sites it asks for.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "surfaces": {
                         "description": "Surfaces and EmailRequested are what the version itself asks for\n(not YK's terms).",
                         "items": {
@@ -14207,6 +14231,51 @@
             "news.Person": {
                 "properties": {
                     "displayName": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PinInput": {
+                "properties": {
+                    "until": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PinnedList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.PinnedNews"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "description": "Limit is how many News a site pins at once at most.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PinnedNews": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "pinnedUntil": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "description": "Slug is the published record's: the rest is read there.",
+                        "type": "string"
+                    },
+                    "title": {
                         "type": "string"
                     }
                 },
@@ -14389,6 +14458,133 @@
                 },
                 "type": "object"
             },
+            "news.SiteNews": {
+                "properties": {
+                    "kind": {
+                        "type": "string"
+                    },
+                    "live": {
+                        "description": "Live: on the site now. ScheduledAt: a version approved for later\nbrings it there, or changes it there.",
+                        "type": "boolean"
+                    },
+                    "newsId": {
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/news.TeamRef"
+                    },
+                    "pinnedUntil": {
+                        "description": "PinnedUntil: the site keeps it at the top until then.",
+                        "type": "string"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "scheduledAt": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SiteNewsPage": {
+                "properties": {
+                    "canManage": {
+                        "description": "CanManage: the caller takes News off the site and pins them (DK only\nreads).",
+                        "type": "boolean"
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.SiteNews"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "type": "string"
+                    },
+                    "pinned": {
+                        "$ref": "#/components/schemas/news.PinnedList",
+                        "description": "Pinned are the site's pinned News, whatever page they are on."
+                    },
+                    "site": {
+                        "$ref": "#/components/schemas/news.ProjectedTarget"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SiteRequest": {
+                "properties": {
+                    "askedAt": {
+                        "type": "string"
+                    },
+                    "canAnswer": {
+                        "description": "CanAnswer: the caller accepts and declines (DK only reads).",
+                        "type": "boolean"
+                    },
+                    "decidedAt": {
+                        "type": "string"
+                    },
+                    "decidedBy": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "newsId": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "onSite": {
+                        "description": "OnSite: the News's live version is on the site now; this one would\nreplace it.",
+                        "type": "boolean"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/news.TeamRef"
+                    },
+                    "site": {
+                        "$ref": "#/components/schemas/news.ProjectedTarget"
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "versionId": {
+                        "type": "string"
+                    },
+                    "versionNumber": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SiteRequestList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.SiteRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "people": {
+                        "$ref": "#/components/schemas/news.People"
+                    }
+                },
+                "type": "object"
+            },
             "news.SubmitInput": {
                 "properties": {
                     "note": {
@@ -14476,6 +14672,33 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "news.SurfaceRequest": {
+                "properties": {
+                    "askedAt": {
+                        "type": "string"
+                    },
+                    "decidedAt": {
+                        "type": "string"
+                    },
+                    "decidedBy": {
+                        "description": "DecidedBy, DecidedAt and Note are the last answer's.",
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "type": "string"
+                    },
+                    "surface": {
+                        "type": "string"
+                    },
+                    "teamId": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -14657,6 +14880,14 @@
                     },
                     "summary": {
                         "type": "string"
+                    },
+                    "surfaceRequests": {
+                        "description": "SurfaceRequests are the other Teams' sites the version asks for and\ntheir answers (sites.go): on the version waiting only.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "surfaces": {
                         "items": {
@@ -14914,6 +15145,14 @@
                     "summary": {
                         "type": "string"
                     },
+                    "surfaceRequests": {
+                        "description": "SurfaceRequests are the other Teams' sites the version asks for and\ntheir answers (sites.go): on the version waiting only.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "surfaces": {
                         "items": {
                             "type": "string"
@@ -15110,6 +15349,14 @@
                     },
                     "path": {
                         "type": "string"
+                    },
+                    "surfaces": {
+                        "description": "Surfaces are the keys the Team's News targets without asking.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -50871,6 +51118,252 @@
                 ]
             }
         },
+        "/news/pinned": {
+            "get": {
+                "description": "Sitenin Liderlerinin en üste sabitlediği, sitede yayında olan haberler; en son sabitlenen önce, en çok limit (3). Girişsiz okunur, yanıt herkese aynıdır. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listPinnedNews",
+                "parameters": [
+                    {
+                        "description": "Yayın yeri anahtarı (bir ekibin sitesi)",
+                        "in": "query",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.PinnedList"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın etiketi",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface yok ya da bir ekibin sitesi değil (invalid_query, param)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Ekip sitesinde sabitlenen haberler",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/sites/{surface}": {
+            "get": {
+                "description": "Sitede yayında olan ve yayımlanmak üzere onaylanmış haberler, hangi ekibin olursa olsun; en son değişen önce, sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. live sitede şu an yayında, scheduledAt onaylı sürümün siteye çıkacağı zaman. canManage: çağıran haberi siteden kaldırabilir. Okuyabilenler: sitenin yöneticileri (GET /v1/news/surface-requests), news:manage, news:approve (ADMIN, YK) ve DK. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listSiteNews",
+                "parameters": [
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu, 1–100",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor'ı",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SiteNewsPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı; ya da başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface bir ekibin sitesi değil"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip sitesindeki haberleri listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/surface-requests": {
+            "get": {
+                "description": "Başka ekiplerin haberlerinin, çağıranın yönettiği sitelerde görünme istekleri; en uzun bekleyen önce, en çok 200. İstek, sürüm YK kararı bekledikçe listelenir; yanıtlanan da (accepted, declined) durur, çünkü yanıt o zamana dek değişebilir. Her öğede sürümün başlığı, özeti, sahibi ekibi, istenen site, haberin yayındaki sürümünün o sitede olup olmadığı (onSite) ve yanıt verilip verilemeyeceği (canAnswer) vardır; haberi yazan ve gönderen kişi yoktur. Site yöneticisi: sitenin ekibinin (config/news-surfaces.json defaultTeams) ve üstündeki ekiplerin Liderleri ve koordinatörleri; news:manage ve news:approve (ADMIN, YK) bütün sitelere bakar ve onların yerine yanıtlar. DK okur, yanıtlamaz. Hiçbir siteyi yönetmeyene boş liste. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listNewsSurfaceRequests",
+                "parameters": [
+                    {
+                        "description": "Yalnız bu sitenin istekleri (yayın yeri anahtarı)",
+                        "in": "query",
+                        "name": "surface",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SiteRequestList"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface bir ekibin sitesi değil (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı; ya da surface başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip sitelerine gelen haber isteklerini listele",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
         "/news/surfaces": {
             "get": {
                 "description": "Yayın yeri kaydı (config/news-surfaces.json) sırasıyla: anahtar, panelde gösterilen ad ve sitenin kökü (haber sayfası olan yerde; NEWS_SURFACE_ROOTS ortama göre taşır). Kişinin hedefleyemediği yer de listelenir: panel her anahtarı adıyla gösterir. Kimin hangi yeri seçebileceği capabilities'in news.surfaces alanıdır. Girişli her çağıran okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
@@ -50997,7 +51490,7 @@
         },
         "/news/{id}/approve": {
             "post": {
-                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), sürüm e-posta istiyorsa email.approved zorunlu (yoksa 422 news_email_decision_required; haber e-postaları kapalıyken aranmaz): true onaylar, false isteği kaldırır (istenmemişse true 422 news_email_not_requested); onaylanan e-posta, sürüm yayımlandıktan sonra bir kez gider (emailSends), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya (news_media_left_out) ya da haber e-postaları kapalı olduğu için düşen e-posta isteği (news_email_off) olabilir. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), sürüm e-posta istiyorsa email.approved zorunlu (yoksa 422 news_email_decision_required; haber e-postaları kapalıyken aranmaz): true onaylar, false isteği kaldırır (istenmemişse true 422 news_email_not_requested); onaylanan e-posta, sürüm yayımlandıktan sonra bir kez gider (emailSends), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Başka ekibin sitesi, o ekip kabul etmediyse ya da ekip kapandıysa onaydan düşer: warnings'de news_surfaces_dropped, denetimde surface_dropped; onaylanan e-posta yine gider; geriye yayın yeri kalmıyorsa 409 news_surface_not_accepted. Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya (news_media_left_out) ya da haber e-postaları kapalı olduğu için düşen e-posta isteği (news_email_off) olabilir. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "approveNews",
                 "parameters": [
                     {
@@ -51098,7 +51591,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), arşivde (news_archived), YK önünde sürüm yok (news_not_pending), bekleyen başka sürüm (news_version_changed), 5 haber öne çıkarılmış (news_featured_limit), haber bu kitleye zaten gitmiş (news_email_already_sent), haber e-postaları kapalı (news_email_off) ya da başlık için boş adres yok (news_slug_unavailable)"
+                        "description": "Çöpte (news_trashed), arşivde (news_archived), YK önünde sürüm yok (news_not_pending), bekleyen başka sürüm (news_version_changed), istenen sitelerin hiçbiri kabul etmedi (news_surface_not_accepted, field), 5 haber öne çıkarılmış (news_featured_limit), haber bu kitleye zaten gitmiş (news_email_already_sent), haber e-postaları kapalı (news_email_off) ya da başlık için boş adres yok (news_slug_unavailable)"
                     },
                     "412": {
                         "content": {
@@ -52721,7 +53214,7 @@
         },
         "/news/{id}/review/forward": {
             "post": {
-                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. Üye e-posta istemişse kitleyi Lider burada seçer (email.audience: all ya da teamIds): Lider yalnız yönettiği ekipleri (altındakilerle), news:manage ve news:approve (ADMIN, YK) herkesi; kitlesi olmayan istek seçilmeden iletilemez (422 news_email_audience_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. Üye e-posta istemişse kitleyi Lider burada seçer (email.audience: all ya da teamIds): Lider yalnız yönettiği ekipleri (altındakilerle), news:manage ve news:approve (ADMIN, YK) herkesi; kitlesi olmayan istek seçilmeden iletilemez (422 news_email_audience_required). versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). Sürümün istediği başka ekip sitelerinin Liderlerine de o anda sorulur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "forwardNewsReview",
                 "parameters": [
                     {
@@ -53222,7 +53715,7 @@
         },
         "/news/{id}/submit": {
             "post": {
-                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); E-posta isteyen sürüm ticari içerik beyanını (commercialContentAbsent) ve, üye yazarınki dışında, gönderenin seçebildiği bir kitleyi taşır. Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Sürüm başka ekibin sitesini istiyorsa YK'ya gidince o ekibin Liderlerine sorulur (pending.surfaceRequests; gönderen o ekibin de Lideriyse hemen kabul edilir); news:manage gönderdiyse sorulmaz, ekibi olmayan site de sorulmaz: ona YK karar verir. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); E-posta isteyen sürüm ticari içerik beyanını (commercialContentAbsent) ve, üye yazarınki dışında, gönderenin seçebildiği bir kitleyi taşır. Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "submitNews",
                 "parameters": [
                     {
@@ -53323,7 +53816,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft), yayındakiyle aynı (news_no_change), haber e-postaları kapalı (news_email_off) ya da haber bu kitleye zaten gitmiş (news_email_already_sent)"
+                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft), yayındakiyle aynı (news_no_change), haber e-postaları kapalı (news_email_off), haber bu kitleye zaten gitmiş (news_email_already_sent) ya da kişinin yetkisi o arada değişti (news_version_changed)"
                     },
                     "412": {
                         "content": {
@@ -53382,6 +53875,738 @@
                     }
                 ],
                 "summary": "Taslağı onaya sun",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surface-requests/{surface}/accept": {
+            "post": {
+                "description": "\"Kabul et\": başka ekibin, YK kararı bekleyen sürümünün sitede görünmesini kabul eder. YK onaylayınca haber sitede yayımlanır; kabul edilmeyen site onaydan düşer. Yanıt YK karar verene dek değiştirilebilir; yeni sürüm yeniden ister. ADMIN ve YK, sürümün gittiği ama sorulmamış siteye de yanıt verebilir. Aynı yanıt yeniden verilirse bir şey yazılmaz. Denetim kaydına surface_accepted satırı düşer; haberi gönderen kendi sitesini kabul ettiyse selfApproved true. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "acceptNewsSurface",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.DecisionInput",
+                                "description": "Yanıtlanan sürüm (versionId) ve isteğe bağlı not"
+                            }
+                        }
+                    },
+                    "description": "Yanıtlanan sürüm (versionId) ve isteğe bağlı not",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SiteRequest"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber bu siteyi istemiyor; surface bir ekibin sitesi değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sürüm artık YK kararı beklemiyor (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberi ekibin sitesine kabul et",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surface-requests/{surface}/decline": {
+            "post": {
+                "description": "\"Geri çevir\": başka ekibin sürümünün sitede görünmesini geri çevirir; gerekçe (note) zorunludur, haberi gönderen okur ve bildirim alır. Haberin öteki yayın yerleri etkilenmez: YK sürümü bu site olmadan onaylar. Yanıt YK karar verene dek değiştirilebilir. Denetim kaydına surface_declined satırı düşer. Yetki accept ile aynı. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "declineNewsSurface",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.DecisionInput",
+                                "description": "Yanıtlanan sürüm (versionId) ve gerekçe"
+                            }
+                        }
+                    },
+                    "description": "Yanıtlanan sürüm (versionId) ve gerekçe",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.SiteRequest"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber bu siteyi istemiyor; surface bir ekibin sitesi değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sürüm artık YK kararı beklemiyor (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gerekçe yok (news_note_required, field); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberi ekibin sitesine alma",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surface-requests/{surface}/preview": {
+            "get": {
+                "description": "Siteyi isteyen ve YK kararı bekleyen sürümün okurların göreceği hâli (GET /v1/news/{id}/preview ile aynı biçim; kişi adı ve iş akışı alanı yok). Haberin başka sürümü okunmaz. Okuyabilenler: sitenin yöneticileri (GET /v1/news/surface-requests), news:manage, news:approve (ADMIN, YK) ve DK. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "previewNewsSurfaceRequest",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.Projection"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haberin bu siteyi isteyen ve YK kararı bekleyen sürümü yok; surface bir ekibin sitesi değil"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İstenen haberi önizle",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surfaces/{surface}/pin": {
+            "delete": {
+                "description": "Sabitlemeyi bitişinden önce kaldırır; haber sitede kalır. Denetim kaydına surface_unpinned satırı düşer. Yetki sabitlemeyle aynı. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "unpinNewsOnSite",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber sitede sabitlenmiş değil; surface bir ekibin sitesi değil"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberin sabitlemesini kaldır",
+                "tags": [
+                    "Haberler"
+                ]
+            },
+            "put": {
+                "description": "Sitede yayında olan bir haberi, hangi ekibin olursa olsun, until'e kadar sitenin en üstüne sabitler; sabitlenmişse bitişini değiştirir. Onay istemez; denetim kaydına surface_pinned satırı düşer. Aynı anda en çok 3 haber, her biri en çok 30 gün. Haber siteden kaldırılınca sabitleme de biter. Yetki: sitenin Liderleri; ADMIN ve YK (news:manage, news:approve) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "pinNewsOnSite",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.PinInput",
+                                "description": "Sabitlemenin bitişi"
+                            }
+                        }
+                    },
+                    "description": "Sabitlemenin bitişi",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Sabitlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber sitede yayında değil; surface bir ekibin sitesi değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sitede 3 sabit haber var (news_pin_limit)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "until yok, geçmişte ya da 30 günden ileri (news_schedule_invalid, field)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberi ekibin sitesinde sabitle",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surfaces/{surface}/remove": {
+            "post": {
+                "description": "Haberi yalnız bu siteden, onaysız ve hemen kaldırır; öteki yayın yerleri, haberin sahibi ve zamanını bekleyen onayı durur. Yayındaki sürüm bu site olmadan yeniden yayımlanır (kısıtlayan değişiklik); onaylı, zamanını bekleyen sürüm bu site olmadan yayına girer. Haber yalnız bu sitedeyse yayından kaldırılır, zamanını bekleyen sürüm taslağa döner. YK kararı bekleyen sürüm bu siteye de gidiyorsa, önceden kabul edilmiş ya da hiç sorulmamış olsa da bu site için geri çevrilir (declined; note verildiyse gerekçesidir, yoksa boştur; yeniden kabul edilebilir). Denetim kaydına surface_removed satırı düşer; gönderene bildirim, YK'ya günlük özet gider. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "removeNewsFromSite",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.OffInput",
+                                "description": "İsteğe bağlı not"
+                            }
+                        }
+                    },
+                    "description": "İsteğe bağlı not"
+                },
+                "responses": {
+                    "204": {
+                        "description": "Kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber bu sitede değil; surface bir ekibin sitesi değil"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberi ekibin sitesinden kaldır",
                 "tags": [
                     "Haberler"
                 ]

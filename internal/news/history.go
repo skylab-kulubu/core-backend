@@ -94,7 +94,10 @@ func (s *Service) Version(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		return VersionView{}, err
 	}
 	v = *n.removed.shown(&v)
-	return VersionView{Version: v, Terms: v.Terms()}, nil
+	terms := v.Terms()
+	// The answers are the waiting version's, on the News.
+	v.SurfaceRequests = nil
+	return VersionView{Version: v, Terms: terms}, nil
 }
 
 // FieldChange is one field that differs between two versions: its JSON

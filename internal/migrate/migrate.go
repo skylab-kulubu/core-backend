@@ -3553,6 +3553,17 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''emails_exported''%'`,
+	// The other Teams' sites a News version asks for.
+	20261224780000: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_requests') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_surface_idx') IS NOT NULL`,
+	// The News pinned on a Team's site.
+	20261224780100: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_pins') IS NOT NULL
+		  AND to_regclass('public.news_surface_pins_news_idx') IS NOT NULL`,
 	// Who sees a Stage's table, when it freezes, when a Competition was closed
 	// and how a Stage was scored before.
 	20261224790000: `
