@@ -89,7 +89,8 @@ const (
 	// ImportScoreExists is a total for an Entrant with another live score.
 	ImportScoreExists = "score_exists"
 	// ImportVerdictChanged is a submission whose live row has another
-	// verdict: the source judged it again since the earlier import.
+	// verdict: the source judged it again, or took the verdict back, since
+	// the earlier import.
 	ImportVerdictChanged = "verdict_changed"
 	// ImportRevokedBefore is a result somebody revoked by itself, not with
 	// its whole import.

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -75,9 +76,11 @@ func refusals(p competition.ImportPreview) string {
 	return strings.Join(out, ", ")
 }
 
-func importWarnings(p competition.ImportPreview) string {
+func importWarnings(p competition.ImportPreview) string { return warningCounts(p.Warnings) }
+
+func warningCounts(warnings []competition.ImportWarning) string {
 	var out []string
-	for _, w := range p.Warnings {
+	for _, w := range warnings {
 		out = append(out, fmt.Sprintf("%s:%d", w.Code, w.Count))
 	}
 	return strings.Join(out, " ")
@@ -355,8 +358,12 @@ func runImportOfTeams(t *testing.T, f fixture) {
 func codeforces(rows ...[5]any) []byte {
 	result := []map[string]any{}
 	for _, r := range rows {
+		at, ok := r[3].(time.Time)
+		if !ok {
+			at = *minute(r[3].(int))
+		}
 		s := map[string]any{
-			"id": 1, "contestId": 100003, "creationTimeSeconds": minute(r[3].(int)).Unix(), "relativeTimeSeconds": 60 * r[3].(int),
+			"id": 1, "contestId": 100003, "creationTimeSeconds": at.Unix(), "relativeTimeSeconds": int(at.Sub(stageStart).Seconds()),
 			"problem": map[string]any{"contestId": 100003, "index": r[1], "name": "x", "type": "PROGRAMMING", "tags": []string{}},
 			"author":  map[string]any{"contestId": 100003, "participantType": r[4], "ghost": false, "members": []map[string]any{{"handle": r[0]}}},
 		}

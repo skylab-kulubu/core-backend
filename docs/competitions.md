@@ -525,7 +525,7 @@ be written and writes nothing:
 | `entrants` | whom, with the name in the file (`source`) and the total and place, or the number of submissions and accepted ones |
 | `refused` | `[{code, source, item?, line, rows}]`: what cannot be written and why |
 | `skipped` | `[{code, rows}]`: `already_recorded` (the ledger has the very result), `not_contestant` |
-| `warnings` | `file_imported` (the same file, by its SHA-256, is imported and not reverted: `importId`, `importedAt`), `external_rank_unused`, `external_rank_contradicts`, `entrants_missing` (active Entrants without any result, with the `count`) |
+| `warnings` | `file_imported` (the same file, by its SHA-256, is imported and not reverted: `importId`, `importedAt`), `submissions_same_minute` (the `count` of submissions that would be written beside an imported one of the same Entrant, question and minute, at another second of it: see below), `external_rank_unused`, `external_rank_contradicts`, `entrants_missing` (active Entrants without any result, with the `count`) |
 | `basedOn` | the digest of all that |
 
 | Refused `code` | When |
@@ -536,10 +536,10 @@ be written and writes nothing:
 | `entrant_inactive` | the Entrant withdrew or was disqualified |
 | `own_entrant` | the caller is in it |
 | `score_exists` | the Entrant has a live score, typed in or imported: an import never replaces one |
-| `verdict_changed` | the ledger has a live row of the same Entrant, question and time with another verdict, which this file does not have any more: the source judged the submission again, and both rows would count. Take the earlier import back, or revoke that one row, and import the file again |
+| `verdict_changed` | the ledger has a live row of the same Entrant, question and time with another verdict, which this file does not have any more: the source judged the submission again, and both rows would count; or it has none for it now that core knows (`SKIPPED`), and the ledger's no longer holds. Take the earlier import back, or revoke that one row, and import the file again |
 | `revoked_before` | somebody revoked this very result, a row of an import that is not taken back: the same verdict of the same question and time, or a total of the same points. An import does not bring it back; if it counts after all, restore the row |
 | `duplicate_entrant` | the file has a total of the Entrant already |
-| `points_invalid`, `rank_invalid`, `time_invalid`, `verdict_unknown`, `unknown_item` | the cell is none |
+| `points_invalid`, `rank_invalid`, `time_invalid`, `verdict_unknown`, `unknown_item` | the cell is none; a `verdict_unknown` whose submission the ledger has is `verdict_changed` |
 | `verdict_outside_stage`, `verdict_in_future`, `verdict_time_required` | as on a verdict; a submission always needs its time, and a total's is checked when it has one |
 
 `POST …/imports` is the same request with the preview's `basedOn`. If it would
@@ -552,7 +552,20 @@ only adds what is new, and the same file twice adds nothing: what the ledger
 has is skipped, what the source judged again (`verdict_changed`) and what
 somebody revoked by itself (`revoked_before`) is refused. A repeated request
 with the same `Idempotency-Key` gets the first import, and one without
-`basedOn` is `400 missing_field`.
+`basedOn` is `400 missing_field`. The answer to the request that wrote the
+import has the preview's `warnings`; they are not kept, so a repeated request
+and the list have none.
+
+**Import a contest from one format, always.** A submission is known by its
+Entrant, question and time. Codeforces' answer has seconds and a spreadsheet
+often only minutes, so the same submission from the other one is a new row:
+it counts twice, adds to the ICPC penalty, and one that was revoked by itself
+comes back unseen. The preview cannot tell it from a second submission of that
+minute, so it warns (`submissions_same_minute`) and refuses nothing. To change
+the format, take the earlier import back first. A file of only the new rows
+has to bring the old ones of the same minute too: without them a new row is
+warned of, and one at the very moment of a live row with another verdict is
+refused as `verdict_changed`.
 
 A row's `occurredAt` is the source's time; a total without one has the time of
 the import. The file is not kept: the import has its SHA-256, how many results

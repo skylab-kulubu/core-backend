@@ -88,6 +88,9 @@ type Import struct {
 	RevertedBy    *uuid.UUID `json:"revertedBy,omitempty"`
 	RevertReason  string     `json:"revertReason,omitempty" example:"Yanlış dosya"`
 	RevertedBasis string     `json:"revertedBasis,omitempty" example:"leader"`
+	// Warnings are the preview's, in the answer to the request that wrote the
+	// import only: they are not kept.
+	Warnings []ImportWarning `json:"warnings,omitempty"`
 
 	basedOn     string
 	requestHash string
@@ -156,15 +159,20 @@ const (
 	WarnRankContradicts = "external_rank_contradicts"
 	// WarnEntrantsMissing are active Entrants the file has nothing for.
 	WarnEntrantsMissing = "entrants_missing"
+	// WarnSameMinute are submissions that would be written beside an imported
+	// one of the same Entrant, question and minute, at another moment of it,
+	// which the file does not have: a contest that came once with seconds and
+	// once without counts twice.
+	WarnSameMinute = "submissions_same_minute"
 )
 
 // ImportWarning is something to look at before the import; none stops it.
 type ImportWarning struct {
-	Code string `json:"code" enums:"file_imported,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
+	Code string `json:"code" enums:"file_imported,submissions_same_minute,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
 	// ImportID and ImportedAt are the earlier import (file_imported).
 	ImportID   *uuid.UUID `json:"importId,omitempty"`
 	ImportedAt *time.Time `json:"importedAt,omitempty"`
-	// Count is of how many Entrants (the others).
+	// Count is of how many Entrants, or submissions (submissions_same_minute).
 	Count int `json:"count,omitempty" example:"3"`
 }
 
@@ -319,6 +327,14 @@ type ledgerMoment struct {
 	at            int64
 }
 
+// ledgerMinute is a ledgerMoment without its seconds.
+type ledgerMinute ledgerMoment
+
+func (m ledgerMoment) minute() ledgerMinute {
+	m.at -= m.at % time.Minute.Microseconds()
+	return ledgerMinute(m)
+}
+
 type ledgerResult struct {
 	ledgerMoment
 	verdict scoring.Verdict
@@ -336,6 +352,9 @@ type importLedger struct {
 	// by themselves. The file may have two of a kind in one second: as many
 	// of them are the ledger's as the ledger has.
 	recorded, revoked map[ledgerResult]int
+	// imported counts the verdicts an import wrote, but the ones taken back
+	// with it whole.
+	imported map[ledgerMoment]int
 	// live is each Entrant's live score, revokedScores the ones somebody
 	// revoked.
 	live          map[uuid.UUID]Entry
@@ -347,7 +366,7 @@ type importLedger struct {
 // live row brings it back: a result typed in and revoked made room for the
 // import, and a wrong import's results come again with the right one.
 func newImportLedger(s ImportState) importLedger {
-	l := importLedger{recorded: map[ledgerResult]int{}, revoked: map[ledgerResult]int{}, live: map[uuid.UUID]Entry{}, revokedScores: map[uuid.UUID][]scoring.Points{}}
+	l := importLedger{recorded: map[ledgerResult]int{}, revoked: map[ledgerResult]int{}, imported: map[ledgerMoment]int{}, live: map[uuid.UUID]Entry{}, revokedScores: map[uuid.UUID][]scoring.Points{}}
 	reverted := map[uuid.UUID]bool{}
 	for _, made := range s.Imports {
 		reverted[made.ID] = made.RevertedAt != nil
@@ -358,6 +377,9 @@ func newImportLedger(s ImportState) importLedger {
 			continue
 		}
 		verdict := row.Verdict != "" && row.ItemID != nil
+		if verdict && row.ImportID != nil && (back[row.ID] || !reverted[*row.ImportID]) {
+			l.imported[row.result().ledgerMoment]++
+		}
 		switch {
 		case row.isLiveScore(s.Stage.ID):
 			l.live[row.EntrantID] = row
@@ -385,15 +407,32 @@ func (l importLedger) changed(file map[ledgerResult]int) map[ledgerMoment]bool {
 	return out
 }
 
+// unmatched are the moments of the imported submissions the file does not
+// have, by their minute.
+func (l importLedger) unmatched(file map[ledgerMoment]int) map[ledgerMinute][]int64 {
+	out := map[ledgerMinute][]int64{}
+	for moment, n := range l.imported {
+		if n > file[moment] {
+			out[moment.minute()] = append(out[moment.minute()], moment.at)
+		}
+	}
+	return out
+}
+
 // importResult is a row of the file with the ledger row it would be, or the
 // code it is refused with whatever the ledger has; question is the one of an
-// unknown_item, as the file has it.
+// unknown_item, as the file has it. A verdict_unknown has the entry too when
+// its question and time are known.
 type importResult struct {
 	importRow
 	entrant           *Entrant
 	entry             Entry
 	refused, question string
 }
+
+// submission says whether the row is one of a known Entrant, question and
+// time, be it with a verdict or without.
+func (r importResult) submission() bool { return r.entry.ItemID != nil && r.at != nil }
 
 // resolve finds the row's Entrant and question in the state.
 func (r importRequest) resolve(s ImportState, entrants importEntrants, row importRow) importResult {
@@ -410,19 +449,27 @@ func (r importRequest) resolve(s ImportState, entrants importEntrants, row impor
 		return refused(ImportEntrantInactive, "")
 	case inEntrant(r.p, *entrant):
 		return refused(ImportOwnEntrant, "")
-	case row.code != "":
+	case row.code != "" && row.code != ImportVerdictUnknown:
 		return refused(row.code, "")
 	}
 	out.entry = Entry{StageID: s.Stage.ID, EntrantID: entrant.ID, OccurredAt: momentOf(r.now), Points: row.points, ExternalRank: row.rank}
 	if s.Stage.takesItems() {
 		at := slices.IndexFunc(s.Stage.items, func(i Item) bool { return i.ArchivedAt == nil && strings.EqualFold(i.Key, row.item) })
 		if at < 0 {
+			if row.code != "" {
+				return refused(row.code, "")
+			}
 			return refused(string(ErrUnknownItem), row.item)
 		}
 		out.entry.ItemID, out.entry.Verdict = &s.Stage.items[at].ID, row.verdict
 	}
 	if row.at != nil {
 		out.entry.OccurredAt = *row.at
+	}
+	if row.code != "" {
+		return refused(row.code, "")
+	}
+	if row.at != nil {
 		if !s.Stage.during(*row.at) {
 			return refused(string(ErrVerdictTime), "")
 		}
@@ -467,18 +514,26 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		skipped[code] += n
 	}
 	entrants := newImportEntrants(s.Entrants, r.emails)
-	results, had := make([]importResult, len(r.file.rows)), map[ledgerResult]int{}
+	results := make([]importResult, len(r.file.rows))
+	had, moments := map[ledgerResult]int{}, map[ledgerMoment]int{}
 	for i, row := range r.file.rows {
-		if results[i] = r.resolve(s, entrants, row); items && results[i].refused == "" {
+		if results[i] = r.resolve(s, entrants, row); results[i].submission() {
 			had[results[i].entry.result()]++
+			moments[results[i].entry.result().ledgerMoment]++
 		}
 	}
 	ledger := newImportLedger(s)
-	changed, totals := ledger.changed(had), map[uuid.UUID]bool{}
+	changed, unmatched, sameMinute := ledger.changed(had), ledger.unmatched(moments), 0
+	totals := map[uuid.UUID]bool{}
 	var rows []Entry
 	for _, row := range results {
 		entrant, entry := row.entrant, row.entry
-		if row.refused != "" {
+		switch {
+		case row.refused == ImportVerdictUnknown && row.submission() && changed[entry.result().ledgerMoment]:
+			// The source took back the verdict the ledger has.
+			refuse(row, ImportVerdictChanged)
+			continue
+		case row.refused != "":
 			refuse(row, row.refused)
 			continue
 		}
@@ -496,6 +551,9 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 			case changed[result.ledgerMoment]:
 				refuse(row, ImportVerdictChanged)
 				continue
+			}
+			if slices.ContainsFunc(unmatched[result.minute()], func(at int64) bool { return at != result.at }) {
+				sameMinute++
 			}
 		} else {
 			before, scored := ledger.live[entrant.ID]
@@ -544,8 +602,13 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 			fmt.Fprintf(digest, "skipped %s %d\n", code, skipped[code])
 		}
 	}
+	if sameMinute > 0 {
+		// The rows would be the same ones: whoever saw no warning did not
+		// agree to them.
+		fmt.Fprintf(digest, "same minute %d\n", sameMinute)
+	}
 	out.BasedOn = hex.EncodeToString(digest.Sum(nil))
-	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s))
+	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute)
 	return out, rows, nil
 }
 
@@ -563,13 +626,16 @@ func recordedEntrants(s ImportState) map[uuid.UUID]bool {
 }
 
 // warnings are what the preview draws attention to.
-func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool) []ImportWarning {
+func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool, sameMinute int) []ImportWarning {
 	warnings := []ImportWarning{}
 	for _, made := range s.Imports {
 		if made.FileSHA256 == r.sha && made.RevertedAt == nil {
 			warnings = append(warnings, ImportWarning{Code: WarnFileImported, ImportID: &made.ID, ImportedAt: &made.RecordedAt})
 			break
 		}
+	}
+	if sameMinute > 0 {
+		warnings = append(warnings, ImportWarning{Code: WarnSameMinute, Count: sameMinute})
 	}
 	type total struct {
 		points scoring.Points
@@ -711,6 +777,7 @@ func (s *service) ImportResults(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return Import{}, err
 	}
+	var warnings []ImportWarning
 	w.Plan = func(state ImportState) ([]Entry, int, error) {
 		if state.Stage.takesItems() != stage.takesItems() {
 			return nil, 0, ErrImportChanged // the file was read for the other kind of Stage
@@ -726,9 +793,14 @@ func (s *service) ImportResults(ctx context.Context, p authz.Principal, id uuid.
 		case len(rows) == 0:
 			return nil, 0, ErrNothingToImport
 		}
+		warnings = plan.Warnings
 		return rows, plan.Rows, nil
 	}
-	return s.store.AddImport(ctx, w)
+	made, err := s.store.AddImport(ctx, w)
+	if err == nil && made.ID == w.Import.ID { // not the one the same request made before
+		made.Warnings = warnings
+	}
+	return made, err
 }
 
 func (s *service) Imports(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Import, error) {
