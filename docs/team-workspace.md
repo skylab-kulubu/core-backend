@@ -623,6 +623,7 @@ nobody of another Sub-team shows in it.
 | `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
 | `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
 | `alerts` | the Team's [alerts](#alerts) of now, whatever period is asked for; `null` in a Sub-team's report |
+| `clubAverage` | what the whole Team is compared with: `attendance` and `onTime`, the club's rates of the Season over every open Team ([club overview](#club-overview)), in whole percents (0.71). It names no Team and does not say how many it counts. A rate is `null` unless at least five Teams have a record for it: a Leader knows their own Team's numbers, and from few Teams would work out another's. The whole field is `null` without either rate, in a Sub-team's report, and with `from` or `to`: the difference of two narrow averages would tell of the few Teams that met in between |
 | `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
 
 ```
@@ -638,7 +639,8 @@ GET /v1/workspaces/7d1c…/report?scope=1a2b…
    "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "scope": [], "present": 9, …}],
    "people": [{"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true,
                "attendance": {"present": 5, …, "rate": 1, "recent": {…}, "previous": {…}, "change": 0},
-               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "attention": []}]}
+               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "attention": []}],
+   "alerts": null, "clubAverage": null}
 
 GET /v1/workspaces/7d1c…/members/{userId}/progress
 → {"team": {…}, "period": {…}, "person": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true},
@@ -707,7 +709,7 @@ meeting in four weeks has `no_recent_meeting`, not a low rate.
 `GET /v1/club/workspaces?season=&weeks=&area=` puts every open Team side by
 side (`internal/workspace/club.go`). **Who.** Privileged and Privileged
 readers (ADMIN, YK, DK). A Leader is 403: another Team's numbers are not
-theirs.
+theirs; their own report has the nameless `clubAverage`.
 
 `season` is an id (none: the Season of now, with `period.noSeason` as in the
 report); `weeks` the length of the weekly series, 1 to 53, 12 unless given;

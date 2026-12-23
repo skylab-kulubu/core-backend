@@ -171,6 +171,9 @@ type Report struct {
 	// Alerts are the whole Team's, as of now whatever the period (alerts.go);
 	// null in a Sub-team's report.
 	Alerts []Alert `json:"alerts"`
+	// ClubAverage is what the whole Team is compared with over a whole
+	// Season; null in a Sub-team's report and with From or To.
+	ClubAverage *ClubAverage `json:"clubAverage"`
 }
 
 // ReportMembers are the scope's people now. Active are those who came to a
@@ -342,6 +345,9 @@ func (s *Service) Report(ctx context.Context, p authz.Principal, groupID string,
 			return Report{}, err
 		}
 		out.Alerts = facts[team.ID].alerts(s.now().UTC())
+		if out.ClubAverage, err = s.clubAverage(ctx, d.period); err != nil {
+			return Report{}, err
+		}
 	}
 	return out, nil
 }

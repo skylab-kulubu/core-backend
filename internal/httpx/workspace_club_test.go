@@ -2,6 +2,7 @@ package httpx_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -279,6 +280,70 @@ func TestClubOverview(t *testing.T) {
 	s.exec(`UPDATE seasons SET archived_at = now()`)
 	if c := ask("dk", ""); !c.Period.NoSeason || c.Club.Meetings != 0 || len(c.Teams[0].Alerts) != 4 {
 		t.Errorf("without a Season %+v", c)
+	}
+}
+
+// A Team's report has the club's rates beside its own once five Teams,
+// its own among them, have a record: neither their names nor how many they are, and no narrower
+// than a Season.
+func TestReportClubAverage(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	s := seedReport(t, e)
+	average := func(as, query string) string {
+		t.Helper()
+		got := e.send(as, fiber.MethodGet, e.ws(airlab)+"/report"+query, "")
+		wantStatus(t, as+query, got, fiber.StatusOK, "")
+		return string(decode[struct {
+			ClubAverage json.RawMessage `json:"clubAverage"`
+		}](t, got).ClubAverage)
+	}
+	wantEqual(t, "with two Teams", average("leader", ""), "null")
+
+	codes := []string{"GEZI", "MUZIK", "RESIM", "TIYATRO"}
+	for _, path := range []string{"/UYELER/SOSYAL", "/UYELER/SOSYAL/GEZI", "/UYELER/SOSYAL/MUZIK", "/UYELER/SOSYAL/RESIM", "/UYELER/SOSYAL/TIYATRO"} {
+		g := identity.Group{ID: uuid.NewString(), Name: path[strings.LastIndex(path, "/")+1:], Path: path}
+		e.ids[path] = g.ID
+		e.dir.PutGroup(g)
+	}
+	e.delegation.ForgetAll()
+	wantEqual(t, "with no record of the others", average("leader", ""), "null")
+	meets := func(code string) {
+		id := uuid.New()
+		s.exec(`INSERT INTO team_meetings (id, team_group_id, season_id, title, starts_at, ends_at, status, opened_at, code_secret, closed_at)
+			VALUES ($1, $2, $3, 'Toplantı', '2026-10-05T15:00:00Z', '2026-10-05T16:00:00Z', 'closed', '2026-10-05T15:00:00Z', '\x00'::bytea, '2026-10-05T16:00:00Z')`,
+			id, e.ids["/UYELER/SOSYAL/"+code], reportSeason)
+		s.exec(`INSERT INTO team_meeting_attendance (id, meeting_id, status, source, marked_at) VALUES
+			(gen_random_uuid(), $1, 'present', 'close', '2026-10-05T16:00:00Z'), (gen_random_uuid(), $1, 'absent', 'close', '2026-10-05T16:00:00Z')`, id)
+	}
+	submits := func(code string) {
+		id := uuid.New()
+		s.exec(`INSERT INTO team_tasks (id, team_group_id, season_id, title, due_at, submission_type, status, published_at, created_at, updated_at)
+			VALUES ($1, $2, $3, 'Görev', '2026-10-09T20:59:00Z', 'text', 'published', now(), now(), now())`, id, e.ids["/UYELER/SOSYAL/"+code], reportSeason)
+		s.exec(`INSERT INTO team_task_assignments (id, task_id, status, submitted_at, created_at, updated_at)
+			VALUES (gen_random_uuid(), $1, 'submitted', '2026-10-08T12:00:00Z', now(), now())`, id)
+	}
+	for _, code := range codes[:3] {
+		meets(code)
+		submits(code)
+	}
+	wantEqual(t, "with four Teams' records", average("leader", ""), "null")
+	// 10 of 16 of AIRLAB and 1 of 2 of each other.
+	meets(codes[3])
+	wantEqual(t, "with a fifth's meeting", average("leader", ""), `{"attendance":0.58,"onTime":null}`)
+	// 3 of 6 and 1 of 1 of each other.
+	submits(codes[3])
+	const both = `{"attendance":0.58,"onTime":0.7}`
+	wantEqual(t, "with a fifth's task too", average("leader", ""), both)
+	wantEqual(t, "the Season by its id, to DK", average("dk", "?season="+reportSeason), both)
+	wantEqual(t, "a part of the Season", average("leader", "?season="+reportSeason+"&from=2026-10-01T00:00:00Z"), "null")
+	wantEqual(t, "a Sub-team", average("leader", "?scope="+e.ids[airlab+"/CV"]), "null")
+
+	body := string(e.send("leader", fiber.MethodGet, e.ws(airlab)+"/report", "").body)
+	for _, path := range []string{"/UYELER/SOSYAL/GEZI", "/UYELER/SOSYAL/MUZIK", "/UYELER/SOSYAL/RESIM", "/UYELER/SOSYAL/TIYATRO", weblab} {
+		if strings.Contains(body, e.ids[path]) || strings.Contains(body, path) {
+			t.Errorf("a Leader's report names %s", path)
+		}
 	}
 }
 
