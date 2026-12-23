@@ -198,21 +198,27 @@ func fiberProblem(c fiber.Ctx, err error, fe *fiber.Error) error {
 // is a Ticket's access key, a bearer key (docs/ticket-page.md).
 const ticketPagePrefix = "/v1/public/tickets/"
 
+// attendanceDisplayPrefix is an attendance display's route, with a bearer
+// key in the same place (docs/attendance-display.md).
+const attendanceDisplayPrefix = "/v1/attendance-displays/"
+
 // loggedPath is a request path as a log line may hold it: a ticket page's
-// key cut to its first four characters (ticketpage.LogKey), whatever
+// or an attendance display's key cut to its first four characters (ticketpage.LogKey), whatever
 // follows it, a route that does not exist and a panic included. The prefix
 // is matched in any case, as the router matches routes
 // (/V1/PUBLIC/TICKETS/<key> reaches the same handler).
 func loggedPath(path string) string {
-	if len(path) < len(ticketPagePrefix) || !strings.EqualFold(path[:len(ticketPagePrefix)], ticketPagePrefix) {
-		return path
+	for _, p := range [2]string{ticketPagePrefix, attendanceDisplayPrefix} {
+		if len(path) < len(p) || !strings.EqualFold(path[:len(p)], p) {
+			continue
+		}
+		key, tail, _ := strings.Cut(path[len(p):], "/")
+		if tail != "" {
+			tail = "/" + tail
+		}
+		return path[:len(p)] + ticketpage.LogKey(key) + tail
 	}
-	prefix, rest := path[:len(ticketPagePrefix)], path[len(ticketPagePrefix):]
-	key, tail, _ := strings.Cut(rest, "/")
-	if tail != "" {
-		tail = "/" + tail
-	}
-	return prefix + ticketpage.LogKey(key) + tail
+	return path
 }
 
 // directoryUnavailable is 503 directory_unavailable: Keycloak's Groups could

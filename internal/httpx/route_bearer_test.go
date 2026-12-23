@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
@@ -56,6 +57,8 @@ var routesAheadOfBearer = []string{
 	"GET /v1/public/tickets/:key/pdf",
 	"GET /v1/public/tickets/:key/check-ins",
 	"POST /v1/public/tickets/:key/cancel",
+	// An attendance display's screen: the key is the right (docs/attendance-display.md).
+	"GET /v1/attendance-displays/:displayKey/current",
 	// The calendar feed: the same to anyone (docs/public-events.md).
 	"GET /v1/public/events.ics",
 	"GET /v1/skypass/jwks",
@@ -179,6 +182,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
+	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}

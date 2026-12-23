@@ -57,6 +57,9 @@ for a screen a whole room scans at once: it admits `ATTENDANCE_QR_MAX_USES`
 }
 ```
 
+A screen where nobody can sign in (a projector's computer, OBS) shows the
+`display` QR through a link instead: [attendance-display.md](attendance-display.md).
+
 The screen encodes `url` in the QR and asks for a new one every
 `refreshAfterSeconds`. `sessionQrMode` is `SESSION_QR_MODE`: in `qr` the
 static Session QR (`GET /v1/sessions/{id}/qr`) checks nobody in any more, so
