@@ -631,8 +631,8 @@ func (s *MemoryStore) myResult(c Competition, entrantID uuid.UUID) *MyResult {
 	if at < 0 {
 		return nil
 	}
-	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Entrants: last.Entrants,
-		Version: last.Version, PublishedAt: last.PublishedAt}
+	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Points: last.Rows[at].Score,
+		Entrants: last.Entrants, Version: last.Version, PublishedAt: last.PublishedAt}
 }
 
 // entrantName is a team's name, or its one member's.

@@ -2,7 +2,6 @@ package competitor
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -33,7 +32,9 @@ func WithCompetitions(competitions Competitions) Option {
 // results as entries of the same shape, the first entry first. An Event's
 // Competitions replace its old entries: once it has one that left its draft
 // the old ones are gone, a result published or not, so that nobody who was
-// withdrawn or disqualified is shown by the old record.
+// withdrawn or disqualified is shown by the old record. A cancelled one has
+// no result to show and replaces nothing, be it a draft cancelled with its
+// Event or one that was open.
 func (s *service) withResults(ctx context.Context, userID uuid.UUID, old []Competitor) ([]Competitor, error) {
 	if s.competitions == nil {
 		return old, nil
@@ -45,17 +46,15 @@ func (s *service) withResults(ctx context.Context, userID uuid.UUID, old []Compe
 	out := make([]Competitor, 0, len(old)+len(entered))
 	replaced := map[uuid.UUID]bool{}
 	for _, m := range entered {
-		replaced[m.Event.ID] = true
+		if m.Competition.Status != competition.StatusCancelled {
+			replaced[m.Event.ID] = true
+		}
 		if m.Result == nil {
 			continue
 		}
-		points, err := scoring.ParsePoints(m.Result.Score)
-		if err != nil {
-			return nil, fmt.Errorf("competitor: score of entrant %s: %w", m.Entrant.ID, err)
-		}
 		out = append(out, Competitor{
 			ID: m.Entrant.ID, UserID: userID, EventID: m.Event.ID,
-			Score: new(float64(points) / scoring.Scale), IsWinner: m.Result.Rank == 1,
+			Score: new(float64(m.Result.Points) / scoring.Scale), IsWinner: m.Result.Rank == 1,
 			CreatedAt: m.Entrant.EnteredAt, UpdatedAt: m.Result.PublishedAt,
 		})
 	}
@@ -66,7 +65,9 @@ func (s *service) withResults(ctx context.Context, userID uuid.UUID, old []Compe
 			if err != nil {
 				return nil, err
 			}
-			gone = slices.ContainsFunc(list, func(c competition.Competition) bool { return c.Status != competition.StatusDraft })
+			gone = slices.ContainsFunc(list, func(c competition.Competition) bool {
+				return c.Status != competition.StatusDraft && c.Status != competition.StatusCancelled
+			})
 			replaced[c.EventID] = gone
 		}
 		if !gone {

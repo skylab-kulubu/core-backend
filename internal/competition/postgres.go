@@ -688,8 +688,8 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 			return nil, err
 		}
 		if rank != nil {
-			m.Result = &MyResult{Rank: *rank, Score: scoring.Points(*score).String(), Entrants: entrants,
-				Version: *version, PublishedAt: *publishedAt}
+			m.Result = &MyResult{Rank: *rank, Score: scoring.Points(*score).String(), Points: scoring.Points(*score),
+				Entrants: entrants, Version: *version, PublishedAt: *publishedAt}
 		}
 		out = append(out, m)
 	}

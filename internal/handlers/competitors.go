@@ -264,7 +264,7 @@ func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 // Mine is GET /v1/competitors/me.
 //
 //	@Summary		Kendi yarışmacı kayıtlarımı listele
-//	@Description	Girişli kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle, ilk giren önce; göremediği (taslak) etkinliğinki çıkarılır. Yarışmalarının (/competitions) ilan edilen son sonucu da aynı biçimde birer kayıttır: id yarışmacının (entrant) kimliği, score ilan edilen puan, isWinner birincilik (eşitlikte hepsi), createdAt yarışmaya eklendiği, updatedAt sonucun ilan edildiği an. İlan edilmemiş, iptal edilmiş ya da arşivdeki yarışma, çekilen ve diskalifiye edilen kişi yoktur. Etkinliğin taslaktan çıkmış bir yarışması varsa eski kaydı gösterilmez. Yeni istemci GET /competitions/me okur. Yetki: girişli her kişi.
+//	@Description	Girişli kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle, ilk giren önce; göremediği (taslak) etkinliğinki çıkarılır. Yarışmalarının (/competitions) ilan edilen son sonucu da aynı biçimde birer kayıttır: id yarışmacının (entrant) kimliği, score ilan edilen puan, isWinner birincilik (eşitlikte hepsi), createdAt yarışmaya eklendiği, updatedAt sonucun ilan edildiği an. İlan edilmemiş, iptal edilmiş ya da arşivdeki yarışma, çekilen ve diskalifiye edilen kişi yoktur. Etkinliğin taslaktan çıkmış, iptal edilmemiş bir yarışması varsa eski kaydı gösterilmez. Yeni istemci GET /competitions/me okur. Yetki: girişli her kişi.
 //	@ID				listMyCompetitors
 //	@Tags			Yarışmacılar
 //	@Security		keycloak

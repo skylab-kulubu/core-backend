@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 )
 
 // MyCompetition is a Competition one of the caller's Tickets is an active
@@ -53,10 +54,13 @@ type MyEntrant struct {
 type MyResult struct {
 	Rank int `json:"rank" example:"3"`
 	// Score is a decimal with at most three places, as text.
-	Score       string    `json:"score" example:"50.5"`
-	Entrants    int       `json:"entrants" example:"24"`
-	Version     int       `json:"version" example:"1"`
-	PublishedAt time.Time `json:"publishedAt"`
+	Score string `json:"score" example:"50.5"`
+	// Points are Score as a number; the old own list
+	// (GET /v1/competitors/me) answers it.
+	Points      scoring.Points `json:"-"`
+	Entrants    int            `json:"entrants" example:"24"`
+	Version     int            `json:"version" example:"1"`
+	PublishedAt time.Time      `json:"publishedAt"`
 }
 
 // Mine is the caller's own list. Only a person has one: their Tickets say

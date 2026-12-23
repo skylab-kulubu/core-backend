@@ -83,8 +83,9 @@ published results:
 - A competition without a published result, a cancelled or archived one, and a
   person who is not in the result, was withdrawn or disqualified give none. So
   `withdrawnAt` and `withdrawnBy` are never in this list, as before.
-- Once an Event has a competition that left its draft, its old entries are not
-  shown, a result published or not.
+- Once an Event has a competition that left its draft and is not cancelled, its
+  old entries are not shown, a result published or not. If every such
+  competition is cancelled, the old entries are shown again.
 
 A new version of the app reads `GET /v1/competitions/me` instead: the place,
 the team and the competitions without a result are only there.

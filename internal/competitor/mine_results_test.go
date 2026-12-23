@@ -107,7 +107,10 @@ func TestServiceMineShowsPublishedResults(t *testing.T) {
 	if _, _, err := users.Upsert(t.Context(), user.User{ID: f.me, Email: "me@example.test", FirstName: "Ada"}); err != nil {
 		t.Fatal(err)
 	}
-	runMineResults(t, f.withCompetitions(competition.NewMemoryStore(f.events, tickets, users), tickets, uuid.New()))
+	r := f.withCompetitions(competition.NewMemoryStore(f.events, tickets, users), tickets, uuid.New())
+	runMineResults(t, r)
+	runMineCancelled(t, r)
+	runMineLargeTotal(t, r)
 }
 
 func TestPostgresMineShowsPublishedResults(t *testing.T) {
@@ -118,6 +121,8 @@ func TestPostgresMineShowsPublishedResults(t *testing.T) {
 	}
 	r := f.withCompetitions(competition.NewPostgresStore(pool), ticket.NewPostgresStore(pool), organizer)
 	runMineResults(t, r)
+	runMineCancelled(t, r)
+	runMineLargeTotal(t, r)
 
 	// A team's result is an entry of each of its members.
 	ctx, ev := t.Context(), f.event(t, "Takımlı")
@@ -209,4 +214,78 @@ func runMineResults(t *testing.T, f resultsFixture) {
 		}
 	}
 	f.wantMine(t, "the events archived")
+}
+
+// A cancelled Competition does not take the old entry's place: the person's
+// earlier win stays. Nothing is left of it at the end.
+func runMineCancelled(t *testing.T, f resultsFixture) {
+	t.Helper()
+	ctx := t.Context()
+	mine, others := f.event(t, "Kendi yarışması"), f.event(t, "Başkasının yarışması")
+	// Undated: an Event that has ended is not cancelled.
+	withEvent, err := f.events.Create(ctx, event.Event{Name: "İptal edilen etkinlik", Location: "YTÜ", OwnerTeam: "AGC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := func() []string {
+		out := []string{}
+		for i, ev := range []event.Event{mine, others, withEvent} {
+			list, err := f.store.ListByEvent(ctx, ev.ID)
+			if err != nil || len(list) != 1 {
+				t.Fatalf("old entries of %s = %d, %v", ev.Name, len(list), err)
+			}
+			out = append(out, f.row(t, list[0].ID, ev, []string{"10", "20", "30"}[i], true, list[0].CreatedAt, list[0].UpdatedAt))
+		}
+		return out
+	}
+	for i, ev := range []event.Event{mine, others, withEvent} {
+		f.old(t, ev, new(float64(10*(i+1))), true)
+	}
+
+	entered, _ := f.enter(t, mine, place{&f.me, 5}, place{nil, 7})
+	f.open(t, entered.ID)
+	f.publish(t, entered.ID, "")
+	notEntered, _ := f.enter(t, others, place{nil, 7})
+	f.open(t, notEntered.ID)
+	// A draft of its Event: the cancellation of the Event cancels it too.
+	f.enter(t, withEvent, place{&f.me, 5})
+	for _, id := range []uuid.UUID{entered.ID, notEntered.ID} {
+		if _, err := f.competitions.Cancel(ctx, f.yk, id, "Geçersiz"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done, err := f.events.Cancel(ctx, withEvent.ID, nil, "Salon yok", false); err != nil || !done {
+		t.Fatalf("cancel the event: %t, %v", done, err)
+	}
+	f.wantMine(t, "every competition cancelled", rows()...)
+
+	// One that goes on still takes the place, beside a cancelled one.
+	again, _ := f.enter(t, others, place{nil, 7})
+	f.open(t, again.ID)
+	left := rows()
+	f.wantMine(t, "one beside the cancelled one", left[0], left[2])
+
+	for _, ev := range []event.Event{mine, others, withEvent} {
+		if err := f.events.Archive(ctx, ev.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A total may pass the bound of one ledger value; it is answered as it is.
+func runMineLargeTotal(t *testing.T, f resultsFixture) {
+	t.Helper()
+	ctx, ev := t.Context(), f.event(t, "Büyük toplam")
+	c, entrants := f.enter(t, ev, place{&f.me, 1_000_000_000})
+	bonus := scoring.MaxPoints
+	if _, err := f.competitions.Adjust(ctx, f.yk, c.ID, competition.AdjustmentInput{
+		EntrantID: entrants[0].ID, Kind: competition.AdjustmentBonus, Points: &bonus, Reason: "Ek puan"}); err != nil {
+		t.Fatal(err)
+	}
+	f.open(t, c.ID)
+	published := f.publish(t, c.ID, "")
+	f.wantMine(t, "a total over one value's bound", f.row(t, entrants[0].ID, ev, "2000000000", true, entrants[0].CreatedAt, published))
+	if err := f.events.Archive(ctx, ev.ID, nil); err != nil {
+		t.Fatal(err)
+	}
 }
