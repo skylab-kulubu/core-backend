@@ -129,8 +129,18 @@ each time with a reason (1–1000 characters):
 
 `POST …/entrants/from-attendance` adds an individual Entrant for each active
 Ticket of the Event that is in none yet, guests included: with `scope`
-`checked_in` the Tickets that have a check-in, with `all` every one. It is
+`checked_in` the Tickets that came, with `all` every one. It is
 adding Entrants, with the same authority and statuses.
+
+**Who came** is the certificate rule's measure
+([certificate-rule.md](certificate-rule.md) "An Event with no Session"): a
+check-in at a live Session; on an Event with no live Session, whose door
+writes no check-in, a Venue entry. With a live Session a Venue entry alone is
+not enough, and a cancelled Session's check-ins do not count. `checkedIn` of
+the entrant candidates is the same.
+
+A deleted account's Ticket (or an erased guest's), which only shows
+"Silinmiş kullanıcı", is not added and counted in `skipped`.
 
 A Ticket that already is in an Entrant is left as it is and counted in
 `skipped`, so the request may be sent again after more people came. A

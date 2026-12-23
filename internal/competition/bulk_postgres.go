@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
 func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]Entry, error) {
@@ -78,6 +79,21 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 	return out, nil
 }
 
+// cameSQL is whether the Ticket t of Event e came, by the certificate rule's
+// measure (docs/certificate-rule.md): a check-in at a live Session, or on an
+// Event with no live Session, whose door writes no check-in, a Venue entry.
+const cameSQL = `CASE WHEN ` + event.LiveSessionsSQL + `
+	THEN EXISTS (SELECT 1 FROM ticket_checkins ci
+		JOIN sessions cs ON cs.id = ci.session_id AND cs.archived_at IS NULL AND NOT cs.cancelled
+		JOIN event_days cd ON cd.id = cs.event_day_id AND cd.archived_at IS NULL
+		WHERE ci.ticket_id = t.id)
+	ELSE EXISTS (SELECT 1 FROM venue_entries v WHERE v.ticket_id = t.id) END`
+
+// holderGoneSQL is holderGone for the Ticket t.
+const holderGoneSQL = `CASE WHEN t.ticket_type = 'REGISTERED'
+	THEN NOT EXISTS (SELECT 1 FROM users hu WHERE hu.id = t.owner_id AND hu.account_state = 'active')
+	ELSE btrim(COALESCE(t.guest_first_name, '') || COALESCE(t.guest_last_name, '')) = '' END`
+
 func (s *PostgresStore) AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, actor *uuid.UUID) ([]uuid.UUID, int, error) {
 	var ids []uuid.UUID
 	skipped := 0
@@ -86,14 +102,15 @@ func (s *PostgresStore) AddFromAttendance(ctx context.Context, competitionID, ev
 		if err := lockAlone(ctx, tx, competitionID, entrantStatuses); err != nil {
 			return err
 		}
-		// A Ticket being cancelled now holds its row: it is waited for and
-		// left out.
+		// A Ticket being cancelled now, or losing its owner, holds its row:
+		// it is waited for and left out.
 		rows, err := tx.Query(ctx, `
 			SELECT t.id, t.created_at,
-				EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.ticket_id = t.id AND m.competition_id = $2) AS taken
+				EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.ticket_id = t.id AND m.competition_id = $2)
+					OR `+holderGoneSQL+` AS skip
 			FROM tickets t
-			WHERE t.event_id = $1 AND t.status = 'active'
-			  AND ($3 OR EXISTS (SELECT 1 FROM ticket_checkins c WHERE c.ticket_id = t.id))
+			JOIN events e ON e.id = t.event_id
+			WHERE t.event_id = $1 AND t.status = 'active' AND ($3 OR `+cameSQL+`)
 			ORDER BY t.id
 			FOR SHARE OF t`, eventID, competitionID, scope == AttendanceAll)
 		if err != nil {
@@ -102,7 +119,7 @@ func (s *PostgresStore) AddFromAttendance(ctx context.Context, competitionID, ev
 		type attendee struct {
 			ID        uuid.UUID
 			CreatedAt time.Time
-			Taken     bool
+			Skip      bool
 		}
 		tickets, err := pgx.CollectRows(rows, pgx.RowToStructByPos[attendee])
 		if err != nil {
@@ -111,7 +128,7 @@ func (s *PostgresStore) AddFromAttendance(ctx context.Context, competitionID, ev
 		slices.SortStableFunc(tickets, func(a, b attendee) int { return a.CreatedAt.Compare(b.CreatedAt) })
 		var ticketIDs []uuid.UUID
 		for _, t := range tickets {
-			if t.Taken {
+			if t.Skip {
 				skipped++
 			} else {
 				ticketIDs = append(ticketIDs, t.ID)

@@ -389,7 +389,17 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 		if err := lockToWrite(ctx, tx, competitionID, entrantStatuses, nil); err != nil {
 			return err
 		}
-		var err error
+		// Again, with the Tickets held: one cancelled since the service
+		// looked is refused, and a cancellation that comes later sees the
+		// Entrant.
+		tag, err := tx.Exec(ctx, `
+			SELECT 1 FROM tickets WHERE id = ANY($1) AND status = 'active' ORDER BY id FOR SHARE`, ticketIDs)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != int64(len(ticketIDs)) {
+			return ErrTicketInvalid
+		}
 		ids, err = insertIndividuals(ctx, tx, competitionID, ticketIDs, actor)
 		return err
 	})
@@ -542,10 +552,10 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name,
-			EXISTS (SELECT 1 FROM ticket_checkins c WHERE c.ticket_id = t.id),
-			EXISTS (SELECT 1 FROM competition_entrant_members m JOIN competition_entrants e ON e.id = m.entrant_id
-				WHERE m.ticket_id = t.id AND e.competition_id = $2)
+			`+cameSQL+`,
+			EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.ticket_id = t.id AND m.competition_id = $2)
 		FROM tickets t
+		JOIN events e ON e.id = t.event_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE t.event_id = $1 AND t.status = 'active'
 		ORDER BY t.created_at, t.id`, eventID, competitionID)

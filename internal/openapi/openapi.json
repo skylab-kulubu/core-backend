@@ -554,7 +554,7 @@
             "CompetitionEntrantsFromAttendanceRequest": {
                 "properties": {
                     "scope": {
-                        "description": "Scope is checked_in (the Tickets with a check-in) or all.",
+                        "description": "Scope is checked_in (the Tickets that came: a check-in at a live\nSession, or a Venue entry on an Event with no live Session) or all.",
                         "enum": [
                             "checked_in",
                             "all"
@@ -5304,6 +5304,7 @@
             "competition.Candidate": {
                 "properties": {
                     "checkedIn": {
+                        "description": "CheckedIn is whether the Ticket came (AttendanceCheckedIn).",
                         "type": "boolean"
                     },
                     "displayName": {
@@ -19210,7 +19211,7 @@
         },
         "/competitions/{id}/entrant-candidates": {
             "get": {
-                "description": "Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn yoklaması olan/olmayan. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionEntrantCandidates",
                 "parameters": [
                     {
@@ -19232,7 +19233,7 @@
                         }
                     },
                     {
-                        "description": "Yalnız yoklaması olan (true) ya da olmayan (false) biletler",
+                        "description": "Yalnız gelenler (true) ya da gelmeyenler (false)",
                         "in": "query",
                         "name": "checkedIn",
                         "schema": {
@@ -19506,7 +19507,7 @@
         },
         "/competitions/{id}/entrants/from-attendance": {
             "post": {
-                "description": "Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: en az bir girişi olan biletler; all: hepsi. Bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) atlanır ve skipped'te sayılır; bu yüzden istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionEntrantsFromAttendance",
                 "parameters": [
                     {

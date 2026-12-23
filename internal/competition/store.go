@@ -137,7 +137,8 @@ type Store interface {
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
 	// AddFromAttendance writes one individual Entrant per active Ticket of
 	// the Event in scope that is in none, oldest Ticket first, and returns
-	// their ids and how many Tickets of the scope already were in one.
+	// their ids and how many Tickets of the scope it left out: already in an
+	// Entrant, or of a deleted account.
 	AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, actor *uuid.UUID) ([]uuid.UUID, int, error)
 	// Entrants are the Competition's Entrants, oldest first, with their
 	// members' names as they are now.

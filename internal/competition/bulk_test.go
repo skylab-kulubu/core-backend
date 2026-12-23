@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // comeIn checks the Tickets in at two Sessions of the Event.
@@ -120,6 +122,186 @@ func runFromAttendance(t *testing.T, f fixture) {
 	}
 	if list, err := f.svc.Entrants(ctx, agcLeader, c.ID); err != nil || len(list) != 3 {
 		t.Errorf("entrants %d %v", len(list), err)
+	}
+}
+
+// Who came on an Event with no live Session is who entered: the door writes
+// no check-in there. With a live Session only its check-ins count, as the
+// certificate rule has it.
+func TestServiceWhoCame(t *testing.T) {
+	t.Parallel()
+	runWhoCame(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresWhoCame(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runWhoCame(t, f)
+}
+
+func runWhoCame(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	entered, scanned, both := f.guest(t, "Giren", "Kişi"), f.guest(t, "Okutan", "Kişi"), f.guest(t, "İkisi", "Birden")
+	f.guest(t, "Gelmeyen", "Kişi")
+	for _, tk := range []ticket.Ticket{entered, both} {
+		for _, date := range []string{"2026-12-23", "2026-12-24"} {
+			if _, err := f.tickets.AddVenueEntry(ctx, ticket.VenueEntry{TicketID: tk.ID, EventID: f.event.ID, EntryDate: date, Source: ticket.EntryScan}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	came := func(step string, want ...string) {
+		t.Helper()
+		// A new Competition each time: the scope is what is looked at.
+		c := f.create(t)
+		yes := true
+		candidates, err := f.svc.EntrantCandidates(ctx, agcLeader, c.ID, competition.CandidateFilter{CheckedIn: &yes})
+		if err != nil {
+			t.Fatal(err)
+		}
+		added, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceCheckedIn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var listed, names []string
+		for _, cand := range candidates {
+			listed = append(listed, cand.DisplayName)
+		}
+		for _, e := range added.Added {
+			names = append(names, e.DisplayName)
+		}
+		if !slices.Equal(listed, want) || !slices.Equal(names, want) || added.Skipped != 0 {
+			t.Errorf("%s: candidates %v, added %v, skipped %d, want %v", step, listed, names, added.Skipped, want)
+		}
+	}
+	came("no session", "Giren Kişi", "İkisi Birden")
+
+	day, err := f.events.CreateDay(ctx, event.Day{EventID: f.event.ID, Name: "Gün 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := f.events.CreateSession(ctx, event.Session{EventDayID: day.ID, Title: "Atölye", SpeakerName: "Ada", SessionType: "PRESENTATION"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	came("a live session nobody attended")
+	for _, tk := range []ticket.Ticket{scanned, both} {
+		if _, err := f.tickets.AddCheckIn(ctx, ticket.CheckIn{TicketID: tk.ID, EventDayID: day.ID, SessionID: sess.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	came("a live session", "Okutan Kişi", "İkisi Birden")
+
+	sess.Cancelled = true
+	if _, err := f.events.UpdateSession(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	came("its session cancelled", "Giren Kişi", "İkisi Birden")
+}
+
+// Nobody is left behind a deleted account's Ticket, or an erased guest's:
+// they are not added.
+func TestServiceLeavesDeletedAccountsOut(t *testing.T) {
+	t.Parallel()
+	runDeletedAccounts(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresLeavesDeletedAccountsOut(t *testing.T) {
+	f, pool := postgresFixture(t)
+	runDeletedAccounts(t, f)
+	// Anonymized, the Ticket has no owner any more.
+	ctx := t.Context()
+	users := user.NewPostgresStore(pool)
+	gone := f.registered(t, "Silinen", "Hesap")
+	if _, err := users.RequestDeletion(ctx, *gone.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AnonymizeAccount(ctx, *gone.OwnerID, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, competition.AttendanceAll)
+	if err != nil || len(got.Added) != 1 || got.Skipped != 3 {
+		t.Errorf("anonymized: %+v %v", got, err)
+	}
+}
+
+func runDeletedAccounts(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f.registered(t, "Ada", "Lovelace")
+	gone, erased := f.registered(t, "Alan", "Turing"), f.guest(t, "Grace", "Hopper")
+	f.comeIn(t, gone, erased)
+	if _, err := f.users.RequestDeletion(ctx, *gone.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	erased.GuestFirstName, erased.GuestLastName = "", ""
+	if _, err := f.tickets.Update(ctx, erased); err != nil {
+		t.Fatal(err)
+	}
+	c := f.create(t)
+	for scope, want := range map[competition.AttendanceScope]int{competition.AttendanceCheckedIn: 0, competition.AttendanceAll: 1} {
+		got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, scope)
+		if err != nil || len(got.Added) != want || got.Skipped != 2 {
+			t.Errorf("%s: %+v %v", scope, got, err)
+		}
+	}
+	if got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceAll); err != nil || len(got.Added) != 1 || got.Added[0].DisplayName != "Ada Lovelace" {
+		t.Errorf("added %+v %v", got, err)
+	}
+}
+
+// The longest list is written whole, first as new scores, then as
+// corrections of every one.
+func TestServiceBulkScoresAtTheLimit(t *testing.T) {
+	t.Parallel()
+	runBulkLimit(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresBulkScoresAtTheLimit(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runBulkLimit(t, f)
+}
+
+func runBulkLimit(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	c := f.create(t)
+	for range competition.MaxScoresPerRequest {
+		f.guest(t, "Yarışmacı", "Kişi")
+	}
+	entrants, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceAll)
+	if err != nil || len(entrants.Added) != competition.MaxScoresPerRequest {
+		t.Fatalf("added %d %v", len(entrants.Added), err)
+	}
+	in := competition.ScoresInput{Reason: "Yeniden okundu", RequestKey: "ilk"}
+	for i, e := range entrants.Added {
+		in.Items = append(in.Items, competition.ScoreItem{EntrantID: e.ID, Points: pts(float64(i))})
+	}
+	for _, key := range []string{"ilk", "ikinci"} {
+		in.RequestKey = key
+		rows, err := f.svc.SetScores(ctx, agcLeader, c.ID, in)
+		if err != nil || len(rows) != len(in.Items) {
+			t.Fatalf("%s: %d rows %v", key, len(rows), err)
+		}
+		for i, row := range rows {
+			if row.EntrantID != in.Items[i].EntrantID || *row.Points != in.Items[i].Points {
+				t.Fatalf("%s: row %d is %+v, want %+v", key, i, row, in.Items[i])
+			}
+			in.Items[i].ReplacesID, in.Items[i].Points = &rows[i].ID, in.Items[i].Points+pts(1)
+		}
+	}
+	rows, err := f.svc.Entries(ctx, agcLeader, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := 0
+	for _, row := range rows {
+		if row.RevokedAt == nil {
+			live++
+		}
+	}
+	if len(rows) != 2*len(in.Items) || live != len(in.Items) {
+		t.Errorf("ledger %d rows, %d live", len(rows), live)
 	}
 }
 
@@ -582,37 +764,49 @@ func TestPostgresAddsWhoComesOnce(t *testing.T) {
 		t.Errorf("added %d", added)
 	}
 
-	late := f.guest(t, "Linus", "Torvalds")
-	cancel, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cancel.Rollback(ctx) //nolint:errcheck // committed below
-	if _, err := cancel.Exec(ctx, `UPDATE tickets SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'operator' WHERE id = $1`, late.ID); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	var after competition.AttendanceEntrants
-	go func() {
-		var err error
-		after, err = f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceAll)
-		done <- err
-	}()
-	deadline := time.Now().Add(20 * time.Second)
-	for waiting := false; !waiting; {
-		if err := cancel.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-			WHERE NOT l.granted AND a.datname = current_database())`).Scan(&waiting); err != nil {
+	// So does adding it by its id, which is refused.
+	for name, add := range map[string]func(late uuid.UUID) error{
+		"who came": func(uuid.UUID) error {
+			after, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceAll)
+			if err == nil && (len(after.Added) != 0 || after.Skipped != 6) {
+				return fmt.Errorf("after the cancellation %+v", after)
+			}
+			return err
+		},
+		"by id": func(late uuid.UUID) error {
+			if _, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{late}); !errors.Is(err, competition.ErrTicketInvalid) {
+				return fmt.Errorf("after the cancellation: %w", err)
+			}
+			return nil
+		},
+	} {
+		late := f.guest(t, "Linus", "Torvalds").ID
+		cancel, err := pool.Begin(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if !waiting && time.Now().After(deadline) {
-			t.Fatal("it did not wait for the ticket's cancellation")
+		defer cancel.Rollback(ctx) //nolint:errcheck // committed below
+		if _, err := cancel.Exec(ctx, `UPDATE tickets SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'operator' WHERE id = $1`, late); err != nil {
+			t.Fatal(err)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if err := cancel.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil || len(after.Added) != 0 || after.Skipped != 6 {
-		t.Errorf("after the cancellation %+v %v", after, err)
+		done := make(chan error, 1)
+		go func() { done <- add(late) }()
+		deadline := time.Now().Add(20 * time.Second)
+		for waiting := false; !waiting; {
+			if err := cancel.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+				WHERE NOT l.granted AND a.datname = current_database())`).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if !waiting && time.Now().After(deadline) {
+				t.Fatalf("%s: it did not wait for the ticket's cancellation", name)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err := cancel.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

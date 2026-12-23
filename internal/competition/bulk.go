@@ -21,15 +21,16 @@ const MaxScoresPerRequest = 500
 type AttendanceScope string
 
 const (
-	// AttendanceCheckedIn are the ones with at least one check-in.
+	// AttendanceCheckedIn are the ones that came: with a check-in at a live
+	// Session, or on an Event with none, with a Venue entry.
 	AttendanceCheckedIn AttendanceScope = "checked_in"
 	// AttendanceAll are all of them, guests included.
 	AttendanceAll AttendanceScope = "all"
 )
 
 // AttendanceEntrants is what AddEntrantsFromAttendance did: the new
-// Entrants, and how many Tickets of the scope already were in an Entrant,
-// a withdrawn or disqualified one included.
+// Entrants, and how many Tickets of the scope were left out: already in an
+// Entrant, a withdrawn or disqualified one included, or of a deleted account.
 type AttendanceEntrants struct {
 	Added   []Entrant `json:"added"`
 	Skipped int       `json:"skipped" example:"3"`

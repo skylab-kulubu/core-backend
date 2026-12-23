@@ -24,6 +24,8 @@ type UserReader interface {
 // EventReader reads a Competition's Event.
 type EventReader interface {
 	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
+	ListDays(ctx context.Context, eventID uuid.UUID) ([]event.Day, error)
+	ListSessions(ctx context.Context, eventDayID uuid.UUID) ([]event.Session, error)
 }
 
 // adjustmentRequest is what the database's unique index keeps one
@@ -260,6 +262,22 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 	if err != nil {
 		return nil, 0, err
 	}
+	came, err := s.came(ctx, eventID)
+	if err != nil {
+		return nil, 0, err
+	}
+	gone := map[uuid.UUID]bool{}
+	for _, t := range tickets {
+		var state user.AccountState
+		if t.OwnerID != nil {
+			u, err := s.users.Get(ctx, *t.OwnerID)
+			if err != nil && !errors.Is(err, user.ErrNotFound) {
+				return nil, 0, err
+			}
+			state = u.AccountState
+		}
+		gone[t.ID] = holderGone(t.TicketType, state, t.GuestFirstName, t.GuestLastName)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
@@ -269,14 +287,54 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 	skipped := 0
 	for _, t := range tickets {
 		switch {
-		case !t.Active() || (scope == AttendanceCheckedIn && len(t.CheckIns) == 0):
-		case s.taken(competitionID, t.ID):
+		case !t.Active() || (scope == AttendanceCheckedIn && !came(t)):
+		case s.taken(competitionID, t.ID) || gone[t.ID]:
 			skipped++
 		default:
 			ids = append(ids, t.ID)
 		}
 	}
 	return s.addIndividuals(competitionID, ids), skipped, nil
+}
+
+// came is cameSQL for the Event's Tickets.
+func (s *MemoryStore) came(ctx context.Context, eventID uuid.UUID) (func(ticket.Ticket) bool, error) {
+	live := map[uuid.UUID]bool{}
+	days, err := s.events.ListDays(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	for _, day := range days {
+		sessions, err := s.events.ListSessions(ctx, day.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, sess := range sessions {
+			if !sess.Cancelled {
+				live[sess.ID] = true
+			}
+		}
+	}
+	if len(live) > 0 {
+		return func(t ticket.Ticket) bool {
+			return slices.ContainsFunc(t.CheckIns, func(c ticket.CheckIn) bool { return live[c.SessionID] })
+		}, nil
+	}
+	entered := map[uuid.UUID]bool{}
+	dates, err := s.tickets.VenueEntryDays(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
+	for _, day := range dates {
+		entries, err := s.tickets.VenueEntriesOn(ctx, eventID, day.Date)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			entered[e.TicketID] = true
+		}
+	}
+	return func(t ticket.Ticket) bool { return entered[t.ID] }, nil
 }
 
 // addIndividuals writes an individual Entrant per Ticket; the caller holds
@@ -401,6 +459,10 @@ func (s *MemoryStore) Candidates(ctx context.Context, competitionID, eventID uui
 	if err != nil {
 		return nil, err
 	}
+	came, err := s.came(ctx, eventID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Candidate, 0, len(tickets))
 	for _, t := range tickets {
 		m, err := s.member(ctx, t.ID)
@@ -409,7 +471,7 @@ func (s *MemoryStore) Candidates(ctx context.Context, competitionID, eventID uui
 		}
 		out = append(out, Candidate{
 			TicketID: t.ID, DisplayName: m.DisplayName, TicketType: t.TicketType,
-			CheckedIn: len(t.CheckIns) > 0, Entrant: taken[t.ID],
+			CheckedIn: came(t), Entrant: taken[t.ID],
 		})
 	}
 	return out, nil

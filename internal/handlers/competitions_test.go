@@ -24,14 +24,16 @@ import (
 type competitionEnv struct {
 	events  *event.MemoryStore
 	tickets *ticket.MemoryStore
+	users   *user.MemoryStore
 	svc     competition.Service
 }
 
 func newCompetitionEnv() competitionEnv {
 	events := event.NewMemoryStore()
 	tickets := ticket.NewMemoryStore()
-	store := competition.NewMemoryStore(events, tickets, user.NewMemoryStore())
-	return competitionEnv{events: events, tickets: tickets,
+	users := user.NewMemoryStore()
+	store := competition.NewMemoryStore(events, tickets, users)
+	return competitionEnv{events: events, tickets: tickets, users: users,
 		svc: competition.NewService(store, events, authz.NewAuthorizer(authz.DefaultPolicy()))}
 }
 
@@ -516,6 +518,9 @@ func TestCompetitionBulkScoresHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner := leader.ID
+	if _, _, err := env.users.Upsert(t.Context(), user.User{ID: owner, Email: "lead@example.com", FirstName: "Lider"}); err != nil {
+		t.Fatal(err)
+	}
 	for _, tk := range []ticket.Ticket{
 		{EventID: ev.ID, TicketType: ticket.Guest, GuestFirstName: "Ada", GuestLastName: "Lovelace", GuestEmail: "ada@example.test"},
 		{EventID: ev.ID, TicketType: ticket.Guest, GuestFirstName: "Alan", GuestLastName: "Turing", GuestEmail: "alan@example.test"},

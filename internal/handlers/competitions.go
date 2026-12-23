@@ -599,7 +599,8 @@ func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 // entrantsFromAttendanceBody is POST
 // /v1/competitions/{id}/entrants/from-attendance's body.
 type entrantsFromAttendanceBody struct {
-	// Scope is checked_in (the Tickets with a check-in) or all.
+	// Scope is checked_in (the Tickets that came: a check-in at a live
+	// Session, or a Venue entry on an Event with no live Session) or all.
 	Scope string `json:"scope" validate:"required" enums:"checked_in,all" example:"checked_in"`
 } //	@name	CompetitionEntrantsFromAttendanceRequest
 
@@ -607,7 +608,7 @@ type entrantsFromAttendanceBody struct {
 // /v1/competitions/{id}/entrants/from-attendance.
 //
 //	@Summary		Gelenleri yarışmacı yap
-//	@Description	Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: en az bir girişi olan biletler; all: hepsi. Bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) atlanır ve skipped'te sayılır; bu yüzden istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionEntrantsFromAttendance
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -753,14 +754,14 @@ func (h *CompetitionHandler) changeEntrant(c fiber.Ctx, change func(ctx context.
 // Event's Tickets an organizer may add, by name, without contact details.
 //
 //	@Summary		Eklenebilecek biletleri listele
-//	@Description	Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn yoklaması olan/olmayan. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionEntrantCandidates
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id			path		string	true	"Yarışma"	format(uuid)
 //	@Param			q			query		string	false	"Adın bir parçası, en çok 100 karakter"
-//	@Param			checkedIn	query		string	false	"Yalnız yoklaması olan (true) ya da olmayan (false) biletler"	Enums(true,false)
+//	@Param			checkedIn	query		string	false	"Yalnız gelenler (true) ya da gelmeyenler (false)"	Enums(true,false)
 //	@Success		200			{array}		competition.Candidate
 //	@Failure		400			{object}	openapi.Problem	"id (invalid_id) ya da checkedIn (invalid_query) geçersiz; q 100 karakterden uzun (competition_invalid; reason: candidate_query_too_long)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
