@@ -52,18 +52,28 @@ type Competition struct {
 	ID      uuid.UUID `json:"id"`
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's; the Competition does not store it.
-	OwnerTeam    string     `json:"ownerTeam"`
-	Name         string     `json:"name"`
-	Description  string     `json:"description"`
-	EntrantMode  string     `json:"entrantMode"`
-	Status       Status     `json:"status"`
-	CancelReason string     `json:"cancelReason,omitempty"`
-	Stages       []Stage    `json:"stages"`
-	CreatedBy    *uuid.UUID `json:"createdBy,omitempty"`
-	ArchivedAt   *time.Time `json:"archivedAt,omitempty"`
-	ArchivedBy   *uuid.UUID `json:"archivedBy,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
+	OwnerTeam    string  `json:"ownerTeam"`
+	Name         string  `json:"name"`
+	Description  string  `json:"description"`
+	EntrantMode  string  `json:"entrantMode"`
+	Status       Status  `json:"status"`
+	CancelReason string  `json:"cancelReason,omitempty"`
+	Stages       []Stage `json:"stages"`
+	// PublicResults is whether the public pages may show the last published
+	// result.
+	PublicResults bool `json:"publicResults"`
+	// LatestResult is the last published version, null until one is.
+	LatestResult *LatestResult `json:"latestResult"`
+	// UnpublishedChanges is whether the standings are other than the last
+	// published version's; false without one.
+	UnpublishedChanges bool `json:"unpublishedChanges"`
+	// Can is what the caller may do.
+	Can        Can        `json:"can"`
+	CreatedBy  *uuid.UUID `json:"createdBy,omitempty"`
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
+	ArchivedBy *uuid.UUID `json:"archivedBy,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
 }
 
 // Stage is a part of a Competition with one Scoring strategy. A new
@@ -209,8 +219,25 @@ type CreateInput struct {
 
 // UpdateInput changes what is given.
 type UpdateInput struct {
-	Name        *string
-	Description *string
+	Name          *string
+	Description   *string
+	PublicResults *bool
+}
+
+// apply is c with what is given changed, and the names, as the API spells
+// them, of the fields that did change.
+func (in UpdateInput) apply(c Competition) (Competition, []string) {
+	fields := []string{}
+	if in.Name != nil && *in.Name != c.Name {
+		c.Name, fields = *in.Name, append(fields, "name")
+	}
+	if in.Description != nil && *in.Description != c.Description {
+		c.Description, fields = *in.Description, append(fields, "description")
+	}
+	if in.PublicResults != nil && *in.PublicResults != c.PublicResults {
+		c.PublicResults, fields = *in.PublicResults, append(fields, "publicResults")
+	}
+	return c, fields
 }
 
 // ScoreInput sets an Entrant's manual score in a Stage (the first one when

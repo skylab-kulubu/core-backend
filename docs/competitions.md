@@ -5,7 +5,7 @@ append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
 (`manual`), with penalties, bonuses and tie decisions, individual Entrants from the Event's Tickets, guests included, and
-the organizers' live table. Result publication, the public routes and
+the organizers' live table, and publishes the result in versions. The public routes and
 Series come next. A person
 reads the Competitions they are in with `GET /v1/competitions/me` (**A
 person's own list** below). The old `/v1/competitors…` routes stay;
@@ -25,12 +25,12 @@ Membership of the team alone manages nothing, unless the Team's own setting
 [team-delegation.md](team-delegation.md) "Team settings"; [ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md),
 the Team's Leader turns it on). Then the Owner team's members, its
 Sub-teams' members included, do what an organizer does (create, edit, move
-the status, add Entrants, write and revoke scores) except archiving and
-restoring. A member of the Team above, of a sibling Team, or another
+the status, add Entrants, write and revoke scores, publish the result) except
+archiving, restoring and hiding a published name. A member of the Team above, of a sibling Team, or another
 Team's Leader manages nothing either way. A Competition of an Event without
 an Owner team is managed by the Privileged only ([ADR 0018](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0018-events-may-have-no-owner-team.md)); no setting is
-read for it. The admin panel reads `competition.manage` and
-`competition.archive` from the Event's `viewer.can` (which reads its
+read for it. The admin panel reads `competition.manage`,
+`competition.publish` and `competition.archive` from the Event's `viewer.can` (which reads its
 Co-organizers too, [co-organizers.md](co-organizers.md)), else from
 `GET /v1/users/me/capabilities` (team scopes); it never decides from the token. Anonymous: `401`; anyone else: `403`.
 
@@ -49,7 +49,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places or scores are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -86,7 +86,7 @@ back these, and only these ([event-cancel.md](event-cancel.md)). A
 Competition cancelled on its own stays cancelled.
 
 Copying the Event with `includeCompetitions` copies its current Competitions
-and their stages as drafts, stage dates moved, without Entrants, scores or
+and their stages as drafts, stage dates moved, `publicResults` kept, without Entrants, scores or
 results (`competition.CopyForEvent`, [event-copy.md](event-copy.md)).
 
 Adding Entrants no longer depends on the Event being active. A wrong status is
@@ -156,7 +156,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?}` | `200` |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?}` | `200` |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
@@ -175,9 +175,13 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
+| `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
+| `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
+| `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason}` | `204`; an Entrant in no version: `404` |
 
-Errors are RFC 9457 problem details; `400` and `409` carry a `code` where the
-panel can act on it.
+Errors are RFC 9457 problem details with a `code`
+([problem-codes.md](problem-codes.md) "Competitions").
 
 ### A person's own list
 
@@ -190,8 +194,9 @@ included. The answer, field by field: [mobile-competitions.md](mobile-competitio
   (for who may see drafts too), one that was still a draft when its Event was
   cancelled, and a withdrawn or disqualified Entrant.
 - A cancelled Competition is listed as `cancelled`, without its reason.
-- No live score or rank is in it, only a published result's (`result`). Core
-  does not publish results yet, so `result` is `null` today.
+- No live score or rank is in it, only the place in the last published version
+  (`result`): `null` before one, for an Entrant that is not in it and once the
+  Competition is cancelled. `publicResults` does not hide a person's own place.
 - The Event that starts last comes first; one without a date comes last.
 - A service account is `403`; the answer is `Cache-Control: no-store`.
 
@@ -296,6 +301,8 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
+| `published` | a version of the result was published | `version`; `reason` when it has one |
+| `name_hidden` | a name was taken off the published result | `entrantId`, `reason` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
@@ -306,9 +313,8 @@ read. Scores are not in it: `GET …/entries` is their record.
   same values, archiving twice) leaves no row.
 - The record starts with the release that added it; earlier changes are not
   in it.
-- The database takes the kinds publication, staff and Series will write
-  (`published`, `staff_granted`, `staff_revoked`, `series_attached`,
-  `series_detached`, `name_hidden`) already. Code that changes a Competition
+- The database takes the kinds staff and Series will write (`staff_granted`,
+  `staff_revoked`, `series_attached`, `series_detached`) already. Code that changes a Competition
   calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.
 
@@ -375,6 +381,58 @@ it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
 `competition_invalid` with `adjustment_kind_invalid`,
 `adjustment_points_invalid`, `tiebreak_points` or `ahead_of_not_tiebreak`.
 
+### Result publication
+
+A published result is a snapshot: the places, scores and names of the moment.
+Nothing later changes it; a correction is a new version with its reason, and
+the old ones stay readable.
+
+`GET …/results/preview` answers what publishing now would write:
+`{competitionId, stageId, strategy, basedOn, version, nothingToPublish, rows,
+warnings}`. It works in every status. The rows are the active Entrants with a
+score, in the leaderboard's order (the same computation, with penalties,
+bonuses and tiebreaks). Warnings stop nothing: `unscored_entrants` are active
+Entrants left out for want of a score, `shared_ranks` those that share a
+rank; each names its `entrantIds`.
+
+`basedOn` is a digest of what the result comes from: the Stage, every score
+and adjustment (tiebreaks too) and whether it is live, every Entrant and its
+status, and the last published version. `POST …/results` sends it back, and
+core computes it again in the transaction that writes, holding the
+Competition's row. So an organizer publishes what they saw or nothing, and of
+two publications at once one is written. In this order:
+
+| Answer | When |
+|---|---|
+| `409 competition_status` | the Competition is not `running` or `closed`, or is archived |
+| `409 result_changed` | `basedOn` is not the present one: show the new preview |
+| `409 nothing_to_publish` | the places and scores are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
+| `400 reason_required` | a second or later version without `reason` (at most 1000 characters; optional in the first) |
+
+- Publishing a `running` Competition closes it in the same transaction, with
+  a `status` row of its own in the history.
+- What counts as a change is a place or a score. A name that changed since,
+  or a penalty and a bonus that cancel out, is nothing to publish.
+- A later version may be empty: it takes back a result whose Entrants are all
+  out.
+- A version keeps who published it and on what `basis`, as the ledger does.
+  Each row has `rank`, `score`, `rawScore`, `adjustments`, `displayName` and
+  `nameState`.
+
+A name goes from every version at once and for good; the place and score stay:
+
+| `nameState` | `displayName` | When |
+|---|---|---|
+| `shown` | the name at the publication | |
+| `erased` | `Silinmiş kullanıcı` | the person's account was erased ([account-lifecycle.md](account-lifecycle.md)), or the guest's identity was (`competition_result_names`, [retention-sweep.md](retention-sweep.md)) |
+| `hidden` | `Gizli yarışmacı` | an organizer took it off on the person's objection: `POST …/results/names/{entrantId}/hide` with a `reason` |
+
+Only the organizers hide a name (as they archive), never a member through the
+team setting. It works on an archived or cancelled Competition too, and the
+next versions do not show the name either. A name already gone is `204` and
+leaves no row in the history. A team's name is not a person's and is not
+erased with a member's account.
+
 ## Storage
 
 Migration `20261012140000_competitions` adds `competitions`,
@@ -425,3 +483,9 @@ refuses while a row has one.
 Migration `20261223190000_competition_score_requests` adds the same column to
 `competition_submissions`, for the bulk score write, unique per Competition,
 author and Entrant. The down migration refuses while a row has one.
+
+Migration `20261223210000_competition_results` adds `competition_results`,
+`competition_result_rows` (**Result publication**) and
+`competitions.public_results`. The database refuses every change to a version
+but forgetting its publisher, and every change to a row but losing its name,
+once. The down migration refuses while a result exists.

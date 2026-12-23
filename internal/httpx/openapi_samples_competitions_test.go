@@ -213,8 +213,26 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		competitionsSampleStatus(t, post, step.path, call(yk, post, target, `{"reason":"Karar"}`), fiber.StatusConflict)
 		competitionsSampleStatus(t, post, step.path, call(yk, post, target, `{"reason":" "}`), fiber.StatusBadRequest)
 	}
-	competitionsSampleStatus(t, get, "/competitions/{id}/history", call(yk, get, one+"/history", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, "/competitions/{id}/entrants", call(yk, get, one+"/entrants", ""), fiber.StatusOK)
+
+	const results, hide = "/competitions/{id}/results", "/competitions/{id}/results/names/{entrantId}/hide"
+	competitionsSampleStatus(t, get, results, call(yk, get, one+"/results", ""), fiber.StatusOK)
+	previewed := competitionsSampleStatus(t, get, results+"/preview", call(yk, get, one+"/results/preview", ""), fiber.StatusOK)
+	publish := `{"basedOn":"` + competitionsSampleField(t, previewed, "basedOn") + `"}`
+	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", `{}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, results, call(groupToken(t, keys, uuid.NewString()), post, one+"/results", publish), fiber.StatusForbidden)
+	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", publish), fiber.StatusCreated)
+	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", publish), fiber.StatusConflict)
+	competitionsSampleStatus(t, get, results, call(yk, get, one+"/results", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/1", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/2", ""), fiber.StatusNotFound)
+	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/son", ""), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, one, ""), fiber.StatusOK)
+	name := one + "/results/names/" + entrantID + "/hide"
+	competitionsSampleStatus(t, post, hide, call(yk, post, name, `{"reason":" "}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, hide, call(yk, post, name, `{"reason":"İtiraz"}`), fiber.StatusNoContent)
+	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/1", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitions/{id}/history", call(yk, get, one+"/history", ""), fiber.StatusOK)
 
 	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":""}`), fiber.StatusBadRequest)
 	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":"Etkinlik ertelendi"}`), fiber.StatusOK)

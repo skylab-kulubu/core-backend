@@ -1343,6 +1343,11 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", body16K, comps.RevokeAdjustment)
 		app.Post("/v1/competitions/:id/entries/:entryId/restore", body16K, comps.RestoreEntry)
 		app.Get("/v1/competitions/:id/leaderboard", comps.Leaderboard)
+		app.Get("/v1/competitions/:id/results/preview", comps.PreviewResult)
+		app.Get("/v1/competitions/:id/results", comps.Results)
+		app.Post("/v1/competitions/:id/results", body16K, comps.PublishResult)
+		app.Get("/v1/competitions/:id/results/:version", comps.Result)
+		app.Post("/v1/competitions/:id/results/names/:entrantId/hide", body16K, comps.HideResultName)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

@@ -291,8 +291,8 @@ func (a *authorizer) allowCompetitor(p Principal, r Resource, action Action) boo
 // does everything. A member of the Owner team, its Sub-teams' members
 // included, manages it only while the Team's setting lets all members
 // (TeamAttrCompetitionManage): reads, creates, edits, moves its status,
-// adds Entrants and writes scores, but does not archive or restore
-// (Delete). An Event without an Owner team is Privileged only (ADR-0018);
+// adds Entrants, writes scores and publishes the results, but does not
+// archive or restore, nor hide a published name (Delete). An Event without an Owner team is Privileged only (ADR-0018);
 // no setting is read for it.
 func (a *authorizer) allowCompetition(p Principal, r Resource, action Action) bool {
 	switch action {
@@ -301,7 +301,7 @@ func (a *authorizer) allowCompetition(p Principal, r Resource, action Action) bo
 			return true
 		}
 		return a.competitionBasis(p, r, false) != ""
-	case Create, Update:
+	case Create, Update, Publish:
 		return a.competitionBasis(p, r, true) != ""
 	case Delete:
 		basis := a.competitionBasis(p, r, true)

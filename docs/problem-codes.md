@@ -195,11 +195,12 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id`, `entrantId`, `entryId` or `adjustmentId`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId`, `adjustmentId` or `version`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name. The routes that read a body return `invalid_body`
-when it cannot be decoded.
+when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
+(or `own_entrant`) and `404` is `not_found`.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
@@ -209,6 +210,8 @@ when it cannot be decoded.
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
+| 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
+| 409 | `nothing_to_publish` | | The places and scores are the last published version's, or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
@@ -226,7 +229,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
 | `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status | The reason is longer than 1000 characters. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status, publication, name hiding | The reason is longer than 1000 characters. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
 | `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
 | `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |

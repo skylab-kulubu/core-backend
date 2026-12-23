@@ -119,8 +119,9 @@ type Store interface {
 	Get(ctx context.Context, id uuid.UUID) (Competition, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
-	// Update writes Name and Description.
-	Update(ctx context.Context, c Competition, by audit.Actor) (Competition, error)
+	// Update changes what in gives and nothing else: two edits at once keep
+	// each other's fields.
+	Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error)
 	// Transition moves the Competition to status `to` when its status is
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
@@ -189,6 +190,24 @@ type Store interface {
 	// Adjustments are the Competition's, revoked ones included, oldest
 	// first.
 	Adjustments(ctx context.Context, competitionID uuid.UUID) ([]Adjustment, error)
+	// Publish writes the Competition's result as its next version, with the
+	// names as they are, in one transaction that holds the Competition's
+	// row: ErrStatus unless it is running or closed (an archived one is
+	// neither), else what draft.refuse says of the standings as they are at
+	// that moment. A running Competition is closed with it.
+	Publish(ctx context.Context, p Publication) (Result, error)
+	// Results are the published versions, latest first, Result one of them
+	// with its rows in order (ErrNotFound).
+	Results(ctx context.Context, competitionID uuid.UUID) ([]ResultVersion, error)
+	Result(ctx context.Context, competitionID uuid.UUID, version int) (Result, error)
+	// HideName takes the Entrant's name off every published version and
+	// writes it in the lifecycle record: ErrNotFound when it is in none.
+	// Names already gone stay as they are; with none left to take off
+	// nothing is written.
+	HideName(ctx context.Context, in NameHiding) error
+	// HiddenNames are the Entrants with a hidden name in a published
+	// version: the next ones do not show it either.
+	HiddenNames(ctx context.Context, competitionID uuid.UUID) ([]uuid.UUID, error)
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
 	// says, the Competition's Entrants marked.
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
@@ -199,19 +218,6 @@ type Store interface {
 	// its Event was cancelled. The Event that starts last comes first, one
 	// without a date last.
 	ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error)
-}
-
-// changedFields are the names, as the API spells them, of the fields an edit
-// changes.
-func changedFields(old, edited Competition) []string {
-	fields := []string{}
-	if old.Name != edited.Name {
-		fields = append(fields, "name")
-	}
-	if old.Description != edited.Description {
-		fields = append(fields, "description")
-	}
-	return fields
 }
 
 // checkLive is SetManualScore's rule, the same in every store: whether the

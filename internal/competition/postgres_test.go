@@ -183,15 +183,20 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 	if _, err := f.svc.Reinstate(ctx, organizer, c.ID, entrant, "Geldi"); err != nil {
 		t.Fatal(err)
 	}
+	f.run(t, c)
+	if _, err := f.svc.PublishResult(ctx, organizer, c.ID, competition.PublishInput{BasedOn: f.preview(t, c.ID).BasedOn}); err != nil {
+		t.Fatal(err)
+	}
 	const references = `SELECT
 		(SELECT count(*) FROM competitions WHERE created_by = $1 OR archived_by = $1)
 		+ (SELECT count(*) FROM competition_audit_events WHERE actor_id = $1)
 		+ (SELECT count(*) FROM competition_entrants WHERE created_by = $1)
 		+ (SELECT count(*) FROM competition_entrants WHERE status_changed_by = $1)
 		+ (SELECT count(*) FROM competition_submissions WHERE recorded_by = $1 OR revoked_by = $1)
-		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)`
+		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)
+		+ (SELECT count(*) FROM competition_results WHERE published_by = $1)`
 	var before int
-	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 13 {
+	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 16 {
 		t.Fatalf("rows naming the organizer before = %d, %v", before, err)
 	}
 
@@ -215,7 +220,7 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		}
 	}
 	history, err := f.svc.History(ctx, ykMember, c.ID)
-	if err != nil || len(history) != 3 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
+	if err != nil || len(history) != 7 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
 		history[0].Basis != "leader" {
 		t.Fatalf("history %+v %v", history, err)
 	}

@@ -59,13 +59,17 @@ func competitionError(c fiber.Ctx, err error) error {
 	case errors.As(err, &scores):
 		return scoresProblem(c, scores)
 	case errors.Is(err, fiber.ErrUnauthorized):
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", "unauthorized")
 	case errors.Is(err, competition.ErrOwnEntrant):
 		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "nobody writes the score of an entrant they are in", "own_entrant")
 	case errors.Is(err, competition.ErrForbidden):
-		return problem(c, fiber.StatusForbidden, "Forbidden")
+		return problemCode(c, fiber.StatusForbidden, "Forbidden", "forbidden")
 	case errors.Is(err, competition.ErrNotFound):
-		return problem(c, fiber.StatusNotFound, "Not Found")
+		return problemCode(c, fiber.StatusNotFound, "Not Found", "not_found")
+	case errors.Is(err, competition.ErrResultChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
+	case errors.Is(err, competition.ErrNothingToPublish):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrScoreChanged):
 		fields := fiber.Map{}
 		var changed *competition.ScoreChangedError
@@ -323,12 +327,15 @@ func (h *CompetitionHandler) Get(c fiber.Ctx) error {
 type competitionUpdateBody struct {
 	Name        *string `json:"name" example:"AGC Hafta 1"`
 	Description *string `json:"description"`
+	// PublicResults is whether the public pages may show the published
+	// result.
+	PublicResults *bool `json:"publicResults"`
 } //	@name	CompetitionUpdateRequest
 
 // Update is PATCH /v1/competitions/{id}.
 //
 //	@Summary		Yarışmayı düzenle
-//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -350,7 +357,9 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
-		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{Name: body.Name, Description: body.Description})
+		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{
+			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults,
+		})
 		return got, fiber.StatusOK, err
 	})
 }
@@ -542,7 +551,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1167,11 +1176,21 @@ type competitionDoc struct {
 	Status       string                `json:"status" example:"draft"`
 	CancelReason string                `json:"cancelReason,omitempty"`
 	Stages       []competitionStageDoc `json:"stages"`
-	CreatedBy    *uuid.UUID            `json:"createdBy,omitempty"`
-	ArchivedAt   *time.Time            `json:"archivedAt,omitempty"`
-	ArchivedBy   *uuid.UUID            `json:"archivedBy,omitempty"`
-	CreatedAt    time.Time             `json:"createdAt"`
-	UpdatedAt    time.Time             `json:"updatedAt"`
+	// PublicResults is whether the public pages may show the published
+	// result.
+	PublicResults bool `json:"publicResults"`
+	// LatestResult is the last published version, null until one is.
+	LatestResult *competition.LatestResult `json:"latestResult"`
+	// UnpublishedChanges is whether the standings changed since that
+	// version; false without one.
+	UnpublishedChanges bool `json:"unpublishedChanges"`
+	// Can is what the caller may do, whatever the status.
+	Can        competition.Can `json:"can"`
+	CreatedBy  *uuid.UUID      `json:"createdBy,omitempty"`
+	ArchivedAt *time.Time      `json:"archivedAt,omitempty"`
+	ArchivedBy *uuid.UUID      `json:"archivedBy,omitempty"`
+	CreatedAt  time.Time       `json:"createdAt"`
+	UpdatedAt  time.Time       `json:"updatedAt"`
 } //	@name	Competition
 
 // competitionStageDoc is competition.Stage for the document.

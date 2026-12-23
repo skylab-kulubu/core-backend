@@ -1,0 +1,251 @@
+package competition
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/user"
+)
+
+// latestResults are the last published versions of the Competitions that
+// have one.
+func latestResults(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UUID]*LatestResult, error) {
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT ON (competition_id) competition_id, version, published_at, standings_hash
+		FROM competition_results WHERE competition_id = ANY($1)
+		ORDER BY competition_id, version DESC`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]*LatestResult{}
+	for rows.Next() {
+		var id uuid.UUID
+		var latest LatestResult
+		if err := rows.Scan(&id, &latest.Version, &latest.PublishedAt, &latest.standingsHash); err != nil {
+			return nil, err
+		}
+		out[id] = &latest
+	}
+	return out, rows.Err()
+}
+
+// lockToPublish holds the Competition alone, for a publication within tx, and
+// returns it with its Stages and last version. The Tickets of its Entrants
+// are held first: a person's erasure holds them too before it takes their
+// name off the published results, so it either has cleared the name that is
+// published here or finds it. An Entrant added in between is not in the
+// preview, so nothing is published then.
+func lockToPublish(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
+	if _, err := tx.Exec(ctx, `
+		SELECT 1 FROM tickets
+		WHERE id IN (SELECT ticket_id FROM competition_entrant_members WHERE competition_id = $1)
+		ORDER BY id FOR SHARE`, id); err != nil {
+		return Competition{}, err
+	}
+	c, err := lockCompetition(ctx, tx, id)
+	if err != nil {
+		return Competition{}, err
+	}
+	if c.ArchivedAt != nil || !allowed(c.Status, publishStatuses) {
+		return Competition{}, ErrStatus
+	}
+	list, err := withRelated(ctx, tx, []Competition{c})
+	if err != nil {
+		return Competition{}, err
+	}
+	return list[0], nil
+}
+
+func queryLedger(ctx context.Context, q querier, competitionID uuid.UUID) (l stageLedger, err error) {
+	if l.entrants, err = queryEntrants(ctx, q, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	if l.entries, err = queryEntries(ctx, q, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	if l.adjustments, err = queryAdjustments(ctx, q, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	return l, nil
+}
+
+func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, error) {
+	version := 0
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		c, err := lockToPublish(ctx, tx, p.CompetitionID)
+		if err != nil {
+			return err
+		}
+		l, err := queryLedger(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		hidden, err := queryHiddenNames(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		d, err := l.draft(c, hidden)
+		if err != nil {
+			return err
+		}
+		if err := d.refuse(p, c.LatestResult); err != nil {
+			return err
+		}
+		version = nextVersion(c.LatestResult)
+		if err := insertResult(ctx, tx, p, version, d); err != nil {
+			return err
+		}
+		if c.Status != StatusClosed {
+			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, updated_at = now() WHERE id = $1`,
+				c.ID, string(StatusClosed)); err != nil {
+				return err
+			}
+			if err := audit.Record(ctx, tx, c.ID, audit.Status, p.By,
+				audit.Data{From: string(c.Status), To: string(StatusClosed)}); err != nil {
+				return err
+			}
+		}
+		return audit.Record(ctx, tx, c.ID, audit.Published, p.By, audit.Data{Version: version, Reason: p.Reason})
+	})
+	if err != nil {
+		return Result{}, writeErr(err)
+	}
+	return s.Result(ctx, p.CompetitionID, version)
+}
+
+func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d draft) error {
+	id := uuid.New()
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO competition_results (id, competition_id, version, stage_id, strategy, published_by, actor_basis, reason, standings_hash)
+		VALUES ($1, $2, $3, $4, $5, (SELECT id FROM users WHERE id = $6), $7, $8, $9)`,
+		id, p.CompetitionID, version, d.stage.ID, d.stage.Strategy, p.By.ID, p.By.Basis, p.Reason, d.standingsHash); err != nil {
+		return err
+	}
+	batch := &pgx.Batch{}
+	for _, row := range d.rows {
+		var name *string
+		if row.NameState == NameShown {
+			name = &row.DisplayName
+		}
+		tieKeys := row.tieKeys
+		if tieKeys == nil {
+			tieKeys = map[scoring.TieRule]int64{}
+		}
+		keys, err := json.Marshal(tieKeys)
+		if err != nil {
+			return err
+		}
+		breakdown, err := json.Marshal(row.ScoreBreakdown)
+		if err != nil {
+			return err
+		}
+		batch.Queue(`
+			INSERT INTO competition_result_rows (result_id, position, rank, entrant_id, display_name, name_state, team_name, score, tie_keys, breakdown)
+			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10)`,
+			id, row.Position, row.Rank, row.EntrantID, name, row.NameState, row.TeamName, int64(row.Score), keys, breakdown)
+	}
+	return tx.SendBatch(ctx, batch).Close()
+}
+
+const resultVersionSQL = `
+	SELECT r.id, r.competition_id, r.version, r.stage_id, r.strategy, r.published_at, r.published_by, r.actor_basis, r.reason,
+		(SELECT count(*) FROM competition_result_rows n WHERE n.result_id = r.id),
+		COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
+	FROM competition_results r
+	LEFT JOIN users u ON u.id = r.published_by
+	WHERE r.competition_id = $1`
+
+func scanResultVersion(row pgx.Row) (ResultVersion, error) {
+	var v ResultVersion
+	var state, first, last string
+	err := row.Scan(&v.ID, &v.CompetitionID, &v.Version, &v.StageID, &v.Strategy, &v.PublishedAt, &v.PublishedBy, &v.Basis, &v.Reason,
+		&v.Entrants, &state, &first, &last)
+	v.publisher(user.AccountState(state), first, last)
+	return v, err
+}
+
+func (s *PostgresStore) Results(ctx context.Context, competitionID uuid.UUID) ([]ResultVersion, error) {
+	rows, err := s.pool.Query(ctx, resultVersionSQL+` ORDER BY r.version DESC`, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultVersion, error) { return scanResultVersion(row) })
+}
+
+func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, version int) (Result, error) {
+	v, err := scanResultVersion(s.pool.QueryRow(ctx, resultVersionSQL+` AND r.version = $2`, competitionID, version))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Result{}, ErrNotFound
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT position, rank, entrant_id, COALESCE(display_name, ''), name_state, COALESCE(team_name, ''), score, breakdown
+		FROM competition_result_rows WHERE result_id = $1 ORDER BY position`, v.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	out := Result{ResultVersion: v}
+	out.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
+		var r ResultRow
+		var name string
+		var score int64
+		var breakdown []byte
+		if err := row.Scan(&r.Position, &r.Rank, &r.EntrantID, &name, &r.NameState, &r.TeamName, &score, &breakdown); err != nil {
+			return r, err
+		}
+		r.Score = scoring.Points(score)
+		r.showName(name)
+		return r, json.Unmarshal(breakdown, &r.ScoreBreakdown)
+	})
+	return out, err
+}
+
+func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A publication holds the same row: it either comes first, and its
+		// row is hidden here, or sees the hidden name.
+		if _, err := lockCompetition(ctx, tx, in.CompetitionID); err != nil {
+			return err
+		}
+		var published bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM competition_result_rows w JOIN competition_results r ON r.id = w.result_id
+				WHERE r.competition_id = $1 AND w.entrant_id = $2)`, in.CompetitionID, in.EntrantID).Scan(&published); err != nil {
+			return err
+		}
+		if !published {
+			return ErrNotFound
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE competition_result_rows SET display_name = NULL, name_state = 'hidden'
+			WHERE entrant_id = $1 AND name_state = 'shown'`, in.EntrantID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return audit.Record(ctx, tx, in.CompetitionID, audit.NameHidden, in.By,
+			audit.Data{EntrantID: &in.EntrantID, Reason: in.Reason})
+	}))
+}
+
+func (s *PostgresStore) HiddenNames(ctx context.Context, competitionID uuid.UUID) ([]uuid.UUID, error) {
+	return queryHiddenNames(ctx, s.pool, competitionID)
+}
+
+func queryHiddenNames(ctx context.Context, q querier, competitionID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT w.entrant_id FROM competition_result_rows w
+		JOIN competition_results r ON r.id = w.result_id
+		WHERE r.competition_id = $1 AND w.name_state = 'hidden'`, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}

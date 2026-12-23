@@ -319,7 +319,7 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 	}
 
 	wantStatus(t, "a member, the default", create(), fiber.StatusForbidden, "")
-	if can := capabilities(); can["competition.manage"] {
+	if can := capabilities(); can["competition.manage"] || can["competition.publish"] {
 		t.Errorf("default: %v", can)
 	}
 
@@ -332,7 +332,7 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 	if err := json.Unmarshal(got.body, &c); err != nil {
 		t.Fatal(err)
 	}
-	if can := capabilities(); !can["competition.manage"] || can["competition.archive"] {
+	if can := capabilities(); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] {
 		t.Errorf("setting on: %v", can)
 	}
 	wantStatus(t, "a member edits", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"Hafta 1 (AGC)"}`), fiber.StatusOK, "")
