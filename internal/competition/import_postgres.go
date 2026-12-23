@@ -67,12 +67,15 @@ func (s *PostgresStore) AddImport(ctx context.Context, w ImportWrite) (Import, e
 			return err
 		}
 		out.Rows, out.Written, out.Live = results, len(rows), len(rows)
-		if err := tx.QueryRow(ctx, `
+		if out.RecordedAt, err = writtenAt(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
 			INSERT INTO competition_imports (id, competition_id, stage_id, format, file_sha256, based_on, row_count, written_count,
-				recorded_by, actor_basis, request_hash)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, '')) RETURNING recorded_at`,
+				recorded_by, actor_basis, request_hash, recorded_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, ''), $12)`,
 			out.ID, out.CompetitionID, out.StageID, string(out.Format), out.FileSHA256, out.basedOn, out.Rows, out.Written,
-			out.RecordedBy, out.Basis, out.requestHash).Scan(&out.RecordedAt); err != nil {
+			out.RecordedBy, out.Basis, out.requestHash, out.RecordedAt); err != nil {
 			return err
 		}
 		if err := insertImported(ctx, tx, out, rows); err != nil {
@@ -130,14 +133,18 @@ func (s *PostgresStore) RevertImport(ctx context.Context, competitionID, importI
 		case reverted:
 			return ErrImportReverted
 		}
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE competition_imports SET revoked_at = now(), revoked_by = $2, revoked_basis = NULLIF($3, ''), revoke_reason = $4
-			WHERE id = $1`, importID, by.ID, by.Basis, reason); err != nil {
+			UPDATE competition_imports SET revoked_at = $5, revoked_by = $2, revoked_basis = NULLIF($3, ''), revoke_reason = $4
+			WHERE id = $1`, importID, by.ID, by.Basis, reason, at); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `
-			UPDATE competition_submissions SET revoked_at = now(), revoked_by = $2, revoked_basis = NULLIF($3, ''), revoke_reason = $4
-			WHERE import_id = $1 AND revoked_at IS NULL`, importID, by.ID, by.Basis, reason)
+			UPDATE competition_submissions SET revoked_at = $5, revoked_by = $2, revoked_basis = NULLIF($3, ''), revoke_reason = $4
+			WHERE import_id = $1 AND revoked_at IS NULL`, importID, by.ID, by.Basis, reason, at)
 		if err != nil {
 			return err
 		}
