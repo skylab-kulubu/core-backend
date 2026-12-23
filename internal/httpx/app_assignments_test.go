@@ -353,7 +353,7 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 	audit := &noticed{}
 	e := newAppsEnvWith(t, true, func(o *identity.Options) {
 		audit.Writer = o.TeamAudit
-		o.TeamAudit, o.DirectUserRoles = audit, true
+		o.TeamAudit, o.DirectUserRoles, o.RoleNotices = audit, true, true
 	})
 	picker, yk := e.appToken("member"), e.appToken("yk")
 	if err := e.dir.AddGroupClientRole(context.Background(), e.ids["/UYELER/ARGE/WEBLAB"], formsSeat); err != nil {

@@ -651,9 +651,7 @@ func (s *service) writeApp(ctx context.Context, c appChange, add bool) error {
 	defer s.delegation.ForgetAll()
 	defer s.seats.forget()
 	defer s.appStats.forget()
-	if c.record.TargetUserID != uuid.Nil {
-		ctx = s.telling(ctx, c.record.TargetUserID, c.person, c.role, add)
-	}
+	ctx = roleChangeOf(ctx, c.person)
 	return recordWrite(ctx, s.audit, log.Printf, c.record, func() (*teamaudit.State, error) {
 		switch {
 		case c.record.TargetUserID != uuid.Nil && add:
@@ -674,6 +672,10 @@ func (s *service) writeApp(ctx context.Context, c appChange, add bool) error {
 func (s *service) AssignApp(ctx context.Context, p authz.Principal, clientID string, in AppAssignmentInput) (AppAssignment, bool, error) {
 	if err := s.allow(p, authz.TypeAppAssignment, authz.Read); err != nil {
 		return AppAssignment{}, false, err
+	}
+	// Before the lock: every Team code write waits while it is held.
+	if id, err := uuid.Parse(strings.TrimSpace(in.ID)); err == nil && strings.TrimSpace(in.Type) == AppTargetUser {
+		ctx = s.givingRole(ctx, id, ClientRole{ClientID: clientID, Role: strings.TrimSpace(in.Role)})
 	}
 	var c appChange
 	created := false

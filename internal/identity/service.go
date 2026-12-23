@@ -118,6 +118,7 @@ type service struct {
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
 	directUserRoles       bool
+	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
 	memberSeats           bool
 	seats                 *seatCache
@@ -186,6 +187,10 @@ type Options struct {
 	// reaches a person only through a Group; a client's service account
 	// still takes one. Taking a role off a person is always allowed.
 	DirectUserRoles bool
+	// RoleNotices is whether people are told of their direct role changes
+	// (RECORD_NOTIFICATION). On, the person's roles in effect are read
+	// before a role is given to them (givingRole).
+	RoleNotices bool
 	// AdminGroups reads whether a Group holds a Keycloak administration
 	// role (realm-management): core changes no membership there. Nil reads
 	// nothing and refuses nothing (memory setups).
@@ -319,6 +324,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		delegation:            options.Delegation,
 		audit:                 options.TeamAudit,
 		directUserRoles:       options.DirectUserRoles,
+		roleNotices:           options.RoleNotices,
 		adminGroups:           options.AdminGroups,
 		userSync:              options.UserSync,
 		memberSeats:           !options.NoMemberSeatSearch,
@@ -1298,7 +1304,7 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
-	ctx = s.telling(ctx, id, person, role, true)
+	ctx = roleChangeOf(s.givingRole(ctx, id, role), person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
@@ -1323,7 +1329,7 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	}
 	// Unread, the account is taken for a person: the write is what matters.
 	person, _ := s.dir.GetUser(ctx, id)
-	ctx = s.telling(ctx, id, person, role, false)
+	ctx = roleChangeOf(ctx, person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
 }
 
@@ -1335,20 +1341,25 @@ func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRo
 	return slices.Contains(roles, role), err
 }
 
-// telling is the ctx to give the person id role with, or take it off them,
-// directly: the row tells them (docs/record-notices.md) only when the change
-// can change what they hold in effect. A role their Groups give them already
-// is no news, and a service account is told nothing. When it cannot be read
-// they are told nothing either: the write is what matters.
-func (s *service) telling(ctx context.Context, id uuid.UUID, person Person, role ClientRole, give bool) context.Context {
-	if person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix) {
+// givingRole is the ctx to give the person id role directly with: a role they
+// hold in effect already, through a Group say, is no news to them
+// (docs/record-notices.md). Unreadable, they are told: one notice too many
+// is better than none. With the notices off nothing is read. A role taken
+// needs no reading here: it is settled when the notice is sent.
+func (s *service) givingRole(ctx context.Context, id uuid.UUID, role ClientRole) context.Context {
+	if !s.roleNotices {
+		return ctx
+	}
+	if held, _ := HoldsInEffect(ctx, s.dir, id, role); held {
 		return teamaudit.WithoutNotice(ctx)
 	}
-	held, err := HoldsInEffect(ctx, s.dir, id, role)
-	if err != nil {
-		log.Printf("WARN a role change is not told, the person's roles before it could not be read: %v", err)
-	}
-	if err != nil || held == give {
+	return ctx
+}
+
+// roleChangeOf is the ctx to change the person's direct roles with: a service
+// account is told nothing.
+func roleChangeOf(ctx context.Context, person Person) context.Context {
+	if person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix) {
 		return teamaudit.WithoutNotice(ctx)
 	}
 	return ctx

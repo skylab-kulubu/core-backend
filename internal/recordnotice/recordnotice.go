@@ -96,15 +96,17 @@ func (n *Notices) guestItemsLinked(ctx context.Context, person uuid.UUID, key st
 // role is told, none that Keycloak's console has changed since, and none that
 // left the person's access as it was: a role taken that they still hold in
 // effect, one given that they do not. While Keycloak cannot say, the notice
-// waits. A person whose account is being erased is told nothing.
+// waits; a person or app it does not know is asked for twice. A person whose account is being erased is told nothing.
 func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string) error {
 	var person uuid.UUID
 	var assigned bool
 	var name, actor string
 	var at time.Time
+	var tries int
 	err := n.pool.QueryRow(ctx, `
 		SELECT r.target_user_id, `+teamaudit.RoleGivenSQL+`, `+teamaudit.RoleKeySQL+`, r.occurred_at,
-			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), '')
+			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), ''),
+			COALESCE((SELECT max(m.attempts) FROM mail_outbox m WHERE m.kind = $2 AND m.ref_id = r.id AND m.done_at IS NULL), 0)
 		FROM team_audit_records r
 		LEFT JOIN users a ON a.id = r.actor_id AND a.account_state = 'active'
 		WHERE r.id = $1 AND r.outcome = 'ok' AND r.target_user_id IS NOT NULL
@@ -114,7 +116,8 @@ func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string)
 		  AND NOT EXISTS (
 			SELECT 1 FROM team_audit_records later
 			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.occurred_at > r.occurred_at
-			  AND `+teamaudit.RoleNamedSQL("later", teamaudit.RoleKeySQL)+`)`, ref).Scan(&person, &assigned, &name, &at, &actor)
+			  AND `+teamaudit.RoleNamedSQL("later", teamaudit.RoleKeySQL)+`)`,
+		ref, string(mailoutbox.KindAppRoleChanged)).Scan(&person, &assigned, &name, &at, &actor, &tries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mailoutbox.ErrNothingToSend
 	}
@@ -130,7 +133,7 @@ func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string)
 		return mailoutbox.ErrNothingToSend
 	}
 	held, err := identity.HoldsInEffect(ctx, n.roles, person, identity.ClientRole{ClientID: client, Role: role})
-	if errors.Is(err, identity.ErrNotFound) || err == nil && held != assigned {
+	if errors.Is(err, identity.ErrNotFound) && tries > 1 || err == nil && held != assigned {
 		// The person or the app is gone from Keycloak, or nothing changed.
 		return mailoutbox.ErrNothingToSend
 	}

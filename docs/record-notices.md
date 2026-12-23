@@ -53,14 +53,16 @@ with `service-account-`) is told nothing.
 
 Only a change of what the person can do is told. Their effective roles
 (Keycloak's composite reading: directly, through Groups, the default roles and
-composites) are read twice:
+composites) are read twice, and not at all with the setting off:
 
-- Just before the change: a role they already hold in effect, through a Group
+- Just before a role is given: one they already hold in effect, through a Group
   say, is not news when it is given directly too. If this reading fails, the
-  change is made and not told, with a `WARN` line.
+  role is given and told.
 - When the notice is sent: a role taken that a Group still gives them is not
   told, nor one given that they no longer hold. While Keycloak cannot be read
-  the notice waits and is tried again, as when SkyNotify is unreachable.
+  the notice waits and is tried again, as when SkyNotify is unreachable; a
+  person or client Keycloak does not know (404) is asked for once more, then
+  the notice is dropped.
 
 Known and accepted: a change whose audit row stays `pending` is not told even
 if it reached Keycloak, and nothing locks the reading before a change to it, so

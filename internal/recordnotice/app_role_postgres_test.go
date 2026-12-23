@@ -220,6 +220,9 @@ func TestDirectRoleChanges(t *testing.T) {
 	o.told("Keycloak is back", told("added", "Kısa linkleri görme"))
 	direct(false, "core:url:get")
 	o.unread = identity.ErrNotFound
+	if got, left := o.pass(); len(got) != 0 || left != 1 {
+		t.Fatalf("the first 404: told %+v, %d wait; want nothing told and one waiting", got, left)
+	}
 	o.told("no longer in Keycloak")
 }
 

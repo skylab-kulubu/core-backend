@@ -30,9 +30,9 @@ func (s recordStores) notify(on bool) {
 
 // prepareRecordNotices registers the senders of the record notices and lets
 // the writes queue them. Off, nothing is queued and what still waits is
-// settled unsent.
+// settled unsent. It reports whether they are on.
 func prepareRecordNotices(on bool, pool *pgxpool.Pool, stores recordStores, sky *mail.SkyNotify, roles identity.EffectiveRoles,
-	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
+	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) bool {
 	var sender recordnotice.Mailer
 	if sky != nil {
 		sender = sky
@@ -52,4 +52,5 @@ func prepareRecordNotices(on bool, pool *pgxpool.Pool, stores recordStores, sky 
 	if on {
 		logf("record notices: on (RECORD_NOTIFICATION)")
 	}
+	return on
 }

@@ -45,7 +45,10 @@ func TestPrepareRecordNotices(t *testing.T) {
 		logs := 0
 		deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
 		stores := recordStores{links: guestlink.NewPostgres(pool), audit: teamaudit.NewPostgres(pool)}
-		prepareRecordNotices(tc.on, pool, stores, tc.sky, tc.roles, deliverers, func(string, ...any) { logs++ })
+		on := prepareRecordNotices(tc.on, pool, stores, tc.sky, tc.roles, deliverers, func(string, ...any) { logs++ })
+		if on != tc.sends {
+			t.Errorf("%s: on = %v", name, on)
+		}
 		if logs != tc.logs {
 			t.Errorf("%s: %d log lines", name, logs)
 		}
