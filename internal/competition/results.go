@@ -107,6 +107,9 @@ type ScoreBreakdown struct {
 	RawScore scoring.Points `json:"rawScore" swaggertype:"number" example:"60.5"`
 	// Adjustments is what they add up to; absent without any.
 	Adjustments *scoring.Points `json:"adjustments,omitempty" swaggertype:"number" example:"-10"`
+	// Items are the results on the Stage's Items, in their order; absent in
+	// a Stage without any.
+	Items []scoring.ItemResult `json:"items,omitempty"`
 }
 
 // showName fills DisplayName from the state of the name the row was stored
@@ -237,11 +240,11 @@ type draft struct {
 	// adjustment (a tiebreak included) and whether it is live, the Awards, and the version it would
 	// follow. So it changes with any of them, and with a publication.
 	basedOn string
-	// standingsHash is the digest of the places, scores and Awards, and of who
-	// is in a team, alone; the
-	// names are compared on their own (nothingNew). A row without an Award
-	// adds what it did before there were any, so the versions published then
-	// still compare.
+	// standingsHash is the digest of the places, scores and Awards, of who is
+	// in a team and of the results on the Items alone; the names are compared
+	// on their own (nothingNew). A row without an Award or an Item adds what
+	// it did before there were any, so the versions published then still
+	// compare.
 	standingsHash string
 	rows          []ResultRow
 	unscored      []uuid.UUID
@@ -280,7 +283,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		e := byID[place.EntrantID]
 		row := ResultRow{
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, Members: resultMembers(e),
-			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments},
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
@@ -302,6 +305,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 			fmt.Fprintf(places, "award %s %q\n", a.ID, a.Title)
 		}
 		digestMembers(places, byID[row.EntrantID])
+		for _, item := range row.Items {
+			hashItem(places, item)
+		}
 	}
 	d.standingsHash = digestOf(places)
 	return d, nil

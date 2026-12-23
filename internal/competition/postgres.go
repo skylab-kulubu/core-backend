@@ -35,7 +35,7 @@ const stageCols = `id, competition_id, position, name, strategy, config, config_
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
-	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, '')`
+	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, '')`
 
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
@@ -62,7 +62,7 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	var reason *string
 	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
 		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
-		&e.RestoresID, &e.RestoreReason, &e.RequestHash)
+		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict)
 	if value != nil {
 		p := scoring.Points(*value)
 		e.Points = &p
@@ -185,7 +185,10 @@ func withRelated(ctx context.Context, q querier, list []Competition) ([]Competit
 		i := index[st.CompetitionID]
 		list[i].Stages = append(list[i].Stages, st)
 	}
-	return list, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, itemsOf(ctx, q, list)
 }
 
 func (s *PostgresStore) get(ctx context.Context, id uuid.UUID, includeArchived bool) (Competition, error) {
@@ -764,9 +767,12 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		if err := lockToWrite(ctx, tx, in.CompetitionID, scoreStatuses, &in.EntrantID); err != nil {
 			return err
 		}
+		if err := takesScores(ctx, tx, in.StageID); err != nil {
+			return err
+		}
 		live, err := scanEntry(tx.QueryRow(ctx, `
 			SELECT `+entryCols+` FROM competition_submissions
-			WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND revoked_at IS NULL
+			WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND item_id IS NULL AND revoked_at IS NULL
 			FOR UPDATE`, in.StageID, in.EntrantID))
 		hasLive := true
 		switch {
@@ -817,7 +823,7 @@ func isLiveScoreRace(err error) bool {
 func (s *PostgresStore) scoreChanged(ctx context.Context, in ManualScore) error {
 	live, err := scanEntry(s.pool.QueryRow(ctx, `
 		SELECT `+entryCols+` FROM competition_submissions
-		WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND revoked_at IS NULL`, in.StageID, in.EntrantID))
+		WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND item_id IS NULL AND revoked_at IS NULL`, in.StageID, in.EntrantID))
 	if err != nil {
 		return &ScoreChangedError{}
 	}

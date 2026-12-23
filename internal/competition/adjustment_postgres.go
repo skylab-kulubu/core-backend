@@ -96,6 +96,10 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 			if err != nil {
 				return err
 			}
+			// The tie is the setting's of now, not of when stage was read.
+			if stage, err = queryStage(ctx, tx, a.CompetitionID, stage.ID); err != nil {
+				return err
+			}
 			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
 				return err
 			}

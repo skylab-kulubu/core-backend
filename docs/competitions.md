@@ -2,9 +2,9 @@
 
 **A Competition belongs to one Event; its score is computed from an
 append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md), e-skylab). The Event gives it its Owner team,
-Season and Tickets; the Competition stores none of them again. This first
-slice is what AGC's weekly event needs: one Stage scored by hand
-(`manual`), with penalties, bonuses and tie decisions, people and teams of the Event's Tickets as its Entrants, guests included, and
+Season and Tickets; the Competition stores none of them again. It has one
+Stage, scored by hand (`manual`) or from the verdicts on its questions
+(`problems`, **Questions and verdicts** below), with penalties, bonuses and tie decisions, people and teams of the Event's Tickets as its Entrants, guests included, and
 the organizers' live table, and publishes the result in versions
 ([public-competitions.md](public-competitions.md) shows them to anyone). A
 **Series** adds the published results of a team's Competitions up. A person
@@ -51,9 +51,10 @@ allowed. Rows written before the basis was kept have neither.
 | Thing | What |
 |---|---|
 | Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual`, `team` or `both`), `teamMin` and `teamMax` (how many members a team should have, 1–100, `null` without a limit; **Teams**), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores, awards or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
-| Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
+| Stage | one per Competition for now; a new one is `position` 1, `strategy` `manual`, `config` `{}`. `config` is the strategy's setting, `configVersion` counts its changes and its questions', `startsAt` and `endsAt` are optional |
+| Item | a question of a Stage: `key` (what the table calls it, `A`), `name`, `position`, `config` (what the strategy needs to know of it, such as its points), `archivedAt` |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`), or a team of them (**Teams**); an individual's `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
-| Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
+| Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; or a verdict, with `itemId`, `verdict` and no `points` (`null`). A correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
 
 **Points** are numbers with at most three decimals (`30`, `50.5`, `0.125`),
 within ±1 000 000 000. Core keeps thousandths as integers, so equal scores are
@@ -257,11 +258,17 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/scores/bulk` | `{items: [{entrantId, points, replacesId?}], reason?}` (1–500); optional `Idempotency-Key` header | `201` the new Entries, in the items' order; all or none. See **Writing several scores** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
+| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them |
+| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, startsAt?, endsAt?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
+| `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
+| `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
+| `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
+| `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
 | `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
@@ -379,6 +386,10 @@ revoked row stays revoked. It is a score write, with its rules for
 | some | `reason`, no `replacesId` | `409 score_changed` with `current` |
 | some | `reason`, `replacesId` = its id | `201`; the live row is revoked with the same reason |
 
+A verdict comes back too, with its question and its time of submission. It
+replaces nothing, so with a `replacesId` it is `score_changed`; and since an
+Entrant may have many, one that already came back is `competition_conflict`.
+
 A row that is not revoked is `409 competition_conflict`, one of the caller's
 own Entrant `403 own_entrant`, one of an Entrant that is out
 `400 unknown_entrant`.
@@ -391,7 +402,7 @@ Competitions the same way).
 
 | | |
 |---|---|
-| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config and config version |
+| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config and config version, and its questions but the archived ones |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
 | Not copied | Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
@@ -414,6 +425,84 @@ Competitions the same way).
   there, not by trying the route.
 - A blank `name` is `400 competition_invalid` (`name_required`).
 
+### Questions and verdicts
+
+`PATCH …/stages/{stageId}` with `{"strategy": "problems", "config": {"preset":
+"fixed"}}` makes the Stage one that is scored from its questions. Its Items
+are the questions; a verdict says what became of one submission of an Entrant
+to one Item:
+
+| `verdict` | What it is |
+|---|---|
+| `accepted` | the question is solved |
+| `rejected` | a wrong answer, a run that failed, was too slow, and the like |
+| `compile_error` | a submission that never ran; it is not an attempt |
+
+Under `fixed`, the only preset for now:
+
+- The first accepted submission to an Item gives its `points` (in the Item's
+  `config`, `1` without them). Whatever is submitted to it later changes
+  nothing.
+- The score is what the solved Items gave, plus the Entrant's bonuses, minus
+  its penalties. Rejected submissions cost nothing.
+- Equal scores are ordered by `last_accepted`: whose last accepted submission
+  that counted came earlier is ahead. `"tieChain": ["shared"]` lets them share
+  the rank instead.
+- An Entrant without a verdict on any live Item is unscored, as one without a
+  score is; with rejected ones only, its score is 0 and it is ranked.
+- The order the rows were written in has no say, only `occurredAt`: the time
+  of the submission, now without one. A rejected submission of the very same
+  moment as the accepted one counts as before it. A time before `startsAt` or
+  after `endsAt` is `verdict_outside_stage`.
+
+A verdict is a ledger row with the ledger's rules: who writes it and on what
+`basis`, never for one's own Entrant (`403 own_entrant`), in every status but
+`cancelled`, only revoked and never edited, and brought back with
+`…/restore`. Unlike a score it replaces nothing: every submission is a row of
+its own. So a request that may be repeated needs an `Idempotency-Key`: the
+same person's second request with it writes nothing and gets the first one's
+row, `201`; with another verdict, or after scores were written with the key,
+it is `409 idempotency_conflict`.
+
+The leaderboard, the preview and a published version have `items` on each row
+with a score: one `{itemId, key, solved, attempts, points, minute?,
+acceptedAt?}` for every live Item, in their order. `attempts` counts the
+accepted submission and the rejected ones before it, or every rejected one
+without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
+rounded down; absent without a `startsAt`. A published version keeps the
+`items` it was published with. The public pages do not show them.
+
+**Changing how a Stage is scored** is a new computation over the same ledger:
+
+- `strategy`, `config`, the dates, an Item's `config` and archiving an Item
+  (or taking it back) need a `reason` once the Competition is `running` or
+  `closed`, or has a live row in the Stage (`400 reason_required`). A new
+  Item, a `key`, a `name` and a `position` change no score and need none.
+- Every change raises `configVersion`, so a preview from before it is not
+  published (`409 result_changed`), and is a row of the **History**. What
+  changes nothing leaves neither.
+- A new `strategy` starts from the `config` sent with it, or from none; the
+  old one's is not carried over. The rows of the other kind stay in the
+  ledger and are not read: verdicts under `manual`, scores under `problems`.
+  They count again when the strategy comes back.
+- A setting the strategy does not take is `400 competition_invalid` with
+  `reason` `stage_config_invalid` and the settings at fault in `fields`
+  (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out
+  a live verdict are `stage_dates_exclude_verdicts`: revoke it first.
+- `null` takes `startsAt` or `endsAt` off.
+
+An Item's `key` is 1–32 letters, digits, `-` and `_`, and one live Item of the
+Stage has it, whatever its case. `position` is its place in the list, from 1;
+the others make room. An archived Item keeps its verdicts, which do not count
+until it is taken back with `{"archived": false}`; nothing else of it changes
+meanwhile (`404 item_not_found`). A Stage has at most 100 Items, the archived
+ones included.
+
+A new kind of scoring is a `scoring.Strategy` (`internal/competition/scoring`)
+registered with `scoring.Register`: it describes itself, checks its settings
+and computes the standings from the ledger, whatever the order of its rows.
+One with questions is a `scoring.ItemStrategy`.
+
 ### History
 
 `GET /v1/competitions/{id}/history` is the Competition's lifecycle record:
@@ -427,7 +516,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 |---|---|---|
 | `created` | the Competition was created | `{}` |
 | `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
-| `updated` | `PATCH` changed something | `fields`: the names of the changed fields, never their values |
+| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields, never their values. Of a Stage: `strategy`, `config`, `startsAt`, `endsAt`; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` and the `reason` when it has one |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
@@ -504,14 +593,14 @@ adjustment the organizer means to write; core stores only its digest.
 The rank is decided in this order, the same for every strategy:
 
 1. the score, the highest first;
-2. the Stage's `tieChain` (in its `config`): `higher_item`,
+2. the Stage's `tieChain` (in its `config`): `last_accepted`, `higher_item`,
    `fewer_submissions`, `shared`. Each strategy takes only the rules it has a
-   value for. `manual` has none, so it takes an empty chain or `shared`;
+   value for: `manual` has none, so it takes an empty chain or `shared`;
+   `problems` takes `last_accepted` (its chain without one) or `shared`;
 3. the tiebreaks;
 4. what is still equal shares the rank: 1, 1, 3.
 
-No route sets `tieChain` yet: the first strategy with a rule of its own brings
-it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
+`PATCH …/stages/{stageId}` sets it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
 `invalid_points`, `unknown_entrant`, `unknown_stage`, `reason_required`, and
 `competition_invalid` with `adjustment_kind_invalid`,
 `adjustment_points_invalid`, `tiebreak_points` or `ahead_of_not_tiebreak`.
@@ -589,7 +678,8 @@ two publications at once one is written. In this order:
 
 - Publishing a `running` Competition closes it in the same transaction, with
   a `status` row of its own in the history.
-- What counts as a change is a place, a score, an award, a name or who is in a team. So a corrected name
+- What counts as a change is a place, a score, an award, a name, who is in a team or what an
+  Entrant did on a question (`items`). So a corrected name
   is published as a new version. An erased or hidden name is no change, and
   neither are a penalty and a bonus that cancel out. `basedOn` does not cover
   names: a version takes them as they are when it is written.
@@ -599,7 +689,7 @@ two publications at once one is written. In this order:
 - A later version may be empty: it takes back a result whose Entrants are all
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
-  Each row has `rank`, `score`, `rawScore`, `adjustments`, `displayName`,
+  Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`, `displayName`,
   `nameState` and `awards` (`[{id, title}]`, empty without one); a team's also
   `teamName` and `members`, each with `ticketId`, `displayName` and `nameState`
   of their own.
@@ -800,3 +890,11 @@ later, and the Awards' kinds to the lifecycle record. Its checks on the older
 tables come `NOT VALID`; `20261224200100_competition_awards_validate`
 validates them. The down migration refuses while an Award, a published row's
 or an Award's row in the lifecycle record exists.
+
+Migration `20261224400000_competition_items` adds `competition_items` and
+`competition_submissions.item_id` and `verdict` (**Questions and verdicts**),
+`NULL` on every older row. A verdict's Item is one of the row's own Stage, a
+`manual` row has a value or a verdict, and the one live manual score per
+Entrant and Stage no longer covers verdicts. Its constraints on the ledger
+come `NOT VALID`; `20261224400100_competition_items_validate` validates them.
+The down migration refuses while an Item exists.

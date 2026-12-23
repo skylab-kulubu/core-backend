@@ -224,6 +224,8 @@ var nullableProperties = map[string][]string{
 	"CompetitionSeriesRequest":      {"seriesId"},
 	// A manual Award has no places.
 	"competition.Award": {"rankFrom", "rankTo"},
+	// A Stage's date is taken off with null.
+	"CompetitionStageRequest": {"startsAt", "endsAt"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

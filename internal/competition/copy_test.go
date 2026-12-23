@@ -140,6 +140,54 @@ func runCopy(t *testing.T, f fixture) {
 	}
 }
 
+func TestServiceCopyItems(t *testing.T) {
+	t.Parallel()
+	runCopyItems(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresCopyItems(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runCopyItems(t, f)
+}
+
+// runCopyItems copies a Competition scored by questions: the copy has them,
+// but the archived one, as its own.
+func runCopyItems(t *testing.T, f fixture) {
+	ctx := t.Context()
+	pr := f.problems(t, 1)
+	last := pr.item(t, competition.ItemInput{Key: new("C")})
+	if _, err := pr.edit(t, pr.b.ID, competition.ItemInput{Archived: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := f.copyOf(t, pr.id, f.publishedEvent(t, "AGC", nil))
+	copied := got.Stages[0]
+	if copied.ID == pr.stage || copied.Strategy != "problems" {
+		t.Fatalf("stage %+v", copied)
+	}
+	items, err := f.svc.Items(ctx, agcLeader, got.ID, copied.ID)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("questions %+v %v", items, err)
+	}
+	for i, from := range []competition.Item{pr.a, last} {
+		if item := items[i]; item.ID == from.ID || item.StageID != copied.ID || item.Position != i+1 || item.Key != from.Key ||
+			item.Name != from.Name || string(item.Config) != string(from.Config) || item.ArchivedAt != nil {
+			t.Errorf("question %d: %+v from %+v", i, item, from)
+		}
+	}
+
+	// The two lists are apart from then on.
+	if _, err := f.svc.UpdateItem(ctx, agcLeader, got.ID, copied.ID, items[0].ID, competition.ItemInput{Name: new("Yollar")}); err != nil {
+		t.Fatal(err)
+	}
+	if source, err := f.svc.Items(ctx, agcLeader, pr.id, pr.stage); err != nil || len(source) != 3 || source[0].Name != pr.a.Name {
+		t.Errorf("the source's questions %+v %v", source, err)
+	}
+	if _, err := f.svc.UpdateItem(ctx, agcLeader, got.ID, copied.ID, pr.a.ID, competition.ItemInput{Name: new("x")}); !errors.Is(err, competition.ErrItemNotFound) {
+		t.Errorf("the source's question in the copy: %v", err)
+	}
+}
+
 func TestServiceCopyRefusals(t *testing.T) {
 	t.Parallel()
 	runCopyRefusals(t, newFixture(t, memoryStore))

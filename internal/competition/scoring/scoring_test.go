@@ -49,19 +49,6 @@ func TestPointsJSON(t *testing.T) {
 	}
 }
 
-func TestLookupKnowsOnlyManualYet(t *testing.T) {
-	t.Parallel()
-	if s, ok := Lookup("manual"); !ok || s.Key() != "manual" {
-		t.Fatalf("manual = %v, %v", s, ok)
-	}
-	if _, ok := Lookup("problems"); ok {
-		t.Fatal("problems strategy registered before ticket 10")
-	}
-	if got := Keys(); !slices.Equal(got, []string{"manual"}) {
-		t.Fatalf("Keys() = %v", got)
-	}
-}
-
 func TestManualValidate(t *testing.T) {
 	t.Parallel()
 	for _, ok := range []string{``, `null`, `{}`, ` { } `, `{"tieChain":[]}`, `{"tieChain":["shared"]}`} {

@@ -212,7 +212,8 @@ type Store interface {
 	SetEntrantStatus(ctx context.Context, in EntrantStatusChange) error
 
 	// SetManualScore writes the Entrant's manual score in the Stage, in one
-	// transaction; ErrUnknownEntrant when the Entrant is not active. With in.ReplacesID it revokes that live score with
+	// transaction; ErrUnknownEntrant when the Entrant is not active,
+	// ErrStageNotManual when the Stage takes no scores. With in.ReplacesID it revokes that live score with
 	// in.Reason (ErrReasonRequired when empty); when the live score is
 	// another one, or none, nothing is written (ScoreChangedError). Without
 	// it, a live score is revoked only when in.Reason is given; otherwise
@@ -231,6 +232,21 @@ type Store interface {
 	// Entries are the Competition's ledger rows, revoked ones included,
 	// oldest first.
 	Entries(ctx context.Context, competitionID uuid.UUID) ([]Entry, error)
+
+	// Items are the Stage's, the archived ones included, in order;
+	// ErrStageNotFound when it is not the Competition's.
+	Items(ctx context.Context, competitionID, stageID uuid.UUID) ([]Item, error)
+	// ChangeStage writes what change makes of the Stage and its Items in one
+	// transaction that holds the Competition alone, with its row in the
+	// lifecycle record: no score, verdict or publication comes in between.
+	ChangeStage(ctx context.Context, competitionID, stageID uuid.UUID, by audit.Actor, change StageChange) error
+	// AddVerdict writes a live verdict, on SetManualScore's terms for the
+	// Competition and the Entrant and VerdictWrite.check's for the Stage. A
+	// RequestHash its Actor already used in the Competition writes nothing
+	// and returns that row (ErrIdempotencyConflict when it says something
+	// else). A revoked row comes back once: ErrConflict while it is back.
+	AddVerdict(ctx context.Context, w VerdictWrite) (Entry, error)
+
 	// AddAdjustment writes a, live, in the Stage. It checks the
 	// Competition's status again (ErrStatus) and the Entrant's
 	// (ErrEntrantStatus): a write that races a cancellation or a withdrawal

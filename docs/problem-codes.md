@@ -303,7 +303,7 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id`, `entrantId`, `entryId`, `adjustmentId`, `awardId` or `version`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId`, `adjustmentId`, `awardId`, `stageId`, `itemId` or `version`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name. The routes that read a body return `invalid_body`
@@ -314,7 +314,7 @@ one that is not a UUID or comes with a `period`.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `competition_invalid` | `reason`: one of the values below; `index` of a refused period in the list sent | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
+| 400 | `competition_invalid` | `reason`: one of the values below; `index` of a refused period in the list sent; `fields`: the refused settings of a Stage or an Item, by their path (`config.preset`) | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
 | 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. On a copy: its `id` is another Competition's. Reload the Competition and check the latest change. |
 | 409 | `event_cancelled` | | The Event a Competition is created in, copied into or, archived and not cancelled itself, restored in is cancelled. |
 | 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
@@ -330,13 +330,15 @@ one that is not a UUID or comes with a `period`.
 | 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
 | 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
+| 404 | `stage_not_found` | | The Competition has no Stage with that id. |
+| 404 | `item_not_found` | | The Stage has no question with that id, or it is archived and the request changes something else of it. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
 | 404 | `award_not_found` | | The Competition has no such Award, or it is archived and the write needs a live one. |
 | 409 | `award_published` | | The Award is in a published result, so it is not deleted. Archive it. |
 | 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores, awards and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
-| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
+| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write or a verdict for something else, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
 `POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
@@ -353,7 +355,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_size_invalid` | create, `PATCH` | `teamMin` or `teamMax` is not 1–100, or the least is above the most. |
 | `entrant_mode_invalid` | create, `PATCH` | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status, publication, name hiding, edit a team | The reason is longer than 1000 characters. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status, publication, name hiding, edit a team, Stage, question | The reason is longer than 1000 characters. |
 | `entrant_kind_invalid` | add Entrants | `kind` is not `individual` or `team`, or `teamName` comes without `kind: team`. |
 | `team_name_required` | add a team, edit a team | The team's name is empty after trimming. |
 | `team_name_too_long` | add a team, edit a team | The team's name is longer than 100 characters. |
@@ -374,6 +376,20 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
+| `strategy_unknown` | Stage | `strategy` is not a known way to score. |
+| `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
+| `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
+| `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
+| `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
+| `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |
+| `item_key_taken` | questions | Another live question of the Stage has the `key`. |
+| `item_name_invalid` | questions | `name` is longer than 200 characters or has a NUL character. |
+| `item_config_invalid` | questions, Stage | The strategy does not take the question's setting; `fields` names what is wrong. |
+| `item_position_invalid` | questions | `position` is not a place in the list. |
+| `too_many_items` | questions | The Stage has 100 questions, the archived ones included. |
+| `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |
+| `verdict_invalid` | verdict | `verdict` is not `accepted`, `rejected` or `compile_error`. |
+| `verdict_outside_stage` | verdict, restore | `occurredAt` is before the Stage's `startsAt` or after its `endsAt`. |
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
 | `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |

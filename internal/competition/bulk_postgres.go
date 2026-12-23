@@ -28,6 +28,9 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		if out, err = w.prior(ledger); err != nil || out != nil {
 			return err
 		}
+		if err := takesScores(ctx, tx, w.StageID); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT id FROM competition_entrants WHERE competition_id = $1 AND status = 'active'`, w.CompetitionID)
 		if err != nil {
 			return err

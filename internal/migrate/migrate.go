@@ -3367,6 +3367,30 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 					AND pg_get_constraintdef(oid) LIKE '%award_taken%'))
 		  ) = 2`,
+	// Items of a Stage and the verdicts on them: the table, the ledger's two
+	// columns with their constraints, and the live score index that leaves
+	// verdicts out.
+	20261224400000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_items') IS NOT NULL
+		  AND to_regclass('public.competition_items_stage_idx') IS NOT NULL
+		  AND to_regclass('public.competition_items_live_key_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_verdict_check', 'competition_submissions_item_id_fkey',
+				'competition_submissions_verdict_has_item', 'competition_submissions_manual_says')
+		  ) = 4
+		  AND pg_get_indexdef(to_regclass('public.competition_submissions_live_manual_idx')) LIKE '%item_id IS NULL%'`,
+	// The constraints 20261224400000 added NOT VALID, validated.
+	20261224400100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_item_id_fkey', 'competition_submissions_verdict_has_item',
+				'competition_submissions_manual_says')
+		  ) = 3`,
 	// The batch a News notice was told in.
 	20261224600000: `
 		SELECT 1 FROM information_schema.columns
