@@ -69,6 +69,43 @@ func TestMembershipWriteDecision(t *testing.T) {
 	}
 }
 
+// A Group is protected by its own roles or by those of a Group above it;
+// while core sees no protection at all, no answer is given.
+func TestGroupProtected(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	m := identity.NewMemory()
+	ids := map[string]string{}
+	for _, path := range []string{"/UYELER", "/UYELER/YK", "/UYELER/ARGE", "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/SECURE", "/UYELER/ARGE/SECURE/CORE"} {
+		ids[path] = uuid.NewString()
+		m.PutGroup(identity.Group{ID: ids[path], Name: lastSegment(path), Path: path})
+	}
+	admin := []identity.ClientRole{{ClientID: identity.KeycloakAdminClient, Role: "view-users"}}
+	if err := m.SetGroupClientRoles(ctx, ids["/UYELER/ARGE/SECURE"], admin); err != nil {
+		t.Fatal(err)
+	}
+	// Asked with delegation off too: the rule does not depend on it.
+	policy := authz.DefaultPolicy()
+	svc := identity.NewServiceWithOptions(m, user.NewMemoryStore(), authz.NewAuthorizer(policy), identity.Options{
+		Delegation: identity.NewTeamDelegation(policy, m, m, identity.TeamDelegationOptions{}),
+	})
+	var refused *identity.DelegationError
+	if _, err := svc.GroupProtected(ctx, ids["/UYELER/ARGE/WEBLAB"]); !errors.As(err, &refused) || refused.Code != identity.CodeProtectionUnverified {
+		t.Fatalf("no root reads as protected: %v", err)
+	}
+	if err := m.SetGroupClientRoles(ctx, ids["/UYELER/YK"], admin); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{"/UYELER/ARGE/WEBLAB": false, "/UYELER/ARGE/SECURE": true, "/UYELER/ARGE/SECURE/CORE": true} {
+		if got, err := svc.GroupProtected(ctx, ids[path]); err != nil || got != want {
+			t.Errorf("%s: %t %v, want %t", path, got, err, want)
+		}
+	}
+	if _, err := svc.GroupProtected(ctx, uuid.NewString()); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatalf("no such Group: %v", err)
+	}
+}
+
 type countingNotifier struct {
 	path               string
 	changes, prechecks int

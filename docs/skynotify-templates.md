@@ -145,6 +145,12 @@ variable says which. `SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY` addresses it
 (unset: the key above; empty: off). See
 [management-membership-terms.md](management-membership-terms.md#mails).
 
+`club.team-invitation` goes to an address invited to a Team, account or not,
+by `POST /v1/mail_tasks/single` from a queue of its own.
+`SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY` addresses it (unset: the key above;
+empty with `TEAM_INVITATIONS=on` stops core). See
+[team-invitations.md](team-invitations.md#the-mail).
+
 The feedback mails (`core.feedback-request`, `core.feedback-reminder`) go the
 same way to a member once `FEEDBACK_NOTIFICATION=on`: a Notification whose
 type is the template's key, so it lands in the inbox too; a guest's stays an

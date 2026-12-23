@@ -159,6 +159,9 @@ type SkyNotify struct {
 	// (management_term.go, docs/management-membership-terms.md); empty
 	// turns them off.
 	ManagementTermTemplateKey string
+	// TeamInvitationTemplateKey addresses the team invitation
+	// (team_invitation.go, docs/team-invitations.md); empty turns it off.
+	TeamInvitationTemplateKey string
 	// FeedbackNotification sends a member's feedback mail as a Notification
 	// of the template's type (FEEDBACK_NOTIFICATION): SkyNotify
 	// sends it by e-mail and to the inbox. Off, it goes by address alone.

@@ -30,9 +30,12 @@ const (
 
 // The outboxes, by table name.
 const (
-	TeamMembershipMails      = "team_membership_mails"
-	PrivilegeNoticeMails     = "privilege_notice_mails"
-	ManagementTermMails      = "management_term_mails"
+	TeamMembershipMails  = "team_membership_mails"
+	PrivilegeNoticeMails = "privilege_notice_mails"
+	ManagementTermMails  = "management_term_mails"
+	// TeamInvitations is the invitation mail (docs/team-invitations.md): its
+	// queue is columns of the invitation's row.
+	TeamInvitations          = "team_invitations"
 	EventStatusMails         = "event_status_mails"
 	TicketNotifications      = "ticket_notifications"
 	EventUpdateNotifications = "event_update_notifications"
@@ -73,6 +76,7 @@ var (
 		{TeamMembershipMails, expiredOrRefused},
 		{PrivilegeNoticeMails, expiredOrRefused},
 		{ManagementTermMails, expiredOrRefused},
+		{TeamInvitations, expiredOrRefused},
 		{EventStatusMails, expiredOrRefused},
 		{TicketNotifications, expiredOrRefused},
 		{EventUpdateNotifications, expiredOrRefused},

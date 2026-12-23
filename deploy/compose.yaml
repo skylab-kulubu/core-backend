@@ -116,6 +116,10 @@ services:
       MANAGEMENT_TERMS_AUTO_REMOVE: ${MANAGEMENT_TERMS_AUTO_REMOVE:-off}
       MANAGEMENT_TERMS_WEEKLY_SUMMARY: ${MANAGEMENT_TERMS_WEEKLY_SUMMARY:-on}
       SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY: ${SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY-club.management-term}
+      # Team invitations (docs/team-invitations.md).
+      TEAM_INVITATIONS: ${TEAM_INVITATIONS:-off}
+      TEAM_INVITATION_TTL: ${TEAM_INVITATION_TTL:-}
+      SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY: ${SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY-club.team-invitation}
       # A member's Event status mail as a Notification (docs/event-cancel.md).
       EVENT_STATUS_NOTIFICATION: ${EVENT_STATUS_NOTIFICATION:-off}
       # A member's feedback mail as a Notification (docs/event-feedback.md).
