@@ -1192,7 +1192,7 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
   in the reminder and a change `Venue` and `Online` (whether there is an
   address), in a change `Change`, `OldStartsAt` and `OldVenue` (`""` for what
   did not change; called off, `StartsAt` and `Venue` are the ones people
-  knew);
+  knew; on again, the old ones are those the cancellation named);
   `TaskTitle`, `TeamTaskId`, `DueAt`; `PollTitle`, `PollId`, `ClosesAt`;
   nothing of a notice. The digest's `WeekStart`, `WeekEnd`, `MeetingCount`,
   `AttendanceRate` (whole percent as text, `""` without one),

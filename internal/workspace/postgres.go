@@ -143,7 +143,8 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []M
 	if err := writeScope(ctx, tx, "team_meeting_series_scope", "series_id", in.ID, in.Scope); err != nil {
 		return Series{}, err
 	}
-	before, err := s.meetingsBefore(ctx, tx, `m.series_id = $1 AND m.status = 'scheduled' AND NOT m.detached AND m.starts_at > $2`, in.ID, now)
+	before, err := s.meetingsBefore(ctx, tx, `m.series_id = $1 AND m.status = 'scheduled' AND NOT m.detached
+		AND (m.starts_at > $2 OR m.archived_at IS NOT NULL)`, in.ID, now)
 	if err != nil {
 		return Series{}, err
 	}
