@@ -1729,9 +1729,14 @@ func main() {
 
 	// Access reviews (docs/access-reviews.md): once a season, whoever may
 	// change a Team's membership says of each member whether it stays.
+	reviewedApps := apps
+	if !appAssignments {
+		// Core changes no app role then, so an answer could not be acted on.
+		reviewedApps = nil
+	}
 	reviews, err := startAccessReviews(workers, os.Getenv, accessReviewsDeps{
 		pool: pool, dir: dir, seasons: seasons, users: users, teams: delegation, audit: teamAudit, az: az,
-		rules: accessreview.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups}, apps: apps,
+		rules: accessreview.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups}, apps: reviewedApps,
 		members: identityService, sky: sky,
 	}, worker, log.Printf)
 	if err != nil {

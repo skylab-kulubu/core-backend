@@ -55,6 +55,9 @@ origin, where `/access-reviews` is served.
   Leader groups) are no items: they end with the season and are handed over
   on their own page ([management-membership-terms.md](management-membership-terms.md)).
 - App roles given to a Group are not reviewed: its members are.
+- With `APP_ASSIGNMENTS` off core changes no app role, so no app is reviewed.
+  Turned off while a review runs, the `remove` answers about app roles are
+  not carried out (`skipped_reviewer_lost_right`).
 - Service accounts are left out.
 
 ## A review's life

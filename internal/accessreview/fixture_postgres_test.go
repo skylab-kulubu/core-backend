@@ -246,7 +246,7 @@ func newFixture(t *testing.T, mode accessreview.Mode) *fixture {
 		t.Fatal(err)
 	}
 	policy := authz.DefaultPolicy()
-	policy.TeamDelegation = true
+	policy.TeamDelegation, policy.AppAssignments = true, true
 	az := authz.NewAuthorizer(policy)
 	// The clock never moves the delegation's caches on: they are kept for no
 	// longer than this.

@@ -25,7 +25,9 @@ type accessReviewsDeps struct {
 	audit   *teamaudit.Postgres
 	az      authz.Authorizer
 	rules   accessreview.Rules
-	apps    []authz.App
+	// apps are the ones whose roles are reviewed: none while APP_ASSIGNMENTS
+	// is off.
+	apps []authz.App
 	// members carries the answers out, sky tells the reviewers.
 	members accessreview.Memberships
 	sky     *mail.SkyNotify

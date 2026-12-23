@@ -197,7 +197,9 @@ func TestAdminKeepsSomeone(t *testing.T) {
 		f.reader(t)
 		r := f.opened(t)
 		f.say(t, "ali", r.ID, accessreview.Remove, "/ADMIN ada")
-		f.dir.PutUser(identity.Person{ID: f.people["ali"], Username: "ali"})
+		if err := f.dir.DisableUser(t.Context(), f.people["ali"]); err != nil {
+			t.Fatal(err)
+		}
 		f.setNow(lastMoment.Add(time.Hour))
 		f.run(t)
 		if !f.isIn(t, "ada", "/ADMIN") {
