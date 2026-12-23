@@ -22,6 +22,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/attendancemail"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -1497,6 +1498,16 @@ func main() {
 		Store: raffle.NewPostgres(pool), Events: events, Authz: az, Attendance: certs, Audit: raffleAudit,
 		Teams: raffle.DirectoryTeams{Dir: dir}, People: users.Accounts,
 	}
+	displayURL, err := attendancedisplay.URLFromEnv(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	displays, displayMetrics, err := attendanceDisplays(displayURL, ticketSvc, attendancedisplay.Service{
+		Store: attendancedisplay.NewPostgresStore(pool), Events: events, Gate: doorQR, People: users.Accounts,
+	})
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	messageStore := eventmessage.NewPostgresStore(pool)
 	eventMessages, eventMessagesStopped, err := startEventMessages(workers, messagesOn, messageStore, az, raffleAudit,
 		func() (eventmessage.Worker, error) {
@@ -1862,6 +1873,8 @@ func main() {
 		AppAssignments:            appAssignments,
 		AuthzRoleMetrics:          authzRoleMetrics,
 		GuestCheckInMetrics:       doorQR,
+		AttendanceDisplays:        displays,
+		AttendanceDisplayMetrics:  displayMetrics,
 		DoorQRLimits:              &doorQRLimits,
 		TicketQR:                  ticketQR,
 		TicketPage:                ticketPage,
@@ -2173,6 +2186,23 @@ func gotenbergURL() string {
 		return explicit
 	}
 	return "http://gotenberg:3000"
+}
+
+// attendanceDisplays builds the attendance display links
+// (docs/attendance-display.md); without an address for their page there are
+// none, and both answers are nil interfaces.
+func attendanceDisplays(address string, tickets ticket.Service, svc attendancedisplay.Service) (handlers.AttendanceDisplays, interface{ Prometheus() string }, error) {
+	if address == "" {
+		log.Printf("attendance displays: off (%s unset)", attendancedisplay.URLEnv)
+		return nil, nil, nil
+	}
+	door, ok := tickets.(ticket.DoorEvents)
+	if !ok {
+		return nil, nil, errors.New("attendance displays: the ticket service does not read an event's door")
+	}
+	svc.URL, svc.Door, svc.Metrics = address, door, &attendancedisplay.Metrics{}
+	log.Printf("attendance displays: on (%s set)", attendancedisplay.URLEnv)
+	return &svc, svc.Metrics, nil
 }
 
 // doorQRGate builds guest check-in's door QR (docs/guest-self-check-in.md).

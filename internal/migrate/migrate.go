@@ -3066,6 +3066,14 @@ $guard$)
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.competition_adjustments_request_key') AND indisunique AND indisvalid
 			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
+	// The attendance display links.
+	20261223141000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_displays') AND conname = 'attendance_displays_key_hash_key')
+		  AND to_regclass('public.attendance_displays_event_idx') IS NOT NULL
+		  AND to_regclass('public.attendance_displays_session_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

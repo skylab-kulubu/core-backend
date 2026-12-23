@@ -290,7 +290,7 @@ most:
 |---|---|---|
 | Health, metrics | `/v1/health`, `/v1/ready`, `/v1/metrics` | [health-and-shutdown](docs/health-and-shutdown.md) |
 | Events | `/v1/events`, `/v1/event-days`, `/v1/sessions`, `/v1/seasons`, `/v1/event-themes`, `/v1/map-regions` | [event-drafts](docs/event-drafts.md), [event-updates](docs/event-updates.md), [co-organizers](docs/co-organizers.md) |
-| Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
+| Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}`, `/v1/attendance-displays/{displayKey}/current` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
 | Competitions | `/v1/competitions`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
 | SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
@@ -355,7 +355,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_URL`, `KEYCLOAK_JWKS_URL` | unset | token verification and Admin REST | [keycloak-admin-permissions](docs/keycloak-admin-permissions.md) |
 | `AUTHZ_ROLE_MODE`, `AUTHZ_PRIVILEGED_ROOTS`, `AUTHZ_PRIVILEGED_READER_ROOTS` | the six Privileged roots | how permissions are read | [authz-roles](docs/authz-roles.md) |
 | `TRUSTED_PROXY_RANGES` | the edge proxy and loopback | whose `X-Forwarded-For` is believed | [client-ip-trust](docs/client-ip-trust.md) |
-| `SKYPASS_*`, `DOOR_QR_*`, `GUEST_SELF_CHECKIN_MODE`, `TICKET_QR_*` | see above | SkyPass, door and Ticket QR keys | [skypass-card](docs/skypass-card.md), [guest-self-check-in](docs/guest-self-check-in.md) |
+| `SKYPASS_*`, `DOOR_QR_*`, `GUEST_SELF_CHECKIN_MODE`, `ATTENDANCE_DISPLAY_URL`, `TICKET_QR_*` | see above | SkyPass, door and Ticket QR keys, attendance displays | [skypass-card](docs/skypass-card.md), [guest-self-check-in](docs/guest-self-check-in.md), [attendance-display](docs/attendance-display.md) |
 | `R2_*`, `CDN_BASE`, `MEDIA_*` | in-memory storage, private Media off | Media storage, limits, scan, video frames, private Media | [media-lifecycle](docs/media-lifecycle.md), [memory-limit](docs/memory-limit.md) |
 | `SKYNOTIFY_URL`, `SKYNOTIFY_*_TEMPLATE_KEY` | seeded keys | mail through SkyNotify | [skynotify-templates](docs/skynotify-templates.md) |
 | `EVENTS_ENABLED`, `RABBITMQ_*`, `EVENTS_FORMS_ENABLED`, `FORMS_INTERNAL_URL` | off | Integration events, Forms pulls | [integration-events](docs/integration-events.md), [form-pulls](docs/form-pulls.md) |
@@ -532,6 +532,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [raffle](docs/raffle.md)
 
 **Tickets, the door and SkyPass**
+[attendance-display](docs/attendance-display.md) ·
 [attendance-mail](docs/attendance-mail.md) ·
 [attendee-export](docs/attendee-export.md) ·
 [attendee-import](docs/attendee-import.md) ·
