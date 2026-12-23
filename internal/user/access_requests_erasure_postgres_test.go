@@ -40,8 +40,8 @@ func TestAnonymizationErasesAccessRequests(t *testing.T) {
 	// To the person about another's request, about their own, and one that
 	// has nothing to do with them.
 	if _, err := pool.Exec(ctx, `INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
-		SELECT gen_random_uuid(), id, $1, 'new', now(), now() FROM access_requests WHERE status = 'pending'
-		UNION ALL SELECT gen_random_uuid(), id, $2, 'reminder', now(), now() FROM access_requests WHERE status = 'pending'`, person, other); err != nil {
+		SELECT gen_random_uuid(), id, $1::uuid, 'new', now(), now() FROM access_requests WHERE status = 'pending'
+		UNION ALL SELECT gen_random_uuid(), id, $2::uuid, 'reminder', now(), now() FROM access_requests WHERE status = 'pending'`, person, other); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
