@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -39,9 +40,19 @@ type Service interface {
 
 	AddEntrants(ctx context.Context, p authz.Principal, id uuid.UUID, ticketIDs []uuid.UUID) ([]Entrant, error)
 	Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error)
+	// Withdraw and Disqualify take an Entrant out of the standings,
+	// Reinstate brings it back; its ledger rows stay as they are. Each needs
+	// a reason, and nobody does it to an Entrant they are in.
+	Withdraw(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
+	Disqualify(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
+	Reinstate(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
 
 	SetScore(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoreInput) (Entry, error)
 	Revoke(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, reason string) (Entry, error)
+	// RestoreEntry writes a revoked row's score again, as a new row.
+	// replacesID is the live score the caller saw and means to replace;
+	// with nil a live score is never overwritten (ErrScoreChanged).
+	RestoreEntry(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, replacesID *uuid.UUID, reason string) (Entry, error)
 	Entries(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entry, error)
 	// Adjust writes a penalty, a bonus or a tiebreak, RevokeAdjustment
 	// takes one back; both on SetScore's terms.
@@ -70,7 +81,8 @@ const (
 // What each status allows (spec §7): Entrants join while the Competition is
 // a draft, open or running; scores are written in every status but
 // cancelled, closed included, since results are mostly typed in after the
-// Event.
+// Event; an Entrant is withdrawn, disqualified or reinstated whenever a
+// score may be written.
 var (
 	entrantStatuses = []Status{StatusDraft, StatusOpen, StatusRunning}
 	scoreStatuses   = []Status{StatusDraft, StatusOpen, StatusRunning, StatusClosed}
@@ -524,6 +536,102 @@ func (s *service) Revoke(ctx context.Context, p authz.Principal, id, entryID uui
 		return Entry{}, ErrOwnEntrant
 	}
 	return s.store.Revoke(ctx, c.ID, entryID, lifecycle.ActorID(p.ID), string(basis), why)
+}
+
+func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, replacesID *uuid.UUID, reason string) (Entry, error) {
+	c, basis, err := s.loadWriter(ctx, p, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !allowed(c.Status, scoreStatuses) {
+		return Entry{}, ErrStatus
+	}
+	why, err := cleanReason(reason)
+	if err != nil {
+		return Entry{}, err
+	}
+	ledger, err := s.store.Entries(ctx, c.ID)
+	if err != nil {
+		return Entry{}, err
+	}
+	at := slices.IndexFunc(ledger, func(e Entry) bool { return e.ID == entryID })
+	if at < 0 {
+		return Entry{}, ErrNotFound
+	}
+	row := ledger[at]
+	if row.RevokedAt == nil {
+		return Entry{}, ErrConflict
+	}
+	if row.Source != scoring.SourceManual || row.Points == nil {
+		return Entry{}, ErrStageNotManual
+	}
+	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)
+	if err != nil {
+		return Entry{}, err
+	}
+	if entrant.Status != EntrantActive {
+		return Entry{}, ErrUnknownEntrant
+	}
+	if inEntrant(p, entrant) {
+		return Entry{}, ErrOwnEntrant
+	}
+	return s.store.SetManualScore(ctx, ManualScore{
+		CompetitionID: c.ID, StageID: row.StageID, EntrantID: row.EntrantID, ReplacesID: replacesID, RestoresID: &row.ID,
+		Points: *row.Points, Reason: why, Actor: lifecycle.ActorID(p.ID), Basis: string(basis),
+	})
+}
+
+// entrant is one Entrant of the Competition.
+func (s *service) entrant(ctx context.Context, competitionID, entrantID uuid.UUID) (Entrant, error) {
+	all, err := s.store.Entrants(ctx, competitionID)
+	if err != nil {
+		return Entrant{}, err
+	}
+	at := slices.IndexFunc(all, func(e Entrant) bool { return e.ID == entrantID })
+	if at < 0 {
+		return Entrant{}, ErrNotFound
+	}
+	return all[at], nil
+}
+
+func (s *service) Withdraw(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantActive}, EntrantWithdrawn, reason)
+}
+
+func (s *service) Disqualify(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantActive, EntrantWithdrawn}, EntrantDisqualified, reason)
+}
+
+func (s *service) Reinstate(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantWithdrawn, EntrantDisqualified}, EntrantActive, reason)
+}
+
+func (s *service) setEntrantStatus(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, from []string, to, reason string) (Entrant, error) {
+	c, basis, err := s.loadWriter(ctx, p, id)
+	if err != nil {
+		return Entrant{}, err
+	}
+	if !allowed(c.Status, scoreStatuses) {
+		return Entrant{}, ErrStatus
+	}
+	why, err := cleanReason(reason)
+	if err != nil {
+		return Entrant{}, err
+	}
+	e, err := s.entrant(ctx, c.ID, entrantID)
+	if err != nil {
+		return Entrant{}, err
+	}
+	if inEntrant(p, e) {
+		return Entrant{}, ErrOwnEntrant
+	}
+	if err := s.store.SetEntrantStatus(ctx, EntrantStatusChange{
+		CompetitionID: c.ID, EntrantID: e.ID, From: from, To: to, Reason: why,
+		By: audit.Actor{ID: lifecycle.ActorID(p.ID), Basis: string(basis)},
+	}); err != nil {
+		return Entrant{}, err
+	}
+	return s.entrant(ctx, c.ID, e.ID)
 }
 
 // ownEntry reports whether the ledger row entryID is of an Entrant p is in;

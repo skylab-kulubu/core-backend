@@ -58,6 +58,10 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	app.Post("/v1/competitions/:id/entrants", h.AddEntrants)
 	app.Get("/v1/competitions/:id/entrant-candidates", h.EntrantCandidates)
 	app.Post("/v1/competitions/:id/scores", h.SetScore)
+	app.Post("/v1/competitions/:id/entrants/:entrantId/withdraw", h.WithdrawEntrant)
+	app.Post("/v1/competitions/:id/entrants/:entrantId/disqualify", h.DisqualifyEntrant)
+	app.Post("/v1/competitions/:id/entrants/:entrantId/reinstate", h.ReinstateEntrant)
+	app.Post("/v1/competitions/:id/entries/:entryId/restore", h.RestoreEntry)
 	app.Get("/v1/competitions/:id/entries", h.Entries)
 	app.Post("/v1/competitions/:id/entries/:entryId/revoke", h.RevokeEntry)
 	app.Get("/v1/competitions/:id/adjustments", h.Adjustments)
@@ -142,6 +146,9 @@ func TestCompetitionRequestProblems(t *testing.T) {
 		{"POST", "/v1/events/bad/competitions", "{", "invalid_id", "eventId"},
 		{"GET", base, "", "invalid_id", "id"},
 		{"POST", base + "/entries/bad/revoke", "{}", "invalid_id", "entryId"},
+		{"POST", base + "/entries/bad/restore", "{}", "invalid_id", "entryId"},
+		{"POST", base + "/entrants/bad/withdraw", "{}", "invalid_id", "entrantId"},
+		{"POST", base + "/entrants/" + uuid.NewString() + "/reinstate", "{", "invalid_body", ""},
 		{"GET", create + "?lifecycle=private-value", "", "invalid_query", "lifecycle"},
 		{"GET", base + "/entrant-candidates?checkedIn=private-value", "", "invalid_query", "checkedIn"},
 		{"POST", create, "{", "invalid_body", ""},
