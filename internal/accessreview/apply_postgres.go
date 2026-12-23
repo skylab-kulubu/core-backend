@@ -116,16 +116,35 @@ func (h *Held) Release() {
 	_ = h.tx.Rollback(ctx)
 }
 
-// RemovalsBy are the items by answered remove, in itemOrder, that nobody
-// acted on yet.
-func (s *PostgresStore) RemovalsBy(ctx context.Context, review, by uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id FROM access_review_items
+// RemovalsBy are the items by answered remove that are not carried out:
+// fresh, in itemOrder, were not tried since they were answered; refused were,
+// by an early apply, the one tried longest ago first.
+func (s *PostgresStore) RemovalsBy(ctx context.Context, review, by uuid.UUID) (fresh, refused []uuid.UUID, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, applied_at >= decided_at IS TRUE AS tried FROM access_review_items
 		WHERE review_id = $1 AND decided_by = $2 AND decision = 'remove' AND gone_at IS NULL AND apply_outcome IS NULL
-		ORDER BY `+itemOrder, review, by)
+		ORDER BY tried, CASE WHEN applied_at >= decided_at THEN applied_at END, `+itemOrder, review, by)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	var id uuid.UUID
+	var tried bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &tried}, func() error {
+		if tried {
+			refused = append(refused, id)
+		} else {
+			fresh = append(fresh, id)
+		}
+		return nil
+	})
+	return fresh, refused, err
+}
+
+// Refused records when an early apply tried item in vain. It has no outcome:
+// the close tries it as if nobody had. An answer given since is left alone.
+func (s *PostgresStore) Refused(ctx context.Context, item Item, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE access_review_items SET applied_at = $3
+		WHERE id = $1 AND decided_at = $2 AND gone_at IS NULL AND apply_outcome IS NULL`, item.ID, item.DecidedAt, now)
+	return err
 }
 
 // Notify writes a notice's mails and records it as the review's last one, in

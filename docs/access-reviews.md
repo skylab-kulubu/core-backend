@@ -199,9 +199,11 @@ later.
 **Before the close** a reviewer may carry out their own answers with
 `POST …/apply`: every item whose last answer is theirs and `remove`, by the
 same rules, up to 50 a request. `notApplied` names those that were not, with
-the reason; they are tried again at the close. `remaining` above 0 asks for
-the request again, but only while it falls: the same failures come first each
-time, so a client stops when `remaining` is no smaller than the time before.
+the reason; they are tried again at the close. The answers not tried yet come
+first; a request that finds none takes the refused ones again, the one tried
+longest ago first. `remaining` is how many it did not come to: above 0 it
+asks for the request again, whether or not this one took anyone out. A client
+stops when `remaining` is no smaller than the time before.
 The item is locked and its answer read again right before the person is taken
 out: another reviewer's answer given meanwhile stands. The job and these
 requests take turns: one that finds the other at work for five seconds is
@@ -273,7 +275,9 @@ fields; refusals are in [problem-codes.md](problem-codes.md#access-reviews).
   last moment and how many items wait for the caller; `null` when there is
   none, the caller answers nothing in it, or it could not be read within
   three seconds. After such a failure it is `null` for 15 seconds without
-  another try. `features.accessReviews` there says whether these routes are
+  another try. Its `trial` is the open review's `dryRun`;
+  `features.accessReviewsTrial` says whether a review started now would be a
+  trial. `features.accessReviews` there says whether these routes are
   served at all, for a menu that DK, or YK between two reviews, needs too.
 
 ## Data

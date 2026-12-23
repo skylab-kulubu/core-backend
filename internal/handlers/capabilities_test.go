@@ -251,10 +251,10 @@ func TestCapabilitiesFeaturesAttendanceMail(t *testing.T) {
 		source AttendanceMailSource
 		want   string
 	}{
-		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"accessReviews":false}`},
-		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"accessReviews":false}`},
-		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false,"accessReviews":false}`},
-		{"on", attendanceMailFake{welcome: true, recorded: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true,"accessReviews":false}`},
+		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"accessReviews":false,"accessReviewsTrial":false}`},
+		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"accessReviews":false,"accessReviewsTrial":false}`},
+		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false,"accessReviews":false,"accessReviewsTrial":false}`},
+		{"on", attendanceMailFake{welcome: true, recorded: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true,"accessReviews":false,"accessReviewsTrial":false}`},
 	} {
 		h := NewCapabilitiesHandler(authz.NewAuthorizer(authz.DefaultPolicy()), nil)
 		if tc.source != nil {

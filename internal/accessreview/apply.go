@@ -288,7 +288,9 @@ type ApplyReceipt struct {
 
 // Apply carries out the caller's own remove answers before the review
 // closes, in their name and with the rights they have now, at most MaxApply
-// a request. An answer someone else gave last is not the caller's.
+// a request. The ones not carried out before wait until every answer had its
+// turn: a request with nothing else left tries them again. An answer someone
+// else gave last is not the caller's.
 func (s *Service) Apply(ctx context.Context, p authz.Principal, id uuid.UUID) (ApplyReceipt, error) {
 	caller, err := uuid.Parse(p.ID)
 	if err != nil || p.ServiceAccount || p.Product != "" {
@@ -307,9 +309,12 @@ func (s *Service) Apply(ctx context.Context, p authz.Principal, id uuid.UUID) (A
 	if err != nil {
 		return ApplyReceipt{}, err
 	}
-	mine, err := s.config.Store.RemovalsBy(ctx, id, caller)
+	mine, refused, err := s.config.Store.RemovalsBy(ctx, id, caller)
 	if err != nil {
 		return ApplyReceipt{}, err
+	}
+	if len(mine) == 0 {
+		mine = refused
 	}
 	receipt := ApplyReceipt{NotApplied: []NotApplied{}}
 	begun := time.Now()
@@ -352,6 +357,9 @@ func (s *Service) Apply(ctx context.Context, p authz.Principal, id uuid.UUID) (A
 		default:
 			receipt.NotApplied = append(receipt.NotApplied, NotApplied{ItemID: itemID, Outcome: outcome})
 			s.logf("access reviews: review=%s item=%s not carried out early: %s (%s)", id, itemID, outcome, errorCode(err))
+			if err := s.config.Store.Refused(ctx, item, s.now()); err != nil {
+				return ApplyReceipt{}, err
+			}
 		}
 	}
 	return receipt, nil

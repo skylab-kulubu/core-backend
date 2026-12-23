@@ -1048,6 +1048,8 @@ type Pending struct {
 	ClosesAt time.Time `json:"closesAt"`
 	// PendingItems is how many undecided items the person may answer.
 	PendingItems int `json:"pendingItems"`
+	// Trial is whether its answers take nobody out (dryRun).
+	Trial bool `json:"trial"`
 } //	@name	AccessReviewPending
 
 // PendingFor is the open review as p's capabilities show it; nil when none
@@ -1092,7 +1094,7 @@ func (s *Service) pendingFor(ctx context.Context, p authz.Principal) (*Pending, 
 	if err != nil {
 		return nil, err
 	}
-	out := &Pending{ID: review.ID, ClosesAt: review.ClosesAt}
+	out := &Pending{ID: review.ID, ClosesAt: review.ClosesAt, Trial: review.DryRun}
 	for _, t := range targets {
 		out.PendingItems += t.Pending
 	}

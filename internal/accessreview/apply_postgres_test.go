@@ -3,6 +3,7 @@ package accessreview_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -508,6 +509,48 @@ func TestTriesKeepTheirDistance(t *testing.T) {
 		now := lastMoment.Add(c.after)
 		if tried, err := f.config.Store.Try(t.Context(), item, now.Add(-23*time.Hour), now); err != nil || tried != c.want {
 			t.Fatalf("try %d: %v %v", i, tried, err)
+		}
+	}
+}
+
+// A request takes the answers nobody tried yet first: fifty that are refused
+// do not keep the rest from their turn, and are tried again once every
+// answer had one.
+func TestRefusedAnswersGoLast(t *testing.T) {
+	f := newFixture(t, accessreview.ModeApply)
+	for i := range accessreview.MaxApply + 2 {
+		f.addPerson(t, fmt.Sprintf("p%d", i), gamelab)
+	}
+	r := f.opened(t)
+	yekta := f.as(t, "yekta")
+	group := f.groups[gamelab]
+	page, err := f.svc.Items(t.Context(), yekta, r.ID, accessreview.ItemFilter{GroupID: &group, Limit: 200})
+	if err != nil || len(page.Items) != accessreview.MaxApply+3 {
+		t.Fatalf("%d items, %v", len(page.Items), err)
+	}
+	if _, err := f.svc.Decide(t.Context(), yekta, r.ID, answer(accessreview.Remove, page.Items...)); err != nil {
+		t.Fatal(err)
+	}
+	tried := map[uuid.UUID]bool{}
+	f.dir.fail(func() {
+		f.dir.removing = func(person uuid.UUID) error {
+			if tried[person] = true; len(tried) <= accessreview.MaxApply {
+				return errors.New("keycloak is down")
+			}
+			return nil
+		}
+	})
+	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["yekta"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	for i, want := range []accessreview.ApplyReceipt{
+		{NotApplied: make([]accessreview.NotApplied, accessreview.MaxApply), Remaining: 3},
+		{Removed: 3},
+		{Removed: accessreview.MaxApply},
+		{},
+	} {
+		f.setNow(f.clock().Add(time.Second))
+		got, err := f.svc.Apply(ctx, yekta, r.ID)
+		if err != nil || got.Removed != want.Removed || len(got.NotApplied) != len(want.NotApplied) || got.Remaining != want.Remaining {
+			t.Fatalf("request %d: removed %d, not applied %d, remaining %d, %v", i+1, got.Removed, len(got.NotApplied), got.Remaining, err)
 		}
 	}
 }
