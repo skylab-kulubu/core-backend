@@ -240,7 +240,7 @@ func mapKCErr(err error) error {
 			return ErrNotFound
 		}
 		if api.Code == 409 {
-			return ErrInvalid
+			return conflictInKeycloak()
 		}
 	}
 	var val gocloak.APIError
@@ -249,7 +249,7 @@ func mapKCErr(err error) error {
 			return ErrNotFound
 		}
 		if val.Code == 409 {
-			return ErrInvalid
+			return conflictInKeycloak()
 		}
 	}
 	return err
@@ -1136,7 +1136,7 @@ func (k *Keycloak) DisableUser(ctx context.Context, id uuid.UUID) error {
 	case resp.StatusCode() == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode() == http.StatusConflict:
-		return ErrInvalid
+		return conflictInKeycloak()
 	default:
 		return fmt.Errorf("identity: keycloak disable user failed with status %d", resp.StatusCode())
 	}
@@ -1833,7 +1833,7 @@ func (k *Keycloak) lookupRole(ctx context.Context, token, clientID, name string)
 			return *r, nil
 		}
 	}
-	return gocloak.Role{}, ErrInvalid
+	return gocloak.Role{}, invalid("role_unknown")
 }
 
 func (k *Keycloak) clientUUID(ctx context.Context, token, clientID string) (string, error) {
@@ -1923,7 +1923,7 @@ func (k *Keycloak) WriteSkyNumber(ctx context.Context, userID uuid.UUID, skyNumb
 	case resp.StatusCode() == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode() == http.StatusConflict:
-		return ErrInvalid
+		return conflictInKeycloak()
 	default:
 		return fmt.Errorf("identity: keycloak sky number write failed with status %d", resp.StatusCode())
 	}

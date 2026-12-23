@@ -51,7 +51,10 @@ default scope `skyapp-core-audience` with one Audience mapper
   `type`, `title`, `status`, `detail`, `instance`, and `code` where one is
   named. **Decide on `status` and `code`**; `title` and `detail` are English
   text for people and may change. Some carry more members
-  (`retryAfterSeconds`, `options`, `allowedTypes`, `maxBytes`).
+  (`retryAfterSeconds`, `options`, `allowedTypes`, `maxBytes`). Where a table
+  shows "—", the `code` is the status's own (`bad_request`, `token_missing`,
+  `token_invalid`, `forbidden`, `not_found`; docs/problem-codes.md) and says
+  no more than the status: go by the status.
 - **Times** are RFC 3339 strings. Core sends them in UTC with `Z` today, with
   or without fractional seconds (`2026-12-01T15:12:40Z`,
   `2026-12-01T15:12:40.123456Z`); parse the offset rather than assume `Z`.
