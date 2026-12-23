@@ -26,6 +26,13 @@ type EventReader interface {
 	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
 }
 
+// adjustmentRequest is what the database's unique index keeps one
+// adjustment for.
+type adjustmentRequest struct {
+	competitionID, actor uuid.UUID
+	hash                 string
+}
+
 // MemoryStore is the Store for tests and the in-memory server. It keeps the
 // same rules as the database: one Entrant per Ticket, one live manual score
 // per Entrant and Stage, rows only revoked.
@@ -39,6 +46,8 @@ type MemoryStore struct {
 	entries      map[uuid.UUID][]Entry
 	history      map[uuid.UUID][]HistoryEvent
 	adjustments  map[uuid.UUID][]Adjustment
+	// requests are the ids of the adjustments written with a key.
+	requests map[adjustmentRequest]uuid.UUID
 }
 
 type memoryEntrant struct {
@@ -54,6 +63,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		entries:      map[uuid.UUID][]Entry{},
 		history:      map[uuid.UUID][]HistoryEvent{},
 		adjustments:  map[uuid.UUID][]Adjustment{},
+		requests:     map[adjustmentRequest]uuid.UUID{},
 	}
 }
 
@@ -523,7 +533,25 @@ func (s *MemoryStore) Entries(_ context.Context, competitionID uuid.UUID) ([]Ent
 	return out, nil
 }
 
-func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, a Adjustment) (Adjustment, error) {
+func (s *MemoryStore) AdjustmentByRequest(_ context.Context, competitionID, actor uuid.UUID, hash string) (Adjustment, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a, found := s.adjustmentByRequest(adjustmentRequest{competitionID, actor, hash})
+	return a, found, nil
+}
+
+// adjustmentByRequest is AdjustmentByRequest for a caller that holds mu.
+func (s *MemoryStore) adjustmentByRequest(r adjustmentRequest) (Adjustment, bool) {
+	id, ok := s.requests[r]
+	if !ok {
+		return Adjustment{}, false
+	}
+	list := s.adjustments[r.competitionID]
+	return list[slices.IndexFunc(list, func(a Adjustment) bool { return a.ID == id })], true
+}
+
+func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, w AdjustmentWrite) (Adjustment, error) {
+	a := w.Adjustment
 	if a.Kind == AdjustmentTiebreak {
 		l := stageLedger{}
 		var err error
@@ -536,7 +564,7 @@ func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, a Adjustme
 		if l.adjustments, err = s.Adjustments(ctx, a.CompetitionID); err != nil {
 			return Adjustment{}, err
 		}
-		if a.AheadOf, err = l.tiedWith(stage, a.EntrantID); err != nil {
+		if a.AheadOf, err = l.decideOver(stage, a.EntrantID, w.SeenAheadOf); err != nil {
 			return Adjustment{}, err
 		}
 	}
@@ -545,8 +573,26 @@ func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, a Adjustme
 	if !allowed(s.competitions[a.CompetitionID].Status, scoreStatuses) {
 		return Adjustment{}, ErrStatus
 	}
+	var request adjustmentRequest
+	if w.RequestHash != "" && a.RecordedBy != nil {
+		request = adjustmentRequest{a.CompetitionID, *a.RecordedBy, w.RequestHash}
+		if prior, found := s.adjustmentByRequest(request); found {
+			return prior, nil
+		}
+	}
+	list := s.entrants[a.CompetitionID]
+	at := slices.IndexFunc(list, func(e memoryEntrant) bool { return e.ID == a.EntrantID })
+	if at < 0 {
+		return Adjustment{}, ErrUnknownEntrant
+	}
+	if list[at].Status != EntrantActive {
+		return Adjustment{}, ErrEntrantStatus
+	}
 	now := time.Now().UTC()
 	a.ID, a.OccurredAt, a.RecordedAt = uuid.New(), now, now
+	if request.hash != "" {
+		s.requests[request] = a.ID
+	}
 	s.adjustments[a.CompetitionID] = append(s.adjustments[a.CompetitionID], a)
 	return a, nil
 }
