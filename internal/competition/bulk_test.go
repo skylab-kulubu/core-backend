@@ -219,6 +219,12 @@ func TestPostgresLeavesDeletedAccountsOut(t *testing.T) {
 	if err := users.AnonymizeAccount(ctx, *gone.OwnerID, time.Now().UTC(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := f.svc.EntrantCandidates(ctx, agcLeader, f.create(t).ID, competition.CandidateFilter{}); err != nil || len(got) != 1 {
+		t.Errorf("anonymized, candidates: %+v %v", got, err)
+	}
+	if _, err := f.svc.AddEntrants(ctx, agcLeader, f.create(t).ID, []uuid.UUID{gone.ID}); !errors.Is(err, competition.ErrTicketInvalid) {
+		t.Errorf("anonymized, by hand: %v", err)
+	}
 	got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, competition.AttendanceAll)
 	if err != nil || len(got.Added) != 1 || got.Skipped != 3 {
 		t.Errorf("anonymized: %+v %v", got, err)
@@ -228,7 +234,7 @@ func TestPostgresLeavesDeletedAccountsOut(t *testing.T) {
 func runDeletedAccounts(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()
-	f.registered(t, "Ada", "Lovelace")
+	ada := f.registered(t, "Ada", "Lovelace")
 	gone, erased := f.registered(t, "Alan", "Turing"), f.guest(t, "Grace", "Hopper")
 	f.comeIn(t, gone, erased)
 	if _, err := f.users.RequestDeletion(ctx, *gone.OwnerID, nil); err != nil {
@@ -239,6 +245,33 @@ func runDeletedAccounts(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	c := f.create(t)
+	// Nor are they candidates, by name, by check-in or without a filter.
+	yes := true
+	for name, tc := range map[string]struct {
+		filter competition.CandidateFilter
+		want   int
+	}{
+		"all":        {competition.CandidateFilter{}, 1},
+		"by name":    {competition.CandidateFilter{Query: "silinmiş"}, 0},
+		"checked in": {competition.CandidateFilter{CheckedIn: &yes}, 0},
+	} {
+		got, err := f.svc.EntrantCandidates(ctx, agcLeader, c.ID, tc.filter)
+		if err != nil || len(got) != tc.want || (tc.want == 1 && got[0].DisplayName != "Ada Lovelace") {
+			t.Errorf("candidates, %s: %+v %v", name, got, err)
+		}
+	}
+	// Nor are they added by hand, alone or with somebody who is: nothing is
+	// written.
+	for name, ids := range map[string][]uuid.UUID{
+		"deleted account": {gone.ID}, "erased guest": {erased.ID}, "with another": {ada.ID, gone.ID},
+	} {
+		if _, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, ids); !errors.Is(err, competition.ErrTicketInvalid) {
+			t.Errorf("added by hand, %s: %v", name, err)
+		}
+	}
+	if list, err := f.svc.Entrants(ctx, agcLeader, c.ID); err != nil || len(list) != 0 {
+		t.Errorf("entrants after the refusals %+v %v", list, err)
+	}
 	for scope, want := range map[competition.AttendanceScope]int{competition.AttendanceCheckedIn: 0, competition.AttendanceAll: 1} {
 		got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, scope)
 		if err != nil || len(got.Added) != want || got.Skipped != 2 {
@@ -793,7 +826,7 @@ func TestPostgresAddsWhoComesOnce(t *testing.T) {
 		go func() { done <- add(late) }()
 		deadline := time.Now().Add(20 * time.Second)
 		for waiting := false; !waiting; {
-			if err := cancel.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+			if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
 				WHERE NOT l.granted AND a.datname = current_database())`).Scan(&waiting); err != nil {
 				t.Fatal(err)
 			}

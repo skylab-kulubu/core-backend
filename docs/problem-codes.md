@@ -313,12 +313,15 @@ when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
 | 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
-| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. On a copy: its `id` is another Competition's. Reload the Competition and check the latest change. |
+| 409 | `event_cancelled` | | The Event a Competition is created in, copied into or, archived and not cancelled itself, restored in is cancelled. |
 | 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
+| 409 | `slug_taken` | | Another Competition has the `slug`. |
+| 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
@@ -332,8 +335,8 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 
 | `reason` | Routes | Meaning |
 |---|---|---|
-| `name_required` | create, `PATCH` | The name is empty after trimming. |
-| `name_too_long` | create, `PATCH` | The name is longer than 200 characters. |
+| `name_required` | create, copy, `PATCH` | The name is empty after trimming. |
+| `name_too_long` | create, copy, `PATCH` | The name is longer than 200 characters. |
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
 | `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
@@ -342,7 +345,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
 | `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
 | `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
-| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
+| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event, or its account is deleted (or being deleted), or its guest's name was erased. |
 | `stage_not_manual` | score write (single and bulk), restore | The stage does not take manual scores, or the row is not one. |
 | `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
 | `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
@@ -351,6 +354,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
+| `slug_invalid` | `PATCH` | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 

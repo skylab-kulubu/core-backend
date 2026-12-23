@@ -403,7 +403,7 @@ func (s *Service) compare(ctx context.Context, review Review) error {
 	if err != nil {
 		return err
 	}
-	var gone []uuid.UUID
+	var gone []Item
 	moved := map[uuid.UUID]string{}
 	for _, item := range items {
 		listed := true
@@ -414,15 +414,20 @@ func (s *Service) compare(ctx context.Context, review Review) error {
 			}
 		}
 		if item.GoneAt == nil && (!listed || present.lacks(item)) {
-			gone = append(gone, item.ID)
+			gone = append(gone, item)
 		}
 	}
 	if err := s.config.Store.AddMissing(ctx, review.ID, present.absent); err != nil {
 		return err
 	}
-	if err := s.config.Store.Checked(ctx, review.ID, gone, moved, s.now()); err != nil {
+	removed, err := s.endedByReview(ctx, review, gone)
+	if err != nil {
 		return err
 	}
+	if err := s.config.Store.Checked(ctx, review.ID, idsOf(gone), removed, moved, s.now()); err != nil {
+		return err
+	}
+	s.applied(OutcomeRemoved, len(removed))
 	s.logf("access reviews: review=%s compared items=%d gone=%d moved=%d", review.ID, len(items), len(gone), len(moved))
 	return nil
 }

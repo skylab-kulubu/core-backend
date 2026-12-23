@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
@@ -82,7 +85,8 @@ func TestTeamAlerts(t *testing.T) {
 }
 
 // A Leader serves while the term of one of their Leader groups runs; one
-// without a term, too. An account being erased leads nothing.
+// without a term, too. A disabled account and one being erased lead
+// nothing.
 func TestLeadersInTerm(t *testing.T) {
 	t.Parallel()
 	ayse, baran, erased := uuid.New(), uuid.New(), uuid.New()
@@ -99,6 +103,9 @@ func TestLeadersInTerm(t *testing.T) {
 	}
 	if f := in(identity.WorkspaceLeader{UserID: erased, GroupID: coordinators}); f.leaders != 0 || f.termEnded != nil {
 		t.Errorf("an erased Leader %+v", f)
+	}
+	if f := in(identity.WorkspaceLeader{UserID: ayse, GroupID: coordinators, Disabled: true}); f.leaders != 0 || f.termEnded != nil {
+		t.Errorf("a disabled Leader %+v", f)
 	}
 	if f := in(identity.WorkspaceLeader{UserID: ayse, GroupID: leaders}, identity.WorkspaceLeader{UserID: baran, GroupID: leaders}); f.leaders != 0 || f.termEnded == nil || !f.termEnded.Equal(late) {
 		t.Errorf("both terms over %+v", f)
@@ -124,5 +131,32 @@ func TestLastWeeks(t *testing.T) {
 		if s := strings.Join(got, " "); s != want {
 			t.Errorf("%s: %s, want %s", at, s, want)
 		}
+	}
+}
+
+// slowDirectory answers the club's Teams only once the request is given up.
+type slowDirectory struct{ Directory }
+
+func (slowDirectory) WorkspaceClub(ctx context.Context) (identity.WorkspaceClub, error) {
+	<-ctx.Done()
+	return identity.WorkspaceClub{}, ctx.Err()
+}
+
+// Time that runs out while Keycloak is read is the overview's timeout; a
+// caller who went away is not.
+func TestClubOverviewTimeoutInKeycloak(t *testing.T) {
+	t.Parallel()
+	s := &Service{config: Config{Mode: ModeOn}, dir: slowDirectory{}, az: authz.NewAuthorizer(authz.DefaultPolicy()), now: time.Now}
+	yk := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+	defer cancel()
+	var p *ProblemError
+	if _, err := s.ClubOverview(ctx, yk, ClubQuery{}); !errors.As(err, &p) || p.Code != CodeClubTimeout {
+		t.Errorf("out of time: %v", err)
+	}
+	gone, leave := context.WithCancel(context.Background())
+	leave()
+	if _, err := s.ClubOverview(gone, yk, ClubQuery{}); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("a caller gone: %v", err)
 	}
 }

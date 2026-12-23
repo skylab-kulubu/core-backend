@@ -177,7 +177,7 @@
                         "uniqueItems": false
                     },
                     "remaining": {
-                        "description": "Remaining is how many the request did not come to: send it again.",
+                        "description": "Remaining is how many the request did not come to: send it again as\nlong as it falls.",
                         "type": "integer"
                     },
                     "removed": {
@@ -391,6 +391,10 @@
                     "pendingItems": {
                         "description": "PendingItems is how many undecided items the person may answer.",
                         "type": "integer"
+                    },
+                    "trial": {
+                        "description": "Trial is whether its answers take nobody out (dryRun).",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -933,6 +937,10 @@
                         "description": "AccessReviews is whether core serves the access reviews' routes\n(ACCESS_REVIEWS_MODE is not off), a review open or not.",
                         "type": "boolean"
                     },
+                    "accessReviewsTrial": {
+                        "description": "AccessReviewsTrial is whether a review started now is a trial that\ntakes nobody out (ACCESS_REVIEWS_MODE is dry-run).",
+                        "type": "boolean"
+                    },
                     "attendanceRecordedMail": {
                         "type": "boolean"
                     },
@@ -941,6 +949,14 @@
                     },
                     "attendanceWelcomeMail": {
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing. AttendanceSummaryMail is whether the day's\nsummary is planned once the day's last Session is over.",
+                        "type": "boolean"
+                    },
+                    "clubOverview": {
+                        "description": "ClubOverview is whether core serves GET /v1/club/workspaces; who may\nread it is in the caller's workspace.clubOverview.",
+                        "type": "boolean"
+                    },
+                    "competitionCopy": {
+                        "description": "CompetitionCopy is whether core serves\nPOST /v1/events/{eventId}/competitions/copy; who may copy is in the\ncaller's competition.manage.",
                         "type": "boolean"
                     },
                     "teamNotices": {
@@ -1133,6 +1149,11 @@
                         "description": "PublicResults is whether the public pages may show the published\nresult.",
                         "type": "boolean"
                     },
+                    "slug": {
+                        "description": "Slug is the address of the public result; fixed with the first\npublication.",
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
                     "stages": {
                         "items": {
                             "$ref": "#/components/schemas/CompetitionStage"
@@ -1264,6 +1285,23 @@
                     "kind",
                     "reason"
                 ],
+                "type": "object"
+            },
+            "CompetitionCopyRequest": {
+                "properties": {
+                    "id": {
+                        "description": "ID is the copy's id, which the client makes: a retried request\nanswers the copy it made.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the copy's name; without it the source's.",
+                        "example": "AGC Hafta 2",
+                        "type": "string"
+                    },
+                    "sourceCompetitionId": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             },
             "CompetitionCreateRequest": {
@@ -1595,6 +1633,11 @@
                     "publicResults": {
                         "description": "PublicResults is whether the public pages may show the published\nresult.",
                         "type": "boolean"
+                    },
+                    "slug": {
+                        "description": "Slug is the address of the public result; it does not change once a\nresult is published.",
+                        "example": "agc-hafta-1",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -6826,6 +6869,137 @@
                     "version": {
                         "example": 1,
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicCompetition": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicEvent"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicEvent": {
+                "properties": {
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicCompetition"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "description": "NextCursor is the next page's cursor, null on the last one.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicResult": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicEvent"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicRow": {
+                "properties": {
+                    "awards": {
+                        "description": "Awards are the names of the awards won; none exist yet.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "displayName": {
+                        "description": "DisplayName is ResultRow's: the name of the moment of the publication\nunless it was erased or hidden.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "rank": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "score": {
+                        "example": 50.5,
+                        "type": "number"
+                    },
+                    "teamName": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicTeam": {
+                "properties": {
+                    "code": {
+                        "description": "Code is \"\" for an Event of no team.",
+                        "example": "WEBLAB",
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "description": "DisplayName is organizer.Name: the club's name for its boards and for\nno team.",
+                        "example": "WEBLAB · Web Geliştirme",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -15380,6 +15554,18 @@
                 },
                 "type": "object"
             },
+            "workspace.ClubAverage": {
+                "properties": {
+                    "attendance": {
+                        "type": "number"
+                    },
+                    "onTime": {
+                        "description": "OnTime is the rate of TaskTally.",
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.ClubMembers": {
                 "properties": {
                     "active": {
@@ -16653,6 +16839,10 @@
                     },
                     "attendance": {
                         "$ref": "#/components/schemas/workspace.ReportAttendance"
+                    },
+                    "clubAverage": {
+                        "$ref": "#/components/schemas/workspace.ClubAverage",
+                        "description": "ClubAverage is what the whole Team is compared with over a whole\nSeason; null in a Sub-team's report, with From or To and when it\ncould not be read."
                     },
                     "learning": {
                         "$ref": "#/components/schemas/workspace.ReportLearning"
@@ -18570,7 +18760,7 @@
         },
         "/access-reviews/{reviewId}/apply": {
             "post": {
-                "description": "Çağıranın bu gözden geçirmede verdiği \"çıkar\" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.",
+                "description": "Çağıranın bu gözden geçirmede verdiği \"çıkar\" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler ve hiç denenmemişlerden başlar. remaining, sırası gelmemiş kalemlerin sayısıdır: sıfırdan büyükse istek yinelenir, bu istek kimseyi çıkarmamış olsa da. remaining bir öncekinden küçük değilse ilerleme yoktur, istemci yinelemeyi bırakır. Hepsi denendiyse istek, uygulanamamış olanları en eskisinden başlayarak yeniden dener. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.",
                 "operationId": "applyAccessReview",
                 "parameters": [
                     {
@@ -22740,7 +22930,7 @@
         },
         "/club/workspaces.csv": {
             "get": {
-                "description": "Kulüp geneli ekip özetinin ekip satırları CSV dosyası olarak, aynı süzgeçlerle ve aynı sırada: Alan, Ekip, Üye, Etkin üye, Toplantı, Devam oranı, Son dört hafta, Önceki dört hafta, Zamanında, Geç, Eksik, Zamanında teslim, Son toplantı, Durum, Durum notu, Durum tarihi, Uyarılar ve haftaların devam oranları; son satır bütün açık ekipler (Kulüp geneli). Kişi adı yazılmaz. Formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Dosya bellekte yapılır, saklanmaz; her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır, kayıt açılamazsa dosya verilmez (503 audit_unavailable). Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Kulüp geneli ekip özetinin ekip satırları CSV dosyası olarak, aynı süzgeçlerle ve aynı sırada: Alan, Ekip, Üye, Etkin üye, Toplantı, Devam oranı, Son dört hafta, Önceki dört hafta, Zamanında, Geç, Eksik, Zamanında teslim, Son toplantı, Durum, Durum notu, Durum tarihi, Uyarılar ve haftaların devam oranları; son satır bütün açık ekipler (Kulüp geneli). Kişi adı sütunu yok (durum notu yazıldığı gibidir). Formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Dosya bellekte yapılır, saklanmaz; her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır, kayıt açılamazsa dosya verilmez (503 audit_unavailable). Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "exportClubWorkspaces",
                 "parameters": [
                     {
@@ -23265,7 +23455,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetition",
                 "parameters": [
                     {
@@ -23310,7 +23500,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
                     },
                     "401": {
                         "content": {
@@ -23350,7 +23540,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma iptal edilmiş (competition_status)"
+                        "description": "Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
                     },
                     "413": {
                         "content": {
@@ -23988,7 +24178,7 @@
         },
         "/competitions/{id}/entrant-candidates": {
             "get": {
-                "description": "Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti listede yoktur. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionEntrantCandidates",
                 "parameters": [
                     {
@@ -24170,7 +24360,7 @@
                 ]
             },
             "post": {
-                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionEntrants",
                 "parameters": [
                     {
@@ -25082,7 +25272,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -25441,7 +25631,7 @@
         },
         "/competitions/{id}/restore": {
             "post": {
-                "description": "Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması, kendisi de iptal edilmemişse geri getirilmez; iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "restoreCompetition",
                 "parameters": [
                     {
@@ -25505,6 +25695,16 @@
                             }
                         },
                         "description": "Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma arşivde, etkinliği iptal edilmiş ve kendisi iptal edilmemiş (event_cancelled)"
                     },
                     "413": {
                         "content": {
@@ -25721,7 +25921,7 @@
         },
         "/competitions/{id}/results/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden). Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "hideCompetitionResultName",
                 "parameters": [
                     {
@@ -31464,7 +31664,7 @@
                 ]
             },
             "post": {
-                "description": "Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir, iptal edilmişe eklenmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "createCompetition",
                 "parameters": [
                     {
@@ -31541,6 +31741,16 @@
                         },
                         "description": "Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
                     },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik iptal edilmiş (event_cancelled)"
+                    },
                     "413": {
                         "content": {
                             "application/problem+json": {
@@ -31558,6 +31768,127 @@
                     }
                 ],
                 "summary": "Yarışma oluştur",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/events/{eventId}/competitions/copy": {
+            "post": {
+                "description": "sourceCompetitionId yarışmasından bu etkinliğe taslak (draft) bir yarışma oluşturur. Ad (name verilirse o), açıklama, katılımcı türü, publicResults ve aşamalar (sıra, ad, puanlama ayarları) gelir; yarışmacılar, puanlar, düzeltmeler, ilan edilen sonuçlar, durum ve iptal gerekçesi gelmez. İki etkinliğin de başlangıcı varsa aşama tarihleri aradaki fark kadar kayar (İstanbul saatiyle), yoksa boş gelir. Kaynak aynı etkinlikte, başka etkinlikte ya da başka ekipte olabilir; taslak etkinliğe de kopyalanır. Kopyanın id'sini istemci üretir: aynı id, aynı kaynak ve aynı etkinlikle ikinci istek yeni yarışma oluşturmaz, ilk kopyayı şimdiki hâliyle 200 ile döner. Yetki, hem bu etkinlikte hem kaynağın etkinliğinde: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Kaynağı okuyamayan kişi 404 alır.",
+                "operationId": "copyCompetition",
+                "parameters": [
+                    {
+                        "description": "Kopyanın etkinliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionCopyRequest",
+                                "description": "Kopyanın kimliği, kaynak yarışma ve ad"
+                            }
+                        }
+                    },
+                    "description": "Kopyanın kimliği, kaynak yarışma ve ad",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "Aynı id ile yapılmış kopya"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "Kopya oluşturuldu"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz, id ya da sourceCompetitionId yok (missing_field), ad geçersiz (competition_invalid; reason: name_required, name_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bu etkinliğin yarışmalarını yönetme yetkisi yok ya da kişi kaynağı okur ama yönetemez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da kaynak yarışma yok, arşivde ya da kişi göremiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik iptal edilmiş (event_cancelled) ya da id başka bir yarışmanın (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmayı bu etkinliğe kopyala",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -48917,6 +49248,196 @@
                 ]
             }
         },
+        "/public/competitions": {
+            "get": {
+                "description": "Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip, etkinlik ya da dizi boş liste (henüz dizi yok, her series değeri boş liste). İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "listPublicCompetitions",
+                "parameters": [
+                    {
+                        "description": "Etkinliğin sahip ekibinin kodu",
+                        "in": "query",
+                        "name": "ownerTeam",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Etkinlik",
+                        "in": "query",
+                        "name": "eventId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dizinin adresi",
+                        "in": "query",
+                        "name": "series",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu; 100'den büyüğü 100 sayılır",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor'ı",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicPage"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId, limit ya da cursor geçersiz (invalid_query; param)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Herkese açık sonuçlar kapalı (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "İlan edilmiş yarışmaları herkese açık listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/public/competitions/{slug}": {
+            "get": {
+                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve takım adı (yalnız takımda). Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
+                "operationId": "getPublicCompetition",
+                "parameters": [
+                    {
+                        "description": "Yarışmanın adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicResult"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir yarışma yok, sonucu ilan edilmemiş ya da herkese açık değil; hangisi olduğu söylenmez (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "İlan edilmiş bir sonucu herkese açık al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/public/events.ics": {
             "get": {
                 "description": "Sitelerin abone olunabilir takvimi (RFC 5545): herkesin görebildiği, bitmemiş ya da son 90 günde bitmiş etkinlikler (yayımlanmış ve iptal edilmiş; taslak ve silinmiş yok), en çok 1000. team bir ekibin (Owner team ya da görünür Ortak düzenleyici ekip), season bir sezonun etkinlikleri; bilinmeyen ekip ya da sezon boş takvim. Giriş yok; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=300): abone istemci If-None-Match ile yeniden doğrular.",
@@ -57139,7 +57660,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {
@@ -65954,7 +66475,7 @@
         },
         "/workspaces/{groupId}/report": {
             "get": {
-                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. alerts bütün ekibin uyarıları, dönemden bağımsız, şimdiki durum (code: no_recent_meeting, low_attendance, attendance_drop, low_on_time, no_leader, no_status; value, threshold, since; GET /v1/club/workspaces'teki gibi); alt ekip raporunda null. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. alerts bütün ekibin uyarıları, dönemden bağımsız, şimdiki durum (code: no_recent_meeting, low_attendance, attendance_drop, low_on_time, no_leader, no_status; value, threshold, since; GET /v1/club/workspaces'teki gibi); alt ekip raporunda null. clubAverage kulüp ortalaması: dönemin devam (attendance) ve zamanında teslim (onTime) oranı, bütün açık ekipler üzerinden, yüzde birine yuvarlanmış; ekip adı ve ekip sayısı verilmez, en az beş ekibin kaydı yoksa oran null; ikisi de yoksa, alt ekip raporunda ve from ya da to verilince clubAverage null. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceReport",
                 "parameters": [
                     {

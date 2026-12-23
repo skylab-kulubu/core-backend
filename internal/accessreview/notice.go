@@ -102,7 +102,7 @@ type Mail struct {
 // tells reports whether review's people are told anything: only of one whose
 // answers count, while the mode is apply.
 func (s *Service) tells(review Review) bool {
-	return s.config.Mode == ModeApply && !review.DryRun && s.config.Mail != nil && s.config.Mail.AccessReviewConfigured()
+	return s.config.Mode == ModeApply && !review.DryRun && s.config.mails()
 }
 
 // staff are the reviewers of a review's items, read from Keycloak once for a

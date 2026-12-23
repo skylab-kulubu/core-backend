@@ -714,6 +714,11 @@ func main() {
 	// above an Event's Owner team leads it too (ADR-0065 decision 2,
 	// ekip-yetkileri ticket 12). The realm's Groups are kept a minute.
 	teamTree := identity.NewTeamTree(dir, identity.TeamTreeOptions{Logf: log.Printf})
+	publicResults, err := publicCompetitions(os.Getenv, competitions)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("public competition results: %s (PUBLIC_COMPETITIONS)", onOffWord(publicResults != nil))
 	problemReports, err := onOff(os.Getenv, "PROBLEM_REPORTS")
 	if err != nil {
 		obslog.Fatal(err)
@@ -1052,6 +1057,7 @@ func main() {
 				SkyPassWallet:            wallet,
 				CommunicationPreferences: communicationPreferences,
 				AppPreferences:           appPreferences,
+				Anonymized:               publicResults.Forget,
 				Notices:                  deletionNotices,
 			}, media.NewImmediateBlobEraser(mediaStore, blobs)),
 			2*time.Second,
@@ -1880,7 +1886,8 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(competitions, events, az),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az),
+		PublicCompetitions:     publicResults,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,

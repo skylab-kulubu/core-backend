@@ -82,7 +82,7 @@ func runHistory(t *testing.T, f fixture) {
 		"restored leader",
 		"archived leader",
 		"status leader draft>open",
-		"updated member_setting name,description",
+		"updated member_setting name,description,slug",
 		"created leader",
 	}
 	if got := lines(t, f, c.ID); !slices.Equal(got, want) {

@@ -3227,6 +3227,21 @@ $guard$)
 		  ) = 3`,
 	// How the Teams stand (docs/team-workspace.md "Team status").
 	20261223220000: `SELECT 1 WHERE to_regclass('public.team_status_updates_team_idx') IS NOT NULL`,
+	// The Competitions' public addresses, made by the database.
+	20261223230000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'slug' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competitions_slug_key') AND indisunique AND indisvalid
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competitions') AND tgname = 'competitions_set_slug'
+		  )`,
 	// The Teams' notices (docs/team-workspace.md "Notices").
 	20261224010000: `
 		SELECT 1

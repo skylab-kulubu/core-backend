@@ -38,6 +38,10 @@ var (
 	// ErrIdempotencyConflict is an Idempotency-Key its author already used
 	// for another adjustment, or other scores, of the Competition.
 	ErrIdempotencyConflict = errors.New("competition: idempotency key used for something else")
+	// ErrSlugTaken is a slug another Competition has.
+	ErrSlugTaken = errors.New("competition: slug taken")
+	// ErrSlugFixed is a new slug for a Competition with a published result.
+	ErrSlugFixed = errors.New("competition: the slug is fixed once a result is published")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
 	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
@@ -79,6 +83,7 @@ const (
 	ErrScoreListEmpty        InvalidReason = "score_list_empty"
 	ErrTooManyScores         InvalidReason = "too_many_scores"
 	ErrAttendanceScope       InvalidReason = "attendance_scope_invalid"
+	ErrSlugInvalid           InvalidReason = "slug_invalid"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -113,19 +118,29 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
 	// Create writes the Competition with its first Stage; by.ID is its
-	// creator.
+	// creator. ErrNotFound when its Event is archived, event.ErrCancelled
+	// when it is cancelled.
 	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
+	// Copy writes w.SourceID's copy as CopyOne says, its stage dates moved
+	// by the distance between the two Events' starts, and left out when
+	// either has none: ErrNotFound when the source or one of the Events is
+	// archived or not there, event.ErrCancelled when the target Event is
+	// cancelled and ErrConflict when the id is taken.
+	Copy(ctx context.Context, w CopyWrite) (Competition, error)
 	// Get is a Competition that is not archived, with its Stages in order.
 	Get(ctx context.Context, id uuid.UUID) (Competition, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	// Update changes what in gives and nothing else: two edits at once keep
-	// each other's fields.
+	// each other's fields. ErrSlugFixed and ErrSlugTaken refuse a new slug.
 	Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error)
 	// Transition moves the Competition to status `to` when its status is
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
 	Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error
+	// Restore changes nothing when the Competition is not archived;
+	// event.ErrCancelled when it is and its Event is cancelled, unless the
+	// Competition is cancelled too.
 	Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// History is the Competition's lifecycle record, latest first.
 	History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)
@@ -133,7 +148,9 @@ type Store interface {
 	// Tickets are the Tickets of ids that exist.
 	Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error)
 	// AddIndividuals writes one individual Entrant per Ticket, all or none:
-	// ErrTicketTaken when one already is in an Entrant. It returns the new
+	// ErrTicketTaken when one already is in an Entrant, ErrTicketInvalid
+	// when one is not active or nobody is left behind it (holderGone). It
+	// returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
 	// AddFromAttendance writes one individual Entrant per active Ticket of
@@ -206,7 +223,9 @@ type Store interface {
 	// the Competition. A second time writes nothing.
 	HideName(ctx context.Context, in NameHiding) error
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
-	// says, the Competition's Entrants marked.
+	// says, the Competition's Entrants marked. A Ticket whose account is
+	// deleted, or being deleted, or whose guest's name was erased is not one
+	// (holderGone).
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
 
 	// ListByTicketOwner are the Competitions an active Ticket of owner is an
