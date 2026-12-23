@@ -16,6 +16,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -76,6 +77,10 @@ type delegationEnv struct {
 	people map[string]uuid.UUID // name → subject
 	tree   *countingTree        // with delegationSetup.teamTree
 	codes  *teamcode.MemoryLedger
+	// accounts and rows are what withInvitations reads the invited by.
+	accounts *identity.MemoryAccounts
+	rows     *user.PostgresStore
+	pool     *pgxpool.Pool
 	// ownerReadsDown fails the problem report register's owner reads.
 	ownerReadsDown bool
 }
