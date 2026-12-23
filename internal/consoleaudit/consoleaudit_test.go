@@ -325,7 +325,8 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 	add("mail", "ACTION", who+"/execute-actions-email", "", admin)
 	add("logout", "ACTION", who+"/logout", "", admin)
 	add("name", "UPDATE", who, "", admin)
-	add("label", "UPDATE", who+credential+"/userLabel", "", admin)
+	add("label", "ACTION", who+credential+"/userLabel", "", admin)
+	add("changed", "UPDATE", who+credential, "", admin)
 	add("nobody", "ACTION", "users/profile/reset-password", "", admin)
 	// core's own write told the person already.
 	add("own", "ACTION", who+"/reset-password", "", self)
@@ -356,7 +357,7 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 	if rows := f.audit.Rows(); len(rows) != 0 {
 		t.Errorf("rows %+v", rows)
 	}
-	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 5`) || !strings.Contains(metrics, `outcome="unsupported"} 5`) {
+	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 5`) || !strings.Contains(metrics, `outcome="unsupported"} 6`) {
 		t.Error(metrics)
 	}
 	for _, line := range f.logs {
