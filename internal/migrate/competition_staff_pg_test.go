@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -16,7 +17,8 @@ const (
 // A person is staff of a Competition once at a time, and again once taken
 // back; an account being deleted is named nowhere in a row, and clearing one
 // name does not check the others. The up migration runs again over itself;
-// down drops the table, up adds it back.
+// down refuses while a row exists and drops the table without one, up adds it
+// back.
 func TestCompetitionStaffMigration(t *testing.T) {
 	pool := postgresPool(t)
 	ctx := context.Background()
@@ -82,7 +84,12 @@ func TestCompetitionStaffMigration(t *testing.T) {
 	if n := count(); n != 2 {
 		t.Fatalf("%d rows after up again", n)
 	}
+	if err := exec(readDown(t, competitionStaffDown)); err == nil || !strings.Contains(err.Error(), "competition staff exist") {
+		t.Fatalf("down with staff: %v", err)
+	}
+	must("no staff", exec(`DELETE FROM competition_staff`))
 	must("down", exec(readDown(t, competitionStaffDown)))
+	must("down twice", exec(readDown(t, competitionStaffDown)))
 	again()
 	if n := count(); n != 0 {
 		t.Fatalf("%d rows after down and up", n)
