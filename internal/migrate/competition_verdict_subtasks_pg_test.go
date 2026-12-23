@@ -83,10 +83,9 @@ func TestCompetitionVerdictSubtasksMigration(t *testing.T) {
 	}
 }
 
-// 20261224400200 and 20261224400300 came after later versions. A database that
-// has those already runs them last, an empty one in their order: both end with
-// the same schema.
-func TestCompetitionVerdictSubtasksInEitherOrder(t *testing.T) {
+// These came after later versions. A database that has those already runs them
+// last, an empty one in their order: both end with the same schema.
+func TestLateMigrationsInEitherOrder(t *testing.T) {
 	pool := postgresPool(t)
 	ctx := context.Background()
 	schema := func() string {
@@ -112,21 +111,39 @@ func TestCompetitionVerdictSubtasksInEitherOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	inOrder := schema()
-	for _, q := range []string{
-		readDown(t, verdictSubtasksDown),
-		`DELETE FROM schema_migrations WHERE version IN (` + verdictSubtasksVersion + `, ` + verdictSubtasksValidateVersion + `)`,
+	for _, late := range []struct {
+		name            string
+		downs, versions []string
+	}{
+		{"the subtasks of a verdict", []string{verdictSubtasksDown}, []string{verdictSubtasksVersion, verdictSubtasksValidateVersion}},
+		{"the News e-mail", []string{newsMailVersion + "_news_mail.down.sql"}, []string{newsMailVersion, newsMailValidateVersion}},
+		{"the imports", []string{competitionImportKindsDown, competitionImportsDown},
+			[]string{competitionImportsVersion, competitionImportsValidateVersion, competitionImportKindsVersion, competitionImportKindsValidateVersion}},
+		{"who sees a table", []string{competitionVisibilityDown}, []string{competitionVisibilityVersion}},
 	} {
-		if _, err := pool.Exec(ctx, q); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if schema() == inOrder {
-		t.Fatal("the subtasks are still there")
-	}
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, verdictSubtasksVersion) || !recorded(t, pool, verdictSubtasksValidateVersion) {
-		t.Fatalf("after the later versions: %v", err)
-	}
-	if last := schema(); last != inOrder {
-		t.Errorf("run last:\n%s\nin order:\n%s", last, inOrder)
+		t.Run(late.name, func(t *testing.T) {
+			for _, down := range late.downs {
+				if _, err := pool.Exec(ctx, readDown(t, down)); err != nil {
+					t.Fatalf("%s: %v", down, err)
+				}
+			}
+			if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+strings.Join(late.versions, ", ")+`)`); err != nil {
+				t.Fatal(err)
+			}
+			if schema() == inOrder {
+				t.Fatal("still there")
+			}
+			if err := migrate.Apply(ctx, pool); err != nil {
+				t.Fatalf("after the later versions: %v", err)
+			}
+			for _, version := range late.versions {
+				if !recorded(t, pool, version) {
+					t.Errorf("%s did not run", version)
+				}
+			}
+			if last := schema(); last != inOrder {
+				t.Errorf("run last:\n%s\nin order:\n%s", last, inOrder)
+			}
+		})
 	}
 }

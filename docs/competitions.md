@@ -572,10 +572,13 @@ warned of, and one at the very moment of a live row with another verdict is
 refused as `verdict_changed`.
 
 A row's `occurredAt` is the source's time; a total without one has the time of
-the import. The file is not kept: the import has its SHA-256, how many results
-it had and how many were written. No answer repeats a whole e-mail, and a cell
-is only ever a text: a formula in one is a name nobody has. At most 5 MiB and
-10 000 results (`413 import_too_large`, `import_too_many_rows`), 256 KiB of
+the import. A file has no subtasks: by the IOI rules an imported `rejected`
+row got nothing, so type in the ones that did.
+
+The file is not kept: the import has its SHA-256, how many results it had and
+how many were written. No answer repeats a whole e-mail, and a cell is only
+ever a text: a formula in one is a name nobody has. At most 5 MiB and 10 000
+results (`413 import_too_large`, `import_too_many_rows`), 256 KiB of
 `mapping`, and 100 cells in a row of a CSV file (`413
 import_too_many_columns`). A file with a NUL byte, as a UTF-16 one has, is
 `400 import_unreadable`: save it as UTF-8.
@@ -599,7 +602,8 @@ next one is published from the ledger as it is then.
 
 `GET …/leaderboard.csv` is the leaderboard for a spreadsheet: the place, the
 name as shown, the kind, the score, the penalties and bonuses, the penalty
-time by the ICPC rules and a column a question. UTF-8 with a byte order mark,
+time (minutes by the ICPC rules, seconds by the AtCoder ones) and a column a
+question. UTF-8 with a byte order mark,
 semicolons and decimal commas, as Excel opens it on a Turkish system; a name
 that looks like a formula stays a text. It has no e-mail address.
 `withEmail=true` adds them, a team's of all its members: that needs the right
@@ -945,7 +949,8 @@ Whatever `visibility` is:
 
 **A frozen table is computed, not kept**: the standings of the ledger as it was
 at `freezeAt`. A row that was recorded later, or occurred later, is not in it,
-the ones about an earlier submission included; one that was revoked later still
+the ones about an earlier submission included, typed in or imported with the
+source's time; one that was revoked later, by itself or with its import, still
 counts; an Entrant is in the status, and the Stage scored the way, of that
 moment. Core decides the moment, by the time each row was written; no request
 can name another. Who is in a team and every name are today's: a name that is
