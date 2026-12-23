@@ -3279,6 +3279,12 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events')
 					AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check')))
 		  ) = 3`,
+	// The Teams' notices (docs/team-workspace.md "Notices").
+	20261224010000: `
+		SELECT 1
+		WHERE to_regclass('public.team_notices_team_idx') IS NOT NULL
+		  AND to_regclass('public.team_notices_archived_idx') IS NOT NULL
+		  AND to_regclass('public.team_notice_scope') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

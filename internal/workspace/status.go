@@ -45,7 +45,7 @@ type StatusUpdate struct {
 	writtenBy *uuid.UUID
 }
 
-// StatusAuthor is who wrote an update.
+// StatusAuthor is who wrote an update or a notice.
 type StatusAuthor struct {
 	UserID    uuid.UUID `json:"userId"`
 	FirstName string    `json:"firstName"`
@@ -119,10 +119,27 @@ func (s *Service) WriteStatus(ctx context.Context, p authz.Principal, groupID st
 
 // statusAuthors names the writers in one read; one being erased is nobody.
 func (s *Service) statusAuthors(ctx context.Context, updates []StatusUpdate) ([]StatusUpdate, error) {
+	written := make([]*uuid.UUID, len(updates))
+	for i, u := range updates {
+		written[i] = u.writtenBy
+	}
+	authors, err := s.authorsOf(ctx, written)
+	if err != nil {
+		return nil, err
+	}
+	for i := range updates {
+		updates[i].Author = authors[i]
+	}
+	return updates, nil
+}
+
+// authorsOf names who wrote each record, in its order: nil for one whose
+// account is being erased or is erased.
+func (s *Service) authorsOf(ctx context.Context, written []*uuid.UUID) ([]*StatusAuthor, error) {
 	var ids []uuid.UUID
-	for _, u := range updates {
-		if u.writtenBy != nil {
-			ids = append(ids, *u.writtenBy)
+	for _, id := range written {
+		if id != nil {
+			ids = append(ids, *id)
 		}
 	}
 	erasing, err := s.store.Erasing(ctx, ids)
@@ -133,13 +150,11 @@ func (s *Service) statusAuthors(ctx context.Context, updates []StatusUpdate) ([]
 	if err != nil {
 		return nil, err
 	}
-	for i := range updates {
-		u := &updates[i]
-		if u.writtenBy == nil || erasing[*u.writtenBy] {
-			continue
+	out := make([]*StatusAuthor, len(written))
+	for i, id := range written {
+		if id != nil && !erasing[*id] {
+			out[i] = &StatusAuthor{UserID: *id, FirstName: people[*id].FirstName, LastName: people[*id].LastName}
 		}
-		person := people[*u.writtenBy]
-		u.Author = &StatusAuthor{UserID: *u.writtenBy, FirstName: person.FirstName, LastName: person.LastName}
 	}
-	return updates, nil
+	return out, nil
 }

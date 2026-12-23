@@ -43,6 +43,14 @@ func TestConfigFromEnv(t *testing.T) {
 			t.Errorf("%q %q: %+v %v", c.mode, c.pilot, got, err)
 		}
 	}
+	for raw, want := range map[string]bool{"": false, "off": false, "on": true} {
+		if got, err := ConfigFromEnv(env(map[string]string{ModeEnv: "on", NoticesEnv: raw})); err != nil || got.Notices != want {
+			t.Errorf("%s=%q: %+v %v", NoticesEnv, raw, got, err)
+		}
+	}
+	if _, err := ConfigFromEnv(env(map[string]string{ModeEnv: "on", NoticesEnv: "yes"})); err == nil || !strings.Contains(err.Error(), NoticesEnv) {
+		t.Errorf("another %s: %v", NoticesEnv, err)
+	}
 	pilot := Config{Mode: ModePilot, PilotTeams: []string{"AIRLAB"}}
 	if !pilot.Opens("airlab") || pilot.Opens("WEBLAB") || !(Config{Mode: ModeOn}).Opens("WEBLAB") || (Config{Mode: ModeOff}).Opens("AIRLAB") {
 		t.Fatal("Opens")

@@ -64,8 +64,12 @@ var (
 		"id": "uuid", "title": "string", "dueAt": "time", "closeAt": "time?", "submissionType": "string",
 		"maxScore": "int?", "team": "object", "assignment": "object",
 	}
-	contractWorkPoll = contractFields{"id": "uuid", "title": "string", "kind": "string", "closesAt": "time", "voted": "bool", "team": "object"}
-	contractPoll     = contractFields{
+	contractWorkPoll   = contractFields{"id": "uuid", "title": "string", "kind": "string", "closesAt": "time", "voted": "bool", "team": "object"}
+	contractWorkNotice = contractFields{
+		"id": "uuid", "teamId": "uuid", "body": "string", "pinnedUntil": "time?", "pinned": "bool", "scope": "array", "author": "object?",
+		"createdAt": "time", "updatedAt": "time", "can": "object", "team": "object",
+	}
+	contractPoll = contractFields{
 		"id": "uuid", "title": "string", "description": "string", "kind": "string", "resultVisibility": "string", "closesAt": "time",
 		"status": "string", "closedAt": "time?", "outcome": "string", "voters": "int", "resultsVisible": "bool", "options": "array", "can": "object",
 	}
@@ -309,9 +313,11 @@ func TestSkyAppContract(t *testing.T) {
 	wantStatus(t, "open", e.send("leader", fiber.MethodPost, meeting+"/open", ""), fiber.StatusOK, "")
 	poll := e.pollOf("leader", map[string]any{"options": pollOptions("Drone")})
 
+	e.notice("leader", `{"body":"Bu hafta toplantı Zoom'da"}`)
+
 	// İşlerim.
 	work := wantContractAnswer(t, "work", e.call("member", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusOK,
-		contractFields{"teams": "array", "meetings": "array", "attendanceRates": "array", "tasks": "array", "polls": "array"})
+		contractFields{"teams": "array", "meetings": "array", "attendanceRates": "array", "tasks": "array", "polls": "array", "notices": "array"})
 	wantContractFields(t, "work.teams[0]", contractItem(t, "teams", work["teams"], 0), contractWorkTeam)
 	m := wantContractFields(t, "work.meetings[0]", contractItem(t, "meetings", work["meetings"], 0), joinFields(contractMeeting, contractFields{"team": "object"}))
 	wantContractFields(t, "work.meetings[0].can", m["can"], contractMeetingCan)
@@ -327,6 +333,9 @@ func TestSkyAppContract(t *testing.T) {
 	}
 	wp := wantContractFields(t, "work.polls[0]", contractItem(t, "polls", work["polls"], 0), contractWorkPoll)
 	wantContractFields(t, "work.polls[0].team", wp["team"], contractTeamRef)
+	n := wantContractFields(t, "work.notices[0]", contractItem(t, "notices", work["notices"], 0), contractWorkNotice)
+	wantContractFields(t, "work.notices[0].team", n["team"], contractTeamRef)
+	wantContractFields(t, "work.notices[0].author", n["author"], contractFields{"userId": "uuid", "firstName": "string", "lastName": "string"})
 
 	// A poll: read, voted in, closed.
 	pollAt := func(where string, r contractResponse) (map[string]any, map[string]any) {

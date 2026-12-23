@@ -127,6 +127,9 @@ const (
 	// TeamStatusUpdatePeriod: how a Team stood, as its Leader wrote it
 	// (team_status_updates), three years after it.
 	TeamStatusUpdatePeriod = 3 * 365 * day
+	// TeamNoticePeriod: a Team's archived notice (team_notices), a year
+	// after it was archived.
+	TeamNoticePeriod = 365 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -190,6 +193,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, accessReviewRules()...)
 	rules = append(rules, accessRequestRules()...)
 	rules = append(rules, competitionResultRules()...)
+	rules = append(rules, teamNoticeRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -680,6 +684,17 @@ func teamStatusRules() []Rule {
 		Name: "team_status_updates_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_status_updates", alias: "su", key: "id", Period: TeamStatusUpdatePeriod,
 		where: `su.written_at < $1`,
+	}}
+}
+
+// teamNoticeRules are the Teams' notices'
+// (docs/team-workspace.md "Notices"): an archived one goes a year after its
+// archive, text, writer and scope with it. One nobody archives stays.
+func teamNoticeRules() []Rule {
+	return []Rule{{
+		Name: "team_notices_archived", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_notices", alias: "nt", key: "id", Period: TeamNoticePeriod,
+		where: `nt.archived_at < $1`,
 	}}
 }
 

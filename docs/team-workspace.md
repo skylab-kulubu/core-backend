@@ -3,7 +3,7 @@
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
 minutes, its tasks with their submissions and reviews, its courses and
-resource library, its polls, its report and its status, and the club's
+resource library, its polls, its notices, its report and its status, and the club's
 overview of every Team. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
@@ -14,7 +14,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [learning](#learning) · [resources](#resources) · [polls](#polls) · [report](#report) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [learning](#learning) · [resources](#resources) · [polls](#polls) · [notices](#notices) · [report](#report) ·
 [Team status](#team-status) · [alerts](#alerts) · [club overview](#club-overview) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
@@ -899,6 +899,62 @@ PUT /v1/workspaces/7d1c…/polls/{id}/vote
 | 409 | `option_has_task` | `taskId` | the option has a task that is not archived |
 | 409 | `task_due_passed` | | the task's due is not ahead |
 
+## Notices
+
+A short text a Leader leaves for the people of a scope ("bu hafta toplantı
+Zoom'da"): no approval, no title, and read only in the workspace; no public
+page, site or feed shows one. Code: `internal/workspace/notices.go`.
+
+**Switch.** `TEAM_NOTICES=off|on`, `off` when unset; any other value stops
+startup. `on` takes effect in the open workspaces only (`TEAM_WORKSPACE`
+`pilot` or `on`). Off, the four routes are `404 workspace_not_found`,
+"İşlerim" answers `notices: []` and the capabilities'
+`features.teamNotices` is `false`, which is how the panel knows whether to
+offer them. Turn it on once the panel shows them; back with `off`, the
+notices stay.
+
+**Who.** The people of its scope read a notice, and the Privileged readers.
+The managers of the scope write, change and archive one: the Team's Leaders,
+ADMIN and YK every one, a Sub-team's Leader their Sub-team's. A new scope is
+managed too.
+
+**The text.** `body`, 1 to 1 000 characters, Markdown the client sanitizes.
+Everyone in the scope reads it, so it says nothing about anyone's health:
+the panel's field says "Sağlık bilgisi yazma". core writes it to no log and
+no audit row, and no notification carries it.
+
+**Pinned.** `pinnedUntil` keeps it on top until then (ahead, a year at
+most); `null` takes the pin off, and past it the notice is as the others.
+`pinned` says whether it is now. The list has the pinned ones first, then
+the newest, 100 at most; a Team keeps at most 500, archived ones aside.
+
+**Archive.** `DELETE` archives (repeated: 204 still), `PATCH` with
+`archived: false` brings it back and is the only change an archived one
+takes. `?archived=true` lists the archived ones alone, to their managers and
+the Privileged readers. A year after its archive a notice is deleted.
+
+`author` is `null` once the writer's account is being erased or is erased
+("Silinmiş kullanıcı"). Sending the same words by e-mail is Notify's mail to
+the Team, with its own approval: the panel links to it, core sends nothing.
+
+```
+POST /v1/workspaces/7d1c…/notices
+{"body": "Bu hafta toplantı **Zoom**'da.", "pinnedUntil": "2026-12-08T21:00:00Z", "scope": []}
+→ 201 {"id": "…", "teamId": "7d1c…", "body": "Bu hafta toplantı **Zoom**'da.", "pinnedUntil": "2026-12-08T21:00:00Z", "pinned": true,
+       "scope": [], "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Kaya"}, "createdAt": "…", "updatedAt": "…", "can": {"edit": true}}
+```
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `field_required`, `field_too_long` | `field` (`max`) | no `body`, or one over 1 000 characters |
+| 400 | `field_invalid` | `field` | `pinnedUntil` past or over a year ahead; `archived` on a new one |
+| 400 | `scope_invalid`, `invalid_body` | | as above |
+| 400 | `invalid_query` | `param` | `archived` is not `true` or `false` |
+| 403 | `workspace_forbidden` | | the caller does not manage the scope, or does not read the workspace |
+| 404 | `workspace_not_found` | | no notice the caller reads, no open workspace, or notices are off |
+| 409 | `notice_archived` | | a change of an archived one |
+| 409 | `too_many_notices` | `max` | |
+
 ## Report
 
 `GET /v1/workspaces/{groupId}/report` counts a Team's meetings and tasks
@@ -1122,6 +1178,9 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `PUT /v1/workspaces/{groupId}/polls/{id}/vote` | the person, in its scope |
 | `POST /v1/workspaces/{groupId}/polls/{id}/options` | managers of its scope; with `membersMayAdd` the people in it |
 | `DELETE /v1/workspaces/{groupId}/polls/{id}/options/{optionId}`, `POST …/to-task` | managers of its scope |
+| `GET /v1/workspaces/{groupId}/notices?archived=` | readers; each notice its scope's ([Notices](#notices)) |
+| `POST /v1/workspaces/{groupId}/notices` | managers of the scope given |
+| `PATCH`, `DELETE /v1/workspaces/{groupId}/notices/{id}` | managers of its scope (and of the new one) |
 | `GET /v1/workspaces/{groupId}/report?season=&from=&to=&scope=` | managers of the scope, Privileged readers ([Report](#report)) |
 | `GET /v1/workspaces/{groupId}/members/{userId}/progress?season=&from=&to=` | the person, their Leaders, Privileged readers |
 | `GET /v1/workspaces/{groupId}/exports/{attendance\|tasks}.{csv\|xlsx}?season=&from=&to=&scope=` | as the report |
@@ -1200,13 +1259,16 @@ GET /v1/users/me/work
                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "…", "displayName": {…}}}],
    "attendanceRates": [{"teamId": "7d1c…", "seasonId": "…", "present": 7, "late": 2, "excused": 1, "absent": 1, "rate": 0.818, "current": true}],
    "tasks": [{…an open assignment, [Task requests](#task-requests)…}],
-   "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "…", "voted": false, "team": {…}}]}
+   "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "…", "voted": false, "team": {…}}],
+   "notices": [{…a [notice](#notices)…, "team": {…}}]}
 ```
 
 `teams` are the open workspaces of the Teams the person is in or leads,
 read from Keycloak now (`identity.TeamDelegation.PersonTeams`), with their
 role there; `meetings` the scheduled and open meetings of today (Istanbul)
-and the next 14 days whose scope they read, by start.
+and the next 14 days whose scope they read, by start; `notices` the
+[notices](#notices) they read that are pinned now or written in the last 14
+days, the pinned ones first, then the newest, ten at most.
 
 ## Capabilities
 
@@ -1289,6 +1351,10 @@ Migration `20261223220000_team_status_updates`: `team_status_updates`, one
 row per update, the writer an account id. The down refuses while an update
 is kept; a code rollback needs no down.
 
+Migration `20261224010000_workspace_notices`: `team_notices` and
+`team_notice_scope`; who wrote, changed and archived one is an account id.
+The down refuses while a notice is kept; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -1362,6 +1428,11 @@ full name is emptied whole, whoever wrote it
 ([account-erasure-command.md](account-erasure-command.md), "Free text and
 rendered bodies").
 
+Notices (rule set v30): `team_notices_archived` deletes a notice a year
+after its archive; one nobody archives stays. Account erasure: the notices
+the person wrote, changed or archived stay without them, being the Team's;
+one whose text holds their address or full name becomes `[silindi]`.
+
 The rule is not applied to the texts of the series, the meetings (title,
 place, agenda) and the tasks (title, description): one that names a person
 stays until its writers change it.
@@ -1426,6 +1497,11 @@ anonymous mode in which nobody reads who voted; and idea boards that take
 votes for and against (as Google Moderator did) and turn an idea into work.
 Deviations: votes are always secret, with no named mode; hidden results are
 hidden from the poll's owner too; a closed poll does not reopen; the weights are the Team's own habit, not a known scoring.
+
+Notices match Google Classroom's announcements and Microsoft Teams' channel
+announcements: a teacher's or an owner's short post to the class or one
+channel, on top of the page while pinned. Deviations: no comments and no
+reactions under one; a pin ends on its own.
 
 The report matches Canvas' and Moodle's course analytics and Microsoft
 Teams' Insights: attendance and on-time submission per student and over

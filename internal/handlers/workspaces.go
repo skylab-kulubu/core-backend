@@ -34,6 +34,8 @@ func NewWorkspaceHandler(svc *workspace.Service) *WorkspaceHandler {
 // (workspace.Service).
 type WorkspaceCapabilitiesSource interface {
 	CapabilitiesFor(ctx context.Context, p authz.Principal) (workspace.Capabilities, error)
+	// NoticesOn reports whether the workspaces have notices (TEAM_NOTICES).
+	NoticesOn() bool
 }
 
 // decodeStrict reads a JSON body into out: an unknown field, a second
@@ -110,7 +112,7 @@ func workspaceAnswer(c fiber.Ctx, status int, v any) error {
 // MyWork answers GET /v1/users/me/work.
 //
 //	@Summary		İşlerim'i getir
-//	@Description	Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team) ve okuduğu ekip notları (notices: şimdi sabitli ya da son 14 günde yazılmış, en çok 10, sabitlenenler önce, sonra yeniden eskiye, ekibi team; TEAM_NOTICES off iken boş). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				getMyWork
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
