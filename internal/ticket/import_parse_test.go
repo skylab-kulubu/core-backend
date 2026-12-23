@@ -1,7 +1,10 @@
 package ticket
 
 import (
+	"encoding/csv"
 	"errors"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -278,5 +281,48 @@ func TestValidImportEmail(t *testing.T) {
 		if got := validImportEmail(address); got != want {
 			t.Errorf("%q: %v", address, got)
 		}
+	}
+}
+
+// tooWide divides a row as the reader does, quotes and all: it says so of a
+// text exactly when the reader finds more cells in a row than the limit.
+func TestTooWideIsTheReaders(t *testing.T) {
+	t.Parallel()
+	random := rand.New(rand.NewPCG(1, 2))
+	const letters = `a"",;` + "\n"
+	for range 200_000 {
+		raw := make([]byte, random.IntN(24))
+		for i := range raw {
+			raw[i] = letters[random.IntN(len(letters))]
+		}
+		text, max := string(raw), 1+random.IntN(4)
+		r := csv.NewReader(strings.NewReader(text))
+		r.FieldsPerRecord, r.LazyQuotes = -1, true
+		records, err := r.ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := slices.ContainsFunc(records, func(cells []string) bool { return len(cells) > max })
+		if got := tooWide(text, ',', max); got != want {
+			t.Fatalf("%q, at most %d: %v, want %v", text, max, got, want)
+		}
+	}
+}
+
+// The limit is its caller's: a form's export is as wide as its questions.
+func TestReadListWidth(t *testing.T) {
+	t.Parallel()
+	wide := "ad,eposta" + strings.Repeat(",soru", 400) + "\nAda,ada@example.com\n"
+	if rows, err := ReadList(wide); err != nil || len(rows) != 2 || len(rows[0].Cells) != 402 {
+		t.Fatalf("%d rows, %v", len(rows), err)
+	}
+	if rows, _, err := parseImport(wide); err != nil || len(rows) != 1 {
+		t.Fatalf("%d attendees, %v", len(rows), err)
+	}
+	if _, _, err := ReadListUpTo(wide, MaxImportBytes, MaxImportRows, 401); !errors.Is(err, ErrImportTooManyCells) {
+		t.Fatal(err)
+	}
+	if _, _, err := ReadListUpTo(wide, MaxImportBytes, MaxImportRows, 402); err != nil {
+		t.Fatal(err)
 	}
 }

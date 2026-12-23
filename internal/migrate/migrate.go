@@ -3496,6 +3496,44 @@ $guard$)
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
 	// The names hidden in a whole Series, by Ticket.
 	20261224760000: `SELECT 1 WHERE to_regclass('public.competition_series_hidden_tickets') IS NOT NULL`,
+	// The imports of external results, the ledger's two columns with their
+	// constraints, and the live score index that covers imported totals.
+	20261224770000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_imports') IS NOT NULL
+		  AND to_regclass('public.competition_imports_request_key') IS NOT NULL
+		  AND to_regclass('public.competition_submissions_import_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_imports')
+			  AND tgname IN ('competition_imports_append_only', 'competition_imports_require_active_recorder', 'competition_imports_require_active_revoker')
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_import_id_fkey', 'competition_submissions_import_check',
+				'competition_submissions_external_rank_check')
+		  ) = 3
+		  AND pg_get_indexdef(to_regclass('public.competition_submissions_live_manual_idx')) LIKE '%native%'`,
+	// The constraints 20261224770000 added NOT VALID, validated.
+	20261224770100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_import_id_fkey', 'competition_submissions_import_check',
+				'competition_submissions_external_rank_check')
+		  ) = 3`,
+	// The lifecycle record's kinds of an import and an export.
+	20261224770200: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''emails_exported''%'`,
+	// The kind check 20261224770200 widened NOT VALID, validated.
+	20261224770300: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''emails_exported''%'`,
 	// Who sees a Stage's table, when it freezes, when a Competition was closed
 	// and how a Stage was scored before.
 	20261224790000: `

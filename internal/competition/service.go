@@ -92,6 +92,18 @@ type Service interface {
 	// on SetScore's terms; Revoke takes one back.
 	AddVerdict(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in VerdictInput) (Entry, error)
 
+	// PreviewImport is what ImportResults would write of the file, and
+	// writes nothing; both on SetScore's terms (import.go).
+	PreviewImport(ctx context.Context, p authz.Principal, id uuid.UUID, in ImportInput) (ImportPreview, error)
+	// ImportResults writes the previewed rows, all or none:
+	// ErrImportChanged when they are others by now, *ImportRefusedError when
+	// some cannot be written and in.SkipRefused is false.
+	ImportResults(ctx context.Context, p authz.Principal, id uuid.UUID, in ImportInput) (Import, error)
+	Imports(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Import, error)
+	// RevertImport revokes every live row of the import; one that a typed
+	// score replaced since stays replaced.
+	RevertImport(ctx context.Context, p authz.Principal, id, importID uuid.UUID, reason string) (Import, error)
+
 	// Adjust writes a penalty, a bonus or a tiebreak, RevokeAdjustment
 	// takes one back; both on SetScore's terms.
 	Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error)
@@ -102,6 +114,10 @@ type Service interface {
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
 	LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, asOf *time.Time) (Leaderboard, error)
+	// ExportLeaderboard is Leaderboard for a file. The Entrants' e-mail
+	// addresses come only when asked for, to who may read the Event's
+	// Tickets, and the lifecycle record says who took them.
+	ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, withEmail bool) (LeaderboardExport, error)
 
 	// Awards are the Competition's Awards, archived ones included. The
 	// writes below take a Competition that takes a score; a published
@@ -768,7 +784,7 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	if row.RevokedAt == nil {
 		return Entry{}, ErrConflict
 	}
-	if row.Source != scoring.SourceManual || row.Points == nil && row.Verdict == "" {
+	if row.Source == scoring.SourceNative || row.Points == nil && row.Verdict == "" {
 		return Entry{}, ErrStageNotManual
 	}
 	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)
@@ -786,7 +802,7 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	}
 	return s.store.SetManualScore(ctx, ManualScore{
 		CompetitionID: c.ID, StageID: row.StageID, EntrantID: row.EntrantID, ReplacesID: replacesID, RestoresID: &row.ID,
-		Points: *row.Points, Reason: why, Actor: lifecycle.ActorID(p.ID), Basis: string(basis),
+		Points: *row.Points, ExternalRank: row.ExternalRank, Reason: why, Actor: lifecycle.ActorID(p.ID), Basis: string(basis),
 	})
 }
 
@@ -920,10 +936,10 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 // table is the Stage's standings as they are shown: the ranked Entrants in
 // their order, then the active ones without a score.
 func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []LeaderboardRow {
-	liveManual := map[uuid.UUID]uuid.UUID{}
+	live := map[uuid.UUID]uuid.UUID{}
 	for _, row := range l.entries {
-		if stage.Strategy == scoring.SourceManual && row.StageID == stage.ID && row.RevokedAt == nil && row.Points != nil && row.Source == scoring.SourceManual {
-			liveManual[row.EntrantID] = row.ID
+		if stage.Strategy == scoring.SourceManual && row.isLiveScore(stage.ID) {
+			live[row.EntrantID] = row.ID
 		}
 	}
 	adjusted := map[uuid.UUID]*scoring.Points{}
@@ -950,7 +966,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 			raw -= *sum
 		}
 		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items}
-		if id, ok := liveManual[e.ID]; ok {
+		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}
 		out = append(out, row)

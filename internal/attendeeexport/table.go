@@ -15,6 +15,7 @@ package attendeeexport
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // Istanbul's clock whatever the image carries.
@@ -37,6 +38,9 @@ const (
 	// text in the XLSX, and in the CSV left for a spreadsheet to read as
 	// the date it is.
 	Stamp
+	// Decimal cells are float64s, written in the CSV with a decimal comma,
+	// as a Turkish spreadsheet reads them.
+	Decimal
 )
 
 // Column is a table's column.
@@ -53,7 +57,7 @@ type Table struct {
 	Sheet   string
 	Columns []Column
 	// Rows hold a cell per column: string for Text and Stamp, int for
-	// Number, *time.Time for DateTime.
+	// Number, *time.Time for DateTime, float64 for Decimal; nil is empty.
 	Rows [][]any
 }
 
@@ -159,6 +163,11 @@ func xlsxCell(kind Kind, v any, when int) any {
 			return n
 		}
 		return nil
+	case Decimal:
+		if n, ok := v.(float64); ok {
+			return n
+		}
+		return nil
 	case DateTime:
 		if t, ok := v.(*time.Time); ok && t != nil {
 			return excelize.Cell{StyleID: when, Value: local(*t)}
@@ -215,6 +224,11 @@ func csvCell(kind Kind, v any) string {
 	case Number:
 		if n, ok := v.(int); ok {
 			return fmt.Sprint(n)
+		}
+		return ""
+	case Decimal:
+		if n, ok := v.(float64); ok {
+			return strings.Replace(strconv.FormatFloat(n, 'f', -1, 64), ".", ",", 1)
 		}
 		return ""
 	case DateTime:

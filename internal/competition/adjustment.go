@@ -112,6 +112,9 @@ func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
 		if row.Points != nil {
 			entry.Value = *row.Points
 		}
+		if row.ExternalRank != nil {
+			entry.ExternalRank = *row.ExternalRank
+		}
 		if row.ItemID != nil {
 			entry.ItemID = *row.ItemID
 		}

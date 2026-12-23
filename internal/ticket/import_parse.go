@@ -41,6 +41,9 @@ var (
 	// ErrImportTooManyRows is a list of more than MaxImportRows rows (413
 	// import_too_many_rows).
 	ErrImportTooManyRows = errors.New("ticket: the import list has too many rows")
+	// ErrImportTooManyCells is a list with a row of more cells than
+	// ReadListUpTo's caller takes.
+	ErrImportTooManyCells = errors.New("ticket: a row of the import list has too many cells")
 	// ErrImportNoEmail is a list in which no column holds e-mail addresses
 	// (400 import_no_email_column).
 	ErrImportNoEmail = errors.New("ticket: no e-mail column in the import list")
@@ -250,19 +253,56 @@ type ListRow struct {
 // header's among them: ErrImportTooLarge, ErrImportUnreadable,
 // ErrImportTooManyRows past MaxImportRows and a header, ErrImportEmpty.
 func ReadList(text string) ([]ListRow, error) {
-	records, lines, _, err := readList(text)
+	rows, _, err := ReadListUpTo(text, MaxImportBytes, MaxImportRows, 0)
+	return rows, err
+}
+
+// ReadListUpTo is ReadList with limits of the caller's own, maxCells of a row
+// among them (ErrImportTooManyCells; 0 for none: a form's export is as wide as
+// its questions); it says the separator too.
+func ReadListUpTo(text string, maxBytes, maxRows, maxCells int) ([]ListRow, rune, error) {
+	records, lines, delim, err := readList(text, maxBytes, maxRows, maxCells)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]ListRow, len(records))
 	for i, cells := range records {
 		out[i] = ListRow{Line: lines[i], Cells: cells}
 	}
-	return out, nil
+	return out, delim, nil
 }
 
-func readList(text string) (records [][]string, lines []int, delim rune, err error) {
-	if len(text) > MaxImportBytes {
+// tooWide reports whether a row of text has more than max cells, divided as
+// csv.Reader does with LazyQuotes. It makes none of them: the reader has the
+// whole row in memory, a string for each cell, before anybody can count.
+func tooWide(text string, delim byte, max int) bool {
+	cells, quoted, first := 1, false, true // first: at a cell's first byte
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quoted && c == '"' && i+1 < len(text) && text[i+1] == '"':
+			i++ // a quote written twice
+		case quoted:
+			// A quote ends the cell only before a separator or a line's end.
+			quoted = c != '"' || i+1 < len(text) && text[i+1] != delim && text[i+1] != '\n'
+		case c == delim:
+			if cells++; cells > max {
+				return true
+			}
+			first = true
+			continue
+		case c == '\n':
+			cells, first = 1, true
+			continue
+		case first && c == '"':
+			quoted = true
+		}
+		first = false
+	}
+	return false
+}
+
+func readList(text string, maxBytes, maxRows, maxCells int) (records [][]string, lines []int, delim rune, err error) {
+	if len(text) > maxBytes {
 		return nil, nil, 0, ErrImportTooLarge
 	}
 	// Bytes that are not UTF-8 (a CSV Excel saved in Windows-1254) become
@@ -271,6 +311,9 @@ func readList(text string) (records [][]string, lines []int, delim rune, err err
 	text = strings.TrimPrefix(text, "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	delim = detectDelimiter(strings.TrimLeft(text, "\n"))
+	if maxCells > 0 && tooWide(text, byte(delim), maxCells) {
+		return nil, nil, 0, ErrImportTooManyCells
+	}
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = delim
 	r.FieldsPerRecord = -1
@@ -298,7 +341,7 @@ func readList(text string) (records [][]string, lines []int, delim rune, err err
 		}
 		records = append(records, rec)
 		lines = append(lines, line)
-		if len(records) > MaxImportRows+1 {
+		if len(records) > maxRows+1 {
 			return nil, nil, 0, ErrImportTooManyRows
 		}
 	}
@@ -311,7 +354,7 @@ func readList(text string) (records [][]string, lines []int, delim rune, err err
 // parseImport reads the list: its rows, the header left out, and which
 // columns were read as what.
 func parseImport(text string) ([]importLine, ImportColumns, error) {
-	records, lines, delim, err := readList(text)
+	records, lines, delim, err := readList(text, MaxImportBytes, MaxImportRows, 0)
 	if err != nil {
 		return nil, ImportColumns{}, err
 	}
