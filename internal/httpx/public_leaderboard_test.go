@@ -37,7 +37,11 @@ func TestPublicLeaderboardRoutes(t *testing.T) {
 	deps.PublicCompetitions = competition.NewPublic(store, time.Nanosecond, competition.WithLiveTTL(time.Nanosecond))
 	deps.Competitions = competition.NewService(deps.PublicCompetitions.Watch(store), events, deps.Authz)
 	app := httpx.New(deps)
-	yk, member, stranger := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, uuid.NewString()), groupToken(t, keys, uuid.NewString())
+	ada, _, err := users.Upsert(t.Context(), user.User{ID: uuid.New(), Email: "ada@example.test", FirstName: "Ada", LastName: "Lovelace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	yk, member, stranger := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, ada.ID.String()), groupToken(t, keys, uuid.NewString())
 	eventID := competitionsSampleEvent(t, app, yk)
 	applied := sendJSON(t, app, member, fiber.MethodPost, "/v1/events/"+eventID+"/applications/me", "")
 	if applied.status != fiber.StatusCreated {

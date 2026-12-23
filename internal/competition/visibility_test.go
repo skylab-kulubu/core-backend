@@ -427,19 +427,12 @@ func TestServiceTableNames(t *testing.T) {
 }
 
 func TestPostgresTableNames(t *testing.T) {
-	f, pool := postgresFixture(t)
-	c := runTableNames(t, f)
-	// An erased account is not named, by an older table either.
-	if _, err := pool.Exec(t.Context(), `UPDATE users SET first_name = '', last_name = '', deleted_at = now() WHERE first_name = 'Grace'`); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.open(t, c.Slug); strings.Contains(got, "Grace") || !strings.Contains(got, user.DeletedDisplayName) {
-		t.Errorf("an erased member: %s", got)
-	}
+	f, _ := postgresFixture(t)
+	runTableNames(t, f)
 }
 
 // A frozen table freezes scores, not names: an objection is heard on it.
-func runTableNames(t *testing.T, f fixture) competition.Competition {
+func runTableNames(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()
 	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeBoth, TeamMin: 2, TeamMax: 3})
@@ -478,7 +471,12 @@ func runTableNames(t *testing.T, f fixture) competition.Competition {
 	if strings.Contains(raw, "Ada") || strings.Contains(raw, "Linus") || !strings.Contains(raw, "Grace Hopper") || strings.Count(raw, competition.HiddenDisplayName) != 2 {
 		t.Errorf("hidden names: %s", raw)
 	}
-	return c
+	if _, err := f.users.RequestDeletion(ctx, *grace.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if raw = f.open(t, c.Slug); strings.Contains(raw, "Grace") || !strings.Contains(raw, user.DeletedDisplayName) || !strings.HasPrefix(shownTable(t, raw), "frozen: 1 İkili 50, 2 ") {
+		t.Errorf("a member whose account is being deleted: %s", raw)
+	}
 }
 
 func TestServiceVisibilitySetting(t *testing.T) {
