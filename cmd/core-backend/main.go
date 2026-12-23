@@ -1265,6 +1265,7 @@ func main() {
 	ticketImages := &ticketimage.Service{Store: &ticketimage.PostgresStore{Pool: pool}, Events: events, Authz: az,
 		Linker: media.NewLinker(mediaStore), Media: mediaStore, Address: media.ConfiguredAddresses().Object}
 	ticketPage.TicketImages = ticketImages.Store
+	ticketPage.Authz = az
 	// The Ticket's PDF with its mail (TICKET_PDF_ATTACHMENT): the ticket
 	// page's PDF, drawn by the worker just before each send.
 	ticketPDFAttachment, err := ticketPDFAttachmentOn(os.Getenv)

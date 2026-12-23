@@ -38657,6 +38657,124 @@
                 ]
             }
         },
+        "/events/{id}/ticket-preview": {
+            "post": {
+                "description": "Etkinliğin PDF biletini örnek bir kişiyle (Ad Soyad, kod XXXX-XXXX) çizer: tema, renk, bilet görseli, program, bilet notu ve yer kayıtlı hâliyle, gerçek bilettekiyle aynı. QR örnektir: düz metindir, hiçbir kapıda geçmez. Gövde okunmaz, bilet açılmaz, PDF saklanmaz. Taslak ve iptal edilmiş etkinlikte de çalışır. Etkinlik yoksa 404 event_not_found (route_not_found bu ucu bilmeyen eski core'dur). Çizici yoksa, meşgulse ya da cevap vermiyorsa 503 ticket_pdf_unavailable (Retry-After 30). Kişi başına dakikada 10 önizleme (aşılınca 429 ticket_preview_rate_limited, Retry-After). Yanıt önbelleğe alınmaz (no-store). Yetki: etkinliği düzenleyebilen: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) önizleyemez.",
+                "operationId": "previewEventTicket",
+                "parameters": [
+                    {
+                        "description": "Etkinlik kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Örnek PDF bilet",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "inline; filename=…",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliği düzenleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik yok ya da kişi taslağı göremiyor (event_not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına dakikada 10 önizleme aşıldı (ticket_preview_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "PDF şimdi çizilemiyor (ticket_pdf_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Etkinliğin biletini önizle",
+                "tags": [
+                    "Etkinlikler"
+                ]
+            }
+        },
         "/events/{id}/uncancel": {
             "post": {
                 "description": "İptali her zaman geri alır: etkinlik (bitmiş olsa da) yeniden yayımlanır ve iptalden önceki gibi çalışır; onunla iptal edilen yarışmalar önceki durumlarına döner. İptalin zamanı ve gerekçesi silinir. Yayımlanmış etkinlik olduğu gibi döner; taslak 409 event_not_cancelled. Gövde isteğe bağlı: notifyTicketHolders true ise iptal e-postası gitmişse aynı kişilere etkinliğin geri geldiği e-postası kuyruğa alınır. Taslağı göremeyen 404 alır. Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.",

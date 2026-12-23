@@ -282,6 +282,34 @@ tarifi QR kodu"), the code real text.
   ([event-theme.md](event-theme.md)): ARTLAB's page is dark, with its poster
   across the top.
 
+## The preview: `POST /v1/events/{id}/ticket-preview`
+
+The Event's PDF ticket before anybody has one, for whoever may edit the
+Event (its Co-organizers included; a Privileged reader may not). It is the
+PDF above with the Event as it is saved: theme, colour, ticket image,
+programme, ticket note and place. A draft and a cancelled Event have one
+too. No body, no Ticket is written and the PDF is not kept.
+
+- **The sample:** the holder is "Ad Soyad", the code `XXXX-XXXX`. The QR is
+  plain text ("SKY LAB örnek bilet: kapıda geçmez"), not a signed token: it
+  names no Ticket and no Event, so a door refuses it as it refuses any
+  other QR that is not core's.
+- `200` `application/pdf`, `Content-Disposition: inline;
+  filename="ornek-bilet-<the Event's name in ASCII>.pdf"`, `Cache-Control:
+  no-store` (on every answer).
+- **Budget:** 10 a minute per person, over every Event. The previews draw
+  one at a time, in one of the renderer's two places; the other stays for the
+  holders' PDFs and the ticket mail.
+- **Time:** up to 20 seconds of waiting, then up to 60 of drawing. A client
+  needs no shorter limit of its own.
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 403 | | | not an editor of the Event |
+| 404 | `event_not_found` | | no such Event, or a draft the person may not see (a core without this route answers `route_not_found`) |
+| 429 | `ticket_preview_rate_limited` | `retryAfterSeconds` | over the budget; `Retry-After` gives the same wait |
+| 503 | `ticket_pdf_unavailable` | | Gotenberg not set, busy for 20 seconds, unreachable, timed out or failing; `Retry-After: 30` |
+
 ## The holder's own list: `GET /v1/tickets/me`
 
 Each Ticket also carries `ticketUrl` (its page, while `TICKET_PAGE_URL` is
