@@ -45964,7 +45964,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde 1 MiB'den büyük (body_too_large, max)"
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
                     },
                     "429": {
                         "content": {

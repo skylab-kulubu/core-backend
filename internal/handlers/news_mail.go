@@ -94,7 +94,7 @@ func askedAudience(c fiber.Ctx) (*news.EmailAudience, error) {
 //	@Failure		403		{object}	openapi.Problem	"Haberi yalnız okuyabiliyor (news_not_writable, news_member_authoring_off)"
 //	@Failure		404		{object}	openapi.Problem	"Haber yok, okunamıyor ya da istenen sürüm yok"
 //	@Failure		409		{object}	openapi.Problem	"Haber e-postaları kapalı (news_email_off) ya da hesabın Birincil e-postası yok (news_email_no_address)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 1 MiB'den büyük (body_too_large, max)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Dakikada üçten çok deneme (news_email_test_limit; Retry-After 60)"
 //	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30) ya da posta servisi denemeyi almadı (news_email_unavailable)"
 //	@Router			/news/{id}/email/test [post]
