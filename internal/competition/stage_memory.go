@@ -51,8 +51,8 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	}
 	old := slices.Clone(st.items)
 	c := cloneCompetition(s.competitions[competitionID])
-	data, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
-	if err != nil || len(data.Fields) == 0 {
+	changed, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
+	if err != nil || len(changed) == 0 {
 		return err
 	}
 	now := time.Now().UTC()
@@ -70,7 +70,9 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	}
 	c.Stages[at] = st
 	s.competitions[competitionID] = c
-	s.record(competitionID, audit.Updated, by, data)
+	for _, data := range changed {
+		s.record(competitionID, audit.Updated, by, data)
+	}
 	return nil
 }
 

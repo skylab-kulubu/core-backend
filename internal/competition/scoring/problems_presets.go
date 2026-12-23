@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Presets of Problems; the rules and their sources are in
@@ -43,6 +44,9 @@ type problemsPreset struct {
 	key, title string
 	// config is every setting it takes, with its default.
 	config string
+	// item is the setting an Item takes by it (itemProperties), "" without
+	// one: every Item counts 1.
+	item string
 	// ties are the rules its tieChain may have.
 	ties []TieRule
 	// needsStart is whether it counts from the Stage's start.
@@ -53,6 +57,7 @@ var problemsPresets = []problemsPreset{
 	{
 		key: PresetFixed, title: "Sabit puan",
 		config: `{"preset": "fixed", "tieChain": ["last_accepted"]}`,
+		item:   "points",
 		ties:   []TieRule{LastAccepted, Shared},
 	},
 	{
@@ -64,17 +69,19 @@ var problemsPresets = []problemsPreset{
 	{
 		key: PresetAtCoder, title: "AtCoder",
 		config:     `{"preset": "atcoder", "penaltyMinutes": 5, "compileErrorPenalty": false, "tieChain": ["penalty_time"]}`,
+		item:       "points",
 		ties:       []TieRule{PenaltyTime, LastAccepted, Shared},
 		needsStart: true,
 	},
 	{
 		key: PresetDecay, title: "Azalan puan (Codeforces)",
 		config:     `{"preset": "decay", "attemptPenalty": 50, "minimumPercent": 30, "durationMinutes": 120, "compileErrorPenalty": false, "tieChain": ["shared"]}`,
+		item:       "points",
 		ties:       []TieRule{LastAccepted, Shared},
 		needsStart: true,
 	},
 	// Its rules have no time: nothing breaks a tie.
-	{key: PresetIOI, title: "IOI (alt görevli)", config: `{"preset": "ioi"}`},
+	{key: PresetIOI, title: "IOI (alt görevli)", config: `{"preset": "ioi"}`, item: "subtasks"},
 }
 
 // defaults are the preset's settings by name; preset itself is one.
@@ -181,6 +188,54 @@ const problemsProperties = `
 			{"const": "shared", "title": "Eşitler aynı dereceyi paylaşır"}
 		]}
 	}`
+
+// itemProperties are the settings an Item may have.
+var itemProperties = map[string]string{
+	"points": `{
+		"title": "Puan",
+		"type": "number",
+		"exclusiveMinimum": 0,
+		"maximum": 1000000000,
+		"multipleOf": 0.001,
+		"default": 1
+	}`,
+	"subtasks": `{
+		"title": "Alt görevlerin puanları",
+		"description": "Her alt görevin tam puanı, sırasıyla. Verilmezse soru tek parça ve 100 puandır.",
+		"type": "array",
+		"minItems": 1,
+		"maxItems": 50,
+		"items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000000, "multipleOf": 0.01},
+		"default": [100]
+	}`,
+}
+
+// itemSchema is the JSON Schema of an Item's setting that takes these.
+func itemSchema(description string, names ...string) json.RawMessage {
+	var properties []string
+	for _, name := range names {
+		properties = append(properties, fmt.Sprintf("%q: %s", name, itemProperties[name]))
+	}
+	return json.RawMessage(fmt.Sprintf(`{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"description": %q,
+		"type": "object",
+		"additionalProperties": false,
+		"properties": {%s}
+	}`, description, strings.Join(properties, ",")))
+}
+
+// itemSchema is of what an Item takes by the preset.
+func (p problemsPreset) itemSchema() json.RawMessage {
+	switch p.item {
+	case "":
+		return itemSchema("Her soru 1 sayılır, puan verilmez.")
+	case "subtasks":
+		return itemSchema("Sorunun puanı alt görevlerinin toplamıdır.", p.item)
+	default:
+		return itemSchema("Her sorunun kendi puanı vardır.", p.item)
+	}
+}
 
 // problemsSchema is the JSON Schema of a Problems setting: every property,
 // and by preset which of them it takes, with their defaults.

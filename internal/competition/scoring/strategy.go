@@ -137,6 +137,10 @@ type ItemResult struct {
 	// Minute is the whole minutes from the Stage's start to the accepted
 	// submission, rounded down; absent without one, or without a start.
 	Minute *int64 `json:"minute,omitempty" example:"47"`
+	// PenaltyTime is the solved Item's share of the row's penaltyTime, in
+	// minutes: Minute and what the rejected submissions before it cost.
+	// Absent where the row has none or its penalty is no sum over the Items.
+	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"67"`
 	// AcceptedAt is when the first accepted submission was made.
 	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
 }
@@ -146,6 +150,11 @@ type Preset struct {
 	Key    string
 	Title  string
 	Config json.RawMessage
+	// ItemSchema is the JSON Schema of an Item's setting by this preset; nil
+	// for a strategy without Items.
+	ItemSchema json.RawMessage
+	// NeedsStart is whether the Stage must have its start by it.
+	NeedsStart bool
 }
 
 // Description is what a strategy tells a form about itself.
@@ -153,7 +162,7 @@ type Description struct {
 	Title   string
 	Presets []Preset
 	// ConfigSchema is the JSON Schema of a Stage's setting, ItemSchema of an
-	// Item's; nil for a strategy without Items.
+	// Item's by any preset; nil for a strategy without Items.
 	ConfigSchema json.RawMessage
 	ItemSchema   json.RawMessage
 }

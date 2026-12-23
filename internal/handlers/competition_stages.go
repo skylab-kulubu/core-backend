@@ -83,8 +83,8 @@ type competitionStrategy struct {
 	// ConfigSchema is the JSON Schema (2020-12) of a Stage's config, its
 	// titles in Turkish.
 	ConfigSchema json.RawMessage `json:"configSchema" swaggertype:"object"`
-	// ItemSchema is an Item's config's; absent when the strategy has no
-	// Items.
+	// ItemSchema is an Item's config's, with what any preset takes; absent
+	// when the strategy has no Items. A preset's own says what it takes.
 	ItemSchema json.RawMessage `json:"itemSchema,omitempty" swaggertype:"object"`
 } //	@name	CompetitionStrategy
 
@@ -93,12 +93,18 @@ type competitionPreset struct {
 	Key    string          `json:"key" example:"fixed"`
 	Title  string          `json:"title" example:"Sabit puan"`
 	Config json.RawMessage `json:"config" swaggertype:"object"`
+	// ItemSchema is the JSON Schema of an Item's config by this preset:
+	// without properties when an Item takes none. Absent when the strategy
+	// has no Items.
+	ItemSchema json.RawMessage `json:"itemSchema,omitempty" swaggertype:"object"`
+	// NeedsStart is whether the Stage must have a startsAt by it.
+	NeedsStart bool `json:"needsStart" example:"true"`
 } //	@name	CompetitionStrategyPreset
 
 // Strategies is GET /v1/competition-strategies.
 //
 //	@Summary		Puanlama yöntemlerini listele
-//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur. Yetki: giriş yapmış herkes.
+//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.
 //	@ID				listCompetitionStrategies
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -131,6 +137,9 @@ type stageBody struct {
 	// Config is the whole setting (configSchema), not a part of it. A new
 	// strategy without one starts from {}.
 	Config json.RawMessage `json:"config" swaggertype:"object"`
+	// ClearItemConfigs empties the config of every question that is not
+	// archived in the same write, for a preset that takes another one.
+	ClearItemConfigs bool `json:"clearItemConfigs" example:"false"`
 	// StartsAt and EndsAt are the contest's time; null takes one off.
 	StartsAt optional.Field[time.Time] `json:"startsAt" swaggertype:"string" format:"date-time"`
 	EndsAt   optional.Field[time.Time] `json:"endsAt" swaggertype:"string" format:"date-time"`
@@ -142,7 +151,7 @@ type stageBody struct {
 // UpdateStage is PATCH /v1/competitions/{id}/stages/{stageId}.
 //
 //	@Summary		Aşamanın puanlamasını düzenle
-//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -166,7 +175,7 @@ func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {
 	}
 	return h.withStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
 		got, err := h.svc.UpdateStage(c.Context(), p, id, stageID, competition.StageInput{
-			Strategy: body.Strategy, Config: body.Config, StartsAt: body.StartsAt, EndsAt: body.EndsAt, Reason: body.Reason,
+			Strategy: body.Strategy, Config: body.Config, ClearItemConfigs: body.ClearItemConfigs, StartsAt: body.StartsAt, EndsAt: body.EndsAt, Reason: body.Reason,
 		})
 		return got, fiber.StatusOK, err
 	})
