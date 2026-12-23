@@ -53,6 +53,8 @@ type MemoryStore struct {
 	// results are the published versions, version n at n-1.
 	results map[uuid.UUID][]Result
 	series  map[uuid.UUID]Series
+	// awards are each Competition's, in order.
+	awards map[uuid.UUID][]Award
 }
 
 type memoryEntrant struct {
@@ -71,6 +73,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		requests:     map[adjustmentRequest]uuid.UUID{},
 		results:      map[uuid.UUID][]Result{},
 		series:       map[uuid.UUID]Series{},
+		awards:       map[uuid.UUID][]Award{},
 	}
 }
 

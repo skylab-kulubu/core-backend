@@ -97,7 +97,7 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		return competitionsSampleCall(t, app, token, method, target, body)
 	}
 	const (
-		get, post, patch = fiber.MethodGet, fiber.MethodPost, fiber.MethodPatch
+		get, post, patch, del = fiber.MethodGet, fiber.MethodPost, fiber.MethodPatch, fiber.MethodDelete
 	)
 	byEvent := "/v1/events/" + eventID + "/competitions"
 
@@ -238,12 +238,28 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 
 	const results, hide = "/competitions/{id}/results", "/competitions/{id}/results/names/{entrantId}/hide"
 	competitionsSampleStatus(t, get, results, call(yk, get, one+"/results", ""), fiber.StatusOK)
+	const awards, award = "/competitions/{id}/awards", "/competitions/{id}/awards/{awardId}"
+	first := one + "/awards/" + competitionsSampleField(t, competitionsSampleStatus(t, post, awards,
+		call(yk, post, one+"/awards", `{"title":"Birincilik","kind":"rank_range","rankFrom":1}`), fiber.StatusCreated), "id")
+	design := one + "/awards/" + competitionsSampleField(t, competitionsSampleStatus(t, post, awards,
+		call(yk, post, one+"/awards", `{"title":"En iyi tasarım","kind":"manual"}`), fiber.StatusCreated), "id")
+	competitionsSampleStatus(t, post, awards, call(yk, post, one+"/awards", `{"title":"x","kind":"rank_range"}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, get, awards, call(yk, get, one+"/awards", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, patch, award, call(yk, patch, first, `{"rankTo":2}`), fiber.StatusOK)
+	competitionsSampleStatus(t, patch, award, call(yk, patch, one+"/awards/"+uuid.NewString(), `{}`), fiber.StatusNotFound)
+	competitionsSampleStatus(t, post, award+"/recipients", call(yk, post, design+"/recipients", `{}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, award+"/recipients", call(yk, post, design+"/recipients", `{"entrantId":"`+entrantID+`"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, del, award+"/recipients/{entrantId}", call(yk, del, design+"/recipients/"+entrantID, ""), fiber.StatusOK)
+	competitionsSampleStatus(t, post, award+"/archive", call(yk, post, design+"/archive", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, post, award+"/restore", call(yk, post, design+"/restore", ""), fiber.StatusOK)
 	previewed := competitionsSampleStatus(t, get, results+"/preview", call(yk, get, one+"/results/preview", ""), fiber.StatusOK)
 	publish := `{"basedOn":"` + competitionsSampleField(t, previewed, "basedOn") + `"}`
 	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", `{}`), fiber.StatusBadRequest)
 	competitionsSampleStatus(t, post, results, call(groupToken(t, keys, uuid.NewString()), post, one+"/results", publish), fiber.StatusForbidden)
 	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", publish), fiber.StatusCreated)
 	competitionsSampleStatus(t, post, results, call(yk, post, one+"/results", publish), fiber.StatusConflict)
+	competitionsSampleStatus(t, del, award, call(yk, del, first, ""), fiber.StatusConflict)
+	competitionsSampleStatus(t, del, award, call(yk, del, design, ""), fiber.StatusNoContent)
 	competitionsSampleStatus(t, get, results, call(yk, get, one+"/results", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/1", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, results+"/{version}", call(yk, get, one+"/results/2", ""), fiber.StatusNotFound)

@@ -17,6 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -82,6 +83,8 @@ type ResultRow struct {
 	// Score has the penalties and bonuses in it.
 	Score scoring.Points `json:"score" swaggertype:"number" example:"50.5"`
 	ScoreBreakdown
+	// Awards are the ones the row got, with their titles at the publication.
+	Awards []RowAward `json:"awards"`
 
 	tieKeys map[scoring.TieRule]int64
 }
@@ -150,12 +153,26 @@ const (
 	WarningUnscoredEntrants = "unscored_entrants"
 	// WarningSharedRanks: Entrants that share their rank with another.
 	WarningSharedRanks = "shared_ranks"
+	// WarningRanksWithoutAward: Entrants whose place no rank_range Award
+	// covers, though one covers a later place.
+	WarningRanksWithoutAward = "ranks_without_award"
+	// WarningAwardsWithoutEntrant: Awards nobody in the result gets.
+	WarningAwardsWithoutEntrant = "awards_without_entrant"
+	// WarningRecipientsNotInResult: Entrants given a manual Award who are
+	// not in the result, for want of a score or since they are out.
+	WarningRecipientsNotInResult = "recipients_not_in_result"
+	// WarningOrganizerAwards: Entrants with an Award and a member who ran
+	// the Competition.
+	WarningOrganizerAwards = "organizer_awards"
 )
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
+	// AwardIDs are the Awards of awards_without_entrant; absent in the
+	// others.
+	AwardIDs []uuid.UUID `json:"awardIds,omitempty"`
 }
 
 // ResultPreview is what publishing now would write.
@@ -205,15 +222,18 @@ type draft struct {
 	stage Stage
 	// basedOn is the digest of everything the result comes from: the Stage,
 	// the Entrants and their status, every score and adjustment (a tiebreak
-	// included) and whether it is live, and the version it would follow. So
-	// it changes with any of them, and with a publication.
+	// included) and whether it is live, the Awards, and the version it would
+	// follow. So it changes with any of them, and with a publication.
 	basedOn string
-	// standingsHash is the digest of the places and scores alone; the names
-	// are compared on their own (nothingNew).
+	// standingsHash is the digest of the places, scores and Awards alone; the
+	// names are compared on their own (nothingNew). A row without an Award
+	// adds what it did before there were any, so the versions published then
+	// still compare.
 	standingsHash string
 	rows          []ResultRow
 	unscored      []uuid.UUID
 	shared        []uuid.UUID
+	awarding      awarding
 }
 
 // draft computes the result of c's first Stage by the leaderboard's ranking:
@@ -261,7 +281,13 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		if perRank[row.Rank] > 1 {
 			d.shared = append(d.shared, e.ID)
 		}
+	}
+	d.awarding = give(l.awards, d.rows)
+	for _, row := range d.rows {
 		fmt.Fprintf(places, "%d %s %d\n", row.Rank, row.EntrantID, int64(row.Score))
+		for _, a := range row.Awards {
+			fmt.Fprintf(places, "award %s %q\n", a.ID, a.Title)
+		}
 	}
 	d.standingsHash = digestOf(places)
 	return d, nil
@@ -283,6 +309,13 @@ func (l stageLedger) digest(stage Stage, latest *LatestResult) string {
 	}
 	for _, a := range sortedByID(l.adjustments, func(a Adjustment) uuid.UUID { return a.ID }) {
 		fmt.Fprintf(h, "adjustment %s %t\n", a.ID, a.RevokedAt == nil)
+	}
+	for _, a := range l.awards {
+		from, to := 0, 0
+		if a.Kind == AwardRankRange {
+			from, to = *a.RankFrom, *a.RankTo
+		}
+		fmt.Fprintf(h, "award %s %q %s %d %d %t %v\n", a.ID, a.Title, a.Kind, from, to, a.ArchivedAt == nil, a.Recipients)
 	}
 	return digestOf(h)
 }
@@ -307,7 +340,7 @@ func shownNames(rows []ResultRow) map[uuid.UUID]string {
 }
 
 // nothingNew reports whether publishing d after latest would say nothing: the
-// places, scores and names are latest's, or there is no version yet and
+// places, scores, Awards and names are latest's, or there is no version yet and
 // nobody has a score. A name counts only where both show one: an erased or
 // hidden name is no change. A later version may be empty: it takes a wrong
 // result back.
@@ -359,10 +392,13 @@ func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageL
 	if l.adjustments, err = s.store.Adjustments(ctx, competitionID); err != nil {
 		return stageLedger{}, err
 	}
+	if l.awards, err = s.store.Awards(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
 	return l, nil
 }
 
-// unpublishedChanges reports whether c's places, scores or names are other
+// unpublishedChanges reports whether c's places, scores, Awards or names are other
 // than its last published version's. Without one it is false, and so it is once the
 // Competition is cancelled: nothing more is published.
 func (s *service) unpublishedChanges(ctx context.Context, c Competition) (bool, error) {
@@ -381,8 +417,11 @@ func (s *service) unpublishedChanges(ctx context.Context, c Competition) (bool, 
 }
 
 func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.UUID) (ResultPreview, error) {
-	c, err := s.load(ctx, p, id, authz.Read, false)
+	c, ev, err := s.fetch(ctx, p, id, false)
 	if err != nil {
+		return ResultPreview{}, err
+	}
+	if err := s.allow(p, ev, authz.Read); err != nil {
 		return ResultPreview{}, err
 	}
 	l, err := s.ledger(ctx, c.ID)
@@ -403,6 +442,37 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	}
 	if len(d.shared) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningSharedRanks, EntrantIDs: d.shared})
+	}
+	warnings, err := s.awardWarnings(ctx, ev, l, d)
+	if err != nil {
+		return ResultPreview{}, err
+	}
+	out.Warnings = append(out.Warnings, warnings...)
+	return out, nil
+}
+
+// awardWarnings are the preview's about the Awards: none without a live one,
+// or before anybody has a place.
+func (s *service) awardWarnings(ctx context.Context, ev event.Event, l stageLedger, d draft) ([]ResultWarning, error) {
+	if len(d.awarding.awards) == 0 || len(d.rows) == 0 {
+		return nil, nil
+	}
+	var out []ResultWarning
+	if len(d.awarding.bare) > 0 {
+		out = append(out, ResultWarning{Code: WarningRanksWithoutAward, EntrantIDs: d.awarding.bare})
+	}
+	if len(d.awarding.unwon) > 0 {
+		out = append(out, ResultWarning{Code: WarningAwardsWithoutEntrant, EntrantIDs: []uuid.UUID{}, AwardIDs: d.awarding.unwon})
+	}
+	if len(d.awarding.outside) > 0 {
+		out = append(out, ResultWarning{Code: WarningRecipientsNotInResult, EntrantIDs: d.awarding.outside})
+	}
+	history, err := s.store.History(ctx, d.stage.CompetitionID)
+	if err != nil {
+		return nil, err
+	}
+	if own := l.ranOwn(d.rows, history, ev.CoOrganizerIDs); len(own) > 0 {
+		out = append(out, ResultWarning{Code: WarningOrganizerAwards, EntrantIDs: own})
 	}
 	return out, nil
 }

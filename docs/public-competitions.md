@@ -78,7 +78,7 @@ Query (each optional):
 The same fields and `rows`, in the order of the result:
 
 ```json
-{ "rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": [] }
+{ "rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": ["Birincilik"] }
 ```
 
 | Field | |
@@ -86,7 +86,7 @@ The same fields and `rows`, in the order of the result:
 | `rank` | the place; equal ones share it |
 | `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay. |
 | `score` | the points, penalties and bonuses in them |
-| `awards` | the names of the awards won; always empty for now |
+| `awards` | the names of the awards won, as they were when the version was published; empty without one |
 | `teamName` | the team's, absent for a person |
 
 ## The slug

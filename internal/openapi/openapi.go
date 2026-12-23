@@ -212,6 +212,8 @@ var nullableProperties = map[string][]string{
 	"competition.SeriesLeaderboard": {"period", "seasonId"},
 	"competition.Round":             {"startsAt", "seasonId"},
 	"CompetitionSeriesRequest":      {"seriesId"},
+	// A manual Award has no places.
+	"competition.Award": {"rankFrom", "rankTo"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

@@ -35,7 +35,7 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	l := stageLedger{entrants: entrants, entries: s.entries[c.ID], adjustments: s.adjustments[c.ID]}
+	l := stageLedger{entrants: entrants, entries: s.entries[c.ID], adjustments: s.adjustments[c.ID], awards: s.awards[c.ID]}
 	d, err := l.draft(c)
 	if err != nil {
 		return 0, err

@@ -303,7 +303,7 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		index[r.resultID], ids[i] = i, r.resultID
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT w.result_id, w.entrant_id, w.rank, COALESCE(w.display_name, ''), `+nameStateSQL+`, w.score,
+		SELECT w.result_id, w.entrant_id, w.rank, COALESCE(w.display_name, ''), `+nameStateSQL+`, w.score, w.awards,
 			n.kind, held.owner_id, COALESCE(held.guest_email, '')
 		FROM competition_result_rows w
 		JOIN competition_entrants n ON n.id = w.entrant_id
@@ -321,8 +321,12 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		var row ResultRow
 		var name, kind, email string
 		var score int64
+		var awards []byte
 		var owner *uuid.UUID
-		if err := rows.Scan(&result, &row.EntrantID, &row.Rank, &name, &row.NameState, &score, &kind, &owner, &email); err != nil {
+		if err := rows.Scan(&result, &row.EntrantID, &row.Rank, &name, &row.NameState, &score, &awards, &kind, &owner, &email); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(awards, &row.Awards); err != nil {
 			return nil, err
 		}
 		row.Score = scoring.Points(score)

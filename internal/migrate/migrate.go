@@ -3301,6 +3301,35 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'`,
+	// The Awards, the published rows' and the lifecycle record's kinds.
+	20261224200000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_awards') IS NOT NULL
+		  AND to_regclass('public.competition_award_recipients') IS NOT NULL
+		  AND to_regclass('public.competition_awards_competition_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_result_rows' AND column_name = 'awards'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_result_rows') AND conname = 'competition_result_rows_awards_check'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%award_taken%'
+		  )`,
+	// The checks 20261224200000 added NOT VALID, validated.
+	20261224200100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competition_result_rows') AND conname = 'competition_result_rows_awards_check')
+				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+					AND pg_get_constraintdef(oid) LIKE '%award_taken%'))
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

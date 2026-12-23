@@ -36,6 +36,15 @@ const (
 	// and taken out of it.
 	SeriesAttached Kind = "series_attached"
 	SeriesDetached Kind = "series_detached"
+	// The kinds of an Award. AwardGiven and AwardTaken are a manual one given
+	// to an Entrant and taken back.
+	AwardCreated  Kind = "award_created"
+	AwardUpdated  Kind = "award_updated"
+	AwardDeleted  Kind = "award_deleted"
+	AwardArchived Kind = "award_archived"
+	AwardRestored Kind = "award_restored"
+	AwardGiven    Kind = "award_given"
+	AwardTaken    Kind = "award_taken"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -51,10 +60,11 @@ type Actor struct {
 // Data is what a row says beyond its kind; a kind fills only its own fields.
 type Data struct {
 	// Fields are the names of the fields an edit changed, never their
-	// values (updated).
+	// values (updated, award_updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
-	// EntrantID is whose status changed (entrant_status), or whose name was
-	// taken off (name_hidden).
+	// EntrantID is whose status changed (entrant_status), whose name was
+	// taken off (name_hidden), or who the Award was given to or taken from
+	// (award_given, award_taken).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the
@@ -72,6 +82,10 @@ type Data struct {
 	EventID       *uuid.UUID `json:"eventId,omitempty"`
 	// SeriesID is the Series (series_attached, series_detached).
 	SeriesID *uuid.UUID `json:"seriesId,omitempty"`
+	// AwardID and Award are the Award and its title after the change, a
+	// deleted one's last (award_*).
+	AwardID *uuid.UUID `json:"awardId,omitempty"`
+	Award   string     `json:"award,omitempty" example:"Birincilik"`
 }
 
 // Record adds a row for the Competition within tx, the change's own

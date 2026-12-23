@@ -220,6 +220,14 @@ type Store interface {
 	// Adjustments are the Competition's, revoked ones included, oldest
 	// first.
 	Adjustments(ctx context.Context, competitionID uuid.UUID) ([]Adjustment, error)
+	// Awards are the Competition's Awards in the list's order, archived ones
+	// included.
+	Awards(ctx context.Context, competitionID uuid.UUID) ([]Award, error)
+	// ChangeAwards writes what change makes of the Awards, numbered in the
+	// order it gives them, and its row in the lifecycle record, in one
+	// transaction that holds the Competition's row, as Publish does:
+	// ErrStatus when its status takes no score.
+	ChangeAwards(ctx context.Context, competitionID uuid.UUID, by audit.Actor, change AwardChange) error
 	// Publish writes the Competition's result as its next version, with the
 	// names as they are, in one transaction that holds the Competition's
 	// row: ErrStatus unless it is running or closed (an archived one is

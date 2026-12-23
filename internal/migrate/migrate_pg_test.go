@@ -1174,6 +1174,7 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 		"migrations/20261124150000_venue_entries.down.sql",
 		"migrations/20261012180100_account_erasure_communication_preferences_step.down.sql",
 		"migrations/20261012180000_communication_preferences.down.sql",
+		"migrations/20261224200000_competition_awards.down.sql",
 		"migrations/20261224000000_competition_series.down.sql",
 		"migrations/20261223230000_competition_slug.down.sql",
 		"migrations/20261223210000_competition_results.down.sql",

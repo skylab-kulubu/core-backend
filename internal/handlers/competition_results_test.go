@@ -82,6 +82,28 @@ func TestCompetitionResultsHTTP(t *testing.T) {
 		}
 	}
 
+	awards := base + "/awards"
+	if got := call("POST", awards, `{"title":" ","kind":"manual"}`, fiber.StatusBadRequest, "competition_invalid"); got.body["reason"] != "award_title_required" {
+		t.Fatalf("a blank title: %s", got.raw)
+	}
+	call("POST", awards, `{"title":"x","kind":"rank_range","rankFrom":"1"}`, fiber.StatusBadRequest, "invalid_body")
+	award := call("POST", awards, `{"title":"En iyi tasarım","kind":"manual"}`, fiber.StatusCreated, "")
+	if from, ok := award.body["rankFrom"]; !ok || from != nil || award.body["position"] != 1.0 || award.body["published"] != false {
+		t.Fatalf("a manual award: %s", award.raw)
+	}
+	one := awards + "/" + award.body["id"].(string)
+	call("PATCH", awards+"/bad", `{}`, fiber.StatusBadRequest, "invalid_id")
+	call("PATCH", awards+"/"+uuid.NewString(), `{}`, fiber.StatusNotFound, "award_not_found")
+	call("POST", one+"/recipients", `{}`, fiber.StatusBadRequest, "missing_field")
+	call("POST", one+"/recipients", `{"entrantId":"`+uuid.NewString()+`"}`, fiber.StatusBadRequest, "unknown_entrant")
+	call("DELETE", one+"/recipients/bad", "", fiber.StatusBadRequest, "invalid_id")
+	call("POST", one+"/recipients", `{"entrantId":"`+entrant+`"}`, fiber.StatusOK, "")
+	if got := publish(digest(), "Ödül", fiber.StatusCreated, ""); !strings.Contains(got.raw, `"title":"En iyi tasarım"`) {
+		t.Fatalf("published with an award: %s", got.raw)
+	}
+	call("DELETE", one, "", fiber.StatusConflict, "award_published")
+	call("POST", one+"/archive", "", fiber.StatusOK, "")
+
 	hide := base + "/results/names/" + entrant + "/hide"
 	call("POST", hide, `{}`, fiber.StatusBadRequest, "reason_required")
 	call("POST", hide, `{`, fiber.StatusBadRequest, "invalid_body")

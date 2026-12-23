@@ -98,7 +98,7 @@ type PublicRow struct {
 	// unless it was erased or hidden.
 	DisplayName string         `json:"displayName" example:"Ayşe Işık"`
 	Score       scoring.Points `json:"score" swaggertype:"number" example:"50.5"`
-	// Awards are the names of the awards won; none exist yet.
+	// Awards are the names of the awards won, as they were published.
 	Awards   []string `json:"awards"`
 	TeamName string   `json:"teamName,omitempty"`
 }
@@ -119,7 +119,11 @@ type PublicPage struct {
 }
 
 func publicRow(r ResultRow) PublicRow {
-	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: []string{}, TeamName: r.TeamName}
+	awards := make([]string, len(r.Awards))
+	for i, a := range r.Awards {
+		awards[i] = a.Title
+	}
+	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: awards, TeamName: r.TeamName}
 }
 
 func publicTeam(code string) PublicTeam {
