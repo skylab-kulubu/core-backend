@@ -61,7 +61,16 @@ const (
 	// (docs/account-security-notices.md); the row's ref is an
 	// account_security_notices row.
 	KindSecurityNotice Kind = "security_notice"
+	// KindGuestItemsLinked tells a person that guest Tickets and
+	// certificates were linked to their account (docs/record-notices.md);
+	// the row's ref is the account.
+	KindGuestItemsLinked Kind = "guest_items_linked"
 )
+
+// RecordNoticeDelay is how long a notice of a person's own record waits
+// (docs/record-notices.md), so that what one pass links is one notice and
+// what is put right at once is none.
+const RecordNoticeDelay = 2 * time.Minute
 
 // ProblemReportedSpacing is the least time between two team notices of the
 // same app and team (problemreport.TeamNoticeInterval). Purge keeps a tried
@@ -265,7 +274,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice} {
+	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked} {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
