@@ -199,7 +199,8 @@ type AwardStore interface {
 	// (CodeResultOutdated) unless s.ResultID is the last published version.
 	SyncAwards(ctx context.Context, s AwardSync) (AwardIssue, error)
 	// ReissueAward queues b for one Ticket; ErrConflict while a job of the
-	// same Award and Ticket waits.
+	// same Award and Ticket waits, a ConflictError (CodeReplaced) when
+	// b.Replaces is no longer the last certificate.
 	ReissueAward(ctx context.Context, b Batch, ticketID uuid.UUID) (Batch, error)
 	// AwardGrant is the Ticket's grant of an Award in a published version,
 	// ErrNotFound for none; current is false once a later version is
@@ -494,7 +495,7 @@ func (s *service) resolveForAward(ctx context.Context, ev event.Event, competiti
 
 // reissueAward queues c again as the last published version gives its Award
 // now; a certificate whose Award is gone is not issued again.
-func (s *service) reissueAward(ctx context.Context, p authz.Principal, cert Certificate) (Batch, error) {
+func (s *service) reissueAward(ctx context.Context, p authz.Principal, cert Certificate, replaces *uuid.UUID) (Batch, error) {
 	c, ev, err := s.awardCompetition(ctx, p, cert.Award.CompetitionID)
 	if err != nil {
 		return Batch{}, err
@@ -522,6 +523,7 @@ func (s *service) reissueAward(ctx context.Context, p authz.Principal, cert Cert
 	return s.awards.ReissueAward(ctx, Batch{
 		ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source,
 		Reason: "reissue", RequestedBy: principalUUIDPtr(p), CompetitionID: &c.ID, ResultID: &latest, AwardID: &awardID,
+		Replaces: replaces,
 	}, cert.TicketID)
 }
 

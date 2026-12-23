@@ -32,11 +32,52 @@ reads the state. `{version}` is the last published one:
 | 409 | `competition_status` | The Competition is cancelled. |
 | 409 | `event_not_published`, `event_cancelled` | The Event issues no certificate. |
 | 409 | `award_not_granted` | On `POST /v1/certificates/{serial}/reissue`: the last version does not give the Award to that Ticket. |
+| 409 | `certificate_replaced` | On the same request with `unlessReplaced`: a later certificate was issued. |
 
 The request is safe to repeat. It issues what is missing, tries the failed
-jobs and the failed mails again and leaves the rest alone. A member without an
+jobs and the failed mails again and leaves the rest alone. The failed mail of
+a certificate whose replacement waits is not sent again: the new certificate
+brings its own. A member without an
 active Ticket, a name or an address is counted in `withoutRecipient` and gets
 one when it is asked for again later.
+
+## Reissuing one
+
+`POST /v1/certificates/{serial}/reissue` queues a new certificate for the
+Ticket, an Award's or a participation one, and mails it. Its body is optional:
+
+```json
+{"unlessReplaced": true}
+```
+
+With it, the request holds only while `{serial}` is the last certificate of
+its Ticket (and Award). It may be repeated after a lost answer, and of two
+people who ask at once one is served; no second certificate or mail comes of
+either.
+
+| Answer | Meaning |
+|---|---|
+| `202` | Queued. |
+| `409` without a `code` | A new one already waits in the queue. |
+| `409` `certificate_replaced` | A later one was issued. Read the certificates again; asking for another means naming that one's serial. |
+
+A client sends `unlessReplaced` with the serial it shows, always. After a lost
+answer it repeats the same request and takes both 409s as done: the
+certificate is being made, or it is there, and the list is read again.
+
+Without the body the request is as it was: an Award certificate is refused
+while one waits, a participation certificate never is, and a repeat after the
+new one was issued issues another.
+
+The serial takes the place of an `Idempotency-Key`: a key knows one person's
+repeat, not that two people asked for the same certificate.
+
+`POST /v1/certificate-batches/{id}/retry` leaves out a failed reissue or Award
+job whose certificate another request issued since, whose replacement waits, or
+whose certificate a person revoked since. With none left it is `409`.
+
+Revoking a certificate cancels the job that waits to take its place, a reissue
+too. A reissue asked for after the revocation brings the certificate back.
 
 ## A corrected result
 
@@ -50,7 +91,7 @@ published since.
 - One whose Award the version does not give is revoked.
 - Any other is not touched, nor does a changed Competition name touch one.
 - One a person revoked stays revoked, also when its replacement was already
-  queued. `reissue` brings it back.
+  queued. A `reissue` asked for afterwards brings it back.
 
 A cancelled Competition's result does not count, so a job still waiting when
 the Competition is cancelled is cancelled too, and the certificates issued

@@ -297,7 +297,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 // RetryBatch is POST /v1/certificate-batches/{id}/retry.
 //
 //	@Summary		Sertifika partisinin başarısız işlerini yeniden dene
-//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; başarısız işi olmayan parti 409. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; sertifikası sonradan başka bir istekle verilmiş, elle iptal edilmiş ya da yenisi kuyrukta olan iş alınmaz; alınacak işi olmayan parti 409. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				retryCertificateBatch
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -308,7 +308,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Partiyi okuma ya da etkinlikte sertifika verme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
-//	@Failure		409	{object}	openapi.Problem	"Partide başarısız iş yok"
+//	@Failure		409	{object}	openapi.Problem	"Partide yeniden denenecek iş yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificate-batches/{id}/retry [post]
 func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
@@ -331,17 +331,20 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 // Ticket is queued for a new one.
 //
 //	@Summary		Sertifikayı yeniden ver
-//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404. Derece sertifikası, ilan edilmiş son sonuçtaki ödülüyle yeniden verilir; ödülü kalmadıysa 409.
+//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404. Derece sertifikası, ilan edilmiş son sonuçtaki ödülüyle yeniden verilir; ödülü kalmadıysa 409. Gövde isteğe bağlıdır: unlessReplaced true ise istek yalnız adresteki sertifika biletin (ve ödülün) hâlâ son sertifikasıysa yazılır; yenisi kuyruktaysa 409 (kodsuz), verildiyse 409 certificate_replaced. Böylece yanıtı kaybolan ya da iki kişinin gönderdiği istek ikinci sertifika ve posta üretmez. Gövdesiz istekte katılım sertifikası için bu denetimlerin hiçbiri, derece sertifikası için yalnız kuyruk denetimi yapılır.
 //	@ID				reissueCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
+//	@Accept			json
 //	@Produce		json
-//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Param			serial	path		string						true	"Sertifikanın seri numarası"
+//	@Param			body	body		certificate.ReissueInput	false	"Yalnız hâlâ son sertifikaysa"
 //	@Success		202	{object}	certificate.Batch
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Sertifikayı yeniden veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
-//	@Failure		409	{object}	openapi.Problem	"Yalnız derece sertifikası: son sonuç bu ödülü vermiyor (award_not_granted), yarışma iptal edilmiş (competition_status), etkinlik yayında değil (event_not_published, event_cancelled) ya da yenisi zaten kuyrukta (kodsuz)"
+//	@Failure		409	{object}	openapi.Problem	"Yenisi verilmiş (certificate_replaced, yalnız unlessReplaced ile) ya da zaten kuyrukta (kodsuz). Yalnız derece sertifikası: son sonuç bu ödülü vermiyor (award_not_granted), yarışma iptal edilmiş (competition_status), etkinlik yayında değil (event_not_published, event_cancelled)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificates/{serial}/reissue [post]
 func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
@@ -349,7 +352,14 @@ func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	result, err := h.svc.Reissue(c.Context(), p, c.Params("serial"))
+	// The body is optional.
+	var in certificate.ReissueInput
+	if len(c.Body()) > 0 {
+		if err := c.Bind().Body(&in); err != nil {
+			return badBody(c)
+		}
+	}
+	result, err := h.svc.Reissue(c.Context(), p, c.Params("serial"), in)
 	if err != nil {
 		return certError(c, err)
 	}

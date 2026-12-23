@@ -103,6 +103,22 @@ func TestAwardCertificateRoutes(t *testing.T) {
 	call("", fiber.MethodGet, "/public/certificates/{serial}", "/v1/public/certificates/"+certs[0].Serial, fiber.StatusOK,
 		`"kind":"award","award":{"title":"Birincilik","competitionName":"AGC Hafta 5"}`)
 
+	reissue := func(body string, want int, contains string) {
+		t.Helper()
+		got := string(certificatesSampleStatus(t, fiber.MethodPost, "/certificates/{serial}/reissue",
+			certificatesSampleCall(t, app, yk, fiber.MethodPost, "/v1/certificates/"+certs[0].Serial+"/reissue", body), want))
+		if !strings.Contains(got, contains) {
+			t.Fatalf("reissue %s: no %s in %s", body, contains, got)
+		}
+	}
+	reissue(`{"unlessReplaced":1}`, fiber.StatusBadRequest, `"invalid_body"`)
+	reissue(`{"unlessReplaced":true}`, fiber.StatusAccepted, `"reason":"reissue"`)
+	reissue(`{"unlessReplaced":true}`, fiber.StatusConflict, "")
+	if n, err := svc.ProcessNext(ctx, 5); err != nil || n != 1 {
+		t.Fatalf("reissue %d %v", n, err)
+	}
+	reissue(`{"unlessReplaced":true}`, fiber.StatusConflict, `"certificate_replaced"`)
+
 	if _, err := pool.Exec(ctx, `INSERT INTO competition_results (id, competition_id, version, stage_id, strategy, actor_basis, reason, standings_hash)
 		VALUES ($1, $2, 2, $3, 'manual', 'leader', 'Düzeltme', repeat('b', 64))`, uuid.New(), competition, stage); err != nil {
 		t.Fatal(err)
