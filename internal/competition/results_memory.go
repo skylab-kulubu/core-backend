@@ -35,6 +35,9 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if err := s.keepSeriesNames(ctx, c.ID); err != nil {
+		return 0, err
+	}
 	l := stageLedger{entrants: entrants, entries: s.entries[c.ID], adjustments: s.adjustments[c.ID]}
 	d, err := l.draft(c)
 	if err != nil {
@@ -88,7 +91,11 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 	out := list[version-1]
 	out.Rows = append([]ResultRow{}, out.Rows...)
 	entrants := slices.Clone(s.entrants[competitionID])
+	hidden, err := s.hiddenInSeries(ctx, competitionID)
 	s.mu.Unlock()
+	if err != nil {
+		return Result{}, err
+	}
 	now, err := s.named(ctx, entrants)
 	if err != nil {
 		return Result{}, err
@@ -98,7 +105,9 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 		gone[e.ID] = e.Kind == KindIndividual && e.DisplayName == user.DeletedDisplayName
 	}
 	for i := range out.Rows {
-		if row := &out.Rows[i]; row.NameState == NameShown && gone[row.EntrantID] {
+		row := &out.Rows[i]
+		row.NameHiddenInSeries = hidden[row.EntrantID]
+		if row.NameState == NameShown && gone[row.EntrantID] {
 			row.NameState = NameErased
 			row.showName("")
 		}

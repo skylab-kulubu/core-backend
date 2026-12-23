@@ -30,8 +30,11 @@ const (
 	EntrantStatus Kind = "entrant_status"
 	// Published is a result's version.
 	Published Kind = "published"
-	// NameHidden is an Entrant's name taken off the published results.
+	// NameHidden is an Entrant's name taken off the published results, or
+	// their person's hidden in the whole Series.
 	NameHidden Kind = "name_hidden"
+	// NameShown is a Series' hidden name shown again.
+	NameShown Kind = "name_shown"
 	// SeriesAttached and SeriesDetached are the Competition put into a Series
 	// and taken out of it.
 	SeriesAttached Kind = "series_attached"
@@ -54,7 +57,7 @@ type Data struct {
 	// values (updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
 	// EntrantID is whose status changed (entrant_status), or whose name was
-	// taken off (name_hidden).
+	// taken off (name_hidden) or shown again (name_shown).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the

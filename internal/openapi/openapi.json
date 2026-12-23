@@ -4015,7 +4015,7 @@
                         "type": "string"
                     },
                     "entrantId": {
-                        "description": "EntrantID is whose status changed (entrant_status), or whose name was\ntaken off (name_hidden).",
+                        "description": "EntrantID is whose status changed (entrant_status), or whose name was\ntaken off (name_hidden) or shown again (name_shown).",
                         "type": "string"
                     },
                     "eventId": {
@@ -5601,6 +5601,10 @@
                         "description": "NameHidden is whether the published results do not show the name, on\nthe person's objection (Service.HideName).",
                         "type": "boolean"
                     },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public results do not show the name\nbecause the person's is hidden in the Series\n(Service.HideSeriesName).",
+                        "type": "boolean"
+                    },
                     "status": {
                         "type": "string"
                     },
@@ -6186,6 +6190,10 @@
                     "entrantId": {
                         "type": "string"
                     },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public result shows \"Gizli\nyarışmacı\" in place of DisplayName, because the person's name is hidden\nin the Series.",
+                        "type": "boolean"
+                    },
                     "nameState": {
                         "enum": [
                             "shown",
@@ -6436,6 +6444,10 @@
                         "description": "Attach is putting Competitions into it and taking them out, where the\ncaller manages the Event's Competitions too.",
                         "type": "boolean"
                     },
+                    "hideNames": {
+                        "description": "HideNames is hiding a person's name in it, and showing it again.",
+                        "type": "boolean"
+                    },
                     "manage": {
                         "description": "Manage is its settings, its periods and archiving it.",
                         "type": "boolean"
@@ -6527,9 +6539,17 @@
             "competition.SeriesRow": {
                 "properties": {
                     "displayName": {
-                        "description": "DisplayName is the name in the latest round the person was in.",
+                        "description": "DisplayName is the name in the latest round that shows it.",
                         "example": "Ayşe Işık",
                         "type": "string"
+                    },
+                    "entrantId": {
+                        "description": "EntrantID is the person's Entrant in the latest round they were in.",
+                        "type": "string"
+                    },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public table shows \"Gizli yarışmacı\"\nin place of DisplayName.",
+                        "type": "boolean"
                     },
                     "nameState": {
                         "enum": [
@@ -46663,7 +46683,7 @@
         },
         "/series/{id}/history": {
             "get": {
-                "description": "Serinin ayarlarını kim, ne zaman ve hangi yetkiyle (basis) değiştirdi; en yenisi önce. kind: created, updated (data.fields değişen alanların adları; dönemler periods), archived, restored. Yarışmanın bağlanması ve ayrılması yarışmanın geçmişindedir. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "description": "Serinin ayarlarını kim, ne zaman ve hangi yetkiyle (basis) değiştirdi; en yenisi önce. kind: created, updated (data.fields değişen alanların adları; dönemler periods), archived, restored, name_hidden ve name_shown (bir kişinin adı seride gizlendi ya da yeniden gösterildi; data.entrantId). Yarışmanın bağlanması ve ayrılması yarışmanın geçmişindedir. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
                 "operationId": "listSeriesHistory",
                 "parameters": [
                     {
@@ -46834,6 +46854,190 @@
                     }
                 ],
                 "summary": "Serinin sıralaması",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/names/{entrantId}/hide": {
+            "post": {
+                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: serinin sahip ekibinin sonuçlarını ilan edebilen: competition:manage (ya da ADMIN, YK grubu), ekibin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi (seride can.hideNames).",
+                "operationId": "hideSeriesName",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Ad gizlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin adını seride gizle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/names/{entrantId}/show": {
+            "post": {
+                "description": "hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId). Yetki: hide ile aynı.",
+                "operationId": "showSeriesName",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Ad yeniden görünüyor"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da entrantId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin seride gizlenen adını yeniden göster",
                 "tags": [
                     "Yarışmalar"
                 ]

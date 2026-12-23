@@ -450,7 +450,14 @@ func (s *MemoryStore) SetEntrantStatus(ctx context.Context, in EntrantStatusChan
 func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error) {
 	s.mu.Lock()
 	list := slices.Clone(s.entrants[competitionID])
+	hidden, err := s.hiddenInSeries(ctx, competitionID)
 	s.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range list {
+		list[i].NameHiddenInSeries = hidden[e.ID]
+	}
 	return s.named(ctx, list)
 }
 

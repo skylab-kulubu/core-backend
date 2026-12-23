@@ -158,7 +158,7 @@ func (p *Public) SeriesLeaderboard(ctx context.Context, slug string, f Leaderboa
 		}
 		out := PublicSeriesLeaderboard{Period: period, SeasonID: f.SeasonID, Rows: []PublicSeriesRow{}}
 		for _, r := range sr.table(rows) {
-			out.Rows = append(out.Rows, PublicSeriesRow{Rank: r.Rank, DisplayName: r.DisplayName, Total: r.Total, Rounds: r.Rounds})
+			out.Rows = append(out.Rows, PublicSeriesRow{Rank: r.Rank, DisplayName: publicName(r.DisplayName, r.NameState, r.NameHiddenInSeries), Total: r.Total, Rounds: r.Rounds})
 		}
 		return out, nil
 	})

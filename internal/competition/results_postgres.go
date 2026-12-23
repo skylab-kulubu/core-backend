@@ -120,6 +120,9 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		if err := insertResult(ctx, tx, p, version, d); err != nil {
 			return err
 		}
+		if err := keepSeriesNames(ctx, tx, c.ID); err != nil {
+			return err
+		}
 		if c.Status != StatusClosed {
 			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, updated_at = now() WHERE id = $1`,
 				c.ID, string(StatusClosed)); err != nil {
@@ -233,7 +236,8 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
+	entrants := []uuid.UUID{}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
 		var r ResultRow
 		var name string
 		var score int64
@@ -243,8 +247,20 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 		}
 		r.Score = scoring.Points(score)
 		r.showName(name)
+		entrants = append(entrants, r.EntrantID)
 		return r, json.Unmarshal(breakdown, &r.ScoreBreakdown)
 	})
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := hiddenInSeries(ctx, s.pool, entrants)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].NameHiddenInSeries = hidden[out[i].EntrantID]
+	}
+	return out, nil
 }
 
 func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {

@@ -85,6 +85,7 @@ const (
 	ErrAttendanceScope       InvalidReason = "attendance_scope_invalid"
 	ErrSlugInvalid           InvalidReason = "slug_invalid"
 	ErrOwnerTeamRequired     InvalidReason = "owner_team_required"
+	ErrPersonUnknown         InvalidReason = "entrant_person_unknown"
 	ErrAggregation           InvalidReason = "aggregation_invalid"
 	ErrTieRule               InvalidReason = "tie_rule_invalid"
 	ErrBestN                 InvalidReason = "best_n_invalid"

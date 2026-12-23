@@ -255,6 +255,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
 | `owner_team_required` | create a Series | `ownerTeam` is empty. |
+| `entrant_person_unknown` | hide a name in a Series | The Entrant is a team, or its Ticket has neither an account nor an e-mail, so its person cannot be found in the other rounds. Hide the name in its own Competition's result. |
 | `aggregation_invalid` | Series | `aggregation` is not a known rule. |
 | `tie_rule_invalid` | Series | `tieRule` is not `shared` or `more_rounds`. |
 | `best_n_invalid` | Series | `bestN` is not 1–100, or is missing with `best_n`. |
