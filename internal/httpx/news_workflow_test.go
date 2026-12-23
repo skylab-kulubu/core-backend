@@ -647,7 +647,7 @@ func (e *newsEnv) serviceIn(mode news.Mode, notifier news.Notifier) *news.Servic
 		Dir: newsDirectory{e.delegation, &e.down}, Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(e.pool),
 		Seasons: season.NewPostgresStore(e.pool), Surfaces: surfaces, Outbox: &e.outbox, Notifier: notifier, Logf: logf, Now: e.now,
 		Media:     news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
-		Inscribed: e.inscribed})
+		Inscribed: e.inscribed, Revalidate: e.hooks})
 	if err != nil {
 		e.t.Fatal(err)
 	}

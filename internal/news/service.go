@@ -41,6 +41,9 @@ type Options struct {
 	// publisher; nil: Media, when it answers them (MediaLookup), else no
 	// Media is written.
 	Addresses MediaAddresses
+	// Revalidate are the hooks of the surfaces whose sites are told about a
+	// change (RevalidateHooksFromEnv); none tells no site.
+	Revalidate map[string]RevalidateHook
 	// Notifier sends the notices through Notify (ticket 13); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
@@ -65,11 +68,13 @@ type Service struct {
 	outbox    Outbox
 	inscribed Inscribed
 	addresses MediaAddresses
-	notifier  Notifier
-	names     Names
-	logf      func(string, ...any)
-	metrics   *metrics
-	now       func() time.Time
+	// revalidate: the surfaces' hooks by key.
+	revalidate map[string]RevalidateHook
+	notifier   Notifier
+	names      Names
+	logf       func(string, ...any)
+	metrics    *metrics
+	now        func() time.Time
 	// nightSeen is the last night (its date) whose consistency check this
 	// core ran or found taken.
 	nightSeen atomic.Value
@@ -98,7 +103,7 @@ func NewService(o Options) (*Service, error) {
 		o.Logf = log.Printf
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
-		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, notifier: o.Notifier,
+		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, revalidate: o.Revalidate, notifier: o.Notifier,
 		names: o.Names, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
