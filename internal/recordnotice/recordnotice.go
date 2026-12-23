@@ -161,23 +161,25 @@ func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string)
 
 // certificateRevoked tells whose certificate ref was that it is revoked: its
 // owner, as the certificate's own mail reaches them, and by address the guest
-// of a guest Ticket, one linked to an account too. Nothing goes once another
-// certificate was issued for the same Ticket.
+// of a guest Ticket, one linked to an account too. AwardName tells an Award
+// certificate from the participation one and from another Award's; it is empty
+// for a participation certificate. Nothing goes once another certificate of
+// the same kind and Award was issued for the same Ticket.
 func (n *Notices) certificateRevoked(ctx context.Context, ref uuid.UUID, key string) error {
 	var owner *uuid.UUID
 	var guest bool
 	var eventID uuid.UUID
-	var name, email, eventName, serial, team string
+	var name, email, eventName, serial, team, award string
 	err := n.pool.QueryRow(ctx, `
-		SELECT c.owner_id, t.ticket_type = 'GUEST', c.event_id, c.recipient_name, btrim(c.recipient_email), c.event_name, c.serial, c.owner_team
+		SELECT c.owner_id, t.ticket_type = 'GUEST', c.event_id, c.recipient_name, btrim(c.recipient_email), c.event_name, c.serial, c.owner_team, COALESCE(c.award_title, '')
 		FROM certificates c
 		JOIN tickets t ON t.id = c.ticket_id
 		LEFT JOIN users u ON u.id = c.owner_id
 		WHERE c.id = $1 AND c.revoked_at IS NOT NULL
 		  AND (c.owner_id IS NULL OR u.account_state = 'active'
 			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = c.owner_id))
-		  AND NOT EXISTS (SELECT 1 FROM certificates newer WHERE newer.ticket_id = c.ticket_id AND newer.id <> c.id AND newer.issued_at >= c.revoked_at)`,
-		ref).Scan(&owner, &guest, &eventID, &name, &email, &eventName, &serial, &team)
+		  AND NOT EXISTS (SELECT 1 FROM certificates newer WHERE newer.ticket_id = c.ticket_id AND newer.award_id IS NOT DISTINCT FROM c.award_id AND newer.id <> c.id AND newer.issued_at >= c.revoked_at)`,
+		ref).Scan(&owner, &guest, &eventID, &name, &email, &eventName, &serial, &team, &award)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (guest || owner == nil) && email == "" {
 		return mailoutbox.ErrNothingToSend
 	}
@@ -192,7 +194,7 @@ func (n *Notices) certificateRevoked(ctx context.Context, ref uuid.UUID, key str
 	if parts := strings.Fields(name); len(parts) > 0 {
 		first = parts[0]
 	}
-	vars := event.WithMailLook(map[string]string{"FirstName": first, "EventName": eventName, "Serial": serial, "OwnerTeam": organizer.Name(team)}, ev)
+	vars := event.WithMailLook(map[string]string{"FirstName": first, "EventName": eventName, "AwardName": award, "Serial": serial, "OwnerTeam": organizer.Name(team)}, ev)
 	return n.tell(ctx, mail.CertificateRevokedType, key, owner, guest, email, name, vars)
 }
 

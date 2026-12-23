@@ -203,12 +203,16 @@ func (s *PostgresStore) SyncAwards(ctx context.Context, sync AwardSync) (AwardIs
 			return err
 		}
 		if !sync.Follow {
-			// A failed mail of a certificate that stands goes again.
+			// A failed mail of a certificate that stands goes again, but not
+			// while its replacement waits: that one brings its own mail.
 			tag, err := tx.Exec(ctx, `
 				INSERT INTO certificate_mails (id, certificate_id, event_id, reason, requested_by, resend_scope)
 				SELECT gen_random_uuid(), c.id, c.event_id, 'resend', $2, 'failed' FROM certificates c
 				WHERE c.competition_id = $1 AND c.revoked_at IS NULL
 				  AND (SELECT m.status FROM certificate_mails m WHERE m.event_id = c.event_id AND m.certificate_id = c.id ORDER BY m.created_at DESC, m.id DESC LIMIT 1) = 'failed'
+				  AND NOT EXISTS (
+					SELECT 1 FROM certificate_jobs j JOIN certificate_batches b ON b.id = j.batch_id
+					WHERE b.award_id = c.award_id AND j.ticket_id = c.ticket_id AND j.status IN ('queued', 'running'))
 				ON CONFLICT DO NOTHING`, sync.CompetitionID, nullableUUIDPtr(sync.RequestedBy))
 			if err != nil {
 				return err
@@ -388,6 +392,9 @@ func (s *PostgresStore) ReissueAward(ctx context.Context, b Batch, ticketID uuid
 		}
 		if pending[awardKey{*b.AwardID, ticketID}] {
 			return ErrConflict
+		}
+		if err := unreplaced(ctx, tx, b); err != nil {
+			return err
 		}
 		return insertBatch(ctx, tx, &b, []uuid.UUID{ticketID})
 	})
