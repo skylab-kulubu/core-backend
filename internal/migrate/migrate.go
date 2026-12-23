@@ -3048,6 +3048,21 @@ $guard$)
 					AND tgname IN ('competition_results_append_only', 'competition_results_require_active_publisher'))
 				OR (tgrelid = to_regclass('public.competition_result_rows') AND tgname = 'competition_result_rows_append_only'))
 		  ) = 3`,
+	// The Competitions' public addresses, made by the database.
+	20261223230000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'slug' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competitions_slug_key') AND indisunique AND indisvalid
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competitions') AND tgname = 'competitions_set_slug'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

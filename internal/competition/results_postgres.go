@@ -205,14 +205,19 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 	if err != nil {
 		return Result{}, err
 	}
+	out := Result{ResultVersion: v}
+	out.Rows, err = s.resultRows(ctx, v.ID)
+	return out, err
+}
+
+func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]ResultRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT position, rank, entrant_id, COALESCE(display_name, ''), name_state, COALESCE(team_name, ''), score, breakdown
-		FROM competition_result_rows WHERE result_id = $1 ORDER BY position`, v.ID)
+		FROM competition_result_rows WHERE result_id = $1 ORDER BY position`, resultID)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
-	out := Result{ResultVersion: v}
-	out.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
 		var r ResultRow
 		var name string
 		var score int64
@@ -224,7 +229,6 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 		r.showName(name)
 		return r, json.Unmarshal(breakdown, &r.ScoreBreakdown)
 	})
-	return out, err
 }
 
 func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {

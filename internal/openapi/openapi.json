@@ -880,6 +880,11 @@
                     "publicResults": {
                         "description": "PublicResults is whether the public pages may show the published\nresult.",
                         "type": "boolean"
+                    },
+                    "slug": {
+                        "description": "Slug is the address of the public result; it does not change once a\nresult is published.",
+                        "example": "agc-hafta-1",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -5580,6 +5585,137 @@
                     "version": {
                         "example": 1,
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicCompetition": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicEvent"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicEvent": {
+                "properties": {
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicCompetition"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "description": "NextCursor is the next page's cursor, null on the last one.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicResult": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicEvent"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicRow": {
+                "properties": {
+                    "awards": {
+                        "description": "Awards are the names of the awards won; none exist yet.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "displayName": {
+                        "description": "DisplayName is ResultRow's: the name of the moment of the publication\nunless it was erased or hidden.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "rank": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "score": {
+                        "example": 50.5,
+                        "type": "number"
+                    },
+                    "teamName": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PublicTeam": {
+                "properties": {
+                    "code": {
+                        "description": "Code is \"\" for an Event of no team.",
+                        "example": "WEBLAB",
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "description": "DisplayName is organizer.Name: the club's name for its boards and for\nno team.",
+                        "example": "WEBLAB · Web Geliştirme",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -18768,7 +18904,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter; ilk ilandan sonra değişmez). İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetition",
                 "parameters": [
                     {
@@ -18813,7 +18949,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
                     },
                     "401": {
                         "content": {
@@ -18853,7 +18989,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma iptal edilmiş (competition_status)"
+                        "description": "Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
                     },
                     "413": {
                         "content": {
@@ -43483,6 +43619,196 @@
                 "summary": "Sertifikanın herkese açık doğrulamasını al",
                 "tags": [
                     "Sertifikalar"
+                ]
+            }
+        },
+        "/public/competitions": {
+            "get": {
+                "description": "Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip, etkinlik ya da dizi boş liste (henüz dizi yok, her series değeri boş liste). İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "listPublicCompetitions",
+                "parameters": [
+                    {
+                        "description": "Etkinliğin sahip ekibinin kodu",
+                        "in": "query",
+                        "name": "ownerTeam",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Etkinlik",
+                        "in": "query",
+                        "name": "eventId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dizinin adresi",
+                        "in": "query",
+                        "name": "series",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu; 100'den büyüğü 100 sayılır",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 20,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor'ı",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicPage"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId, limit ya da cursor geçersiz (invalid_query; param)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Herkese açık sonuçlar kapalı (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "İlan edilmiş yarışmaları herkese açık listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/public/competitions/{slug}": {
+            "get": {
+                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve takım adı (yalnız takımda). Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
+                "operationId": "getPublicCompetition",
+                "parameters": [
+                    {
+                        "description": "Yarışmanın adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicResult"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir yarışma yok, sonucu ilan edilmemiş ya da herkese açık değil; hangisi olduğu söylenmez (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 120 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "İlan edilmiş bir sonucu herkese açık al",
+                "tags": [
+                    "Yarışmalar"
                 ]
             }
         },

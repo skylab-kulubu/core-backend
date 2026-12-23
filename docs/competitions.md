@@ -49,7 +49,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -156,7 +156,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?}` | `200` |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters: `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
@@ -496,3 +496,8 @@ Migration `20261223210000_competition_results` adds `competition_results`,
 `competitions.public_results` and `competition_entrants.name_hidden`. The database refuses every change to a version
 but forgetting its publisher, and every change to a row but losing its name,
 once. The down migration refuses while a result or a hidden name exists.
+
+Migration `20261223230000_competition_slug` adds `competitions.slug`, unique.
+A trigger makes it for a row written without one, so a copied Competition gets
+its own; the rows already there get theirs in the migration. The down
+migration refuses while a result is published: its address would be lost.

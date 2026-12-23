@@ -26,7 +26,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-const competitionCols = `id, event_id, name, description, entrant_mode, status, cancel_reason, public_results,
+const competitionCols = `id, event_id, slug, name, description, entrant_mode, status, cancel_reason, public_results,
 	created_by, archived_at, archived_by, created_at, updated_at`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
@@ -39,7 +39,7 @@ const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occu
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
-	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
+	err := row.Scan(&c.ID, &c.EventID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
 		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
 	c.Status = Status(status)
 	c.Stages = []Stage{}
@@ -88,6 +88,8 @@ func writeErr(err error) error {
 			return ErrTicketTaken
 		case pg.ConstraintName == "competition_entrant_member_same_event":
 			return ErrTicketInvalid
+		case pg.ConstraintName == "competitions_slug_key":
+			return ErrSlugTaken
 		case pg.Code == "23505":
 			// Another write of the same live score got in first.
 			return ErrConflict
@@ -268,9 +270,19 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 			return ErrNotFound
 		}
 		edited, fields := in.apply(old)
+		if edited.Slug != old.Slug {
+			// A publication holds the same row, so this sees it.
+			var published bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, id).Scan(&published); err != nil {
+				return err
+			}
+			if published {
+				return ErrSlugFixed
+			}
+		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE competitions SET name = $2, description = $3, public_results = $4, updated_at = now()
-			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults); err != nil {
+			UPDATE competitions SET name = $2, description = $3, public_results = $4, slug = $5, updated_at = now()
+			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults, edited.Slug); err != nil {
 			return err
 		}
 		if len(fields) == 0 {

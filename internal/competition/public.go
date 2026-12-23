@@ -1,0 +1,248 @@
+package competition
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/organizer"
+)
+
+// Page sizes of the public list.
+const (
+	DefaultPublicLimit = 20
+	MaxPublicLimit     = 100
+)
+
+// PublicFilter picks a page of the published Competitions. Its zero value is
+// the first page of all of them.
+type PublicFilter struct {
+	OwnerTeam string
+	EventID   *uuid.UUID
+	// Series is a Series' slug. No Series exists yet, so any matches none.
+	Series string
+	// Limit is DefaultPublicLimit unless positive, MaxPublicLimit at most.
+	Limit int
+	After PublicCursor
+}
+
+// PublicCursor is the place of a page's last Competition: when its version
+// was published, and its slug. The zero cursor is the first page.
+type PublicCursor struct {
+	At   time.Time
+	Slug string
+}
+
+// String is c as the next page's opaque token.
+func (c PublicCursor) String() string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(c.At.UnixMicro(), 10) + "." + c.Slug))
+}
+
+// ParsePublicCursor reads a token String gave out, ErrInvalid for another.
+func ParsePublicCursor(token string) (PublicCursor, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return PublicCursor{}, ErrInvalid
+	}
+	micros, slug, _ := strings.Cut(string(raw), ".")
+	at, err := strconv.ParseInt(micros, 10, 64)
+	if err != nil || !validSlug(slug) {
+		return PublicCursor{}, ErrInvalid
+	}
+	return PublicCursor{At: time.UnixMicro(at).UTC(), Slug: slug}, nil
+}
+
+// PublicEvent is the Competition's Event on the public pages.
+type PublicEvent struct {
+	Name     string     `json:"name" example:"AGC Hafta 1"`
+	StartsAt *time.Time `json:"startsAt"`
+}
+
+// PublicTeam is the Event's Owner team on the public pages.
+type PublicTeam struct {
+	// Code is "" for an Event of no team.
+	Code string `json:"code" example:"WEBLAB"`
+	// DisplayName is organizer.Name: the club's name for its boards and for
+	// no team.
+	DisplayName string `json:"displayName" example:"WEBLAB · Web Geliştirme"`
+}
+
+// PublicCompetition is a Competition whose result anyone may see: its last
+// version. Nothing here or in PublicRow names a person's account, Ticket or
+// Entrant, says who published or why, or tells a score that is not published.
+type PublicCompetition struct {
+	Slug        string      `json:"slug" example:"agc-hafta-1-1f9c2e"`
+	Name        string      `json:"name" example:"AGC Hafta 1"`
+	Event       PublicEvent `json:"event"`
+	OwnerTeam   PublicTeam  `json:"ownerTeam"`
+	PublishedAt time.Time   `json:"publishedAt"`
+	Version     int         `json:"version" example:"1"`
+}
+
+// PublicRow is a place in a public result.
+type PublicRow struct {
+	Rank int `json:"rank" example:"1"`
+	// DisplayName is ResultRow's: the name of the moment of the publication
+	// unless it was erased or hidden.
+	DisplayName string         `json:"displayName" example:"Ayşe Işık"`
+	Score       scoring.Points `json:"score" swaggertype:"number" example:"50.5"`
+	// Awards are the names of the awards won; none exist yet.
+	Awards   []string `json:"awards"`
+	TeamName string   `json:"teamName,omitempty"`
+}
+
+// PublicResult is a published Competition with its rows, in the result's
+// order.
+type PublicResult struct {
+	PublicCompetition
+	Rows []PublicRow `json:"rows"`
+}
+
+// PublicPage is a page of the published Competitions, the latest published
+// first.
+type PublicPage struct {
+	Items []PublicCompetition `json:"items"`
+	// NextCursor is the next page's cursor, null on the last one.
+	NextCursor *string `json:"nextCursor"`
+}
+
+func publicRow(r ResultRow) PublicRow {
+	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: []string{}, TeamName: r.TeamName}
+}
+
+func publicTeam(code string) PublicTeam {
+	return PublicTeam{Code: code, DisplayName: organizer.Name(code)}
+}
+
+// PublicStore reads what the public pages may show: a Competition with a
+// published version, publicResults on, neither archived nor cancelled, of a
+// published Event that is not archived. The others do not exist here.
+type PublicStore interface {
+	// PublicCompetitions are at most f.Limit of them after f.After, the
+	// latest published first.
+	PublicCompetitions(ctx context.Context, f PublicFilter) ([]PublicCompetition, error)
+	// PublicResult is the one with that slug, ErrNotFound without one.
+	PublicResult(ctx context.Context, slug string) (PublicResult, error)
+}
+
+// Public serves the public pages from memory: an answer is read from the
+// store once, and again when its time is up or something it shows changed
+// (Watch, Forget).
+type Public struct {
+	store PublicStore
+	cache *publicCache
+}
+
+// NewPublic keeps an answer for ttl at most.
+func NewPublic(store PublicStore, ttl time.Duration) *Public {
+	return &Public{store: store, cache: newPublicCache(ttl, publicCacheSize)}
+}
+
+// List is a page of the public results.
+func (p *Public) List(ctx context.Context, f PublicFilter) (PublicPage, error) {
+	page := PublicPage{Items: []PublicCompetition{}}
+	if f.Series != "" {
+		return page, nil
+	}
+	if f.Limit < 1 {
+		f.Limit = DefaultPublicLimit
+	}
+	limit := min(f.Limit, MaxPublicLimit)
+	eventID := uuid.Nil
+	if f.EventID != nil {
+		eventID = *f.EventID
+	}
+	key := fmt.Sprintf("list %d %s %d %s %q", limit, eventID, f.After.At.UnixMicro(), f.After.Slug, f.OwnerTeam)
+	return cached(p.cache, key, func() (PublicPage, error) {
+		f.Limit = limit + 1
+		items, err := p.store.PublicCompetitions(ctx, f)
+		if err != nil {
+			return PublicPage{}, err
+		}
+		if len(items) > limit {
+			items = items[:limit]
+			next := PublicCursor{At: items[limit-1].PublishedAt, Slug: items[limit-1].Slug}.String()
+			page.NextCursor = &next
+		}
+		page.Items = append(page.Items, items...)
+		return page, nil
+	})
+}
+
+// Result is the public result with that slug, ErrNotFound for one that may
+// not be shown and for none alike.
+func (p *Public) Result(ctx context.Context, slug string) (PublicResult, error) {
+	if !validSlug(slug) {
+		return PublicResult{}, ErrNotFound
+	}
+	return cached(p.cache, "result "+slug, func() (PublicResult, error) { return p.store.PublicResult(ctx, slug) })
+}
+
+// Forget drops every kept answer, one being read now included; on nil it
+// does nothing. Whatever changes a public answer is rare next to its reads,
+// so nothing is picked out.
+func (p *Public) Forget() {
+	if p != nil {
+		p.cache.clear()
+	}
+}
+
+// Watch is store with every write that changes a public answer followed by
+// Forget; store itself on nil.
+func (p *Public) Watch(store Store) Store {
+	if p == nil {
+		return store
+	}
+	return watchedStore{Store: store, public: p}
+}
+
+// watchedStore forgets after a refused write too: it may have been written
+// before it failed.
+type watchedStore struct {
+	Store
+	public *Public
+}
+
+func (s watchedStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error) {
+	defer s.public.Forget()
+	return s.Store.Update(ctx, id, in, by)
+}
+
+func (s watchedStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
+	defer s.public.Forget()
+	return s.Store.Transition(ctx, id, from, to, reason, by)
+}
+
+func (s watchedStore) Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	defer s.public.Forget()
+	return s.Store.Archive(ctx, id, by)
+}
+
+func (s watchedStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	defer s.public.Forget()
+	return s.Store.Restore(ctx, id, by)
+}
+
+func (s watchedStore) Publish(ctx context.Context, p Publication) (Result, error) {
+	defer s.public.Forget()
+	return s.Store.Publish(ctx, p)
+}
+
+func (s watchedStore) HideName(ctx context.Context, in NameHiding) error {
+	defer s.public.Forget()
+	return s.Store.HideName(ctx, in)
+}
+
+// MaxSlugLength bounds a slug an organizer gives.
+const MaxSlugLength = 100
+
+var slugShape = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+func validSlug(slug string) bool { return len(slug) <= MaxSlugLength && slugShape.MatchString(slug) }

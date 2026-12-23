@@ -355,6 +355,9 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		}
 		in.Description = &desc
 	}
+	if in.Slug != nil && !validSlug(*in.Slug) {
+		return Competition{}, ErrSlugInvalid
+	}
 	updated, err := s.store.Update(ctx, c.ID, in, by)
 	return s.answer(ctx, c, updated, err)
 }

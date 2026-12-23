@@ -104,6 +104,9 @@ services:
       TEAM_TASK_NOTIFICATION: ${TEAM_TASK_NOTIFICATION:-off}
       # News (docs/news-workflow.md).
       NEWS_WORKFLOW: ${NEWS_WORKFLOW:-off}
+      # Public competition results (docs/public-competitions.md).
+      PUBLIC_COMPETITIONS: ${PUBLIC_COMPETITIONS:-off}
+      PUBLIC_COMPETITIONS_CACHE_TTL: ${PUBLIC_COMPETITIONS_CACHE_TTL:-60s}
       # Problem reports and their screenshots (docs/problem-reports.md).
       PROBLEM_REPORTS: ${PROBLEM_REPORTS:-off}
       PROBLEM_REPORT_IMAGES: ${PROBLEM_REPORT_IMAGES:-off}

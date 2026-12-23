@@ -261,6 +261,11 @@ type Deps struct {
 	// (docs/subject-requests.md). Nil leaves /v1/subject-requests unserved.
 	SubjectRequests subjectrequest.Service
 
+	// PublicCompetitions serves the published competition results to anyone
+	// (docs/public-competitions.md). Nil (PUBLIC_COMPETITIONS off) answers
+	// both routes 404.
+	PublicCompetitions *competition.Public
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -640,6 +645,12 @@ func New(deps Deps) *fiber.App {
 	// anyone. A budget per client address, and an ETag a subscriber's
 	// client revalidates with.
 	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
+	// The published competition results (docs/public-competitions.md), the
+	// same to anyone too: one budget per client address for both.
+	publicResults := handlers.NewPublicCompetitionHandler(deps.PublicCompetitions)
+	publicResultsLimit, publicResultsETag := perClientLimit(trustedProxies), etag.New(etag.Config{Weak: true})
+	app.Get("/v1/public/competitions", publicResultsLimit, publicResultsETag, publicResults.List)
+	app.Get("/v1/public/competitions/:slug", publicResultsLimit, publicResultsETag, publicResults.Get)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket

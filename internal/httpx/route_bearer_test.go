@@ -58,6 +58,9 @@ var routesAheadOfBearer = []string{
 	"POST /v1/public/tickets/:key/cancel",
 	// The calendar feed: the same to anyone (docs/public-events.md).
 	"GET /v1/public/events.ics",
+	// The published competition results (docs/public-competitions.md).
+	"GET /v1/public/competitions",
+	"GET /v1/public/competitions/:slug",
 	"GET /v1/skypass/jwks",
 	"GET /v1/door/jwks",
 	"POST /v1/account-deletion-requests/self",
