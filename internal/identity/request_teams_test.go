@@ -20,22 +20,29 @@ func requestPolicy(delegated bool) authz.Policy {
 	return policy
 }
 
-// Every Team and Sub-team, listed with the Team above it, protected with any
-// Group above it; an area's or a Privileged root's listing lists nothing.
+// Every Team and Sub-team, listed as the nearest Team that says so (one that
+// is hidden hides what is under it), protected with any Group above it; an area's or a Privileged root's listing lists nothing.
 func TestRequestTeams(t *testing.T) {
 	t.Parallel()
 	m, ids := teamsRealm(t)
-	list := func(path string) {
+	list := func(path, listing string) {
 		g, err := m.GetGroup(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		g.Attributes = map[string]string{"public_listing": "true"}
+		g.Attributes = map[string]string{"public_listing": listing}
 		m.PutGroup(g)
 	}
-	list("/UYELER/ARGE")
-	list("/UYELER/YK")
-	list("/UYELER/ARGE/WEBLAB/FRONTEND")
+	list("/UYELER/ARGE", "true")
+	list("/UYELER/YK", "true")
+	list("/UYELER/ARGE/WEBLAB/FRONTEND", " True ")
+	list("/UYELER/ARGE/MOBILAB", "true")
+	for _, path := range []string{"/UYELER/ARGE/MOBILAB/GIZLI", "/UYELER/ARGE/MOBILAB/GIZLI/ALT", "/UYELER/ARGE/MOBILAB/GIZLI/ALT/ACIK"} {
+		ids[path] = uuid.NewString()
+		m.PutGroup(identity.Group{ID: ids[path], Name: path[strings.LastIndex(path, "/")+1:], Path: path})
+	}
+	list("/UYELER/ARGE/MOBILAB/GIZLI", "false")
+	list("/UYELER/ARGE/MOBILAB/GIZLI/ALT/ACIK", "true")
 	admin := []identity.ClientRole{{ClientID: "core", Role: authz.RoleGroupsManage}}
 	d := identity.NewTeamDelegation(requestPolicy(false), m, m, identity.TeamDelegationOptions{})
 	if _, err := d.RequestTeams(t.Context()); !refusedAs(err, http.StatusServiceUnavailable, identity.CodeProtectionUnverified) {
@@ -66,7 +73,7 @@ func TestRequestTeams(t *testing.T) {
 		got = append(got, line)
 	}
 	slices.Sort(got)
-	if want := "MOBILAB,WEBLAB,WEBLAB/BACKEND protected,WEBLAB/FRONTEND listed,WEBLAB/FRONTEND/REACT listed,WEBLAB/YK"; strings.Join(got, ",") != want {
+	if want := "MOBILAB listed,MOBILAB/GIZLI,MOBILAB/GIZLI/ALT,MOBILAB/GIZLI/ALT/ACIK listed,WEBLAB,WEBLAB/BACKEND protected,WEBLAB/FRONTEND listed,WEBLAB/FRONTEND/REACT listed,WEBLAB/YK"; strings.Join(got, ",") != want {
 		t.Fatalf("teams %s\nwant  %s", strings.Join(got, ","), want)
 	}
 }
@@ -108,6 +115,11 @@ func TestMembershipAccessTo(t *testing.T) {
 		got, err := svc.MembershipAccessTo(t.Context(), tc.p, asked)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
+		}
+		// What it read is kept: the panel's badge asks on every page.
+		m.Ops = nil
+		if again, err := svc.MembershipAccessTo(t.Context(), tc.p, asked); err != nil || !maps.Equal(again, got) || len(m.Ops) != 0 {
+			t.Errorf("%s: again %v, %v, reads %v", name, again, err, m.Ops)
 		}
 		want := map[string]identity.MembershipAccess{}
 		for _, i := range tc.read {

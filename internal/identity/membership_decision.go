@@ -75,7 +75,7 @@ type MembershipAccess struct {
 
 // MembershipAccessTo is p's MembershipAccess to each of groupIDs; one they
 // have none to is left out. Privileged needs no read; for anyone else the
-// Leader groups and protection come from what team delegation keeps
+// Leader groups, the Groups and protection come from what team delegation keeps
 // (TeamDelegationOptions.TTL). A Group that is not there, or whose
 // ancestors disagree, is left out.
 func (s *service) MembershipAccessTo(ctx context.Context, p authz.Principal, groupIDs []string) (map[string]MembershipAccess, error) {
@@ -94,17 +94,13 @@ func (s *service) MembershipAccessTo(ctx context.Context, p authz.Principal, gro
 	if err != nil || len(m.LeaderGroups) == 0 {
 		return out, err
 	}
-	for _, id := range groupIDs {
-		target, _, err := s.delegation.target(ctx, id, false)
-		var refused *DelegationError
-		switch {
-		case errors.Is(err, ErrNotFound), errors.As(err, &refused):
-			continue
-		case err != nil:
-			return nil, err
-		}
+	targets, err := s.delegation.keptTargets(ctx, groupIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, target := range targets {
 		if s.delegation.policy.ManagesMembership(m, target).Allowed {
-			out[id] = MembershipAccess{Read: true, Write: true}
+			out[target.Group.ID] = MembershipAccess{Read: true, Write: true}
 		}
 	}
 	return out, nil

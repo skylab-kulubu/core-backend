@@ -23,7 +23,9 @@ the switch off they are `404`. Codes: [problem-codes.md](problem-codes.md#access
 | `POST /v1/access-requests/{id}/approve` | whoever may change the Team's membership now | `200 {id, status}` |
 | `POST /v1/access-requests/{id}/deny` | the same | `200 {id, status}` |
 
-**Targets** are the publicly listed Teams and their Sub-teams. Leader groups,
+**Targets** are the publicly listed Teams and Sub-teams: a Team's own
+`public_listing` counts, or, when it has none, the nearest Team above's that
+has one, so `false` hides a Sub-team of a listed Team too. Leader groups,
 Privileged roots, areas and permission packages are never one, nor is a
 protected Team (it or a Group above it holds an administration role): such a
 membership is given by hand. Anything else is `400 access_request_target`,
@@ -44,7 +46,8 @@ is gone the moment the request ends and is never in a mail or a log line.
 for a Privileged reader and on one's own request. Requests of an account that
 is not active are left out. `pendingAccessRequests` of
 [`GET /v1/users/me/capabilities`](authz-roles.md) counts those the caller may
-decide, for the panel's badge.
+decide, for the panel's badge. It is a hint: kept for 30 seconds (a failed
+read, as `0`, for 10), read for 3 seconds at most, and corrected by the list.
 
 ## The decision
 
@@ -60,7 +63,9 @@ which this follows otherwise, has one. The [Team audit](team-audit.md)
 row has the approver as the actor and `via` `access_request`, and the
 [membership mail](team-membership-mail.md) goes as for any add. A person
 already directly in the Team is not added again and the request ends as
-`approved`. What would refuse a Leader's add for the person's or the tree's
+`approved`. The same ends it when anybody reads the request after they joined
+another way, with nobody named as the one who decided; denying it then is
+`409 access_request_closed`. What would refuse a Leader's add for the person's or the tree's
 sake (`group_limit`, `team_code_not_unique`) is looked at before the add, so
 trying again spends none of the Leader's writes and leaves no `denied` row.
 Such an answer, a limit (`429`) or a failed read (`503`) leaves the request
@@ -90,9 +95,9 @@ switch is off, and every read treats them as ended before the job has run.
 | `cancelled` | the person took it back |
 | `void` | the Team is protected now or gone, or the person's account was not active at the approval |
 
-`void` is written when somebody reads the request. A Team counts as gone when
-it is missing from the realm's Groups and Keycloak does not know its id either
-(or it has been moved out of the Teams): one `404` alone may be a fault.
+`void` is written when somebody reads or decides the request. A Team counts as
+gone when two reads miss it, or when it has been moved out of the Teams: one
+`404` alone may be a fault, and answers a decision `503`.
 
 ## Limits
 
