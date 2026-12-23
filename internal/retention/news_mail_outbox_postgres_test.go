@@ -21,7 +21,8 @@ func TestNewsMailOutboxAgeDeletesMailsEndedThreeYearsAgo(t *testing.T) {
 	created := testNow.Add(-2 * period)
 	newsID, versionID := uuid.New(), uuid.New()
 	exec(t, pool, `INSERT INTO news (id, kind, source, created_at, updated_at) VALUES ($1, 'haber', 'panel', $2, $2)`, newsID, created)
-	exec(t, pool, `INSERT INTO news_versions (id, news_id, number, state, title, created_at, updated_at) VALUES ($1, $2, 1, 'live', 'Bir', $3, $3)`,
+	exec(t, pool, `INSERT INTO news_versions (id, news_id, number, state, title, approval, decided_at, published_at, created_at, updated_at)
+		VALUES ($1, $2, 1, 'live', 'Bir', 'approved', $3, $3, $3, $3)`,
 		versionID, newsID, created)
 	// Every row was written six years ago: only its end may count.
 	mail := func(state string, ended *time.Time, attempts int, claimed *time.Time) uuid.UUID {
