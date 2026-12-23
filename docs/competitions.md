@@ -449,7 +449,7 @@ rank; each names its `entrantIds`. The others come only with an Award
 | `ranks_without_award` | the Entrants on a place no range covers, before the last one a range does |
 | `awards_without_entrant` | none; `awardIds` are the Awards nobody in the result gets |
 | `recipients_not_in_result` | the Entrants given a manual Award who are not in the result |
-| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who scored, adjusted or changed anything in it, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
+| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
 and adjustment (tiebreaks too) and whether it is live, every Entrant and its
