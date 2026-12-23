@@ -11538,6 +11538,10 @@
                         "description": "Format is what was asked for; SentFormat what went.",
                         "type": "string"
                     },
+                    "maybeSent": {
+                        "description": "MaybeSent: cancelled or failed, though a try got no answer: SkyNotify\nmay have sent it.",
+                        "type": "boolean"
+                    },
                     "sentFormat": {
                         "type": "string"
                     },
@@ -45111,7 +45115,7 @@
         },
         "/news/{id}/approve": {
             "post": {
-                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), email.approved false e-posta isteğini kaldırır (istenmemişse true 422 news_email_not_requested); onaylanan e-posta, sürüm yayımlandıktan sonra bir kez gider (emailSends), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya (news_media_left_out) ya da haber e-postaları kapalı olduğu için düşen e-posta isteği (news_email_off) olabilir. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "YK'nın onayı: YK önündeki (in_review) sürümü onaylar; kişi kendi gönderdiğini de onaylar (selfApproved). YK'nın koşulları: surfaces istenen yüzeylerden boş olmayan bir alt küme (eklenemez; 422 news_surface_not_allowed), sürüm e-posta istiyorsa email.approved zorunlu (yoksa 422 news_email_decision_required; haber e-postaları kapalıyken aranmaz): true onaylar, false isteği kaldırır (istenmemişse true 422 news_email_not_requested); onaylanan e-posta, sürüm yayımlandıktan sonra bir kez gider (emailSends), publishAt ve featuredUntil sürümünkini değiştirir (gönderilmezse sürümünki, null: hemen, öne çıkarılmadan); yayın en çok 90 gün ileri ve bitişten önce, öne çıkarma yayından en çok 30 gün sonra ve aynı anda en çok 5 haber (409 news_featured_limit). İlk onayda slug sabitlenir (boş adres yoksa 409 news_slug_unavailable). Zamanı gelmiş (ya da zamansız) sürüm hemen yayına girer, değilse zamanını onaylı bekler; gönderene bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Yetki: yalnız news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya (news_media_left_out) ya da haber e-postaları kapalı olduğu için düşen e-posta isteği (news_email_off) olabilir. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "approveNews",
                 "parameters": [
                     {
@@ -45242,7 +45246,7 @@
                                 }
                             }
                         },
-                        "description": "Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta istenmemiş (news_email_not_requested), kitlesi ya da ticari içerik beyanı yok (news_email_audience_required, news_incomplete), zaman geçersiz (news_schedule_invalid, field), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "Yüzey istenenlerde yok ya da boş (news_surface_not_allowed), e-posta isteği yanıtsız (news_email_decision_required) ya da e-posta istenmemiş (news_email_not_requested), kitlesi ya da ticari içerik beyanı yok (news_email_audience_required, news_incomplete), zaman geçersiz (news_schedule_invalid, field), Medya artık bağlanamıyor (news_media_invalid); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {

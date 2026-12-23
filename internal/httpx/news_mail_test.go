@@ -643,14 +643,14 @@ func TestNewsEmailWithdrawn(t *testing.T) {
 	if shown, audited := maybe(lost); !shown || !audited {
 		t.Fatalf("the answer lost: shown %t, audited %t", shown, audited)
 	}
-	tries := len(e.notify.tries)
-	if e.mailPass(2 * time.Hour); len(e.notify.tries) != tries {
-		t.Fatalf("asked again: %v", e.notify.tries)
-	}
 	untried := live(true)
 	e.mustAction("leader", untried, "unpublish", "")
 	if shown, audited := maybe(untried); shown || audited {
 		t.Fatalf("never tried: shown %t, audited %t", shown, audited)
+	}
+	tries := len(e.notify.tries)
+	if e.mailPass(2 * time.Hour); len(e.notify.tries) != tries {
+		t.Fatalf("asked again: %v", e.notify.tries)
 	}
 }
 
