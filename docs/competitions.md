@@ -1190,7 +1190,8 @@ a published version of it. Anywhere else the body may be left out.
   well, until that Series shows the name.
 - Those that stay keep the name hidden too: as a Competition leaves, the places
   its marks hide in the others are marked there, a guest's Ticket linked to the
-  account after the name was hidden among them.
+  account after the name was hidden among them. Neither history has a row for
+  these marks, as for a publication's; `/show` takes them off with the others.
 - Once no marked Ticket of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
 - Account erasure leaves the mark on a Ticket that names nobody; the results
