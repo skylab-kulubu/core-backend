@@ -122,8 +122,7 @@ type Event struct {
 	// FeedbackMode is where the Event asks for feedback; FeedbackFormURL
 	// and FeedbackFormAlias are its feedback form and the short link alias
 	// it gives it, a form whose answers write no Ticket; FeedbackAutoSend
-	// mails the form when the Event ends (etkinlik geri bildirim formu,
-	// ticket 02; docs/event-feedback.md).
+	// mails the form when the Event ends (docs/event-feedback.md).
 	FeedbackMode      FeedbackMode `json:"feedbackMode"`
 	FeedbackFormURL   string       `json:"feedbackFormUrl,omitempty"`
 	FeedbackFormAlias string       `json:"feedbackFormAlias,omitempty"`

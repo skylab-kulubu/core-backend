@@ -10669,7 +10669,7 @@
                     },
                     "feedbackMode": {
                         "$ref": "#/components/schemas/event.FeedbackMode",
-                        "description": "FeedbackMode is where the Event asks for feedback; FeedbackFormURL\nand FeedbackFormAlias are its feedback form and the short link alias\nit gives it, a form whose answers write no Ticket; FeedbackAutoSend\nmails the form when the Event ends (etkinlik geri bildirim formu,\nticket 02; docs/event-feedback.md)."
+                        "description": "FeedbackMode is where the Event asks for feedback; FeedbackFormURL\nand FeedbackFormAlias are its feedback form and the short link alias\nit gives it, a form whose answers write no Ticket; FeedbackAutoSend\nmails the form when the Event ends (docs/event-feedback.md)."
                     },
                     "fileCount": {
                         "type": "integer"
