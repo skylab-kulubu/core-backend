@@ -15278,7 +15278,7 @@
                                 }
                             }
                         },
-                        "description": "Böyle bir bağlantı yok"
+                        "description": "Böyle bir bağlantı yok (not_found)"
                     },
                     "429": {
                         "content": {
@@ -15306,7 +15306,7 @@
                                 }
                             }
                         },
-                        "description": "Beklenmeyen hata"
+                        "description": "Beklenmeyen hata (internal_error)"
                     }
                 },
                 "security": [],

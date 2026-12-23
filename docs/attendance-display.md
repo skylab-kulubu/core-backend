@@ -108,7 +108,7 @@ The QR is the one `door-qr?use=display` mints: `check-in/me` and
   so the projector, OBS and a preview share one link. The page waits the
   `Retry-After` out and keeps its QR.
 - 120 a minute per client address, as the other public pages.
-- An unknown key is `404`, whatever its shape.
+- An unknown key is `404 not_found`, whatever its shape.
 - Revoking stops new QRs at the screen's next request. The last one it showed
   is taken until its own expiry, at most `ttlSeconds`.
 

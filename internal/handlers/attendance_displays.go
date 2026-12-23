@@ -207,22 +207,23 @@ func (h *AttendanceDisplayHandler) Revoke(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			displayKey	path		string	true	"Bağlantının anahtarı"
 //	@Success		200			{object}	attendancedisplay.Current
-//	@Failure		404			{object}	openapi.Problem	"Böyle bir bağlantı yok"
+//	@Failure		404			{object}	openapi.Problem	"Böyle bir bağlantı yok (not_found)"
 //	@Failure		429			{object}	openapi.Problem	"İstek bütçesi aşıldı (attendance_display_rate_limited, rate_limited; retryAfterSeconds)"
 //	@Header			429			{string}	Retry-After		"Yeniden denemeden önce beklenecek saniye"
-//	@Failure		500			{object}	openapi.Problem	"Beklenmeyen hata"
+//	@Failure		500			{object}	openapi.Problem	"Beklenmeyen hata (internal_error)"
 //	@Router			/attendance-displays/{displayKey}/current [get]
 func (h *AttendanceDisplayHandler) Current(c fiber.Ctx) error {
 	ticketPageHeaders(c)
 	current, err := h.displays.Current(c.Context(), c.Params("displayKey"))
 	if errors.Is(err, attendancedisplay.ErrNotFound) {
-		return problem(c, fiber.StatusNotFound, "Not Found")
+		// The site calls a link invalid on this code only.
+		return problemCode(c, fiber.StatusNotFound, "Not Found", "not_found")
 	}
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			obslog.Printf(c.Context(), h.logger, "attendance display: current: %v", err)
 		}
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 	return c.JSON(current)
 }
