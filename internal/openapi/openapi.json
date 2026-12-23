@@ -13117,6 +13117,44 @@
                 },
                 "type": "object"
             },
+            "workspace.ActionItem": {
+                "properties": {
+                    "archived": {
+                        "description": "Archived: the task was archived after the minutes were published and\nits person was told.",
+                        "type": "boolean"
+                    },
+                    "assignee": {
+                        "$ref": "#/components/schemas/workspace.PersonName"
+                    },
+                    "dueAt": {
+                        "type": "string"
+                    },
+                    "taskId": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ActionItemInput": {
+                "properties": {
+                    "description": {
+                        "type": "string"
+                    },
+                    "dueAt": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.Assignment": {
                 "properties": {
                     "canSubmit": {
@@ -13212,7 +13250,7 @@
                         "type": "string"
                     },
                     "erased": {
-                        "description": "Erased: the person's account is erased; the line stays as a count.",
+                        "description": "Erased: the person's account is erased. Removed: the line is past\nthe time it names a person. Either way it stays as a count.",
                         "type": "boolean"
                     },
                     "extendedDueAt": {
@@ -13233,6 +13271,9 @@
                         "type": "boolean"
                     },
                     "outOfScope": {
+                        "type": "boolean"
+                    },
+                    "removed": {
                         "type": "boolean"
                     },
                     "reviewedAt": {
@@ -13300,7 +13341,7 @@
                         "type": "string"
                     },
                     "erased": {
-                        "description": "Erased: the person's account is erased; the line stays as a count.",
+                        "description": "Erased: the person's account is erased. Removed: the line is past\nthe time it names a person. Either way it stays as a count.",
                         "type": "boolean"
                     },
                     "extendedDueAt": {
@@ -13321,6 +13362,9 @@
                         "type": "boolean"
                     },
                     "outOfScope": {
+                        "type": "boolean"
+                    },
+                    "removed": {
                         "type": "boolean"
                     },
                     "reviewedAt": {
@@ -13380,6 +13424,7 @@
             "workspace.AttendanceLine": {
                 "properties": {
                     "erased": {
+                        "description": "Erased: the person's account is erased. Removed: the row is kept as\na count past the time it names a person.",
                         "type": "boolean"
                     },
                     "firstName": {
@@ -13393,6 +13438,9 @@
                     },
                     "notice": {
                         "$ref": "#/components/schemas/workspace.Notice"
+                    },
+                    "removed": {
+                        "type": "boolean"
                     },
                     "source": {
                         "type": "string"
@@ -13639,6 +13687,40 @@
                 },
                 "type": "object"
             },
+            "workspace.FoundMinutes": {
+                "properties": {
+                    "excerpt": {
+                        "description": "Excerpt is the first line that holds the text; empty when only the\ntitle does, or without a text.",
+                        "type": "string"
+                    },
+                    "meetingId": {
+                        "type": "string"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/workspace.MinutesState"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.MeetingInput": {
                 "properties": {
                     "agenda": {
@@ -13726,6 +13808,10 @@
                         "$ref": "#/components/schemas/workspace.MyAttendance",
                         "description": "Mine is the caller's own row and absence notice; nil when the caller\nis in no scope of it."
                     },
+                    "minutesPublishedAt": {
+                        "description": "MinutesPublishedAt is when the minutes were published to the scope;\nabsent while there are none, or only its managers' draft.",
+                        "type": "string"
+                    },
                     "occurrenceDate": {
                         "type": "string"
                     },
@@ -13763,6 +13849,107 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.MinutesInput": {
+                "properties": {
+                    "chairId": {
+                        "description": "ChairID is who chaired the meeting; left out or null, nobody is named.",
+                        "type": "string"
+                    },
+                    "decisions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "notes": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.MinutesState": {
+                "enum": [
+                    "none",
+                    "draft",
+                    "published"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "MinutesNone",
+                    "MinutesDraft",
+                    "MinutesPublished"
+                ]
+            },
+            "workspace.MinutesView": {
+                "properties": {
+                    "actionItems": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.ActionItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "author": {
+                        "$ref": "#/components/schemas/workspace.PersonName",
+                        "description": "Author is who wrote them first; null while there are none."
+                    },
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "type": "object"
+                    },
+                    "chair": {
+                        "$ref": "#/components/schemas/workspace.PersonName",
+                        "description": "Chair is who chaired the meeting; null when not said."
+                    },
+                    "correctedAt": {
+                        "description": "CorrectedAt is when the text last changed after its publication; null\nwhen it did not.",
+                        "type": "string"
+                    },
+                    "correctedBy": {
+                        "$ref": "#/components/schemas/workspace.PersonName",
+                        "description": "CorrectedBy is who changed them last after the publication; null with\nCorrectedAt."
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "decisions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "meetingId": {
+                        "type": "string"
+                    },
+                    "notes": {
+                        "type": "string"
+                    },
+                    "participants": {
+                        "$ref": "#/components/schemas/workspace.Participants"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/workspace.MinutesState"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is what a write and the publication name as the version they\nread; 0 while there are none.",
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -13809,6 +13996,77 @@
                     },
                     "note": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.Participant": {
+                "properties": {
+                    "erased": {
+                        "type": "boolean"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "removed": {
+                        "type": "boolean"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/workspace.AttendanceStatus"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.Participants": {
+                "properties": {
+                    "counts": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "Counts are the attendance's, by status.",
+                        "type": "object"
+                    },
+                    "people": {
+                        "description": "People are who came (present or late), for the meeting's managers\nand Privileged readers; null for anyone else, who never reads\nanother person's attendance.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.Participant"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.PersonName": {
+                "properties": {
+                    "erased": {
+                        "type": "boolean"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "removed": {
+                        "type": "boolean"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.PublishInput": {
+                "properties": {
+                    "version": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -14132,6 +14390,20 @@
                 },
                 "type": "object"
             },
+            "workspace.TaskMeeting": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.TaskStatus": {
                 "enum": [
                     "draft",
@@ -14208,6 +14480,10 @@
                     },
                     "seasonId": {
                         "type": "string"
+                    },
+                    "sourceMeeting": {
+                        "$ref": "#/components/schemas/workspace.TaskMeeting",
+                        "description": "SourceMeeting is the meeting whose action item the task is; null for\nany other task."
                     },
                     "status": {
                         "$ref": "#/components/schemas/workspace.TaskStatus"
@@ -14329,6 +14605,10 @@
                     "mine": {
                         "$ref": "#/components/schemas/workspace.MyAttendance",
                         "description": "Mine is the caller's own row and absence notice; nil when the caller\nis in no scope of it."
+                    },
+                    "minutesPublishedAt": {
+                        "description": "MinutesPublishedAt is when the minutes were published to the scope;\nabsent while there are none, or only its managers' draft.",
+                        "type": "string"
                     },
                     "occurrenceDate": {
                         "type": "string"
@@ -55113,6 +55393,490 @@
                 ]
             }
         },
+        "/workspaces/{groupId}/meetings/{meetingId}/minutes": {
+            "get": {
+                "description": "Tutanak: state (none, draft, published), version (yazarken ve yayımlarken gönderilir; tutanak yokken 0), notes (Markdown) ve decisions, yazıldığı gibi: içindeki HTML ayıklanmaz, istemci onu düz metin olarak gösterir. author ilk yazan, chair toplantıyı yöneten (belirtilmemişse null), correctedAt ve correctedBy yayından sonraki son düzeltme (yoksa null), actionItems tutanaktan doğan görevler (taskId, title, dueAt, assignee; archived: yayından sonra arşivlendi, yayından önce arşivlenen listede yok) ve yoklamadan gelen participants (counts duruma göre sayılar; people Var ve Geç olanlar). Yayımlanmış tutanağı toplantının kapsamını okuyan herkes okur; participants.people yalnız yöneticiye ve Privileged okuyucuya, ötekilere null. Bir kişinin userId'si null ise erased hesabının silindiğini, removed kaydın kişiyi tuttuğu sürenin dolduğunu söyler. Yayımlanmadan yalnız toplantıyı yönetenler okur (tutanak yoksa state none); toplantıyı okuyan başka herkese, Privileged okuyucuya da, taslak olsun olmasın aynı 404 minutes_not_published. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getWorkspaceMeetingMinutes",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Toplantı kimliği",
+                        "in": "path",
+                        "name": "meetingId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.MinutesView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tutanak yayımlanmadı (minutes_not_published); toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Toplantının tutanağını getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "put": {
+                "description": "Tutanağı bütünüyle değiştirir. Zorunlu: version okunan son sürüm (ilk yazışta 0), notes Markdown (en çok 20 000 karakter), decisions en çok 50 karar (her biri tek satır, en çok 500; boşlar atılır). HTML ayıklanmaz; istemci metni düz metin olarak gösterir. İsteğe bağlı chairId toplantıyı yöneten kişi: ekipteki biri, isteği yapanın kendisi ya da zaten yazılı olan (değilse 400 people_invalid); gönderilmezse kimse yazılmaz. Arada başkası yazdıysa 409 minutes_changed: yeniden okunur. Toplantı başladıktan (ya da yoklama açıldıktan) sonra yazılır (409 meeting_not_begun); iptal edilmiş toplantıya yazılmaz (409 meeting_cancelled). Yayımlanmış tutanak da değişir ve yayında kalır; metin değiştiyse correctedAt ve correctedBy yazılır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "writeWorkspaceMeetingMinutes",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Toplantı kimliği",
+                        "in": "path",
+                        "name": "meetingId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.MinutesInput",
+                                "description": "Tutanak"
+                            }
+                        }
+                    },
+                    "description": "Tutanak",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.MinutesView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max), karar fazla (too_many_decisions), yöneten ekipte değil (people_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tutanak arada değişti (minutes_changed), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Toplantının tutanağını yaz",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/meetings/{meetingId}/minutes/action-items": {
+            "post": {
+                "description": "Aksiyon maddesinden tek adımda yayımlanmış bir görev açar: title (1–120), userId (toplantının kapsamında şimdi olan kişi, Liderler dahil; değilse 400 people_invalid), dueAt (RFC 3339, ileride; geçmişse 409 task_due_passed), isteğe bağlı description (Markdown, en çok 10 000). Görevin kapsamı toplantınınki, teslim türü none (Tamamladım), sourceMeeting'i bu toplantıdır; kişi görev bildirimini alır. Görev bundan sonra görev uçlarıyla değişir ve arşivlenir. Toplantı başladıktan sonra (409 meeting_not_begun), iptal edilmemişse (409 meeting_cancelled); tutanağın yazılmış ya da yayımlanmış olması gerekmez. Idempotency-Key gönderilirse aynı kişinin bu toplantıda aynı anahtarla yinelediği istek ikinci görev açmaz, ilkini döner; gövde ilkinden farklıysa 409 idempotency_conflict (gövde her değiştiğinde yeni anahtar üretilir). Anahtarın ve gövdenin yalnız özeti, 30 gün saklanır. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceMeetingActionItem",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Toplantı kimliği",
+                        "in": "path",
+                        "name": "meetingId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.ActionItemInput",
+                                "description": "Aksiyon maddesi"
+                            }
+                        }
+                    },
+                    "description": "Aksiyon maddesi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.TaskView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), alan eksik (field_required) ya da uzun (field_too_long, max), kişi kapsamda değil (people_invalid), Idempotency-Key 128 karakterden uzun (request_key_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Son tarih geçmiş (task_due_passed), toplantı başlamadı (meeting_not_begun), iptal (meeting_cancelled) ya da aynı anahtar farklı gövdeyle kullanılmış (idempotency_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aksiyon maddesini göreve çevir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/meetings/{meetingId}/minutes/publish": {
+            "post": {
+                "description": "Tutanağın okunan sürümünü (version, zorunlu) toplantının kapsamına açar ve sürümü artırır; arada başkası yazdıysa yayımlanmaz (409 minutes_changed), yeniden okunur. Notu ve kararı olmayan tutanak yayımlanmaz (409 minutes_empty); yayımlanmış tutanak yeniden yayımlanmaz (409 minutes_published) ve yayından kalkmaz. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); toplantıyı okuyamayana 404, okuyup yönetemeyene (Privileged okuyucu DK dahil) 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "publishWorkspaceMeetingMinutes",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Toplantı kimliği",
+                        "in": "path",
+                        "name": "meetingId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.PublishInput",
+                                "description": "Yayımlanan sürüm"
+                            }
+                        }
+                    },
+                    "description": "Yayımlanan sürüm",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.MinutesView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), sürüm eksik (field_required) ya da geçersiz (field_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantıyı yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Toplantı yok, kimlik geçersiz ya da kişi toplantıyı okuyamıyor ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tutanak arada değişti (minutes_changed), boş (minutes_empty), yayımlanmış (minutes_published), toplantı başlamadı (meeting_not_begun) ya da iptal (meeting_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Toplantının tutanağını yayımla",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
         "/workspaces/{groupId}/meetings/{meetingId}/open": {
             "post": {
                 "description": "Planlı toplantının yoklamasını açar (status open) ve yoklama kodunun sırrını üretir; başlangıçtan en erken 15 dakika önce (önce 409 attendance_not_yet), başka durumda ya da arşivliyse 409 meeting_not_scheduled. Yetki: toplantının kapsamını yöneten Lider ya da Privileged (ADMIN, YK: workspace:manage); kaydı okuyamayana 404, okuyup yönetemeyene 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
@@ -55324,6 +56088,114 @@
                     }
                 ],
                 "summary": "Toplantının iptalini geri al",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/minutes": {
+            "get": {
+                "description": "Çalışma alanının tutanakları, en yeni toplantı önce, en çok 200. q toplantının başlığında ve gündeminde, tutanağın notlarında ve kararlarında aranır; büyük-küçük harf ve Türkçe harf farkı gözetilmez (cozum, Çözüm'ü bulur). excerpt metnin geçtiği ilk satırdır (en çok 200 karakter); metin yalnız başlıktaysa ya da q yoksa boş. Yetki: yayımlanmış tutanağı toplantının kapsamını okuyan kişi (kapsamın üyesi, kapsamı yöneten Lider, Privileged: ADMIN, YK, DK, global:read), taslağı yalnız toplantıyı yönetenler görür. Çalışma alanını okuyamayana ve servis hesabına 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "searchWorkspaceMinutes",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aranan metin (en çok 100 karakter)",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu dönemin toplantıları",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/workspace.FoundMinutes"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu değeri geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Tutanaklarda ara",
                 "tags": [
                     "Çalışma alanı"
                 ]

@@ -101,7 +101,8 @@ func TestTeamTaskRules(t *testing.T) {
 		if got := scalar[int](t, pool, `SELECT count(*) FROM team_task_submissions WHERE id = $1`, c.m.submission); got != 1 {
 			t.Errorf("task %s: the version went", c.m.task)
 		}
-		if got := scalar[bool](t, pool, `SELECT user_id IS NOT NULL AND reviewed_by IS NOT NULL FROM team_task_assignments WHERE id = $1`, c.m.assignment); got != c.named {
+		if got := scalar[bool](t, pool, `SELECT user_id IS NOT NULL AND reviewed_by IS NOT NULL FROM team_task_assignments
+			WHERE id = $1 AND (user_id IS NULL) = (person_removed_at IS NOT NULL)`, c.m.assignment); got != c.named {
 			t.Errorf("task %s: assignment named %v, want %v", c.m.task, got, c.named)
 		}
 		if got := scalar[string](t, pool, `SELECT status FROM team_task_assignments WHERE id = $1`, c.m.assignment); got != c.status {
