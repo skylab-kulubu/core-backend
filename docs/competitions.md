@@ -52,7 +52,9 @@ An organizer may make any Member the staff of **one** Competition, whatever
 their Team: the person who runs a friend Team's weekly round without a seat
 on the Event. Who assigns, takes back and looks for people is who archives:
 a Leader, a Co-organizer person, `competition:manage`; not a member through
-the Team setting, and not staff.
+the Team setting, and not staff. The panel reads the Competition's
+`can.assignStaff`; `GET /v1/users/me/capabilities` has it a Team at a time
+(`competition.assignStaff`).
 
 | On their Competition | Staff |
 |---|---|

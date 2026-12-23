@@ -190,7 +190,7 @@ func TestAuthorizer_CompetitionMemberSetting(t *testing.T) {
 	// The capabilities follow the decisions: the member gets the
 	// Competition tab but not the archive.
 	caps := auth.Capabilities(member)
-	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] || can["series.manage"] {
+	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] || can["competition.assignStaff"] || can["series.manage"] {
 		t.Errorf("member, setting on: %v", can)
 	}
 	if can := scopeFor(auth.Capabilities(leader), "WEBLAB"); !can["competition.manage"] || !can["competition.archive"] || !can["series.manage"] {
