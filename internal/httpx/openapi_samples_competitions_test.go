@@ -112,6 +112,17 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 	competitionsSampleStatus(t, get, "/events/{eventId}/competitions",
 		call(groupToken(t, keys, uuid.NewString()), get, byEvent, ""), fiber.StatusForbidden)
 
+	copyBody := `{"id":"` + uuid.NewString() + `","sourceCompetitionId":"` + id + `","name":"AGC Hafta 2"}`
+	const copyPath = "/events/{eventId}/competitions/copy"
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusCreated)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusOK)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy",
+		`{"id":"`+id+`","sourceCompetitionId":"`+id+`"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", `{}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, copyPath, call("", post, byEvent+"/copy", copyBody), fiber.StatusUnauthorized)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy",
+		`{"id":"`+uuid.NewString()+`","sourceCompetitionId":"`+uuid.NewString()+`"}`), fiber.StatusNotFound)
+
 	one := "/v1/competitions/" + id
 	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, one, ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, "/v1/competitions/"+uuid.NewString(), ""), fiber.StatusNotFound)

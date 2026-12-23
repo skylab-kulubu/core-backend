@@ -1315,6 +1315,7 @@ func New(deps Deps) *fiber.App {
 		comps := handlers.NewCompetitionHandler(deps.Competitions)
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
 		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
+		app.Post("/v1/events/:eventId/competitions/copy", body16K, comps.Copy)
 		// Ahead of /:id, which would read "me" as an id.
 		app.Get("/v1/competitions/me", comps.Mine)
 		app.Get("/v1/competitions/:id", comps.Get)
