@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -224,12 +225,16 @@ func (n *TaskNotices) read(ctx context.Context, ref uuid.UUID, fresh bool) (t Ta
 	return t, a, team, err
 }
 
-// topTeam is the notice's Team where it is now: ErrNothingToSend while its
+// errWorkspaceClosed is a notice of a Team whose workspace this core has not
+// open: nothing to send.
+var errWorkspaceClosed = fmt.Errorf("%w: the workspace is closed", mailoutbox.ErrNothingToSend)
+
+// topTeam is the notice's Team where it is now: errWorkspaceClosed while its
 // workspace is closed, errNotInTeam when the directory finds no such top
 // Team. fresh as read's.
 func (n *TaskNotices) topTeam(ctx context.Context, teamID uuid.UUID, fresh bool) (identity.WorkspaceGroup, error) {
 	if !n.svc.config.Enabled() {
-		return identity.WorkspaceGroup{}, mailoutbox.ErrNothingToSend
+		return identity.WorkspaceGroup{}, errWorkspaceClosed
 	}
 	id := teamID.String()
 	g, err := n.svc.dir.WorkspaceGroup(ctx, id)
@@ -246,7 +251,7 @@ func (n *TaskNotices) topTeam(ctx context.Context, teamID uuid.UUID, fresh bool)
 	case !g.TopTeam():
 		return identity.WorkspaceGroup{}, errNotInTeam
 	case !n.svc.config.Opens(g.Code):
-		return identity.WorkspaceGroup{}, mailoutbox.ErrNothingToSend
+		return identity.WorkspaceGroup{}, errWorkspaceClosed
 	}
 	return g, nil
 }

@@ -385,7 +385,7 @@ func TestWorkspaceTaskNoticesOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, d := range []mailoutbox.Deliverer{notices.Assigned(), notices.Reviewed()} {
-		if err := d.DeliverMail(t.Context(), ref, "k"); err != mailoutbox.ErrNothingToSend || calls != 0 {
+		if err := d.DeliverMail(t.Context(), ref, "k"); !errors.Is(err, mailoutbox.ErrNothingToSend) || calls != 0 {
 			t.Fatalf("closed workspace: %v, %d calls", err, calls)
 		}
 	}
@@ -402,7 +402,7 @@ func TestWorkspaceTaskNoticesOff(t *testing.T) {
 	if notices, err = workspace.NewTaskNotices(svc, &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("tok"), HTTP: srv.Client()}, e.prefs); err != nil {
 		t.Fatal(err)
 	}
-	if err := notices.Assigned().DeliverMail(t.Context(), ref, "k"); err == nil || err == mailoutbox.ErrNothingToSend || calls != 0 {
+	if err := notices.Assigned().DeliverMail(t.Context(), ref, "k"); err == nil || errors.Is(err, mailoutbox.ErrNothingToSend) || calls != 0 {
 		t.Fatalf("Keycloak down: %v, %d calls", err, calls)
 	}
 }

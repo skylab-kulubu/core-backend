@@ -1148,6 +1148,13 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
   row by a job that runs every minute: a job run twice, on two cores or
   after a stop, tells nobody twice. A start, close or due that moves is
   another time, told again at its own hour.
+- **While core is replaced.** The core with a switch just turned on, or a
+  Team just added to the pilot, runs beside the one it replaces, which does
+  not tell it and still works the outbox. The Leaders' two go two minutes
+  after they are queued, and a core that does not tell a notice due at a time
+  leaves it to the other until it is ten minutes old: longer than an update
+  takes ([health-and-shutdown.md](health-and-shutdown.md)). Then it settles
+  it `skipped` and forgets it, so that week or day does not count as told.
 - **Only what is still ahead.** The job queues a notice up to six hours
   before its time. A meeting made within the hour before it starts, a poll
   shorter than a day, and a due that was pulled in, assigned or returned
@@ -1188,11 +1195,14 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
   `skylab_team_work_notices_last_run_failed` (the job's runs, every minute)
   and `skylab_team_work_notices_overdue` (notices more than 15 minutes late).
 
-Turn a stream on once SkyNotify has its types (a request of an unknown type
-is refused for good) and the panel page they link to is out. What was
-written before is not told; `TEAM_STATUS_NOTIFICATION` reminds every Team
-without a fresh update the same day. Off again, nothing is queued and what
-still waits is settled `skipped`.
+**Seed the types first, then turn the stream on**, once the panel page they
+link to is out too. SkyNotify answers a type it does not know with `422
+notification.type_unknown`, which is not a refusal for good: the notice waits
+and is tried again for a day. Seeded within that day, everything that piled
+up goes at once; later, it is given up. What was written before the switch is
+not told; `TEAM_STATUS_NOTIFICATION` reminds every Team without a fresh
+update the same day. Off again, nothing is queued and what still waits is
+settled `skipped`.
 
 ## Routes
 

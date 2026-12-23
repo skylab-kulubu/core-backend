@@ -1,13 +1,12 @@
 package main
 
 import (
-	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
@@ -20,6 +19,7 @@ import (
 func TestPrepareTeamWorkNotices(t *testing.T) {
 	sky := newSkyNotify("https://auth.example.test", "test", "core", "unused", "https://notify.example.test", time.Second)
 	prefs := commpref.NewService(commpref.Config{}, commpref.NewMemoryStore(), nil, nil)
+	untold := reflect.TypeOf(workspace.NewPostgresStore(&pgxpool.Pool{}).Untold(time.Now))
 	for _, tc := range []struct {
 		name string
 		on   []string
@@ -61,12 +61,8 @@ func TestPrepareTeamWorkNotices(t *testing.T) {
 				t.Fatalf("job %v, %d deliverers", job != nil, len(deliverers))
 			}
 			for kind, d := range deliverers {
-				_, settles := d.(noNotices)
-				if settles == slices.Contains(tc.sends, kind) {
+				if settles := reflect.TypeOf(d) == untold; settles == slices.Contains(tc.sends, kind) {
 					t.Fatalf("%s: settles %v", kind, settles)
-				}
-				if settles && !errors.Is(d.DeliverMail(t.Context(), uuid.New(), "k"), mailoutbox.ErrNothingToSend) {
-					t.Fatalf("%s left waiting", kind)
 				}
 			}
 			if tc.log == "" && len(logs.text) != 0 || tc.log != "" && (len(logs.text) != 1 || !strings.Contains(logs.text[0], tc.log)) {

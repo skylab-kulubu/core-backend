@@ -221,9 +221,17 @@ func (s *PostgresStore) QueuePollsClosing(ctx context.Context, now time.Time) (i
 		WHERE p.closed_at IS NULL AND p.archived_at IS NULL AND p.closes_at > $2 AND p.closes_at <= $3`, now)
 }
 
+// leadersNoticeAt is when a Leaders' notice queued at now goes: a moment
+// later, as what is written does (TaskNoticeDelay). A core that starts with
+// its switch just turned on queues it at once, while the core it replaces,
+// where the stream is off, still works the outbox.
+func leadersNoticeAt(now time.Time) func(time.Time) time.Time {
+	return func(time.Time) time.Time { return now.Add(TaskNoticeDelay) }
+}
+
 // QueueDigests queues the digest of the week that began on monday, one a Team.
 func (s *PostgresStore) QueueDigests(ctx context.Context, teams []uuid.UUID, monday, now time.Time) (int, error) {
-	return s.queueOnce(ctx, mailoutbox.KindTeamWeeklyDigest, func(time.Time) time.Time { return now },
+	return s.queueOnce(ctx, mailoutbox.KindTeamWeeklyDigest, leadersNoticeAt(now),
 		`SELECT team, $3::timestamptz FROM unnest($2::uuid[]) AS team`, now, teams, monday)
 }
 
@@ -231,7 +239,7 @@ func (s *PostgresStore) QueueDigests(ctx context.Context, teams []uuid.UUID, mon
 // update is StatusReminderDays old, or that has none, and that was not
 // reminded in as many days.
 func (s *PostgresStore) QueueStatusReminders(ctx context.Context, teams []uuid.UUID, day, now time.Time) (int, error) {
-	return s.queueOnce(ctx, mailoutbox.KindTeamStatusReminder, func(time.Time) time.Time { return now },
+	return s.queueOnce(ctx, mailoutbox.KindTeamStatusReminder, leadersNoticeAt(now),
 		`SELECT team, $3::timestamptz FROM unnest($2::uuid[]) AS team
 		WHERE NOT EXISTS (SELECT 1 FROM team_status_updates u WHERE u.team_group_id = team AND u.written_at > $4)
 		  AND NOT EXISTS (SELECT 1 FROM team_work_notices n WHERE n.kind = 'team_status_reminder' AND n.ref_id = team AND n.occasion > $5)`,
@@ -268,6 +276,49 @@ func (s *PostgresStore) workNotice(ctx context.Context, id uuid.UUID) (ref uuid.
 		err = ErrNotFound
 	}
 	return ref, occasion, err
+}
+
+// untoldAfter is how long a core that does not tell a notice (its stream is
+// off there, or the Team's workspace closed) leaves it to one that may: longer
+// than an update keeps the old core beside the new one, which queues from its
+// startup on (docs/health-and-shutdown.md: up to three minutes until it is
+// healthy or given up, then the old one's stop within 30 seconds), for two
+// replicas one after the other.
+const untoldAfter = 10 * time.Minute
+
+// errLeftToAnother leaves a notice waiting: it is tried again.
+var errLeftToAnother = errors.New("workspace: the notice is not told here, and too new to give up")
+
+// untold answers a notice this core does not tell: errLeftToAnother while it
+// is younger than untoldAfter, then mailoutbox.ErrNothingToSend. Its row of
+// team_work_notices goes with it, so its week or day does not count as told
+// and is queued again if the stream is turned on in time. ref is the outbox
+// row's; one without such a row (what was just written) is settled at once.
+func (s *PostgresStore) untold(ctx context.Context, ref uuid.UUID, now time.Time) error {
+	var young bool
+	if err := s.pool.QueryRow(ctx, `WITH gone AS (DELETE FROM team_work_notices WHERE id = $1 AND created_at <= $2)
+		SELECT EXISTS (SELECT 1 FROM team_work_notices WHERE id = $1 AND created_at > $2)`, ref, now.Add(-untoldAfter)).Scan(&young); err != nil {
+		return err
+	}
+	if young {
+		return errLeftToAnother
+	}
+	return mailoutbox.ErrNothingToSend
+}
+
+type untoldNotices struct {
+	store *PostgresStore
+	now   func() time.Time
+}
+
+// DeliverMail is mailoutbox.Deliverer: nothing is sent.
+func (u untoldNotices) DeliverMail(ctx context.Context, ref uuid.UUID, _ string) error {
+	return u.store.untold(ctx, ref, u.now())
+}
+
+// Untold settles, unsent, the notices of a stream that is off here (untold).
+func (s *PostgresStore) Untold(now func() time.Time) mailoutbox.Deliverer {
+	return untoldNotices{store: s, now: now}
 }
 
 // noticeMeeting, noticePoll and noticeRecord read a notice's record, archived

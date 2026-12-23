@@ -66,10 +66,23 @@ func (n *WorkNotices) Deliverers(on NoticeStreams) map[mailoutbox.Kind]mailoutbo
 		mailoutbox.KindTeamStatusReminder:   {on.Status, n.statusReminder},
 	} {
 		if d.on {
-			out[kind] = d.send
+			out[kind] = n.unlessClosed(d.send)
 		}
 	}
 	return out
+}
+
+// unlessClosed is send, but a Team whose workspace is closed here may be open
+// in the core that queued the notice (the pilot list grew): it is settled as
+// a stream that is off settles it.
+func (n *WorkNotices) unlessClosed(send deliverWork) deliverWork {
+	return func(ctx context.Context, ref uuid.UUID, key string) error {
+		err := send(ctx, ref, key)
+		if errors.Is(err, errWorkspaceClosed) {
+			return n.svc.store.untold(ctx, ref, n.svc.now())
+		}
+		return err
+	}
 }
 
 // place is the notice's Team read afresh: one notice goes to many, so none is

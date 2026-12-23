@@ -2,6 +2,7 @@ package main
 
 import (
 	"strings"
+	"time"
 
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
@@ -41,12 +42,12 @@ func teamWorkNotificationsOn(getenv func(string) string) (workspace.NoticeStream
 // lets the workspace queue them and answers the job that queues those due at
 // a time; nil when there is none to run. A stream that is off, or every one
 // with the team workspace off, queues nothing and what still waits is settled
-// unsent.
+// unsent (PostgresStore.Untold).
 func prepareTeamWorkNotices(on workspace.NoticeStreams, config workspace.Config, store *workspace.PostgresStore, svc *workspace.Service, channels workspace.TaskChannels,
 	sky workspace.WorkMail, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) *workspace.NoticeJob {
 	store.NotifyWork(workspace.NoticeStreams{})
 	for _, kind := range mailoutbox.TeamWorkKinds {
-		deliverers[kind] = noNotices{}
+		deliverers[kind] = store.Untold(time.Now)
 	}
 	var names []string
 	for _, s := range teamWorkSwitches {

@@ -142,7 +142,7 @@ func (e *workEnv) at(when string) {
 func (e *workEnv) pass() []workSent {
 	e.t.Helper()
 	ctx := context.Background()
-	timed := []string{"team_meeting_reminder", "team_task_due_soon", "team_poll_closing", "team_weekly_digest", "team_status_reminder"}
+	timed := []string{"team_meeting_reminder", "team_task_due_soon", "team_poll_closing"}
 	rows, err := e.pool.Query(ctx, `UPDATE mail_outbox SET claim_token = gen_random_uuid(), claimed_until = now() + interval '1 hour', attempts = attempts + 1
 		WHERE done_at IS NULL AND (kind <> ALL($1::text[]) OR next_attempt_at <= $2) RETURNING id, kind, ref_id`, timed, e.now)
 	if err != nil {
@@ -635,6 +635,80 @@ func TestWorkspaceStatusReminder(t *testing.T) {
 	}
 }
 
+// An update runs the core with the switch just turned on beside the one it
+// replaces, which does not tell the stream, or has not the Team in its pilot,
+// and works the same outbox. Neither loses the week's digest or the two
+// weeks' reminder; switched off for good, it is settled and does not count as
+// told.
+func TestWorkspaceLeaderNoticesWhileCoreIsReplaced(t *testing.T) {
+	t.Parallel()
+	for name, old := range map[string]func(*workEnv) map[mailoutbox.Kind]mailoutbox.Deliverer{
+		"the switch is off": func(e *workEnv) map[mailoutbox.Kind]mailoutbox.Deliverer {
+			untold := e.store.Untold(func() time.Time { return e.now })
+			return map[mailoutbox.Kind]mailoutbox.Deliverer{mailoutbox.KindTeamWeeklyDigest: untold, mailoutbox.KindTeamStatusReminder: untold}
+		},
+		"the Team is not in the pilot": func(e *workEnv) map[mailoutbox.Kind]mailoutbox.Deliverer {
+			notices, err := workspace.NewWorkNotices(e.service("pilot", "WEBLAB"), e, e.prefs)
+			if err != nil {
+				e.t.Fatal(err)
+			}
+			return notices.Deliverers(everyStream)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newWorkEnv(t, workspace.NoticeStreams{Digest: true, Status: true})
+			seedReport(t, e.workspaceEnv)
+			before, after := old(e), e.deliverers
+			both := func(step string) {
+				t.Helper()
+				if n := e.waiting(); n != 2 {
+					t.Fatalf("%s: %d wait", step, n)
+				}
+			}
+			told := func(step string) {
+				t.Helper()
+				e.deliverers = after
+				var types []string
+				for _, s := range e.pass() {
+					types = append(types, s.typ)
+				}
+				slices.Sort(types)
+				if !slices.Equal(types, []string{"team.leader.weekly_digest", "team.status.reminder"}) {
+					t.Fatalf("%s: %v went", step, types)
+				}
+			}
+			e.at("2026-12-07T08:00:00Z")
+			if n := e.count(`SELECT count(*) FROM mail_outbox WHERE next_attempt_at = $1`, e.now.Add(workspace.TaskNoticeDelay)); n != 2 {
+				t.Fatalf("%d go two minutes later", n)
+			}
+			// The old core gets to them first, up to its last minute.
+			e.deliverers = before
+			for _, minutes := range []time.Duration{2, 9} {
+				e.now = time.Date(2026, 12, 7, 8, 0, 0, 0, time.UTC).Add(minutes*time.Minute - time.Second)
+				e.nobody("by the old core")
+				both("left to the new one")
+			}
+			told("by the new core")
+
+			// Two weeks later the switch goes on and off again within minutes.
+			e.at("2026-12-21T08:00:00Z")
+			both("queued")
+			e.deliverers = before
+			e.at("2026-12-21T08:10:00Z")
+			e.nobody("off")
+			if n := e.waiting(); n != 0 {
+				t.Fatalf("%d still wait", n)
+			}
+			// On again the same day.
+			e.job = workspace.NewNoticeJob(e.svc)
+			e.at("2026-12-21T12:00:00Z")
+			both("queued again")
+			told("the same day")
+		})
+	}
+}
+
 // Whom a notice goes to is read when it goes: not a person being erased, not
 // one whose e-mail is off for the Team's work by mail, and in the Team
 // wherever it was moved. SkyNotify away leaves it waiting under its key.
@@ -728,7 +802,13 @@ func TestWorkspaceWorkNoticesOff(t *testing.T) {
 		if err := e.pool.QueryRow(t.Context(), `SELECT ref_id FROM mail_outbox WHERE kind = $1`, kind).Scan(&ref); err != nil {
 			t.Fatal(err)
 		}
-		if err := closed.Deliverers(everyStream)[mailoutbox.Kind(kind)].DeliverMail(t.Context(), ref, "k"); !errors.Is(err, mailoutbox.ErrNothingToSend) || len(e.sent) != 0 {
+		// Too new, it may be another core's to send.
+		tell := closed.Deliverers(everyStream)[mailoutbox.Kind(kind)]
+		if err := tell.DeliverMail(t.Context(), ref, "k"); err == nil || errors.Is(err, mailoutbox.ErrNothingToSend) {
+			t.Fatalf("%s a minute old, with the workspace closed: %v", kind, err)
+		}
+		e.exec(`UPDATE team_work_notices SET created_at = created_at - interval '10 minutes' WHERE id = $1`, ref)
+		if err := tell.DeliverMail(t.Context(), ref, "k"); !errors.Is(err, mailoutbox.ErrNothingToSend) || len(e.sent) != 0 {
 			t.Fatalf("%s with the workspace closed: %v, %d sent", kind, err, len(e.sent))
 		}
 	}
