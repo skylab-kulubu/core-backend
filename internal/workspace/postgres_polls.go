@@ -115,10 +115,12 @@ func (s *PostgresStore) ListPolls(ctx context.Context, f PollFilter) ([]Poll, er
 }
 
 // PollOptions are the polls' options with their counts (the votes' while a
-// poll is open, the written totals once it closed) and person's own votes.
+// poll is open, the written totals once it closed), person's own votes and
+// the task made from each while it is not archived.
 func (s *PostgresStore) PollOptions(ctx context.Context, polls []uuid.UUID, person uuid.UUID) ([]PollOption, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT o.id, o.poll_id, o.position, o.title, o.description, o.link, o.proposed_by, o.task_id, o.created_at,
+		SELECT o.id, o.poll_id, o.position, o.title, o.description, o.link, o.proposed_by,
+			(SELECT k.id FROM team_tasks k WHERE k.id = o.task_id AND k.archived_at IS NULL), o.created_at,
 			(SELECT mv.value FROM team_poll_votes mv WHERE mv.option_id = o.id AND mv.user_id = $2),
 			CASE WHEN p.closed_at IS NULL THEN n.support ELSE COALESCE(t.support, 0) END,
 			CASE WHEN p.closed_at IS NULL THEN n.neutral ELSE COALESCE(t.neutral, 0) END,

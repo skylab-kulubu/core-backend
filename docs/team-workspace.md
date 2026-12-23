@@ -848,8 +848,9 @@ several options (`multi`).
 - **To a task.** Once closed, a manager makes an option a **draft** task of
   the poll's scope (`to-task`, with its due): title, description and link
   taken from it, submitted with "Tamamladım". An option has one such task
-  that is not archived; its `taskId` is the managers' and Privileged
-  readers' to see.
+  that is not archived. Its `taskId` is the managers' and Privileged
+  readers' to see, and null once the task is archived: another can be made
+  then.
 - **Removing.** A manager takes an option out of an open poll, its votes with
   it. An archived poll takes nothing until restored.
 
