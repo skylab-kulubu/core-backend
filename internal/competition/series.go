@@ -68,6 +68,9 @@ var (
 	// ErrSeriesChanged is a list of periods based on a Series that changed
 	// since.
 	ErrSeriesChanged = errors.New("competition: the series changed since it was read")
+	// errSeriesMoved is a Competition that is no longer in the Series the
+	// caller's right was checked on; the service checks again.
+	errSeriesMoved = errors.New("competition: moved to another series meanwhile")
 	// ErrPeriodNotFound is a period the Series does not have.
 	ErrPeriodNotFound = errors.New("competition: series period not found")
 	// ErrPeriodAndSeason is a leaderboard asked for both.
@@ -113,7 +116,8 @@ type SeriesCan struct {
 // SeriesPeriod is a named range of days, both ends included, that a round
 // falls in by the day its Event starts, in Istanbul.
 type SeriesPeriod struct {
-	// Slug names the period in the Series; without one it is made of Name.
+	// Slug names the period in the Series; without one it is made of Name,
+	// with a number after it when another period has that.
 	Slug     string `json:"slug" example:"2026-guz"`
 	Name     string `json:"name" example:"2026 Güz"`
 	StartsOn string `json:"startsOn" format:"date" example:"2026-09-15"`
@@ -236,7 +240,11 @@ func cleanPeriods(list []SeriesPeriod) ([]SeriesPeriod, error) {
 		index int
 	}
 	out := make([]indexed, 0, len(list))
-	slugs := map[string]bool{}
+	// The slugs given come first: one made of a name gives way to them.
+	given, slugs := map[string]bool{}, map[string]bool{}
+	for _, p := range list {
+		given[p.Slug] = true
+	}
 	for i, p := range list {
 		refuse := func(reason InvalidReason) ([]SeriesPeriod, error) { return nil, &PeriodError{Index: i, Reason: reason} }
 		name := strings.TrimSpace(p.Name)
@@ -247,7 +255,11 @@ func cleanPeriods(list []SeriesPeriod) ([]SeriesPeriod, error) {
 			return refuse(ErrNameTooLong)
 		}
 		if p.Slug == "" {
-			p.Slug = plainSlug(name, "donem")
+			base := plainSlug(name, "donem")
+			p.Slug = base
+			for n := 2; given[p.Slug] || slugs[p.Slug]; n++ {
+				p.Slug = fmt.Sprintf("%s-%d", base, n)
+			}
 		}
 		if !validSlug(p.Slug) {
 			return refuse(ErrSlugInvalid)
@@ -301,6 +313,9 @@ func (r Round) day() string {
 	}
 	return r.StartsAt.In(istanbul).Format(time.DateOnly)
 }
+
+// in reports whether the round falls in the period.
+func (r Round) in(p SeriesPeriod) bool { return r.day() >= p.StartsOn && r.day() <= p.EndsOn }
 
 // roundRow is a place in a round.
 type roundRow struct {
@@ -362,6 +377,10 @@ type SeriesLeaderboard struct {
 	Rows        []SeriesRow   `json:"rows"`
 	// Competitions are the rounds that count, the earliest first.
 	Competitions []Round `json:"competitions"`
+	// OutsidePeriods is how many rounds that count in the Series are in none
+	// of its periods, so in no period's table: their Event has no start
+	// date, or starts on a day between them. 0 without periods.
+	OutsidePeriods int `json:"outsidePeriods" example:"0"`
 }
 
 // table adds up the rounds, the earliest first, each with its rows in rank
@@ -482,8 +501,9 @@ type SeriesStore interface {
 	SeriesHistory(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)
 	// SetSeries puts the Competition into the Series (ErrSeriesNotFound when
 	// it is archived or gone), or, on nil, out of the one it is in; ErrStatus
-	// for a cancelled Competition.
-	SetSeries(ctx context.Context, competitionID uuid.UUID, seriesID *uuid.UUID, by audit.Actor) (Competition, error)
+	// for a cancelled Competition. from is the Series the caller may take it
+	// out of, nil for none: errSeriesMoved when it is in another by now.
+	SetSeries(ctx context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error)
 	// Rounds are the Series' rounds that count, in the order of their
 	// Events' start, one without a date last.
 	Rounds(ctx context.Context, seriesID uuid.UUID) ([]Round, error)
@@ -675,7 +695,20 @@ func (s *service) CreateInSeries(ctx context.Context, p authz.Principal, seriesI
 	return s.create(ctx, p, ev, CreateInput{Name: name}, &sr.ID)
 }
 
+// SetSeries decides again when someone else moves the Competition between
+// the decision and the write: the right to take it out is asked on the
+// Series it is in when it is written.
 func (s *service) SetSeries(ctx context.Context, p authz.Principal, id uuid.UUID, seriesID *uuid.UUID) (Competition, error) {
+	for range 3 {
+		c, err := s.setSeries(ctx, p, id, seriesID)
+		if !errors.Is(err, errSeriesMoved) {
+			return c, err
+		}
+	}
+	return Competition{}, ErrConflict
+}
+
+func (s *service) setSeries(ctx context.Context, p authz.Principal, id uuid.UUID, seriesID *uuid.UUID) (Competition, error) {
 	c, ev, err := s.fetch(ctx, p, id, false)
 	if err != nil {
 		return Competition{}, err
@@ -702,7 +735,7 @@ func (s *service) SetSeries(ctx context.Context, p authz.Principal, id uuid.UUID
 			return Competition{}, err
 		}
 	}
-	moved, err := s.store.SetSeries(ctx, c.ID, seriesID, s.actor(p, ev))
+	moved, err := s.store.SetSeries(ctx, c.ID, c.SeriesID, seriesID, s.actor(p, ev))
 	return s.answer(ctx, s.of(p, ev, moved), moved, err)
 }
 
@@ -730,7 +763,10 @@ func (s *service) SeriesLeaderboard(ctx context.Context, p authz.Principal, id u
 	}
 	out.Competitions = []Round{}
 	for _, r := range all {
-		if out.Period != nil && (r.day() < out.Period.StartsOn || r.day() > out.Period.EndsOn) ||
+		if len(sr.Periods) > 0 && !slices.ContainsFunc(sr.Periods, r.in) {
+			out.OutsidePeriods++
+		}
+		if out.Period != nil && !r.in(*out.Period) ||
 			f.SeasonID != nil && (r.SeasonID == nil || *r.SeasonID != *f.SeasonID) {
 			continue
 		}

@@ -432,7 +432,7 @@
                         "uniqueItems": false
                     },
                     "seriesId": {
-                        "description": "SeriesID is the Series its published results count in, null without.",
+                        "description": "SeriesID is the Series its published results count in, null without\none or while that is archived.",
                         "type": "string"
                     },
                     "slug": {
@@ -6296,6 +6296,11 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "outsidePeriods": {
+                        "description": "OutsidePeriods is how many rounds that count in the Series are in none\nof its periods, so in no period's table: their Event has no start\ndate, or starts on a day between them. 0 without periods.",
+                        "example": 0,
+                        "type": "integer"
+                    },
                     "period": {
                         "anyOf": [
                             {
@@ -6346,7 +6351,7 @@
                         "type": "string"
                     },
                     "slug": {
-                        "description": "Slug names the period in the Series; without one it is made of Name.",
+                        "description": "Slug names the period in the Series; without one it is made of Name,\nwith a number after it when another period has that.",
                         "example": "2026-guz",
                         "type": "string"
                     },
@@ -22412,7 +22417,7 @@
                                 }
                             }
                         },
-                        "description": "Etkinlik serinin sahip ekibinin değil (series_owner_mismatch) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Etkinlik serinin sahip ekibinin değil (series_owner_mismatch) ya da yarışma iptal edilmiş (competition_status) ya da yarışma o sırada başka bir seriye taşındı (competition_conflict)"
                     },
                     "413": {
                         "content": {

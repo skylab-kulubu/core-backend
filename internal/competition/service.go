@@ -271,6 +271,10 @@ func (s *service) answer(ctx context.Context, loaded, got Competition, err error
 		return Competition{}, err
 	}
 	got.OwnerTeam, got.Can = loaded.OwnerTeam, loaded.Can
+	// An archived Series is nowhere to be read, so nothing points to it.
+	if got.seriesArchived {
+		got.SeriesID, got.ScorePresets = nil, []scoring.Points{}
+	}
 	if got.UnpublishedChanges, err = s.unpublishedChanges(ctx, got); err != nil {
 		return Competition{}, err
 	}

@@ -194,7 +194,7 @@ func (s *PostgresStore) SeriesHistory(ctx context.Context, id uuid.UUID) ([]Hist
 	return s.history(ctx, "series_id", id)
 }
 
-func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
+func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		old, err := lockCompetition(ctx, tx, competitionID)
 		if err != nil {
@@ -208,6 +208,9 @@ func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, 
 		}
 		if sameSeries(old.SeriesID, seriesID) {
 			return nil
+		}
+		if !sameSeries(old.SeriesID, from) {
+			return errSeriesMoved
 		}
 		if seriesID != nil {
 			if err := holdSeries(ctx, tx, *seriesID); err != nil {
@@ -246,7 +249,7 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := q.Query(ctx, `SELECT id, owner_team, score_presets FROM competition_series WHERE id = ANY($1)`, ids)
+	rows, err := q.Query(ctx, `SELECT id, owner_team, score_presets, archived_at IS NOT NULL FROM competition_series WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return err
 	}
@@ -255,7 +258,8 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 		var id uuid.UUID
 		var team string
 		var raw []byte
-		if err := rows.Scan(&id, &team, &raw); err != nil {
+		var archived bool
+		if err := rows.Scan(&id, &team, &raw, &archived); err != nil {
 			return err
 		}
 		var presets []scoring.Points
@@ -263,7 +267,7 @@ func seriesOf(ctx context.Context, q querier, list []Competition) error {
 			return err
 		}
 		for _, i := range index[id] {
-			list[i].ScorePresets, list[i].seriesTeam = presets, team
+			list[i].ScorePresets, list[i].seriesTeam, list[i].seriesArchived = presets, team, archived
 		}
 	}
 	return rows.Err()

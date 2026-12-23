@@ -160,7 +160,7 @@ func (s *MemoryStore) attach(id, seriesID uuid.UUID, by audit.Actor) error {
 	return nil
 }
 
-func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
+func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.get(competitionID, false)
@@ -172,6 +172,9 @@ func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, seri
 	}
 	if sameSeries(c.SeriesID, seriesID) {
 		return c, nil
+	}
+	if !sameSeries(c.SeriesID, from) {
+		return Competition{}, errSeriesMoved
 	}
 	if seriesID != nil {
 		if sr, ok := s.series[*seriesID]; !ok || sr.ArchivedAt != nil {

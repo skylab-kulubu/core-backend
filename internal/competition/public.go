@@ -265,9 +265,9 @@ func (s watchedStore) RestoreSeries(ctx context.Context, id uuid.UUID, by audit.
 	return s.Store.RestoreSeries(ctx, id, by)
 }
 
-func (s watchedStore) SetSeries(ctx context.Context, competitionID uuid.UUID, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
+func (s watchedStore) SetSeries(ctx context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
 	defer s.public.Forget()
-	return s.Store.SetSeries(ctx, competitionID, seriesID, by)
+	return s.Store.SetSeries(ctx, competitionID, from, seriesID, by)
 }
 
 // dbText reports whether the database can read raw as text: a code it cannot

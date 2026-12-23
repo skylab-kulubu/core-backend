@@ -1,6 +1,7 @@
 package competition_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
@@ -355,7 +357,7 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 
 	board, got := f.board(t, sr.ID, competition.LeaderboardFilter{})
 	wantBoard(t, "no periods", got, "1 Ada Lovelace 111 3")
-	if board.Period != nil || board.Competitions[0].StartsAt == nil || board.Competitions[2].StartsAt != nil {
+	if board.OutsidePeriods != 0 || board.Period != nil || board.Competitions[0].StartsAt == nil || board.Competitions[2].StartsAt != nil {
 		t.Errorf("no periods: %+v", board)
 	}
 	periods := []competition.SeriesPeriod{
@@ -380,7 +382,7 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 	}
 	board, got = f.board(t, sr.ID, competition.LeaderboardFilter{Period: "guz"})
 	wantBoard(t, "the last day, late", got, "1 Ada Lovelace 1 1")
-	if board.Period == nil || board.Period.Slug != "guz" || board.SeasonID != nil {
+	if board.Period == nil || board.Period.Slug != "guz" || board.SeasonID != nil || board.OutsidePeriods != 1 {
 		t.Errorf("period %+v", board.Period)
 	}
 	// Without a period: the one that began last.
@@ -391,7 +393,7 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 	}
 	board, got = f.board(t, sr.ID, competition.LeaderboardFilter{SeasonID: &season})
 	wantBoard(t, "the season", got, "1 Ada Lovelace 101 2")
-	if board.Period != nil || board.SeasonID == nil {
+	if board.Period != nil || board.SeasonID == nil || board.OutsidePeriods != 1 {
 		t.Errorf("season %+v", board)
 	}
 	_, got = f.board(t, sr.ID, competition.LeaderboardFilter{SeasonID: new(uuid.New())})
@@ -412,7 +414,7 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 		"backward": {[]competition.SeriesPeriod{{Name: "x", StartsOn: "2021-01-02", EndsOn: "2021-01-01"}}, 0, competition.ErrPeriodDates},
 		"no day":   {[]competition.SeriesPeriod{{Name: "x", StartsOn: "2021-02-30", EndsOn: "2021-03-01"}}, 0, competition.ErrPeriodDates},
 		"bad slug": {[]competition.SeriesPeriod{{Name: "x", Slug: "Güz", StartsOn: "2021-01-01", EndsOn: "2021-01-02"}}, 0, competition.ErrSlugInvalid},
-		"same slug": {[]competition.SeriesPeriod{{Name: "Güz", StartsOn: "2021-01-01", EndsOn: "2021-01-02"}, {Name: "GUZ", StartsOn: "2022-01-01", EndsOn: "2022-01-02"}},
+		"same slug": {[]competition.SeriesPeriod{{Name: "a", Slug: "guz", StartsOn: "2021-01-01", EndsOn: "2021-01-02"}, {Name: "b", Slug: "guz", StartsOn: "2022-01-01", EndsOn: "2022-01-02"}},
 			1, competition.ErrPeriodSlugTaken},
 		"one shared day": {[]competition.SeriesPeriod{{Name: "b", StartsOn: "2021-01-05", EndsOn: "2021-01-09"}, {Name: "a", StartsOn: "2021-01-01", EndsOn: "2021-01-05"}},
 			1, competition.ErrPeriodOverlap},
@@ -427,6 +429,24 @@ func runSeriesPeriods(t *testing.T, f fixture, season uuid.UUID) {
 	wantInvalidReason(t, err, competition.ErrTooManyPeriods)
 	if got, err := f.svc.GetSeries(ctx, agcLeader, sr.ID); err != nil || !slices.Equal(got.Periods, want) {
 		t.Errorf("a refused list changed the periods: %+v %v", got.Periods, err)
+	}
+	// Two periods of a name without slugs: each gets one of its own, and
+	// one given elsewhere in the list stays as it is.
+	again, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, []competition.SeriesPeriod{
+		{Name: "Güz", StartsOn: "2021-09-01", EndsOn: "2022-01-31"},
+		{Name: "GUZ", StartsOn: "2022-09-01", EndsOn: "2023-01-31"},
+		{Name: "Eski", Slug: "guz-2", StartsOn: "2020-09-01", EndsOn: "2021-01-31"},
+	}, nil)
+	slugs := []string{}
+	for _, p := range again.Periods {
+		slugs = append(slugs, p.Slug)
+	}
+	if err != nil || !slices.Equal(slugs, []string{"guz-2", "guz", "guz-3"}) {
+		t.Errorf("slugs %v %v", slugs, err)
+	}
+	// None of the three rounds is in these.
+	if board, _ := f.board(t, sr.ID, competition.LeaderboardFilter{}); board.OutsidePeriods != 3 || len(board.Competitions) != 0 {
+		t.Errorf("all outside: %d of %+v", board.OutsidePeriods, board.Competitions)
 	}
 	if got, err := f.svc.SetSeriesPeriods(ctx, agcLeader, sr.ID, nil, nil); err != nil || len(got.Periods) != 0 {
 		t.Errorf("an empty list: %+v %v", got.Periods, err)
@@ -687,6 +707,151 @@ func runSeriesSettings(t *testing.T, f fixture) {
 	}
 	if got, want := lines(t, f, c.ID), []string{"series_attached leader", "series_detached leader", "series_attached leader", "created leader"}; !slices.Equal(got, want) {
 		t.Errorf("the competition's history %q", got)
+	}
+}
+
+func TestServiceArchivedSeriesIsNotShown(t *testing.T) {
+	t.Parallel()
+	runArchivedSeriesIsNotShown(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresArchivedSeriesIsNotShown(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runArchivedSeriesIsNotShown(t, f)
+}
+
+// While its Series is archived a Competition answers as if in none, stays in
+// it all the same, and may be taken out.
+func runArchivedSeriesIsNotShown(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	sr, err := f.svc.CreateSeries(ctx, agcLeader, competition.SeriesInput{OwnerTeam: "AGC", Name: new("AGC"), ScorePresets: &[]scoring.Points{pts(30)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := f.svc.CreateInSeries(ctx, agcLeader, sr.ID, f.event.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := func(what string, want bool) {
+		t.Helper()
+		listed, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.CurrentOnly)
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("%s: %+v %v", what, listed, err)
+		}
+		// A change of the Competition keeps its Series.
+		edited, err := f.svc.Update(ctx, agcLeader, c.ID, competition.UpdateInput{Description: new(what)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for from, got := range map[string]competition.Competition{"get": f.get(t, c.ID), "list": listed[0], "update": edited} {
+			if (got.SeriesID != nil) != want || got.ScorePresets == nil || (len(got.ScorePresets) == 1) != want || !got.Can.AttachSeries {
+				t.Errorf("%s, %s: series %v presets %v can %+v", what, from, got.SeriesID, got.ScorePresets, got.Can)
+			}
+		}
+	}
+	shown("current", true)
+	if err := f.svc.ArchiveSeries(ctx, agcLeader, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	shown("archived", false)
+	if _, err := f.svc.RestoreSeries(ctx, agcLeader, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	shown("restored", true)
+	if err := f.svc.ArchiveSeries(ctx, agcLeader, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetSeries(ctx, agcLeader, c.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RestoreSeries(ctx, agcLeader, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	shown("taken out of the archived one", false)
+}
+
+// movingStore moves the Competition right before each SetSeries, as someone
+// else's request between the decision and the write does.
+type movingStore struct {
+	competition.Store
+	move func()
+}
+
+func (s movingStore) SetSeries(ctx context.Context, id uuid.UUID, from, to *uuid.UUID, by audit.Actor) (competition.Competition, error) {
+	s.move()
+	return s.Store.SetSeries(ctx, id, from, to, by)
+}
+
+func TestServiceSeriesMovedMeanwhile(t *testing.T) {
+	t.Parallel()
+	runSeriesMovedMeanwhile(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesMovedMeanwhile(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runSeriesMovedMeanwhile(t, f)
+}
+
+func runSeriesMovedMeanwhile(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	plain := f.withTeams()
+	genc := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/AGCGENC/LIDERLER"}}
+	if _, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(genc.ID), Email: genc.ID + "@example.test", FirstName: "Org"}); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := f.events.Create(ctx, eventOf("AGCGENC"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	above := plain.series(t)
+	own, err := plain.svc.CreateSeries(ctx, genc, competition.SeriesInput{OwnerTeam: "AGCGENC", Name: new("AGC Genç")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := plain.svc.CreateSeries(ctx, genc, competition.SeriesInput{OwnerTeam: "AGCGENC", Name: new("Başka")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := plain.svc.CreateInSeries(ctx, genc, own.ID, ev.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(id *uuid.UUID) {
+		t.Helper()
+		if _, err := plain.svc.SetSeries(ctx, ykMember, c.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	moving := func(move func()) competition.Service {
+		m := f
+		m.store = movingStore{f.store, move}
+		return m.withTeams().svc
+	}
+
+	// Into a Series the caller has no right on: the right on the one it left
+	// does not take it out of this one.
+	if _, err := moving(func() { put(&above.ID) }).SetSeries(ctx, genc, c.ID, nil); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("moved out of reach: %v", err)
+	}
+	if got := plain.get(t, c.ID); got.SeriesID == nil || *got.SeriesID != above.ID {
+		t.Errorf("taken out all the same: %v", got.SeriesID)
+	}
+	// Into another of the caller's own: taken out of that.
+	put(&own.ID)
+	if got, err := moving(func() { put(&other.ID) }).SetSeries(ctx, genc, c.ID, nil); err != nil || got.SeriesID != nil {
+		t.Errorf("moved within reach: %+v %v", got.SeriesID, err)
+	}
+	// Moved every time: refused, nothing written.
+	put(&own.ID)
+	turn := 0
+	if _, err := moving(func() {
+		put([]*uuid.UUID{&other.ID, &own.ID}[turn%2])
+		turn++
+	}).SetSeries(ctx, genc, c.ID, nil); !errors.Is(err, competition.ErrConflict) || turn != 3 {
+		t.Errorf("moved every time: %v after %d", err, turn)
 	}
 }
 

@@ -50,7 +50,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series, or `null`), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -481,6 +481,10 @@ team's or one of its Sub-teams'; another's, or an Event of no team, is
 `409 series_owner_mismatch`. This is checked when the Competition is put in:
 an Event whose Owner team changes later keeps its Competition in the Series.
 A cancelled Competition's Series does not change (`409 competition_status`).
+The right to take one out is asked on the Series it is in when it is written,
+whoever moved it meanwhile. An archived Series keeps its Competitions, but
+they do not show it: `seriesId` is `null` and `scorePresets` `[]` until it is
+restored.
 A copy of an Event or a Competition is in no Series.
 
 ### The table
@@ -512,11 +516,15 @@ of one person in a round count by the better place.
 one without a start date is in none. `?period=` is a period's `slug`
 (`404 period_not_found`), `?season=` the id of the Event's Season; both is
 `400`. With neither it is the current period, or the last one that ended;
-all the rounds while no period has begun.
+all the rounds while no period has begun. `outsidePeriods` counts the
+Series' rounds that are in none of its periods, whichever table is asked for,
+so that a week between two periods does not go missing unseen; 0 without
+periods. A period without a `slug` gets one of its name, with `-2`, `-3`, …
+when another period has it.
 
 The answer: `{seriesId, period, seasonId, aggregation, tieRule, rows: [{rank,
 displayName, nameState, total, rounds}], competitions: [{competitionId,
-eventId, name, startsAt, seasonId, version, publishedAt, publicResults}]}`,
+eventId, name, startsAt, seasonId, version, publishedAt, publicResults}], outsidePeriods}`,
 the rounds that count, the earliest first.
 
 ## Storage

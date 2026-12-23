@@ -1196,7 +1196,8 @@ type competitionDoc struct {
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's.
 	OwnerTeam string `json:"ownerTeam" example:"WEBLAB"`
-	// SeriesID is the Series its published results count in, null without.
+	// SeriesID is the Series its published results count in, null without
+	// one or while that is archived.
 	SeriesID *uuid.UUID `json:"seriesId"`
 	// ScorePresets are the Series' scores to offer in a score form.
 	ScorePresets []float64 `json:"scorePresets" example:"30,50,60"`

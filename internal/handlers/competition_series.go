@@ -440,7 +440,7 @@ type competitionSeriesBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin ya da serinin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinlik yok, arşivde ya da kişi göremiyor (not_found) ya da seri yok ya da arşivde (series_not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Etkinlik serinin sahip ekibinin değil (series_owner_mismatch) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik serinin sahip ekibinin değil (series_owner_mismatch) ya da yarışma iptal edilmiş (competition_status) ya da yarışma o sırada başka bir seriye taşındı (competition_conflict)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Ekip listesi şu an okunamıyor (directory_unavailable)"
 //	@Router			/competitions/{id}/series [put]

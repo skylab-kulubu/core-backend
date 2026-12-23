@@ -150,10 +150,10 @@ func (s *MemoryStore) get(id uuid.UUID, includeArchived bool) (Competition, erro
 // withSeries is c with what it has of its Series; the caller holds mu.
 func (s *MemoryStore) withSeries(c Competition) Competition {
 	c = cloneCompetition(c)
-	c.ScorePresets = []scoring.Points{}
+	c.ScorePresets, c.seriesTeam, c.seriesArchived = []scoring.Points{}, "", false
 	if c.SeriesID != nil {
 		sr := cloneSeries(s.series[*c.SeriesID])
-		c.ScorePresets, c.seriesTeam = sr.ScorePresets, sr.OwnerTeam
+		c.ScorePresets, c.seriesTeam, c.seriesArchived = sr.ScorePresets, sr.OwnerTeam, sr.ArchivedAt != nil
 	}
 	return c
 }
