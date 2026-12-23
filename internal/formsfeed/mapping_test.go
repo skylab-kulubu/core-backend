@@ -311,6 +311,40 @@ func TestMappingRoutesRules(t *testing.T) {
 		})
 	}
 
+	// The service decides on its own, whatever a route lets through: the
+	// zero ids name no Event even for an editor, and a Principal with no
+	// person reads, saves and deletes nothing.
+	for _, tc := range []struct {
+		name     string
+		p        authz.Principal
+		ev, form uuid.UUID
+		want     error
+	}{
+		{"an editor, the zero ids", editor, uuid.Nil, uuid.Nil, ErrMappingEventNotFound},
+		{"nobody, the zero ids", authz.Principal{}, uuid.Nil, uuid.Nil, ErrMappingEventNotFound},
+		{"nobody", authz.Principal{}, open.ID, form, ErrMappingForbidden},
+	} {
+		m, store := build(true, stubForm{form: questions})
+		store.rows = map[[2]uuid.UUID]Mapping{{open.ID, form}: valid}
+		in := valid
+		in.EventID, in.FormID = tc.ev, tc.form
+		if _, err := m.Questions(ctx, tc.p, tc.ev, tc.form); !errors.Is(err, tc.want) {
+			t.Errorf("%s: questions %v", tc.name, err)
+		}
+		if _, err := m.Get(ctx, tc.p, tc.ev, tc.form); !errors.Is(err, tc.want) {
+			t.Errorf("%s: get %v", tc.name, err)
+		}
+		if _, _, err := m.Put(ctx, tc.p, in); !errors.Is(err, tc.want) {
+			t.Errorf("%s: put %v", tc.name, err)
+		}
+		if err := m.Delete(ctx, tc.p, tc.ev, tc.form); !errors.Is(err, tc.want) {
+			t.Errorf("%s: delete %v", tc.name, err)
+		}
+		if len(store.rows) != 1 || store.rows[[2]uuid.UUID{open.ID, form}] != valid {
+			t.Errorf("%s: the mapping changed: %+v", tc.name, store.rows)
+		}
+	}
+
 	// Off: every route says so, after the Event's own checks.
 	m, store = build(false, stubForm{form: questions})
 	store.rows = map[[2]uuid.UUID]Mapping{{open.ID, form}: valid}
