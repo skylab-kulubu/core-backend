@@ -6,11 +6,11 @@ import (
 	"github.com/google/uuid"
 )
 
-func (s *MemoryStore) PublicSeries(_ context.Context, slug string) (Series, error) {
+func (s *MemoryStore) SeriesBySlug(_ context.Context, slug string) (Series, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, sr := range s.series {
-		if sr.Slug == slug && sr.Public && sr.ArchivedAt == nil {
+		if sr.Slug == slug {
 			return cloneSeries(sr), nil
 		}
 	}

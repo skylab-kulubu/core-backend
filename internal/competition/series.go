@@ -94,6 +94,8 @@ type Series struct {
 	ScorePresets []scoring.Points `json:"scorePresets"`
 	// Public is whether the public pages may show it.
 	Public bool `json:"public"`
+	// PublicPage is whether they do show it, and why not.
+	PublicPage SeriesPage `json:"publicPage"`
 	// Periods do not overlap; the earliest comes first.
 	Periods    []SeriesPeriod `json:"periods"`
 	Can        SeriesCan      `json:"can"`
@@ -102,6 +104,38 @@ type Series struct {
 	ArchivedBy *uuid.UUID     `json:"archivedBy,omitempty"`
 	CreatedAt  time.Time      `json:"createdAt"`
 	UpdatedAt  time.Time      `json:"updatedAt"`
+}
+
+// Why nobody sees a Series on the public pages.
+const (
+	SeriesArchived  = "archived"
+	SeriesNotPublic = "not_public"
+	// SeriesPagesOff is a Series the public pages would show, were they on
+	// (PUBLIC_COMPETITIONS).
+	SeriesPagesOff = "public_pages_off"
+)
+
+// SeriesPage is who sees a Series on the public pages.
+type SeriesPage struct {
+	Audience string `json:"audience" enums:"nobody,everyone" example:"nobody"`
+	// Reason is why nobody does, null when everyone does. The Series' own
+	// reasons come before the pages being off.
+	Reason *string `json:"reason" enums:"archived,not_public,public_pages_off" example:"public_pages_off"`
+}
+
+// seriesPage is the one rule of whether the public pages show sr; on is
+// whether there are any.
+func seriesPage(sr Series, on bool) SeriesPage {
+	nobody := func(reason string) SeriesPage { return SeriesPage{Audience: AudienceNobody, Reason: &reason} }
+	switch {
+	case sr.ArchivedAt != nil:
+		return nobody(SeriesArchived)
+	case !sr.Public:
+		return nobody(SeriesNotPublic)
+	case !on:
+		return nobody(SeriesPagesOff)
+	}
+	return SeriesPage{Audience: AudienceEveryone}
 }
 
 // SeriesCan is what the caller may do with a Series.
@@ -570,13 +604,14 @@ func (s *service) seriesActor(p authz.Principal, sr Series) audit.Actor {
 	return audit.Actor{ID: lifecycle.ActorID(p.ID), Basis: string(s.authz.CompetitionBasis(p, sr.resource()))}
 }
 
-// ofSeries is sr with what the caller may do.
+// ofSeries is sr with what the caller may do and who sees it.
 func (s *service) ofSeries(p authz.Principal, sr Series) Series {
 	sr.Can = SeriesCan{
 		Manage:    s.authz.Allow(p, sr.resource(), authz.Delete),
 		Attach:    s.authz.Allow(p, sr.resource(), authz.Create),
 		HideNames: s.authz.Allow(p, sr.resource(), authz.Delete),
 	}
+	sr.PublicPage = seriesPage(sr, !s.publicOff)
 	return sr
 }
 

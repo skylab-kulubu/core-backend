@@ -9186,6 +9186,10 @@
                         "description": "Public is whether the public pages may show it.",
                         "type": "boolean"
                     },
+                    "publicPage": {
+                        "$ref": "#/components/schemas/competition.SeriesPage",
+                        "description": "PublicPage is whether they do show it, and why not."
+                    },
                     "rankPoints": {
                         "items": {
                             "$ref": "#/components/schemas/scoring.Points"
@@ -9289,6 +9293,36 @@
                     "tieRule": {
                         "example": "shared",
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SeriesPage": {
+                "properties": {
+                    "audience": {
+                        "enum": [
+                            "nobody",
+                            "everyone"
+                        ],
+                        "example": "nobody",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "anyOf": [
+                            {
+                                "enum": [
+                                    "archived",
+                                    "not_public",
+                                    "public_pages_off"
+                                ],
+                                "example": "public_pages_off",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Reason is why nobody does, null when everyone does. The Series' own\nreasons come before the pages being off."
                     }
                 },
                 "type": "object"
@@ -58742,7 +58776,7 @@
         },
         "/series/{id}": {
             "get": {
-                "description": "Serinin ayarları ve dönemleri. can.manage ayarları, can.attach yarışma bağlamayı ve ayırmayı söyler. Arşivdeki seri 404. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "description": "Serinin ayarları ve dönemleri. publicPage serinin herkese açık sayfada görünüp görünmediğidir: audience everyone ise herkes görür (reason null), nobody ise reason nedenidir: archived (arşivde), not_public (public kapalı), public_pages_off (seri açık ama sitenin yarışma sayfaları kapalı); birden çoğu geçerliyse bu sıradaki ilki. can.manage ayarları, can.attach yarışma bağlamayı ve ayırmayı söyler. Arşivdeki seri 404. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
                 "operationId": "getSeries",
                 "parameters": [
                     {

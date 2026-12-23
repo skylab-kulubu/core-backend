@@ -190,7 +190,8 @@ The table to show while a Competition runs, at the same address after it:
 
 A Series ([competitions.md](competitions.md) "Series") is read by its `slug`
 once an organizer made it `public`, and while it is not archived. Anything
-else is `404 not_found`, the same as a slug nobody has.
+else is `404 not_found`, the same as a slug nobody has. The organizers' Series
+says which in `publicPage`.
 
 **Its table and lists hold only the results that are public by themselves**
 ("What is public"). A round whose `publicResults` is off, archived or of a

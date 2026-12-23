@@ -216,6 +216,8 @@ var nullableProperties = map[string][]string{
 	// date or Season, and a Competition taken out of its Series
 	// (docs/competitions.md "Series").
 	"competition.Series": {"bestN"},
+	// Why the public pages do not show it, null when they do.
+	"competition.SeriesPage": {"reason"},
 	// A Competition without a limit on its teams (docs/competitions.md
 	// "Teams").
 	"Competition":                   {"teamMin", "teamMax"},

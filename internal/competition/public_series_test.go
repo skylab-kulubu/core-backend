@@ -9,14 +9,70 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 )
 
 func TestServicePublicSeries(t *testing.T) {
 	t.Parallel()
 	season := uuid.New()
 	runPublicSeries(t, newFixture(t, memoryStore), competition.PublicSeason{ID: season, Name: season.String()})
+}
+
+func TestServiceSeriesPage(t *testing.T) {
+	t.Parallel()
+	runSeriesPage(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesPage(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runSeriesPage(t, f)
+}
+
+// publicPage says everyone exactly while the public pages answer the Series,
+// and otherwise why not, the Series' own reasons first.
+func runSeriesPage(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	public := f.public()
+	f.store = public.Watch(f.store)
+	f = f.withTeams()
+	sr := f.series(t)
+	off := competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithPublic(nil))
+	check := func(what, on, without string) {
+		t.Helper()
+		_, err := public.Series(ctx, sr.Slug)
+		if err != nil && !errors.Is(err, competition.ErrNotFound) {
+			t.Fatal(err)
+		}
+		if shown := err == nil; shown != (on == "") {
+			t.Errorf("%s: the public pages answer it: %t", what, shown)
+		}
+		for want, svc := range map[*string]competition.Service{&on: f.svc, &without: off} {
+			list, err := svc.ListSeries(ctx, agcLeader, "AGC", lifecycle.All)
+			if err != nil || len(list) != 1 {
+				t.Fatalf("%s: %+v %v", what, list, err)
+			}
+			page := list[0].PublicPage
+			if *want == "" && (page.Audience != competition.AudienceEveryone || page.Reason != nil) ||
+				*want != "" && (page.Audience != competition.AudienceNobody || page.Reason == nil || *page.Reason != *want) {
+				raw, _ := json.Marshal(page)
+				t.Errorf("%s: %s, want %q", what, raw, *want)
+			}
+		}
+	}
+	check("closed", competition.SeriesNotPublic, competition.SeriesNotPublic)
+	opened, err := f.svc.UpdateSeries(ctx, agcLeader, sr.ID, competition.SeriesInput{Public: new(true)})
+	if err != nil || opened.PublicPage.Audience != competition.AudienceEveryone {
+		t.Errorf("opened: %+v %v", opened.PublicPage, err)
+	}
+	check("open", "", competition.SeriesPagesOff)
+	if err := f.svc.ArchiveSeries(ctx, agcLeader, sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("open, archived", competition.SeriesArchived, competition.SeriesArchived)
 }
 
 func TestPostgresPublicSeries(t *testing.T) {

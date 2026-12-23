@@ -1239,6 +1239,22 @@ read, so a new version of a result changes the total at once.
 | `PUT /v1/competitions/{id}/series` | `{seriesId}` | `200` the Competition |
 | `GET /v1/series/{id}/leaderboard[?period=\|season=]` | | `200` the table, below |
 
+**Is it on the site.** `publicPage` of a Series is `{audience, reason}`:
+`audience` is `everyone` when `GET /v1/public/series/{slug}` answers it, else
+`nobody`, the words the leaderboard's `public` has; `reason` is `null` for
+`everyone`. One rule decides both. For `nobody`, `reason` is the first of these
+that holds:
+
+| `reason` | Why |
+|---|---|
+| `archived` | the Series is archived |
+| `not_public` | its `public` is off |
+| `public_pages_off` | its `public` is on, but `PUBLIC_COMPETITIONS` is off |
+
+So a Series that is not public says `not_public` with the pages off as well, and
+`public_pages_off` means that nothing about the Series is in the way. Show the
+Series' address only for `everyone`.
+
 **Who.** The rule of **Who** above, on the Series' Owner team:
 
 - its settings, periods and archive are the organizers' own (`can.manage`;

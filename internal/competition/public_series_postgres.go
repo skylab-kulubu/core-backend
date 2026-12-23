@@ -7,9 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *PostgresStore) PublicSeries(ctx context.Context, slug string) (Series, error) {
-	return scanSeries(s.pool.QueryRow(ctx, `SELECT `+seriesCols+` FROM competition_series
-		WHERE slug = $1 AND public AND archived_at IS NULL`, slug))
+func (s *PostgresStore) SeriesBySlug(ctx context.Context, slug string) (Series, error) {
+	return scanSeries(s.pool.QueryRow(ctx, `SELECT `+seriesCols+` FROM competition_series WHERE slug = $1`, slug))
 }
 
 func (s *PostgresStore) publicRounds(ctx context.Context, seriesID uuid.UUID) ([]publicRound, error) {

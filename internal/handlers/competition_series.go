@@ -192,7 +192,7 @@ func (h *CompetitionHandler) ListSeries(c fiber.Ctx) error {
 // GetSeries is GET /v1/series/{id}.
 //
 //	@Summary		Seriyi al
-//	@Description	Serinin ayarları ve dönemleri. can.manage ayarları, can.attach yarışma bağlamayı ve ayırmayı söyler. Arşivdeki seri 404. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
+//	@Description	Serinin ayarları ve dönemleri. publicPage serinin herkese açık sayfada görünüp görünmediğidir: audience everyone ise herkes görür (reason null), nobody ise reason nedenidir: archived (arşivde), not_public (public kapalı), public_pages_off (seri açık ama sitenin yarışma sayfaları kapalı); birden çoğu geçerliyse bu sıradaki ilki. can.manage ayarları, can.attach yarışma bağlamayı ve ayırmayı söyler. Arşivdeki seri 404. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
 //	@ID				getSeries
 //	@Tags			Yarışmalar
 //	@Security		keycloak

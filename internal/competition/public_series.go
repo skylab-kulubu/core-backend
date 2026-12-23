@@ -80,9 +80,9 @@ type publicRound struct {
 
 // PublicSeriesStore reads what the public pages may show of the Series.
 type PublicSeriesStore interface {
-	// PublicSeries is the Series with that slug, ErrNotFound for one that is
-	// not public, is archived or does not exist.
-	PublicSeries(ctx context.Context, slug string) (Series, error)
+	// SeriesBySlug is the Series with that slug, public or not, archived or
+	// not (ErrNotFound): seriesPage decides.
+	SeriesBySlug(ctx context.Context, slug string) (Series, error)
 	// publicRounds are the Series' rounds PublicStore may show, in Rounds'
 	// order.
 	publicRounds(ctx context.Context, seriesID uuid.UUID) ([]publicRound, error)
@@ -91,9 +91,12 @@ type PublicSeriesStore interface {
 
 // series is a public Series with its public rounds.
 func (p *Public) series(ctx context.Context, slug string) (Series, []publicRound, error) {
-	sr, err := p.store.PublicSeries(ctx, slug)
+	sr, err := p.store.SeriesBySlug(ctx, slug)
 	if err != nil {
 		return Series{}, nil, err
+	}
+	if seriesPage(sr, true).Audience != AudienceEveryone {
+		return Series{}, nil, ErrNotFound
 	}
 	rounds, err := p.store.publicRounds(ctx, sr.ID)
 	return sr, rounds, err
