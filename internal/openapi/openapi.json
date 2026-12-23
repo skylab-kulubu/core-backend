@@ -1,6 +1,82 @@
 {
     "components": {
         "schemas": {
+            "AccessRequest": {
+                "properties": {
+                    "canDecide": {
+                        "description": "CanDecide: the caller may approve or deny it. A Privileged reader may\nnot, and nobody their own.",
+                        "type": "boolean"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "description": "ExpiresAt is the end of the last day, 23:59:59 in Istanbul.",
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "justification": {
+                        "type": "string"
+                    },
+                    "requester": {
+                        "$ref": "#/components/schemas/AccessRequester"
+                    },
+                    "teamName": {
+                        "example": "WEBLAB · Web Geliştirme",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessRequestTarget": {
+                "properties": {
+                    "code": {
+                        "example": "WEBLAB",
+                        "type": "string"
+                    },
+                    "displayName": {
+                        "$ref": "#/components/schemas/identity.LocalizedText"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "path": {
+                        "example": "/UYELER/ARGE/WEBLAB",
+                        "type": "string"
+                    },
+                    "requestableFrom": {
+                        "description": "RequestableFrom is when the Team takes the person's request again\nafter a denial; absent when it does now.",
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/accessrequest.TargetState",
+                        "example": "requestable"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessRequester": {
+                "properties": {
+                    "email": {
+                        "description": "Email is masked (a***@example.com).",
+                        "example": "a***@example.com",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Ada Yılmaz",
+                        "type": "string"
+                    },
+                    "ytuLinked": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "AccessReview": {
                 "properties": {
                     "closedAt": {
@@ -1548,6 +1624,22 @@
                 },
                 "type": "object"
             },
+            "DecidedAccessRequest": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/accessrequest.Status",
+                        "enum": [
+                            "approved",
+                            "denied"
+                        ],
+                        "example": "approved"
+                    }
+                },
+                "type": "object"
+            },
             "DirectUploadCompletion": {
                 "properties": {
                     "parts": {
@@ -2864,6 +2956,40 @@
                 },
                 "type": "object"
             },
+            "MyAccessRequest": {
+                "properties": {
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "description": "ExpiresAt is the end of the last day, 23:59:59 in Istanbul.",
+                        "type": "string"
+                    },
+                    "finishedAt": {
+                        "type": "string"
+                    },
+                    "groupId": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "justification": {
+                        "description": "Justification is gone once the request is finished.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/accessrequest.Status",
+                        "example": "pending"
+                    },
+                    "teamName": {
+                        "description": "TeamName is the Team as the mails name it.",
+                        "example": "WEBLAB · Web Geliştirme",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "MyCapabilities": {
                 "properties": {
                     "accessReview": {
@@ -2916,6 +3042,10 @@
                     "otherTeams": {
                         "$ref": "#/components/schemas/authz.ScopeCapabilities",
                         "description": "OtherTeams are the decisions for a record of an Owner team the caller\nis in no Group of."
+                    },
+                    "pendingAccessRequests": {
+                        "description": "PendingAccessRequests is how many waiting access requests the caller\nmay decide: the panel's badge. Absent while ACCESS_REQUESTS is off, 0\nwhen they cannot be read, and at most half a minute old.",
+                        "type": "integer"
                     },
                     "permissions": {
                         "description": "Permissions are the roles of the contract (PermissionRoles) the\ncaller holds as the role mode reads them, in the contract's order. In\nthe groups mode a Privileged member holds them all.",
@@ -3109,6 +3239,23 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "NewAccessRequest": {
+                "properties": {
+                    "groupId": {
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "justification": {
+                        "description": "Justification is plain text for those who decide.",
+                        "maxLength": 500,
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "groupId"
+                ],
                 "type": "object"
             },
             "NewsApproveRequest": {
@@ -4620,6 +4767,38 @@
                     }
                 },
                 "type": "object"
+            },
+            "accessrequest.Status": {
+                "enum": [
+                    "pending",
+                    "approved",
+                    "denied",
+                    "expired",
+                    "cancelled",
+                    "void"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusPending",
+                    "StatusApproved",
+                    "StatusDenied",
+                    "StatusExpired",
+                    "StatusCancelled",
+                    "StatusVoid"
+                ]
+            },
+            "accessrequest.TargetState": {
+                "enum": [
+                    "member",
+                    "pending",
+                    "requestable"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "TargetMember",
+                    "TargetPending",
+                    "TargetRequestable"
+                ]
             },
             "accessreview.Decision": {
                 "enum": [
@@ -17088,6 +17267,417 @@
     },
     "openapi": "3.1.0",
     "paths": {
+        "/access-requests": {
+            "get": {
+                "description": "Çağıranın karar verebildiği ekiplere gelen bekleyen istekler, yeniden eskiye; hiç yoksa boş liste. groups:manage (ya da ADMIN, YK grubu) hepsini, TEAM_DELEGATION açıksa Lider yönettiği ekip ve alt ekiplerinkini görür. Privileged okuyucu (DK, global:read) hepsini görür, karar veremez (canDecide false). İsteyenin e-postası maskelidir (a***@example.com).",
+                "operationId": "listAccessRequests",
+                "parameters": [
+                    {
+                        "description": "Yalnız pending; verilmezse de odur",
+                        "in": "query",
+                        "name": "status",
+                        "schema": {
+                            "enum": [
+                                "pending"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/AccessRequest"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "status geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ACCESS_REQUESTS kapalı"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipler şu an okunamadı (access_request_unavailable, protection_unverified; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Karar bekleyen katılma istekleri",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/access-requests/targets": {
+            "get": {
+                "description": "Herkese açık listelenen ekipler ve alt ekipleri, yol sırasıyla; korumalı olanlar gelmez. state kişinin o ekipteki durumudur: member (ekipte ya da alt ekibinde, ya da Lideri), pending (bekleyen isteği var), requestable. Reddedilen ekipte requestableFrom, yeniden istenebilecek andır.",
+                "operationId": "listAccessRequestTargets",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/AccessRequestTarget"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil ya da hesap etkin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ACCESS_REQUESTS kapalı"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipler şu an okunamadı (access_request_unavailable, protection_unverified; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katılma isteği gönderilebilecek ekipler",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/access-requests/{id}/approve": {
+            "post": {
+                "description": "Kişiyi onaylayanın adına ekibe sıradan üye olarak ekler ve isteği bitirir. Kişi zaten doğrudan üyeyse yalnız istek biter. Onaylanmış isteği yeniden onaylamak bir şey değiştirmez. Yetki, üye eklemeyle aynıdır: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibi yöneten Lider de. Ekip silinmiş ya da korumalı olmuşsa ya da isteyenin hesabı etkin değilse istek geçersiz olur (410 access_request_void).",
+                "operationId": "approveAccessRequest",
+                "parameters": [
+                    {
+                        "description": "İstek kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DecidedAccessRequest"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekibin üyeliğini değiştirme yetkisi yok ya da istek çağıranın kendisinin (access_request_own)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek yok ya da ACCESS_REQUESTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek başka biçimde bitmiş (access_request_closed) ya da kişi şu an eklenemiyor (group_limit, team_code_not_unique, group_tree_mismatch); o zaman istek bekler"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek artık geçerli değil (access_request_void)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Liderin dakikalık yazma sınırı doldu (rate_limited); istek bekler"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an okunamadı ya da yazılamadı (access_request_unavailable, protection_unverified, audit_unavailable); istek bekler"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katılma isteğini onayla",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
+        "/access-requests/{id}/deny": {
+            "post": {
+                "description": "İsteği bitirir ve gerekçesini siler; kişi aynı ekibe 30 gün sonra yeniden istek gönderebilir. Reddedilmiş isteği yeniden reddetmek bir şey değiştirmez. Yetki onaylamayla aynıdır.",
+                "operationId": "denyAccessRequest",
+                "parameters": [
+                    {
+                        "description": "İstek kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DecidedAccessRequest"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekibin üyeliğini değiştirme yetkisi yok ya da istek çağıranın kendisinin (access_request_own)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek yok ya da ACCESS_REQUESTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek başka biçimde bitmiş (access_request_closed) ya da grup ağacı uyuşmuyor (group_tree_mismatch)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek artık geçerli değil (access_request_void)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an okunamadı (access_request_unavailable, protection_unverified; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katılma isteğini reddet",
+                "tags": [
+                    "Gruplar"
+                ]
+            }
+        },
         "/access-reviews": {
             "get": {
                 "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, açılışta Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.",
@@ -54308,6 +54898,285 @@
                     }
                 ],
                 "summary": "Kendi profilimi yaz",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/access-requests": {
+            "get": {
+                "description": "Bekleyen istekler ve son 90 günde bitenler, yeniden eskiye. Ekip silinmiş ya da korumalı olmuşsa bekleyen istek okunurken geçersiz olur (void). Karar verenin adı gelmez.",
+                "operationId": "listMyAccessRequests",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/MyAccessRequest"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ACCESS_REQUESTS kapalı"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipler şu an okunamadı (access_request_unavailable, protection_unverified; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekiplere katılma isteklerim",
+                "tags": [
+                    "Hesabım"
+                ]
+            },
+            "post": {
+                "description": "İstek 14 gün, expiresAt gününün sonuna kadar (İstanbul) bekler. Ekibin üyeliğini değiştirebilen biri onaylar ya da reddeder. justification isteğe bağlı düz metindir, en çok 500 karakter; yalnız karar verebilenler görür ve istek bitince silinir. Hedef, GET /access-requests/targets listesindeki bir ekiptir.\nSınırlar: kişi başına aynı anda 3 bekleyen istek, 24 saatte 5 istek; reddedilen ekibe 30 gün sonra yeniden istenebilir.",
+                "operationId": "createMyAccessRequest",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NewAccessRequest",
+                                "description": "Ekip ve isteğe bağlı gerekçe"
+                            }
+                        }
+                    },
+                    "description": "Ekip ve isteğe bağlı gerekçe",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyAccessRequest"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde geçersiz (invalid_body), ekip istenemez (access_request_target) ya da gerekçe uzun ya da düz metin değil (access_request_justification)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil ya da hesap etkin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ACCESS_REQUESTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi zaten ekipte (access_request_member) ya da bu ekibe bekleyen isteği var (access_request_open)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "3 istek zaten bekliyor (access_request_limit), 24 saatte 5 istek doldu (access_request_rate) ya da ekip isteği son 30 günde reddetti (access_request_cooldown)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekipler ya da hesap şu an okunamadı (access_request_unavailable, protection_unverified; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Bir ekibe katılma isteği gönder",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
+        "/users/me/access-requests/{id}": {
+            "delete": {
+                "description": "Bekleyen isteği bitirir ve gerekçesini siler. Zaten geri çekilmiş istek için de 204. Başkasının isteği, hiç yokmuş gibi 404.",
+                "operationId": "cancelMyAccessRequest",
+                "parameters": [
+                    {
+                        "description": "İstek kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Geri çekildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin böyle bir isteği yok ya da ACCESS_REQUESTS kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstek başka biçimde bitmiş (access_request_closed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katılma isteğimi geri çek",
                 "tags": [
                     "Hesabım"
                 ]

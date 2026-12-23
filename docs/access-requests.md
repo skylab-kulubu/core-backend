@@ -1,0 +1,126 @@
+# Access requests
+
+A signed-in person asks to join a Team (`ACCESS_REQUESTS=on`; off by
+default). Whoever may change that Team's membership approves or denies. An
+approval is the approver adding the person, through the same audited write as
+the member route.
+
+Leaders decide only with `TEAM_DELEGATION=on`. Without it every request waits
+for a Privileged writer, so turn delegation on first.
+
+## Routes
+
+All need a personal bearer token and answer `Cache-Control: no-store`. With
+the switch off they are `404`. Codes: [problem-codes.md](problem-codes.md#access-requests).
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /v1/access-requests/targets` | anyone with an active account | the Teams a request may name, in path order, with the person's `state` |
+| `POST /v1/users/me/access-requests` `{"groupId", "justification"?}` | the same | `201`, the request |
+| `GET /v1/users/me/access-requests` | the person | the waiting ones and those finished in the last 90 days, newest first |
+| `DELETE /v1/users/me/access-requests/{id}` | the person | `204`; again too |
+| `GET /v1/access-requests?status=pending` | whoever may decide; a Privileged reader sees all | the waiting ones, newest first |
+| `POST /v1/access-requests/{id}/approve` | whoever may change the Team's membership now | `200 {id, status}` |
+| `POST /v1/access-requests/{id}/deny` | the same | `200 {id, status}` |
+
+**Targets** are the publicly listed Teams and Sub-teams: a Team's own
+`public_listing` counts, or, when it has none, the nearest Team above's that
+has one, so `false` hides a Sub-team of a listed Team too. Leader groups,
+Privileged roots, areas and permission packages are never one, nor is a
+protected Team (it or a Group above it holds an administration role): such a
+membership is given by hand. Anything else is `400 access_request_target`,
+whether or not the Group exists. `state` is:
+
+| `state` | Meaning |
+|---|---|
+| `member` | the person is in the Team or a Sub-team of it, or a Leader over it |
+| `pending` | their request waits |
+| `requestable` | neither; `requestableFrom` is there while a denial still holds |
+
+**The justification** is optional plain text, at most 500 characters. Those
+who may decide and a Privileged reader see it, and the person themselves. It
+is gone the moment the request ends and is never in a mail or a log line.
+
+**The approvers' list** names the person, with their address masked
+(`a***@example.com`) and whether they are YTÜ-linked. `canDecide` is `false`
+for a Privileged reader and on one's own request. Requests of an account that
+is not active are left out. `pendingAccessRequests` of
+[`GET /v1/users/me/capabilities`](authz-roles.md) counts those the caller may
+decide, for the panel's badge. It is a hint: kept for 30 seconds (a failed
+read, as `0`, for 10), read for 3 seconds at most, and corrected by the list.
+
+## The decision
+
+It is the [membership decision](team-delegation.md) a member add makes, for
+the caller at that moment: a Privileged writer, or with delegation on a Leader
+who manages the Team, those of the Teams above included. A Privileged reader
+is refused (`403`), and nobody decides their own request
+(`403 access_request_own`).
+
+**Approve** adds the person as an ordinary member. The membership has no end
+date, as one given by hand has none; an access package of Microsoft Entra,
+which this follows otherwise, has one. The [Team audit](team-audit.md)
+row has the approver as the actor and `via` `access_request`, and the
+[membership mail](team-membership-mail.md) goes as for any add. A person
+already directly in the Team is not added again and the request ends as
+`approved`. The same ends it when anybody reads the request after they joined
+another way, with nobody named as the one who decided; denying it then is
+`409 access_request_closed`. What would refuse a Leader's add for the person's or the tree's
+sake (`group_limit`, `team_code_not_unique`) is looked at before the add, so
+trying again spends none of the Leader's writes and leaves no `denied` row.
+Such an answer, a limit (`429`) or a failed read (`503`) leaves the request
+waiting.
+
+The row is locked while the member is added, so two approvals write once. When
+the member was added and the row could not be written, the answer is `503` and
+the next try only ends the request.
+
+**Deny** takes no reason. It writes no audit row; the request's own row has
+who denied it. The person is not told who that was.
+
+Repeating a decision already made is `200`. Any other finished request is
+`409 access_request_closed`.
+
+## States
+
+A request waits 14 days and ends with the Istanbul day that falls on, at
+23:59:59 (`expiresAt`). An hourly job ends the ones past it, also while the
+switch is off, and every read treats them as ended before the job has run.
+
+| Status | Meaning |
+|---|---|
+| `pending` | waits |
+| `approved`, `denied` | decided |
+| `expired` | its last day passed |
+| `cancelled` | the person took it back |
+| `void` | the Team is protected now or gone, or the person's account was not active at the approval |
+
+`void` is written when somebody reads or decides the request. A Team counts as
+gone when two reads miss it, or when it has been moved out of the Teams: one
+`404` alone may be a fault, and answers a decision `503`.
+
+## Limits
+
+| Limit | Value | Refusal |
+|---|---|---|
+| waiting for one Team | 1 | `409 access_request_open` |
+| a person's waiting requests | 3 | `429 access_request_limit` |
+| a person's requests in 24 hours, those taken back included | 5 | `429 access_request_rate` |
+| a Team that denied the person | 30 days | `429 access_request_cooldown` |
+
+## Data and retention
+
+- `access_requests`: ids, the Group's path, status and times. The
+  justification is there only while the request waits. A finished row is
+  deleted after a year ([retention-sweep.md](retention-sweep.md)).
+- Account erasure (`anonymize_core`) deletes the person's requests and removes
+  them as the one who decided.
+- No log line, metric or audit row holds a name, an address or a
+  justification.
+
+## Metrics
+
+Per process, while on: `skylab_access_requests_total{result}`. What became of
+requests: `created`, `approved`, `denied`, `expired`, `cancelled`, `void`. Why
+one was refused: `target_refused`, `already_open`, `cooldown`, `rate_limited`
+(three waiting or five a day), `forbidden`.

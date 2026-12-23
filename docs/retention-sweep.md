@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v25)
+## Rules (rule set v26)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -245,6 +245,12 @@ Access reviews (rule set v25)
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `access_review_items_age` | an `access_review_items` row: a person reviewed in one Group or app role, the answer and who gave it | `AccessReviewItemPeriod`, 30 days after the review closed; one that waits in `closing` counts from its last moment | row deleted; the `access_reviews` row stays with its counts, which name nobody |
+
+Access requests ([`access-requests.md`](access-requests.md#data-and-retention); rule set v26), whatever `ACCESS_REQUESTS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `access_requests_age` | an `access_requests` row that is finished (approved, denied, expired, cancelled or void); its justification went with that ending | `AccessRequestPeriod`, 365 days after `finished_at` | row deleted |
 
 ## Schedule, lock and periods
 

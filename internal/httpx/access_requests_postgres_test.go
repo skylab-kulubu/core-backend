@@ -1,0 +1,448 @@
+package httpx_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+)
+
+const myRequests = "/v1/users/me/access-requests"
+
+// requestsEnv is a delegationEnv that serves the access requests, WEBLAB and
+// MOBILAB publicly listed, at now.
+type requestsEnv struct {
+	*delegationEnv
+	svc        *accessrequest.Service
+	delegation *identity.TeamDelegation
+	teams      *faultyTeams
+	logs       bytes.Buffer
+	now        time.Time
+}
+
+// faultyTeams answers that a Group is gone while lone404, as one failed read
+// of Keycloak would.
+type faultyTeams struct {
+	*identity.TeamDelegation
+	lone404 bool
+}
+
+func (f *faultyTeams) WorkspaceGroupGone(ctx context.Context, id string) (bool, error) {
+	if f.lone404 {
+		return true, nil
+	}
+	return f.TeamDelegation.WorkspaceGroupGone(ctx, id)
+}
+
+func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
+	t.Helper()
+	e := &requestsEnv{delegationEnv: newDelegationEnv(t, delegationSetup{}), now: time.Now()}
+	e.put(identity.Group{Name: "DK", Path: "/UYELER/DK"})
+	e.put(identity.Group{Name: "EDITOR", Path: "/ROLLER/EDITOR"})
+	listed := map[string]string{"public_listing": "true", "display_name_tr": "Ekip"}
+	e.put(identity.Group{Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB", Attributes: listed})
+	e.put(identity.Group{Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB", Attributes: listed})
+	e.put(identity.Group{Name: "GIZLI", Path: "/UYELER/ARGE/GIZLI"})
+	e.person("dk", "/UYELER/DK")
+	deps, delegation, _ := e.postgresDeps(delegated)
+	e.teams = &faultyTeams{TeamDelegation: delegation}
+	svc, err := accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(e.pool),
+		Memberships: deps.Identity, Teams: e.teams, Groups: e.dir, Accounts: e.rows,
+		Now: func() time.Time { return e.now }, Logf: log.New(&e.logs, "", 0).Printf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.AccessRequests = svc
+	e.app, e.svc, e.delegation = httpx.New(deps), svc, delegation
+	return e
+}
+
+// put puts g in the directory, under the id its path already has.
+func (e *requestsEnv) put(g identity.Group) {
+	if e.ids[g.Path] == "" {
+		e.ids[g.Path] = uuid.NewString()
+	}
+	g.ID = e.ids[g.Path]
+	e.dir.PutGroup(g)
+}
+
+func (e *requestsEnv) ask(who, path, why string) rawResponse {
+	e.t.Helper()
+	body, err := json.Marshal(map[string]string{"groupId": e.ids[path], "justification": why})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return e.send(e.token(who), fiber.MethodPost, myRequests, string(body))
+}
+
+func (e *requestsEnv) asked(who, path, why string) string {
+	e.t.Helper()
+	got := e.ask(who, path, why)
+	wantStatus(e.t, who+" asks for "+path, got, 201, "")
+	var out accessrequest.Mine
+	got.decode(e.t, &out)
+	return out.ID.String()
+}
+
+func (e *requestsEnv) decide(as, id, what string) rawResponse {
+	e.t.Helper()
+	return e.send(e.token(as), fiber.MethodPost, "/v1/access-requests/"+id+"/"+what, "")
+}
+
+// list is what as may see, by the request's id.
+func (e *requestsEnv) list(as string) map[string]accessrequest.Item {
+	e.t.Helper()
+	got := e.send(e.token(as), fiber.MethodGet, "/v1/access-requests?status=pending", "")
+	wantStatus(e.t, as+" lists", got, 200, "")
+	var items []accessrequest.Item
+	got.decode(e.t, &items)
+	out := map[string]accessrequest.Item{}
+	for _, i := range items {
+		out[i.ID.String()] = i
+	}
+	return out
+}
+
+// row checks the request's row: its state, and that a justification is there
+// only while it waits.
+func (e *requestsEnv) row(id string, want accessrequest.Status, by string) {
+	e.t.Helper()
+	var status accessrequest.Status
+	var kept bool
+	var decided *uuid.UUID
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT status, justification IS NOT NULL, decided_by FROM access_requests WHERE id = $1`, id).Scan(&status, &kept, &decided); err != nil {
+		e.t.Fatal(err)
+	}
+	if status != want || kept && want != accessrequest.StatusPending || (decided != nil) != (by != "") || by != "" && *decided != e.people[by] {
+		e.t.Errorf("row %s, justification kept %t, by %v; want %s by %q", status, kept, decided, want, by)
+	}
+}
+
+func TestAccessRequestDecisions(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, front = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/FRONT"
+
+	for name, path := range map[string]string{
+		"a Leader group": web + "/LIDERLER", "a Privileged root": "/UYELER/YK", "an area": "/UYELER/ARGE", "a permission package": "/ROLLER/EDITOR",
+		"a protected Team": web + "/SECURE", "a Team that is not listed": "/UYELER/ARGE/GIZLI", "no Group": "/none",
+	} {
+		wantStatus(t, name, e.ask("newcomer", path, ""), 400, "access_request_target")
+	}
+	wantStatus(t, "a long justification", e.ask("newcomer", web, strings.Repeat("ğ", 501)), 400, "access_request_justification")
+	wantStatus(t, "a control character", e.ask("newcomer", web, "a\x00b"), 400, "access_request_justification")
+	wantStatus(t, "no JSON", e.send(e.token("newcomer"), fiber.MethodPost, myRequests, "{"), 400, "invalid_body")
+	wantStatus(t, "a member", e.ask("frontMember", web, ""), 409, "access_request_member")
+	wantStatus(t, "a Leader over it", e.ask("webLeader", front, ""), 409, "access_request_member")
+
+	why := strings.Repeat("ğ", 500)
+	id := e.asked("newcomer", web, why)
+	wantStatus(t, "a second open one", e.ask("newcomer", web, ""), 409, "access_request_open")
+
+	// Who sees it, and whether they may decide.
+	for as, decides := range map[string]bool{"webLeader": true, "webCoord": true, "yk": true, "dk": false} {
+		item, ok := e.list(as)[id]
+		if !ok || item.CanDecide != decides || item.Justification != why || item.TeamName != "WEBLAB · Ekip" ||
+			item.Requester != (accessrequest.Requester{Name: "newcomer Kişi", Email: "n***@example.test"}) {
+			t.Errorf("%s sees %+v, %t", as, item, ok)
+		}
+	}
+	for _, as := range []string{"mobLeader", "frontLeader", "member", "newcomer"} {
+		if got := e.list(as); len(got) != 0 {
+			t.Errorf("%s sees %v", as, got)
+		}
+	}
+	wantStatus(t, "another status", e.send(e.token("yk"), fiber.MethodGet, "/v1/access-requests?status=denied", ""), 400, "invalid_query")
+	for _, as := range []string{"mobLeader", "frontLeader", "member", "dk", "newcomer"} {
+		wantStatus(t, as+" approves", e.decide(as, id, "approve"), 403, "")
+		wantStatus(t, as+" denies", e.decide(as, id, "deny"), 403, "")
+	}
+	e.row(id, accessrequest.StatusPending, "")
+	pending := func(as string) any {
+		return e.send(e.token(as), fiber.MethodGet, "/v1/users/me/capabilities", "").problem()["pendingAccessRequests"]
+	}
+	if leader, reader := pending("webLeader"), pending("dk"); leader != 1.0 || reader != 0.0 {
+		t.Errorf("pendingAccessRequests: leader %v, reader %v", leader, reader)
+	}
+
+	// Two at once: one write, in the approver's name.
+	audited, told := len(e.audit.Rows()), len(e.heard.all())
+	var both sync.WaitGroup
+	for range 2 {
+		both.Go(func() {
+			if got := e.decide("webLeader", id, "approve"); got.status != 200 {
+				t.Errorf("approve: %d %s", got.status, got.body)
+			}
+		})
+	}
+	both.Wait()
+	rows := e.audit.Rows()[audited:]
+	if !e.directlyIn("newcomer", web) || len(rows) != 1 || rows[0].Action != teamaudit.ActionMemberAdd || rows[0].Via != teamaudit.ViaAccessRequest ||
+		rows[0].Outcome != teamaudit.OutcomeOK || rows[0].Actor.ID != e.people["webLeader"] || rows[0].Actor.Basis != teamaudit.BasisLeader || rows[0].TargetUserID != e.people["newcomer"] {
+		t.Fatalf("audit %+v", rows)
+	}
+	if changes := e.heard.all()[told:]; len(changes) != 1 || !changes[0].Added || changes[0].UserID != e.people["newcomer"] {
+		t.Fatalf("the membership mail is not asked for: %+v", changes)
+	}
+	e.row(id, accessrequest.StatusApproved, "webLeader")
+	wantStatus(t, "deny an approved one", e.decide("yk", id, "deny"), 409, "access_request_closed")
+	wantStatus(t, "cancel an approved one", e.send(e.token("newcomer"), fiber.MethodDelete, myRequests+"/"+id, ""), 409, "access_request_closed")
+	if n := pending("webLeader"); n != 0.0 {
+		t.Errorf("pendingAccessRequests after the decision: %v", n)
+	}
+
+	// Already in the Team by then: approved, nothing written.
+	id = e.asked("outsider", front, "")
+	if err := e.dir.AddMember(t.Context(), e.ids[front], e.people["outsider"]); err != nil {
+		t.Fatal(err)
+	}
+	audited = len(e.audit.Rows())
+	e.teams.lone404 = true
+	wantStatus(t, "approve a member", e.decide("yk", id, "approve"), 200, "")
+	e.teams.lone404 = false
+	e.row(id, accessrequest.StatusApproved, "yk")
+	if n := len(e.audit.Rows()) - audited; n != 0 {
+		t.Errorf("%d writes for a member", n)
+	}
+
+	// Joined another way: the request is over the next time somebody reads
+	// it, and a denial comes too late.
+	for who, read := range map[string]func(id string){
+		"exLeader": func(id string) {
+			wantStatus(t, "deny one who joined", e.decide("yk", id, "deny"), 409, "access_request_closed")
+		},
+		"frontMember": func(id string) {
+			if _, there := e.list("yk")[id]; there {
+				t.Error("one who joined still waits")
+			}
+		},
+		"yk": func(string) {
+			if got := e.send(e.token("yk"), fiber.MethodGet, myRequests, ""); !strings.Contains(string(got.body), `"approved"`) {
+				t.Errorf("one's own after joining: %s", got.body)
+			}
+		},
+	} {
+		id := e.asked(who, "/UYELER/ARGE/MOBILAB", "neden")
+		if err := e.dir.AddMember(t.Context(), e.ids["/UYELER/ARGE/MOBILAB"], e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+		read(id)
+		e.row(id, accessrequest.StatusApproved, "")
+	}
+
+	// Nobody decides their own.
+	id = e.asked("yk", web, "")
+	wantStatus(t, "one's own", e.decide("yk", id, "approve"), 403, "access_request_own")
+	if item := e.list("yk")[id]; item.CanDecide {
+		t.Error("one's own may be decided")
+	}
+
+	// What stands in a Leader's way for the person's sake: the request waits,
+	// and no denied row is written.
+	e.person("crowded", "")
+	if _, err := e.pool.Exec(t.Context(), `INSERT INTO users (id, email, first_name, last_name) VALUES ($1, 'crowded@example.test', 'C', 'D')`, e.people["crowded"]); err != nil {
+		t.Fatal(err)
+	}
+	for i := range identity.DefaultDelegatedGroupLimit {
+		g := identity.Group{ID: uuid.NewString(), Name: "R" + uuid.NewString(), Path: "/ROLLER/R" + string(rune('A'+i))}
+		e.dir.PutGroup(g)
+		if err := e.dir.AddMember(t.Context(), g.ID, e.people["crowded"]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id = e.asked("crowded", web, "")
+	audited = len(e.audit.Rows())
+	wantStatus(t, "a person in too many Groups", e.decide("webLeader", id, "approve"), 409, "group_limit")
+	e.row(id, accessrequest.StatusPending, "")
+	if n := len(e.audit.Rows()) - audited; n != 0 {
+		t.Errorf("%d rows for a refusal", n)
+	}
+
+	for _, private := range []string{"@", "newcomer", "ğ"} {
+		if strings.Contains(e.logs.String(), private) {
+			t.Errorf("a log line holds %q:\n%s", private, e.logs.String())
+		}
+	}
+	for _, line := range []string{`{result="created"} 7`, `{result="approved"} 5`, `{result="already_open"} 1`, `{result="target_refused"} 7`} {
+		if !strings.Contains(e.svc.Prometheus(), "skylab_access_requests_total"+line) {
+			t.Errorf("no %s in\n%s", line, e.svc.Prometheus())
+		}
+	}
+}
+
+func TestAccessRequestLimitsAndEndings(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, front, mob = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/FRONT", "/UYELER/ARGE/MOBILAB"
+	const back, edge = web + "/BACK", web + "/EDGE"
+	e.put(identity.Group{Name: "BACK", Path: back})
+	e.put(identity.Group{Name: "EDGE", Path: edge})
+	targets := func(who string) map[string]accessrequest.Target {
+		t.Helper()
+		got := e.send(e.token(who), fiber.MethodGet, "/v1/access-requests/targets", "")
+		wantStatus(t, "targets", got, 200, "")
+		var list []accessrequest.Target
+		got.decode(t, &list)
+		out := map[string]accessrequest.Target{}
+		for _, target := range list {
+			out[target.Path] = target
+		}
+		return out
+	}
+	status := func(who, id string) accessrequest.Mine {
+		t.Helper()
+		got := e.send(e.token(who), fiber.MethodGet, myRequests, "")
+		wantStatus(t, "my requests", got, 200, "")
+		var list []accessrequest.Mine
+		got.decode(t, &list)
+		i := slices.IndexFunc(list, func(m accessrequest.Mine) bool { return m.ID.String() == id })
+		if i < 0 {
+			t.Fatalf("not in %s", got.body)
+		}
+		return list[i]
+	}
+
+	id := e.asked("newcomer", web, "neden")
+	mine := status("newcomer", id)
+	if day := e.now.In(mine.ExpiresAt.Location()).AddDate(0, 0, 14); mine.Justification != "neden" || mine.Status != accessrequest.StatusPending ||
+		mine.ExpiresAt.Format(time.DateTime) != day.Format(time.DateOnly)+" 23:59:59" {
+		t.Fatalf("my request %+v", mine)
+	}
+	got := targets("newcomer")
+	if want := []string{mob, web, back, edge, front}; !slices.Equal(slices.Sorted(maps.Keys(got)), want) {
+		t.Fatalf("targets %v", got)
+	}
+	if got[web].State != accessrequest.TargetPending || got[mob].State != accessrequest.TargetRequestable || targets("webLeader")[front].State != accessrequest.TargetMember {
+		t.Errorf("states %+v", got)
+	}
+
+	// Taking it back is the person's alone, and gives its place back.
+	one := myRequests + "/" + id
+	wantStatus(t, "another cancels", e.send(e.token("yk"), fiber.MethodDelete, one, ""), 404, "")
+	for range 2 {
+		wantStatus(t, "cancel", e.send(e.token("newcomer"), fiber.MethodDelete, one, ""), 204, "")
+	}
+	e.row(id, accessrequest.StatusCancelled, "")
+	wantStatus(t, "approve a cancelled one", e.decide("yk", id, "approve"), 409, "access_request_closed")
+
+	// Three wait at once, five a day.
+	denied := e.asked("newcomer", web, "neden")
+	e.asked("newcomer", front, "")
+	e.asked("newcomer", mob, "")
+	wantStatus(t, "a fourth open one", e.ask("newcomer", back, ""), 429, "access_request_limit")
+	wantStatus(t, "deny", e.decide("webLeader", denied, "deny"), 200, "")
+	wantStatus(t, "deny again", e.decide("webLeader", denied, "deny"), 200, "")
+	e.row(denied, accessrequest.StatusDenied, "webLeader")
+	e.asked("newcomer", back, "")
+	wantStatus(t, "a denied Team", e.ask("newcomer", web, ""), 429, "access_request_cooldown")
+	if target := targets("newcomer")[web]; target.State != accessrequest.TargetRequestable || target.RequestableFrom == nil || target.RequestableFrom.Sub(e.now).Round(time.Hour) != 30*24*time.Hour {
+		t.Errorf("a denied target %+v", target)
+	}
+	wantStatus(t, "cancel", e.send(e.token("newcomer"), fiber.MethodDelete, myRequests+"/"+e.idOf("newcomer", mob), ""), 204, "")
+	wantStatus(t, "a sixth in a day", e.ask("newcomer", edge, ""), 429, "access_request_rate")
+
+	// Past its last day a request is over before the job has run, and the
+	// job empties it.
+	late := e.idOf("newcomer", front)
+	if _, err := e.pool.Exec(t.Context(), `UPDATE access_requests SET justification = 'neden' WHERE id = $1`, late); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(15 * 24 * time.Hour)
+	if got := status("newcomer", late); got.Status != accessrequest.StatusExpired || got.Justification != "" {
+		t.Errorf("past its day: %+v", got)
+	}
+	wantStatus(t, "approve an expired one", e.decide("yk", late, "approve"), 409, "access_request_closed")
+	if len(e.list("yk")) != 0 {
+		t.Error("an expired one waits")
+	}
+	again := e.asked("newcomer", front, "")
+	e.row(late, accessrequest.StatusExpired, "")
+	wantStatus(t, "a denied Team after 15 days", e.ask("newcomer", web, ""), 429, "access_request_cooldown")
+	id = e.asked("outsider", mob, "neden")
+	e.now = e.now.Add(16 * 24 * time.Hour)
+	ctx, stop := context.WithCancel(t.Context())
+	done := e.svc.Maintain(ctx, time.Hour)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_requests WHERE status = 'pending'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 0 {
+			break
+		}
+	}
+	stop()
+	<-done
+	e.row(again, accessrequest.StatusExpired, "")
+	e.row(id, accessrequest.StatusExpired, "")
+
+	// A denied Team takes it again after 30 days; a Team protected meanwhile,
+	// or gone, ends what waits for it.
+	id = e.asked("newcomer", web, "neden")
+	gone := e.asked("newcomer", edge, "neden")
+	if err := e.dir.SetGroupClientRoles(t.Context(), e.ids[web], []identity.ClientRole{{ClientID: "core", Role: authz.RoleEventManage}}); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, "approve for a protected Team", e.decide("webLeader", id, "approve"), 410, "access_request_void")
+	e.row(id, accessrequest.StatusVoid, "")
+	if err := e.dir.DeleteGroup(t.Context(), e.ids[edge]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+	if got := status("newcomer", gone); got.Status != accessrequest.StatusVoid || got.TeamName != "EDGE" || got.Justification != "" {
+		t.Errorf("a deleted Team: %+v", got)
+	}
+	e.row(gone, accessrequest.StatusVoid, "")
+	if got := targets("newcomer"); len(got) != 1 {
+		t.Errorf("targets under a protected Team: %v", got)
+	}
+}
+
+// idOf is the request of who that waits for the Group at path.
+func (e *requestsEnv) idOf(who, path string) string {
+	e.t.Helper()
+	var id string
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT id::text FROM access_requests WHERE requester_id = $1 AND group_id = $2 AND status = 'pending'`, e.people[who], e.ids[path]).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+// With team delegation off only a Privileged writer decides; with the switch
+// off there is no route and no capabilities field.
+func TestAccessRequestsWithoutDelegationAndOff(t *testing.T) {
+	off := newDelegationEnv(t, delegationSetup{on: true})
+	for _, r := range []struct{ method, path string }{
+		{fiber.MethodGet, "/v1/access-requests/targets"}, {fiber.MethodPost, myRequests}, {fiber.MethodGet, myRequests}, {fiber.MethodDelete, myRequests + "/" + uuid.NewString()},
+		{fiber.MethodGet, "/v1/access-requests"}, {fiber.MethodPost, "/v1/access-requests/" + uuid.NewString() + "/approve"}, {fiber.MethodPost, "/v1/access-requests/" + uuid.NewString() + "/deny"},
+	} {
+		if got := off.send(off.token("yk"), r.method, r.path, `{}`); got.status != 404 {
+			t.Errorf("off: %s %s answers %d", r.method, r.path, got.status)
+		}
+	}
+	if _, there := off.send(off.token("yk"), fiber.MethodGet, "/v1/users/me/capabilities", "").problem()["pendingAccessRequests"]; there {
+		t.Error("off: capabilities answer pendingAccessRequests")
+	}
+
+	e := newRequestsEnv(t, false)
+	id := e.asked("newcomer", "/UYELER/ARGE/WEBLAB", "")
+	if len(e.list("webLeader")) != 0 {
+		t.Error("a Leader sees requests without delegation")
+	}
+	wantStatus(t, "a Leader without delegation", e.decide("webLeader", id, "approve"), 403, "")
+	wantStatus(t, "no such request", e.decide("yk", uuid.NewString(), "approve"), 404, "")
+	wantStatus(t, "a bad id", e.decide("yk", "x", "approve"), 400, "invalid_id")
+	wantStatus(t, "Privileged", e.decide("yk", id, "approve"), 200, "")
+}

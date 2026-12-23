@@ -386,6 +386,27 @@ codes (`event_closed` with `reason`, `invalid_id`, `invalid_body`).
 | 400 | `event_dates_required` | | The Event has no date, so the link would never die. |
 | 429 | `attendance_display_rate_limited` | `retryAfterSeconds` | The link's screens asked more than 20 times this minute. |
 
+## Access requests
+
+[Access requests](access-requests.md). The membership decision's and the
+add's own refusals (`group_tree_mismatch`, `team_code_not_unique`,
+`group_limit`, `rate_limited`, `protection_unverified`) are answered as on the
+member routes and leave the request waiting.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `access_request_target` | | The Group takes no request: no Team, not publicly listed, protected, or not there. |
+| 400 | `access_request_justification` | | Longer than 500 characters, or not plain text. |
+| 403 | `access_request_own` | | The caller's own request; somebody else decides it. |
+| 409 | `access_request_member` | | The person is in the Team already, or a Leader over it. |
+| 409 | `access_request_open` | | Their request for this Team already waits. |
+| 409 | `access_request_closed` | | The request is finished. |
+| 410 | `access_request_void` | | The Team is protected now or gone, or the person's account is not active. |
+| 429 | `access_request_limit` | | 3 of the person's requests already wait. |
+| 429 | `access_request_rate` | | 5 requests in 24 hours. |
+| 429 | `access_request_cooldown` | | The Team denied the person less than 30 days ago. |
+| 503 | `access_request_unavailable` | | Something the answer rests on could not be read; nothing changed. `Retry-After`. |
+
 ## Problem reports
 
 [Problem reports](problem-reports.md) require a personal bearer token.

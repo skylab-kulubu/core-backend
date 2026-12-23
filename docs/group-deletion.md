@@ -117,6 +117,7 @@ are on, is heard only by the preference cleanup):
 | `access_review_items` | `group_id`, `group_path` | an open review's items are marked `gone` by the daily comparison ([access-reviews.md](access-reviews.md#items)); all are deleted 30 days after the review closed | untouched |
 | `management_membership_terms`, `management_term_mails` | `group_id`, `group_path` | open terms are ended by the next daily run ([management-membership-terms.md](management-membership-terms.md)); pending term mails (at most 72 hours) name the Group by its path | untouched |
 | `team_invitations` | `group_id`, `group_path` | a mail still queued ends its invitation as `void` after an hour; the others wait until their last day and can be revoked by their inviter ([team-invitations.md](team-invitations.md)) | untouched |
+| `access_requests` | `group_id`, `group_path` | a waiting one ends as `void` when it is next read, else on its last day ([access-requests.md](access-requests.md)) | untouched |
 | `TeamTree`, `OverageGroups`, `TeamDelegation` caches | in process | refreshed within a minute | not emptied: competing consumers give the event to one replica only |
 | Delegation ([ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): Leader sub-Groups, app role mappings, team profile attributes | Keycloak | gone with the Group | nothing in core |
 

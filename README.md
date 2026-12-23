@@ -366,6 +366,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
+| `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
@@ -503,6 +504,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [group-deletion](docs/group-deletion.md) ·
 [management-membership-terms](docs/management-membership-terms.md) ·
 [privilege-change-mail](docs/privilege-change-mail.md) ·
+[access-requests](docs/access-requests.md) ·
 [team-audit](docs/team-audit.md) ·
 [team-codes](docs/team-codes.md) ·
 [team-delegation](docs/team-delegation.md) ·

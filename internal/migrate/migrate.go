@@ -3177,6 +3177,16 @@ $guard$)
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.competition_submissions_request_key') AND indisunique AND indisvalid
 			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash, entrant_id) WHERE (request_hash IS NOT NULL)')`,
+	// Access requests (docs/access-requests.md): the table and its two
+	// account guards.
+	20261223200000: `
+		SELECT 1
+		WHERE to_regclass('public.access_requests_open_idx') IS NOT NULL
+		  AND to_regclass('public.access_requests_decided_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.access_requests')
+			  AND tgname IN ('access_requests_requester', 'access_requests_decided')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
