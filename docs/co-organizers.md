@@ -1,6 +1,6 @@
 # Co-organizers
 
-An Event keeps **one** Owner team (for example YK). Beside it, a list of **Co-organizers** (Ortak düzenleyen) manages the Event: other teams and, where a team does not fit, single people. Keycloak is not touched: the list is core's data and core decides with it. Spec: `.scratch/etkinlik-ortak-yonetim/SPEC.md` (decisions of 2026-11-25); [ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md) in e-skylab.
+An Event keeps **one** Owner team (for example YK). Beside it, a list of **Co-organizers** (Ortak düzenleyen) manages the Event: other teams and, where a team does not fit, single people. Keycloak is not touched: the list is core's data and core decides with it. Why one Owner team and a list beside it: [ADR 0092](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0092-an-event-has-one-owner-team-and-co-organizers-who-manage-it-with-the-owners-rights.md) in e-skylab.
 
 This page is the data, the routes, the decisions, and the lists, the copy, retention and the Team code check. Every decision on an Event, its Tickets, certificates, Competitions, competitors, door, mail list, feedback and dashboard reads the Co-organizers (see "Decisions" below).
 
@@ -193,7 +193,7 @@ Only the `co_organizer` teams are ever named outside the panel (`event.PublicCoO
 
 ## Data
 
-`event_co_organizers` (migration `20261126151000`): `event_id` (the Event's rows go with it), `team_code` or `user_id` (one of them), `management` and `visibility` (both on a team row, none on a person row; the checks enforce it), `added_by` (an id alone; the name is read when shown) and `added_at`. A team and a person are each once on an Event. `user_id` and `added_by` are current-identity links, guarded like `event_door_staff.user_id`. The audit record and the mails: above (ticket 05; migration `20261127115000`).
+`event_co_organizers` (migration `20261126151000`): `event_id` (the Event's rows go with it), `team_code` or `user_id` (one of them), `management` and `visibility` (both on a team row, none on a person row; the checks enforce it), `added_by` (an id alone; the name is read when shown) and `added_at`. A team and a person are each once on an Event. `user_id` and `added_by` are current-identity links, guarded like `event_door_staff.user_id`. The audit record and the mails: above (migration `20261127115000`).
 
 - **Retention** (`co_organizer_people`, [retention-sweep.md](retention-sweep.md); rule set v11): a person row goes 90 days after the Event's end, as door staff; an Event with no date is counted, never changed. The rights end 30 days after the Event, before. A team row lives with the Event.
 - **Account erasure**: the person's rows go; `added_by` of the rows they added is cleared, the rows stay.

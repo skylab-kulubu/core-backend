@@ -179,7 +179,7 @@ Only with `MANAGEMENT_TERMS_MODE=apply`; otherwise they are not served
 
 "Whoever may change the Group's membership" is the member add's own
 decision (`identity.Service.MembershipWriteDecision`): Privileged with
-write (`groups:manage`, ADMIN, YK; DK reads only, grup-yonetimi 08: DK's
+write (`groups:manage`, ADMIN, YK; DK reads only: DK's
 membership is changed by ADMIN and YK) for a Privileged Group; for a
 Leader group, with team delegation on, a Leader who manages its Team
 strictly (`ManagesStrict`: a Leader of the Team above). Every extension and
@@ -369,8 +369,7 @@ check wide, so its rows stay.
 
 ## Compared with other products
 
-What matches, and every deviation (benchmarked as the club decided,
-2026-10-12):
+What matches, and every deviation (as of 2026-10-12):
 
 - **Microsoft Entra PIM for Groups** gives time-bound eligible and active
   membership and ownership of a group, with an end date, and notifies

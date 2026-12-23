@@ -127,7 +127,7 @@ lock of a create and a rename: when two people change the same Group's
 attributes, members or roles at the same moment, a row's `before` may
 already be out of date.
 
-## Unverified account (grup-yonetimi 07)
+## Unverified account
 
 Adding a person who is not YTÜ-linked (`users.ytu_linked`, CONTEXT
 "YTÜ-linked"; a person core has no account of is not) to a Privileged root

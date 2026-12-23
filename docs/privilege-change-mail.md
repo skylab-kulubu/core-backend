@@ -1,8 +1,8 @@
 # Privilege notice (role mappings and Privileged Group membership)
 
 When management rights are given or taken through core, the people who
-watch over them hear of it by mail (grup-yonetimi 05: no mail goes to
-all of UYELER, as across the industry). Two rules:
+watch over them hear of it by mail (no mail goes to all of
+UYELER, as across the industry). Two rules:
 
 | Change | Route | Told | Not told |
 | --- | --- | --- | --- |
@@ -157,8 +157,7 @@ The down migration drops the table and whatever waits in it.
 
 ## Compared with other products
 
-What matches, and every deviation (benchmarked as the club decided,
-2026-10-12):
+What matches, and every deviation (as of 2026-10-12):
 
 - **Microsoft Entra PIM** notifies administrators when a privileged role is
   assigned, and the person assigned; PIM for Groups does the same for a

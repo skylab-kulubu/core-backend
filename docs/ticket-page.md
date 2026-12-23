@@ -1,9 +1,9 @@
 # The ticket page, its QR and the PDF ticket
 
-ADR 0082 (e-skylab); bilet-qr-ve-pdf ticket 03. A Ticket opens without a
+ADR 0082 (e-skylab). A Ticket opens without a
 sign-in by its access key ([ticket-access-key-and-code.md](ticket-access-key-and-code.md)):
 the link is the right to read, because a guest has no account (ADR 0029).
-The page is the club site's (`yildizskylab.com/bilet/{key}`, ticket 07, the
+The page is the club site's (`yildizskylab.com/bilet/{key}`, the
 certificate's pattern of ADR 0040); core answers the least it needs on five
 public routes.
 
@@ -114,7 +114,7 @@ never ends, so its pages never close.
 ### `GET /v1/public/tickets/{key}/qr.png`
 
 The Ticket QR as a PNG: error correction M, a four-module quiet zone,
-black on white, 512 px. The mail shows it as a remote image (ticket 04): it
+black on white, 512 px. The mail shows it as a remote image: it
 is signed when fetched, so it always has the Event's dates of the moment.
 
 ### `GET /v1/public/tickets/{key}/pdf`
@@ -160,8 +160,7 @@ its holder the moment the door lets them in:
 ### `POST /v1/public/tickets/{key}/cancel`
 
 The holder cancels the Ticket from the page, after the site's confirmation
-(kontenjan-iptal-hatirlatma 03: a guest too, with the
-link). The key is the right, as it is to read the Ticket (ADR 0082): a link
+(a guest too, with the link). The key is the right, as it is to read the Ticket (ADR 0082): a link
 passed on lets its reader cancel too, which an operator can take back
 ([ticket-cancellation.md](ticket-cancellation.md), restore).
 
@@ -269,7 +268,7 @@ tarifi QR kodu"), the code real text.
   License 1.1, `OFL.txt`). Static fonts stay text in the PDF; a variable
   font would become Type 3 glyphs. The renderer reaches nothing outside
   the page: fonts, images and QRs are inline.
-- **Size:** under 512 KB, the ticket's budget (ADR 0082 decision 6 set it
+- **Size:** under 512 KB, the ticket's budget (ADR 0082 set it
   at the mail attachment's limit of the time; SkyNotify takes 2 MB since
   core #500, the budget stays). What Gotenberg receives for a long
   three-day ticket with a cover and a map stays under it
