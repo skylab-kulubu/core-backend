@@ -34,6 +34,7 @@ var stageInputDetails = map[competition.InvalidReason]string{
 	competition.ErrTooManyItems:      fmt.Sprintf("Bir aşamada arşivdekiler dahil en fazla %d soru olur.", competition.MaxItems),
 	competition.ErrUnknownItem:       "Soru bu aşamada yok ya da arşivde. Soru listesini yenileyin.",
 	competition.ErrVerdict:           "Gönderimin sonucunu seçin: kabul, ret ya da derleme hatası.",
+	competition.ErrVerdictSubtasks:   "Alt görev puanlarını kontrol edin: her alt görev için bir puan girin, en fazla o alt görevin puanı kadar. Hepsi tam puansa sonucu kabul seçin.",
 	competition.ErrVerdictTime:       "Gönderim zamanı aşamanın başlangıcı ile bitişi arasında olmalı.",
 	competition.ErrVerdictFuture:     "Gönderim zamanı gelecekte. Tarihi ve saati kontrol edin.",
 	competition.ErrVerdictUntimed:    "Gönderimin yapıldığı zamanı girin. Aşamanın bitişi yoksa ya da yarışma kapandıysa zaman boş bırakılamaz.",
@@ -297,6 +298,10 @@ type verdictBody struct {
 	EntrantID uuid.UUID `json:"entrantId" validate:"required"`
 	ItemID    uuid.UUID `json:"itemId" validate:"required"`
 	Verdict   string    `json:"verdict" validate:"required" enums:"accepted,rejected,compile_error" example:"accepted"`
+	// Subtasks is what a rejected submission got from each subtask of the
+	// question, in their order, where the Stage's rules have them (ioi);
+	// without it the submission got nothing.
+	Subtasks []scoring.Points `json:"subtasks"`
 	// OccurredAt is when the submission was made, now without it. It is
 	// required in a Stage without an endsAt and once the Competition is
 	// closed.
@@ -306,7 +311,7 @@ type verdictBody struct {
 // AddVerdict is POST /v1/competitions/{id}/stages/{stageId}/verdicts.
 //
 //	@Summary		Gönderim sonucu yaz
-//	@Description	Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. IOI kuralında kısmi puan alan gönderim rejected yazılır ve subtasks her alt görevden aldığı puanı sırasıyla taşır; hepsinden tam puan alan accepted'dır. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionVerdict
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -317,7 +322,7 @@ type verdictBody struct {
 //	@Param			Idempotency-Key	header		string						false	"İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter"
 //	@Param			body			body		CompetitionVerdictRequest	true	"Yarışmacı, soru ve sonuç"
 //	@Success		201		{object}	CompetitionEntry
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_subtasks_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
@@ -334,7 +339,7 @@ func (h *CompetitionHandler) AddVerdict(c fiber.Ctx) error {
 	}
 	return h.withStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
 		entry, err := h.svc.AddVerdict(c.Context(), p, id, stageID, competition.VerdictInput{
-			EntrantID: body.EntrantID, ItemID: body.ItemID, Verdict: scoring.Verdict(body.Verdict), OccurredAt: body.OccurredAt,
+			EntrantID: body.EntrantID, ItemID: body.ItemID, Verdict: scoring.Verdict(body.Verdict), Subtasks: body.Subtasks, OccurredAt: body.OccurredAt,
 			RequestKey: c.Get("Idempotency-Key"),
 		})
 		return entry, fiber.StatusCreated, err

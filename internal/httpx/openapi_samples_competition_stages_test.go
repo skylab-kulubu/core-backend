@@ -103,10 +103,22 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"reason":"ICPC"}`, fiber.StatusOK)
 	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"penaltyTime":47`)
 	sample(yk, get, "/competitions/{id}/results/preview", comp+"/results/preview", "", fiber.StatusOK, `"penaltyTime":47`)
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"atcoder"},"reason":"AtCoder"}`, fiber.StatusOK)
+	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"penaltySeconds":2879`)
+	sample(yk, get, "/competitions/{id}/results/preview", comp+"/results/preview", "", fiber.StatusOK, `"penaltySeconds":2879`)
 	entry := comp + "/entries/" + competitionsSampleField(t, row, "id")
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/revoke", entry+"/revoke", `{"reason":"Yanlış"}`, fiber.StatusOK)
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/restore", entry+"/restore", `{"reason":"Doğruymuş"}`, fiber.StatusCreated, `"verdict":"accepted"`)
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/restore", entry+"/restore", `{"reason":"Yine"}`, fiber.StatusConflict, "competition_conflict")
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"ioi"},"reason":"IOI"}`, fiber.StatusOK)
+	sample(yk, patch, itemPath, stage+"/items/"+item, `{"config":{"subtasks":[30,70]},"reason":"IOI"}`, fiber.StatusOK, `"subtasks":[30,70]`)
+	partial := func(subtasks string) string {
+		return strings.Replace(verdict(item, "rejected", "2026-12-01T10:50:00+03:00"), "}", `,"subtasks":`+subtasks+"}", 1)
+	}
+	sample(yk, post, verdictsPath, stage+"/verdicts", partial("[30,12.5]"), fiber.StatusCreated, `"subtasks":[30,12.5]`)
+	sample(yk, post, verdictsPath, stage+"/verdicts", partial("[30]"), fiber.StatusBadRequest, "verdict_subtasks_invalid")
+	sample(yk, post, verdictsPath, stage+"/verdicts", partial(`["30",0]`), fiber.StatusBadRequest, "invalid_body")
+	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":100`, `"subtasks":[30,70]`)
 	sample(yk, get, "/competitions/{id}/history", comp+"/history", "", fiber.StatusOK, `"stageId":`, `"itemId":`, `"configVersion":`,
 		`{"field":"items.config","from":{"points":2.5},"to":{}}`, `{"field":"startsAt","from":null,"to":"2026-12-01T07:00:00Z"}`)
 	sample(yk, post, "/competitions/{id}/cancel", comp+"/cancel", `{"reason":"Ertelendi"}`, fiber.StatusOK)

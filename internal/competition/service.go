@@ -955,7 +955,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, Items: r.Items}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}

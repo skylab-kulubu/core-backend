@@ -3405,6 +3405,19 @@ $guard$)
 			  AND conname IN ('competition_submissions_item_id_fkey', 'competition_submissions_verdict_has_item',
 				'competition_submissions_manual_says')
 		  ) = 3`,
+	// What a rejected submission got from each subtask: the ledger's column
+	// and its rule.
+	20261224400200: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
+	// The constraint 20261224400200 added NOT VALID, validated.
+	20261224400300: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
 	// A Competition's staff, one live row per person, and the guards of the
 	// row's three account links.
 	20261224500000: `

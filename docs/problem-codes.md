@@ -385,7 +385,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `strategy_unknown` | Stage | `strategy` is not a known way to score. |
 | `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
-| `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`) and there is no `startsAt`. |
+| `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
 | `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
 | `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |
@@ -396,6 +396,7 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `too_many_items` | questions | The Stage has 100 questions, the archived ones included. |
 | `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |
 | `verdict_invalid` | verdict | `verdict` is not `accepted`, `rejected` or `compile_error`. |
+| `verdict_subtasks_invalid` | verdict | `subtasks` is not what a `rejected` submission can have got from the question's subtasks, or the Stage's rules have none (`ioi` has). |
 | `verdict_outside_stage` | verdict, restore | `occurredAt` is before the Stage's `startsAt` or after its `endsAt`. |
 | `verdict_in_future` | verdict | `occurredAt` is more than 5 minutes ahead. |
 | `verdict_time_required` | verdict | No `occurredAt`, in a Stage without an `endsAt` or a closed Competition. |

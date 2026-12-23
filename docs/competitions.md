@@ -328,12 +328,12 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
-| `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
+| `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, subtasks?, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
 | `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
@@ -510,15 +510,22 @@ to one Item:
 |---|---|---|
 | `fixed` | its `points` (in the Item's `config`, `1` without them) | `last_accepted`: whose last accepted submission that counted came earlier is ahead |
 | `icpc` | `1`; an Item takes no `points` | `penalty_time`, then `last_accepted` in whole minutes. See **The ICPC rules** below |
+| `atcoder` | its `points`, as `fixed` | `penalty_time` in seconds. See **The AtCoder rules** below |
+| `decay` | its `points`, less by the minute and by each rejected submission until it is solved. See **The Codeforces rules** below | the rank is shared |
+| `ioi` | what each of its subtasks gave at best. See **The IOI rules** below | the rank is shared |
 
 - The first accepted submission solves an Item. Whatever is submitted to it
-  later changes nothing.
-- The score is what the solved Items gave, plus the Entrant's bonuses, minus
-  its penalties. A rejected submission takes nothing off it.
+  later changes nothing. Only by `ioi` does every submission count.
+- The score is what the Items gave, plus the Entrant's bonuses, minus
+  its penalties. Only by `decay` does a rejected submission take something
+  off it.
 - `tieChain` in the `config` sets another order of the rules, or fewer:
   `["shared"]` lets equal scores share the rank. A preset's own `config` in
   `GET /v1/competition-strategies` has every setting it takes, with its
   default.
+- An Item without a `config` is one that every preset takes: 1 point, 100 by
+  `ioi`. A Stage changes its preset only when every live Item's `config` is
+  one the new preset takes, so empty them first where it is not.
 - An Entrant without a verdict on any live Item is unscored, as one without a
   score is; with rejected ones only, its score is 0 and it is ranked.
 - The order the rows were written in has no say, only `occurredAt`: the time
@@ -569,6 +576,116 @@ Sources, read on 2026-12-23:
   the same computation, with the penalty and whether a compile error costs one
   as settings.
 
+#### The AtCoder rules
+
+`{"preset": "atcoder", "penaltyMinutes": 5, "compileErrorPenalty": false}`:
+
+1. Most points first.
+2. Then the lower penalty time: the time from the contest's start to the last
+   question the Entrant solved, plus `penaltyMinutes` (0–1000) for each
+   rejected submission to a solved question before it was accepted. A question
+   that is not solved costs nothing, and neither does a compile error, unless
+   `compileErrorPenalty` is `true`.
+3. What is still equal shares the rank; `last_accepted` may be added to the
+   `tieChain`.
+
+The time is counted in seconds, rounded down, so it is `penaltySeconds` on
+the row, not `penaltyTime`; the Stage needs its `startsAt`. Whoever solved
+nothing comes last among equal scores, as by the ICPC rules.
+
+Source, read on 2026-12-23:
+[AtCoder Beginner Contest, "Rules"](https://atcoder.jp/contests/abc350/rules?lang=en),
+whose two examples are in the tests. It does not say what happens when the
+score and the time are both equal, nor how a part of a second is rounded:
+the shared rank and the rounding are ours.
+
+#### The Codeforces rules
+
+`{"preset": "decay", "attemptPenalty": 50, "minimumPercent": 30,
+"durationMinutes": 120, "compileErrorPenalty": false}` is a Codeforces round
+with classic scoring. An Item worth `points`, solved in minute *t* after *w*
+rejected submissions, gives
+
+```text
+max(points × minimumPercent / 100,
+    points − ⌊points × 120 × t / (250 × durationMinutes)⌋ − attemptPenalty × w)
+```
+
+- In a contest of 120 minutes that is a 250th of the points each minute. In a
+  longer one the drop is spread over it: set `durationMinutes` to its length.
+  It is a setting and not read from the Stage's dates, so extending the
+  contest changes nobody's score, as there.
+- *t* is the whole minutes from the Stage's `startsAt`, rounded down, and the
+  drop is whole points, rounded down too: give a question hundreds of points,
+  as they do, or the drop comes in steps.
+- An Item that is not solved gives 0 and its rejected submissions cost
+  nothing. A compile error is no attempt, unless `compileErrorPenalty` is
+  `true`.
+- Equal scores share the rank; `last_accepted` may be added to the
+  `tieChain`.
+
+Sources: [Codeforces Contest Rules](https://codeforces.com/blog/entry/4088)
+(the 250th, the 50 points, the 30 %) and
+[Everything about Codeforces scoring system](https://codeforces.com/blog/entry/133094)
+(the length of the round in the formula). On 2026-12-23 the formula gave
+every one of the 32 183 question scores of the rounds 2279, 2280, 2297 and
+2302 (120, 150 and 180 minutes) in the
+[site's API](https://codeforces.com/apiHelp/methods#contest.standings); some of
+them are tests.
+
+What differs here:
+
+- There the last accepted submission counts and the ones before it are
+  rejected ones; here, as by every other rule, the first accepted one counts
+  and nothing after it does.
+- There a submission that fails the very first test is no attempt. Here
+  whoever writes the verdicts leaves it out, or writes it as
+  `compile_error`.
+- Points for hacks are not computed; an organizer gives them as a bonus or a
+  penalty (`…/adjustments`).
+
+#### The IOI rules
+
+`{"preset": "ioi"}` has no settings. An Item's `config` lists its subtasks'
+points, `{"subtasks": [10, 30, 60]}` (1–50 of them, at most two decimals);
+without the list it is one piece of 100 points. A subtask is known by its
+place in the list.
+
+1. A subtask gives the best score any submission got from it. An Item gives
+   the sum of its subtasks, so two submissions may solve it together.
+2. Most points first; equal scores share the rank.
+3. Time does not count and a submission never lowers the score, so the Stage
+   needs no `startsAt`, and `tieChain` is not a setting. An organizer's
+   `tiebreak` works as everywhere.
+
+A submission that solved every subtask is an `accepted` verdict. Any other
+one is `rejected`, with what it got from each subtask in `subtasks`:
+`{"verdict": "rejected", "subtasks": [10, 12.5, 0]}`. Without `subtasks` it
+got nothing. A list of another length, a score above the subtask's points,
+every point there is (once rounded), or a list with another verdict or preset
+is `400 competition_invalid`, `reason: verdict_subtasks_invalid`.
+
+**Once there are submissions, add a new subtask at the end and do not change
+the order: scores are read by their place in the list.** When the subtasks
+change later the rows stay as they are: a score counts up to what the subtask
+gives now, a new subtask has none, and an `accepted` row has them all.
+
+In `items` each question has `subtasks`, the best of each, in place of
+`minute` and `acceptedAt`; `solved` is whether all of them are full, and
+`attempts` counts every submission that ran.
+
+Source, read on 2026-12-23:
+[IOI 2026, "Contest Rules"](https://www.ioi2026.uz/contest-rules), whose
+example (30 and 10, then 0 and 40, are 70) is a test. A subtask's score is
+rounded to two decimals, as there; half a hundredth goes up. What differs
+here:
+
+- There a question is 100 points in all. Here that is not checked.
+- There an Entrant has 50 submissions to a question. Here nobody counts them.
+- A submission that is judged again there has its last score. Here the row is
+  revoked and the new score written.
+- The page does not say how equal scores rank: sharing the rank is ours.
+
 #### Verdicts
 
 A verdict is a ledger row with the ledger's rules: who writes it and on what
@@ -581,8 +698,8 @@ row, `201`; with another verdict, or after scores were written with the key,
 it is `409 idempotency_conflict`.
 
 The leaderboard, the preview and a published version have `items` on each row
-with a score: one `{itemId, key, solved, attempts, points, minute?,
-acceptedAt?}` for every live Item, in their order. `attempts` counts the
+with a score: one `{itemId, key, solved, attempts, points, subtasks?,
+minute?, acceptedAt?}` for every live Item, in their order. `attempts` counts the
 accepted submission and the rejected ones before it, or every rejected one
 without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
 rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
@@ -814,8 +931,8 @@ two publications at once one is written. In this order:
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
   Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`,
-  `penaltyTime`, `displayName`, `nameState` and `awards` (`[{id, title}]`,
-  empty without one); a team's also `teamName` and `members`, each with
+  `penaltyTime`, `penaltySeconds`, `displayName`, `nameState` and `awards`
+  (`[{id, title}]`, empty without one); a team's also `teamName` and `members`, each with
   `ticketId`, `displayName` and `nameState` of their own.
 
 A name goes from every version at once and for good; the place and score stay:
@@ -1069,6 +1186,13 @@ Migration `20261224400000_competition_items` adds `competition_items` and
 Entrant and Stage no longer covers verdicts. Its constraints on the ledger
 come `NOT VALID`; `20261224400100_competition_items_validate` validates them.
 The down migration refuses while an Item exists.
+
+Migration `20261224400200_competition_verdict_subtasks` adds
+`competition_submissions.subtasks` (**The IOI rules**), what a `rejected`
+verdict got from each subtask in thousandths of a point; `NULL` on every
+other row and on the older ones.
+`20261224400300_competition_verdict_subtasks_validate` validates its
+constraint. The down migration refuses while a row has some.
 
 Migration `20261224750000_competition_series_hidden_names` adds
 `competition_entrants.name_hidden_in_series` (**A hidden name**) and the

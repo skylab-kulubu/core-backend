@@ -35,7 +35,8 @@ const stageCols = `id, competition_id, position, name, strategy, config, config_
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
-	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, '')`
+	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, ''),
+	subtasks`
 
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
@@ -59,13 +60,17 @@ func scanStage(row pgx.Row) (Stage, error) {
 func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
 	var value *int64
+	var subtasks []int64
 	var reason *string
 	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
 		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
-		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict)
+		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict, &subtasks)
 	if value != nil {
 		p := scoring.Points(*value)
 		e.Points = &p
+	}
+	for _, p := range subtasks {
+		e.Subtasks = append(e.Subtasks, scoring.Points(p))
 	}
 	if reason != nil {
 		e.RevokeReason = *reason

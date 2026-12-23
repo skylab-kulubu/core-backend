@@ -108,7 +108,7 @@ func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
 		if row.StageID != stage.ID || row.RevokedAt != nil || row.Points == nil && row.Verdict == "" {
 			continue
 		}
-		entry := scoring.Entry{EntrantID: row.EntrantID, Source: row.Source, OccurredAt: row.OccurredAt, Verdict: row.Verdict}
+		entry := scoring.Entry{EntrantID: row.EntrantID, Source: row.Source, OccurredAt: row.OccurredAt, Verdict: row.Verdict, Subtasks: row.Subtasks}
 		if row.Points != nil {
 			entry.Value = *row.Points
 		}
