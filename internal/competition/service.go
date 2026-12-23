@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
@@ -32,6 +33,9 @@ type Service interface {
 	Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, reason string) (Competition, error)
 	Archive(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error)
+	// History is who created, edited, moved, archived or copied the
+	// Competition, latest first.
+	History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
 
 	AddEntrants(ctx context.Context, p authz.Principal, id uuid.UUID, ticketIDs []uuid.UUID) ([]Entrant, error)
 	Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error)
@@ -104,16 +108,30 @@ func (s *service) allow(p authz.Principal, ev event.Event, action authz.Action) 
 	return nil
 }
 
+// actor is p in the lifecycle record of ev's Competitions.
+func (s *service) actor(p authz.Principal, ev event.Event) audit.Actor {
+	return audit.Actor{
+		ID:    lifecycle.ActorID(p.ID),
+		Basis: string(s.authz.CompetitionBasis(p, event.AuthzResource(ev, authz.TypeCompetition, time.Now()))),
+	}
+}
+
 // load is a Competition the caller may act on, with its Owner team.
 func (s *service) load(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action, includeArchived bool) (Competition, error) {
+	c, _, err := s.loadToChange(ctx, p, id, action, includeArchived)
+	return c, err
+}
+
+// loadToChange is load for a change the lifecycle record keeps.
+func (s *service) loadToChange(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action, includeArchived bool) (Competition, audit.Actor, error) {
 	c, ev, err := s.fetch(ctx, p, id, includeArchived)
 	if err != nil {
-		return Competition{}, err
+		return Competition{}, audit.Actor{}, err
 	}
 	if err := s.allow(p, ev, action); err != nil {
-		return Competition{}, err
+		return Competition{}, audit.Actor{}, err
 	}
-	return c, nil
+	return c, s.actor(p, ev), nil
 }
 
 // loadWriter is load for a write the ledger keeps, with the basis the
@@ -232,8 +250,8 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	}
 	created, err := s.store.Create(ctx, Competition{
 		EventID: ev.ID, Name: name, Description: desc, EntrantMode: ModeIndividual,
-		Status: StatusDraft, CreatedBy: lifecycle.ActorID(p.ID),
-	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1})
+		Status: StatusDraft,
+	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1}, s.actor(p, ev))
 	return withOwner(created, err, ev.OwnerTeam)
 }
 
@@ -260,7 +278,7 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Com
 }
 
 func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, in UpdateInput) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Update, false)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
 	if err != nil {
 		return Competition{}, err
 	}
@@ -277,16 +295,16 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			return Competition{}, err
 		}
 	}
-	updated, err := s.store.Update(ctx, c)
+	updated, err := s.store.Update(ctx, c, by)
 	return withOwner(updated, err, c.OwnerTeam)
 }
 
 func (s *service) transition(ctx context.Context, p authz.Principal, id uuid.UUID, from []Status, to Status, reason string) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Update, false)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
 	if err != nil {
 		return Competition{}, err
 	}
-	moved, err := s.store.Transition(ctx, id, from, to, reason)
+	moved, err := s.store.Transition(ctx, id, from, to, reason, by)
 	return withOwner(moved, err, c.OwnerTeam)
 }
 
@@ -321,22 +339,31 @@ func (s *service) Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, r
 }
 
 func (s *service) Archive(ctx context.Context, p authz.Principal, id uuid.UUID) error {
-	if _, err := s.load(ctx, p, id, authz.Delete, true); err != nil {
+	_, by, err := s.loadToChange(ctx, p, id, authz.Delete, true)
+	if err != nil {
 		return err
 	}
-	return s.store.Archive(ctx, id, lifecycle.ActorID(p.ID))
+	return s.store.Archive(ctx, id, by)
 }
 
 func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Delete, true)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Delete, true)
 	if err != nil {
 		return Competition{}, err
 	}
-	if err := s.store.Restore(ctx, id); err != nil {
+	if err := s.store.Restore(ctx, id, by); err != nil {
 		return Competition{}, err
 	}
 	restored, err := s.store.Get(ctx, id)
 	return withOwner(restored, err, c.OwnerTeam)
+}
+
+func (s *service) History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error) {
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.History(ctx, c.ID)
 }
 
 func allowed(status Status, in []Status) bool {

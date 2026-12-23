@@ -171,11 +171,12 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 	}
 	const references = `SELECT
 		(SELECT count(*) FROM competitions WHERE created_by = $1 OR archived_by = $1)
+		+ (SELECT count(*) FROM competition_audit_events WHERE actor_id = $1)
 		+ (SELECT count(*) FROM competition_entrants WHERE created_by = $1)
 		+ (SELECT count(*) FROM competition_submissions WHERE recorded_by = $1 OR revoked_by = $1)
 		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)`
 	var before int
-	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 6 {
+	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 9 {
 		t.Fatalf("rows naming the organizer before = %d, %v", before, err)
 	}
 
@@ -197,6 +198,11 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		if e.RecordedBy != nil || e.RevokedBy != nil {
 			t.Errorf("entry still names an actor: %+v", e)
 		}
+	}
+	history, err := f.svc.History(ctx, ykMember, c.ID)
+	if err != nil || len(history) != 1 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
+		history[0].Basis != "leader" {
+		t.Fatalf("history %+v %v", history, err)
 	}
 	board, err := f.svc.Leaderboard(ctx, ykMember, c.ID)
 	if err != nil || len(board.Rows) != 1 || board.Rows[0].Score == nil || *board.Rows[0].Score != pts(60) {
