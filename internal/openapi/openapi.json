@@ -1529,7 +1529,15 @@
                     "entrantId": {
                         "type": "string"
                     },
+                    "externalRank": {
+                        "example": 2,
+                        "type": "integer"
+                    },
                     "id": {
+                        "type": "string"
+                    },
+                    "importId": {
+                        "description": "ImportID is the import that wrote the row, ExternalRank the place its\nsource gave the score.",
                         "type": "string"
                     },
                     "itemId": {
@@ -1574,7 +1582,7 @@
                         "type": "string"
                     },
                     "source": {
-                        "description": "Source is where the row came from; manual for one typed in.",
+                        "description": "Source is where the row came from: manual for one typed in,\n\"import:<importId>\" for an imported one.",
                         "example": "manual",
                         "type": "string"
                     },
@@ -1606,6 +1614,86 @@
                 },
                 "required": [
                     "reason"
+                ],
+                "type": "object"
+            },
+            "CompetitionImportPreviewRequest": {
+                "properties": {
+                    "file": {
+                        "description": "File is the results, at most 5 MiB.",
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "format": {
+                        "enum": [
+                            "csv",
+                            "ctfd",
+                            "codeforces_gym"
+                        ],
+                        "example": "ctfd",
+                        "type": "string"
+                    },
+                    "mapping": {
+                        "description": "Mapping is a CSV list of whose account in the source is whose, at most\n256 KiB: a column handle (or hesap) and one of ticketId, eposta, takim\nor ad.",
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "description": "StageID is the Stage the results are of; the first one when left out.",
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "file",
+                    "format"
+                ],
+                "type": "object"
+            },
+            "CompetitionImportRequest": {
+                "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the preview's.",
+                        "type": "string"
+                    },
+                    "file": {
+                        "description": "File is the results, at most 5 MiB.",
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "format": {
+                        "enum": [
+                            "csv",
+                            "ctfd",
+                            "codeforces_gym"
+                        ],
+                        "example": "ctfd",
+                        "type": "string"
+                    },
+                    "mapping": {
+                        "description": "Mapping is a CSV list of whose account in the source is whose, at most\n256 KiB: a column handle (or hesap) and one of ticketId, eposta, takim\nor ad.",
+                        "format": "binary",
+                        "type": "string"
+                    },
+                    "skipRefused": {
+                        "description": "SkipRefused writes the rest when some results are refused.",
+                        "enum": [
+                            "true",
+                            "false"
+                        ],
+                        "example": "false",
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "description": "StageID is the Stage the results are of; the first one when left out.",
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "basedOn",
+                    "file",
+                    "format"
                 ],
                 "type": "object"
             },
@@ -5756,8 +5844,12 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's or the Stage change's.",
+                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's or the\nreverted import's.",
                         "example": "open",
+                        "type": "string"
+                    },
+                    "importId": {
+                        "description": "ImportID is the import, StageID its Stage (results_imported,\nimport_reverted), and Rows how many ledger rows it wrote or the revert\ntook back.",
                         "type": "string"
                     },
                     "itemId": {
@@ -5765,6 +5857,10 @@
                     },
                     "reason": {
                         "type": "string"
+                    },
+                    "rows": {
+                        "example": 40,
+                        "type": "integer"
                     },
                     "seriesId": {
                         "description": "SeriesID is the Series (series_attached, series_detached).",
@@ -7677,6 +7773,270 @@
                     "personName": {
                         "description": "PersonName is who was assigned as staff or taken back, by their name\nnow (staff_granted, staff_revoked); absent once the assignment is\ndeleted, with their account or after the Event.",
                         "example": "Ada Lovelace",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Import": {
+                "properties": {
+                    "basis": {
+                        "description": "Basis is its author's authority, as a ledger row's.",
+                        "example": "leader",
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "fileSha256": {
+                        "description": "FileSHA256 is the file's digest; the file itself is not kept.",
+                        "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                        "type": "string"
+                    },
+                    "format": {
+                        "$ref": "#/components/schemas/competition.ImportFormat",
+                        "example": "ctfd"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "live": {
+                        "example": 40,
+                        "type": "integer"
+                    },
+                    "recordedAt": {
+                        "type": "string"
+                    },
+                    "recordedBy": {
+                        "type": "string"
+                    },
+                    "revertReason": {
+                        "example": "Yanlış dosya",
+                        "type": "string"
+                    },
+                    "revertedAt": {
+                        "description": "RevertedAt and the three after are of an import that was taken back.",
+                        "type": "string"
+                    },
+                    "revertedBasis": {
+                        "example": "leader",
+                        "type": "string"
+                    },
+                    "revertedBy": {
+                        "type": "string"
+                    },
+                    "rows": {
+                        "description": "Rows are the results in the file, Written how many of them became\nledger rows, Live how many of those are not revoked.",
+                        "example": 42,
+                        "type": "integer"
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "written": {
+                        "example": 40,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportFormat": {
+                "enum": [
+                    "csv",
+                    "ctfd",
+                    "codeforces_gym"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ImportCSV",
+                    "ImportCTFd",
+                    "ImportCodeforces"
+                ]
+            },
+            "competition.ImportPreview": {
+                "properties": {
+                    "basedOn": {
+                        "description": "BasedOn names what is previewed: the import sends it back.",
+                        "example": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+                        "type": "string"
+                    },
+                    "entrants": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportedEntrant"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "fileSha256": {
+                        "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+                        "type": "string"
+                    },
+                    "format": {
+                        "$ref": "#/components/schemas/competition.ImportFormat",
+                        "example": "ctfd"
+                    },
+                    "refused": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportRefusal"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "rows": {
+                        "description": "Rows are the results in the file; Written, the refused and the skipped\nones make them up.",
+                        "example": 42,
+                        "type": "integer"
+                    },
+                    "skipped": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportSkip"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "warnings": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportWarning"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "written": {
+                        "example": 40,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportRefusal": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "entrant_not_found",
+                            "not_entrant",
+                            "entrant_ambiguous",
+                            "email_ambiguous",
+                            "entrant_inactive",
+                            "own_entrant",
+                            "duplicate_entrant",
+                            "score_exists",
+                            "points_invalid",
+                            "rank_invalid",
+                            "time_invalid",
+                            "verdict_unknown",
+                            "unknown_item",
+                            "verdict_outside_stage",
+                            "verdict_in_future",
+                            "verdict_time_required"
+                        ],
+                        "example": "entrant_not_found",
+                        "type": "string"
+                    },
+                    "item": {
+                        "description": "Item is the question of an unknown_item.",
+                        "example": "F",
+                        "type": "string"
+                    },
+                    "line": {
+                        "description": "Line is the first of the rows: its line in a CSV file, its place in\nthe list of a JSON one, from 1.",
+                        "example": 7,
+                        "type": "integer"
+                    },
+                    "rows": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "source": {
+                        "description": "Source is whom the rows name, as the file does, an e-mail masked.",
+                        "example": "a***@example.com",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportSkip": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "already_recorded",
+                            "not_contestant"
+                        ],
+                        "example": "already_recorded",
+                        "type": "string"
+                    },
+                    "rows": {
+                        "example": 12,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportWarning": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "file_imported",
+                            "external_rank_unused",
+                            "external_rank_contradicts",
+                            "entrants_missing"
+                        ],
+                        "example": "file_imported",
+                        "type": "string"
+                    },
+                    "count": {
+                        "description": "Count is of how many Entrants (the others).",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "importId": {
+                        "description": "ImportID and ImportedAt are the earlier import (file_imported).",
+                        "type": "string"
+                    },
+                    "importedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportedEntrant": {
+                "properties": {
+                    "accepted": {
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "displayName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "externalRank": {
+                        "example": 2,
+                        "type": "integer"
+                    },
+                    "kind": {
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "example": "team",
+                        "type": "string"
+                    },
+                    "points": {
+                        "example": 1500,
+                        "type": "number"
+                    },
+                    "rows": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "source": {
+                        "description": "Source is the Entrant as the file names it, an e-mail masked.",
+                        "example": "kediler",
                         "type": "string"
                     }
                 },
@@ -28419,7 +28779,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId), results_imported ve import_reverted (dış sonuçlar içe aktarıldı ya da o aktarma geri alındı; data.importId, data.stageId, data.rows satır sayısı, geri almada data.reason), emails_exported (sıralama e-postalarla indirildi; data.rows adres sayısı). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -28499,9 +28859,440 @@
                 ]
             }
         },
+        "/competitions/{id}/imports": {
+            "get": {
+                "description": "Yarışmaya içe aktarılan dış sonuçlar, en yenisi önce, geri alınanlar dahil: biçim, dosyanın SHA-256 özeti, dosyadaki sonuç sayısı (rows), yazılan (written) ve bugün geçerli olan (live) satır sayısı, kim ve ne zaman; geri alındıysa revertedAt ve revertReason. Dosyanın kendisi saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "operationId": "listCompetitionImports",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Import"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İçe aktarmaları listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Önizlenen dosyanın sonuçlarını deftere tek işlemde yazar; ya hepsi ya hiçbiri. Aynı dosya, biçim, aşama ve eşleme listesi önizlemenin basedOn'uyla gönderilir; o arada yazılacaklar değiştiyse 409 import_changed ve hiçbir şey yazılmaz. Yazılamayan sonuç varsa 400 import_refused (refused; önizlemedekiler); skipRefused=true onları dışarıda bırakıp kalanını yazar. Satırların source'u import:<içe aktarma>, occurredAt'i kaynağın zamanıdır; toplam puanda zaman yoksa aktarmanın anıdır. Aktarılan puan elle girilen gibi düzeltilir (replacesId), geri çekilir ve ilan edilir. Dosya saklanmaz: yalnız SHA-256 özeti ve sayılar kalır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk içe aktarmayı şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının sonucunu aktaramaz (refused; own_entrant). Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "operationId": "importCompetitionResults",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionImportRequest",
+                                "description": "Önizlenen dosya ve basedOn"
+                            }
+                        }
+                    },
+                    "description": "Önizlenen dosya ve basedOn",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Import"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Önizlemenin 400'leri; Idempotency-Key 128 karakterden uzun (request_key_too_long); yazılamayan sonuç var (import_refused; refused)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Puan yazma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yazılacaklar önizlemeden sonra değişti (import_changed), yazılacak yeni sonuç yok (nothing_to_import), anahtar başka bir istekte kullanılmış (idempotency_conflict) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Dış sonuçları içe aktar",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/imports/preview": {
+            "post": {
+                "description": "Başka bir yerde yapılan yarışmanın sonuç dosyasını okur ve içe aktarılsa ne yazılacağını döner; hiçbir şey yazmaz, dosyayı saklamaz. format: csv (core'un kendi biçimi), ctfd (CTFd'nin scoreboard CSV dışa aktarması) ya da codeforces_gym (Codeforces API'sinin contest.status yanıtı, JSON). Elle puanlanan (manual) aşamaya toplam puanlar aktarılır (csv: puan, varsa derece ve zaman; ctfd), sorularla puanlanan aşamaya gönderimler (csv: soru, sonuç, zaman; codeforces_gym). csv'de yarışmacı şu sütunlardan ilk dolu olanla bulunur: ticketId, eposta, takım, ad; ya da handle sütunuyla eşleme listesinden. ctfd'de kişiler e-postayla, takımlar takım adıyla, ikisi de eşleme listesiyle bulunur. codeforces_gym'de eşleme listesi zorunludur ve yalnız yarışma sırasındaki gönderimler (CONTESTANT) sayılır. Saat dilimi yazılmayan zaman İstanbul saatidir. entrants yazılacak sonuçları yarışmacı yarışmacı, refused yazılamayanları (kod, dosyadaki ad, ilk satır, satır sayısı), skipped karar gerektirmeyenleri (already_recorded: defterde zaten var; not_contestant), warnings dikkat edilecekleri sayar: file_imported (aynı dosya daha önce aktarıldı), external_rank_unused (kaynak eşit puanlıları ayırmış, aşama ayırmıyor; tieChain'e external_rank eklenebilir), external_rank_contradicts (kaynağın sırası puanlarla çelişiyor), entrants_missing (dosyada sonucu olmayan yarışmacı var). Yanıtta e-posta maskelidir. basedOn içe aktarma isteğinde gönderilir. En çok 5 MiB ve 10.000 sonuç. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "operationId": "previewCompetitionImport",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionImportPreviewRequest",
+                                "description": "Dosya, biçimi, aşama ve eşleme listesi"
+                            }
+                        }
+                    },
+                    "description": "Dosya, biçimi, aşama ve eşleme listesi",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.ImportPreview"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id), dosya yok (file_required), dosya okunamadı (import_unreadable, file_unreadable), dosyada sonuç yok (import_empty), aşama bu yarışmanın değil (unknown_stage) ya da dosya bu aşamaya uymuyor (competition_invalid; reason: import_format_unknown, import_format_stage, import_result_columns_missing, import_mapping_invalid, import_mapping_required, stage_start_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Puan yazma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya 5 MiB'tan ya da eşleme listesi 256 KiB'tan büyük (import_too_large, maxBytes), 10.000'den çok satır var (import_too_many_rows, maxRows); gövde 6 MiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Dış sonuçları önizle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/imports/{importId}/revert": {
+            "post": {
+                "description": "İçe aktarmanın bugün geçerli olan bütün satırlarını tek işlemde, nedeniyle geri çeker; hiçbiri silinmez. Sonradan elle düzeltilen puan olduğu gibi kalır. Neden zorunlu (reason_required), en çok 1000 karakter. İlan edilmiş sonuç değişmez; sonucu düzeltmek için yeni sürüm ilan edilir. İçinde kişinin üyesi olduğu yarışmacının geçerli bir satırı varsa 403 own_entrant ve hiçbir satır geri çekilmez. Yetki: puan yazma yetkisi, yani competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "operationId": "revertCompetitionImport",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İçe aktarma",
+                        "in": "path",
+                        "name": "importId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Neden"
+                            }
+                        }
+                    },
+                    "description": "Neden",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Import"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da importId geçersiz (invalid_id), gövde okunamadı (invalid_body), neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Puan yazma yetkisi yok ya da kişi yarışmacılardan birinin üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak); içe aktarma yok (import_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten geri alınmış (import_reverted) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İçe aktarmayı geri al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/leaderboard": {
             "get": {
-                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı puanıdır, elle girilen ya da içe aktarılan (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "getCompetitionLeaderboard",
                 "parameters": [
                     {
@@ -28573,6 +29364,106 @@
                     }
                 ],
                 "summary": "Sıralamayı al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/leaderboard.csv": {
+            "get": {
+                "description": "Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, icpc kuralında ceza süresi ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki), etkinliğin biletlerini okuma yetkisi ister ve yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "operationId": "exportCompetitionLeaderboard",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "E-posta sütunu",
+                        "in": "query",
+                        "name": "withEmail",
+                        "schema": {
+                            "enum": [
+                                "true",
+                                "false"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "CSV dosya",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment; dosya adı",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da withEmail (invalid_query) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sıralamayı CSV olarak indir",
                 "tags": [
                     "Yarışmalar"
                 ]

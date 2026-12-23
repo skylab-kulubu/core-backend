@@ -113,6 +113,10 @@ type Service interface {
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
+	// ExportLeaderboard is Leaderboard for a file. The Entrants' e-mail
+	// addresses come only when asked for, to who may read the Event's
+	// Tickets, and the lifecycle record says who took them.
+	ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, withEmail bool) (LeaderboardExport, error)
 
 	// Awards are the Competition's Awards, archived ones included. The
 	// writes below take a Competition that takes a score; a published

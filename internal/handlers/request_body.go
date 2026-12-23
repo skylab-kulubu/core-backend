@@ -44,6 +44,9 @@ const (
 	// ListBody (4 MiB): an attendee list (the handler refuses past 2 MB
 	// and 1000 rows) or an export of up to 20 000 Tickets.
 	ListBody = 4 << 20
+	// ImportBody (6 MiB): external results, a file of up to 5 MiB with its
+	// list of accounts and the multipart envelope.
+	ImportBody = 6 << 20
 	// UploadBody is the server's own limit: the largest Media file and
 	// room for the multipart envelope around it.
 	UploadBody = media.MaxUploadBytes + 1<<20

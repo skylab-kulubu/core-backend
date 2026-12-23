@@ -114,7 +114,7 @@ that starts last comes first, one without a date last. A service account is
 | Stage | one per Competition for now; a new one is `position` 1, `strategy` `manual`, `config` `{}`. `config` is the strategy's setting, `configVersion` counts its changes and its questions', `startsAt` and `endsAt` are optional |
 | Item | a question of a Stage: `key` (what the table calls it, `A`), `name`, `position`, `config` (what the strategy needs to know of it, such as its points), `archivedAt` |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`), or a team of them (**Teams**); an individual's `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
-| Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; or a verdict, with `itemId`, `verdict` and no `points` (`null`). A correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
+| Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; or a verdict, with `itemId`, `verdict` and no `points` (`null`). An imported row has `source` `import:<importId>`, `importId` and, on a total, the source's place as `externalRank` (**Importing results**). A correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
 
 **Points** are numbers with at most three decimals (`30`, `50.5`, `0.125`),
 within ±1 000 000 000. Core keeps thousandths as integers, so equal scores are
@@ -329,11 +329,16 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
 | `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
+| `POST /v1/competitions/{id}/imports/preview` | multipart: `file`, `format`, `mapping?`, `stageId?` | `200` what importing the file would write; nothing is written. See **Importing results** below, for the three below too |
+| `POST /v1/competitions/{id}/imports` | the same and `basedOn`, `skipRefused?`; optional `Idempotency-Key` header | `201` the import |
+| `GET /v1/competitions/{id}/imports` | | `200` the imports, latest first, reverted ones included |
+| `POST /v1/competitions/{id}/imports/{importId}/revert` | `{reason}` | `200` the import; already reverted: `409 import_reverted` |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard.csv[?withEmail=true]` | | `200` the leaderboard as a CSV file. See **The leaderboard as a file** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
 | `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
@@ -461,6 +466,118 @@ is revoked and brought back.
 A row that is not revoked is `409 competition_conflict`, one of the caller's
 own Entrant `403 own_entrant`, one of an Entrant that is out
 `400 unknown_entrant`.
+
+### Importing results
+
+A contest held elsewhere comes in as a file. An import writes ledger rows and
+nothing else, so what is typed in and what is imported are ranked, corrected,
+revoked and published the same way. It is a score write: whoever writes scores
+imports, staff included, in every status but `cancelled`, and nobody imports a
+result of an Entrant they are in.
+
+| `format` | The file | Into a Stage | Finds an Entrant by |
+|---|---|---|---|
+| `csv` | core's own, below | either kind | `ticketId`, `eposta`, `takim` or `ad`; or `handle` and the `mapping` |
+| `ctfd` | the scoreboard CTFd exports as CSV, of users or of teams | scored by hand | a user's e-mail, a team's name; or either's name in the `mapping` |
+| `codeforces_gym` | the JSON answer of Codeforces' `contest.status` | scored by questions | the `mapping`, which it needs |
+
+**`csv`** has the column names in its first row; case, spaces and Turkish
+letters do not matter, other columns are not read, and the separator is a
+comma, a semicolon or a tab.
+
+- A Stage scored by hand: `puan`, and `derece` (the place there) and `zaman`
+  if there are any. A decimal comma is read where commas do not separate the
+  cells; `1,234` is refused, since it may be a thousand.
+- A Stage scored by questions: `soru` (the question's `key`), `sonuc`
+  (`kabul`, `ret`, `derleme hatasi`, or the `verdict` itself) and `zaman`, a
+  submission a row.
+- A time is RFC 3339, or `2026-12-01 13:30[:05]` or `1.12.2026 13:30[:05]` on
+  Istanbul's clock.
+
+**`mapping`** is a CSV list of whose account in the source is whose: `handle`
+(or `hesap`) and one of `ticketId`, `eposta`, `takim` and `ad`. An account in
+it twice, or with nobody, is `import_mapping_invalid`.
+
+A row names its Entrant by the first of those cells that is not empty, and
+only by it. An e-mail is of a Ticket of the Event, as in a list of teams; a
+Ticket, an e-mail or a name of a team's member finds the team. A name is
+compared without case and `İ`, `I`, `ı` and `i` apart; two Entrants of one
+name are found by neither. A deleted account has no name to be found by.
+
+**Codeforces.** Only submissions made in the contest count (`participantType`
+`CONTESTANT`); practice, virtual participation and the like are skipped as
+`not_contestant`. `OK` is `accepted`, `COMPILATION_ERROR` `compile_error`, and
+`WRONG_ANSWER`, `RUNTIME_ERROR` and the time, memory and idleness limits are
+`rejected`. Any other verdict, and a submission not judged yet, is refused
+(`verdict_unknown`): nobody's result is guessed. The questions are the Stage's
+Items with the problem's `index` as their `key`. `mapping` is by the members'
+handles, or the name of a Codeforces team.
+
+**First the preview, then the import.** `…/imports/preview` answers what would
+be written and writes nothing:
+
+| Field | What |
+|---|---|
+| `rows`, `written` | the results in the file, and how many would become ledger rows |
+| `entrants` | whom, with the name in the file (`source`) and the total and place, or the number of submissions and accepted ones |
+| `refused` | `[{code, source, item?, line, rows}]`: what cannot be written and why |
+| `skipped` | `[{code, rows}]`: `already_recorded` (the ledger has the very result), `not_contestant` |
+| `warnings` | `file_imported` (the same file, by its SHA-256, is imported and not reverted: `importId`, `importedAt`), `external_rank_unused`, `external_rank_contradicts`, `entrants_missing` (active Entrants without any result, with the `count`) |
+| `basedOn` | the digest of all that |
+
+| Refused `code` | When |
+|---|---|
+| `entrant_not_found` | the row names nobody of the Competition |
+| `not_entrant` | the e-mail has a Ticket of the Event, which is in no Entrant |
+| `entrant_ambiguous`, `email_ambiguous` | the name, or the e-mail, is of more than one; or a Codeforces party's members are in more than one Entrant |
+| `entrant_inactive` | the Entrant withdrew or was disqualified |
+| `own_entrant` | the caller is in it |
+| `score_exists` | the Entrant has a live score, typed in or imported: an import never replaces one |
+| `duplicate_entrant` | the file has a total of the Entrant already |
+| `points_invalid`, `rank_invalid`, `time_invalid`, `verdict_unknown`, `unknown_item` | the cell is none |
+| `verdict_outside_stage`, `verdict_in_future`, `verdict_time_required` | as on a verdict; a submission always needs its time, and a total's is checked when it has one |
+
+`POST …/imports` is the same request with the preview's `basedOn`. If it would
+write anything else by then (a score came, an Entrant left, the file is
+another one), it is `409 import_changed`. A refused result stops the whole
+import (`400 import_refused`, with `refused`) unless `skipRefused=true` leaves
+those out. All rows are written in one transaction, or none; with nothing left
+to write it is `409 nothing_to_import`. So a longer file of the same contest
+only adds what is new, and the same file twice adds nothing. A repeated
+request with the same `Idempotency-Key` gets the first import.
+
+A row's `occurredAt` is the source's time; a total without one has the time of
+the import. The file is not kept: the import has its SHA-256, how many results
+it had and how many were written. No answer repeats a whole e-mail, and a cell
+is only ever a text: a formula in one is a name nobody has. At most 5 MiB and
+10 000 results (`413 import_too_large`, `import_too_many_rows`), and 256 KiB
+of `mapping`.
+
+**The source's places.** Equal totals the source ranked apart, by a rule core
+does not know, share a rank here. `tieChain: ["external_rank", "shared"]` in
+the Stage's `config` puts the better `externalRank` ahead among equal scores;
+a score without one comes last of them. The preview says when it would matter
+(`external_rank_unused`). It never overrides a score: a place the totals do
+not give is `external_rank_contradicts`.
+
+**Taking an import back** revokes every live row of it with the reason, in one
+transaction; none is deleted. A score somebody corrected by hand since stays
+as corrected. While it has a live row of the caller's own Entrant it is
+`403 own_entrant`. A single row is revoked, corrected and restored as any
+other. A published version does not change; the next one is published from the
+ledger as it is then.
+
+### The leaderboard as a file
+
+`GET …/leaderboard.csv` is the leaderboard for a spreadsheet: the place, the
+name as shown, the kind, the score, the penalties and bonuses, the penalty
+time by the ICPC rules and a column a question. UTF-8 with a byte order mark,
+semicolons and decimal commas, as Excel opens it on a Turkish system; a name
+that looks like a formula stays a text. It has no e-mail address.
+`withEmail=true` adds them, a team's of all its members: that needs the right
+to read the Event's Tickets, which staff and members through the Team setting
+do not have, and it is in the **History** (`emails_exported`). Core keeps no
+copy.
 
 ### Copying a Competition
 
@@ -646,6 +763,8 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `award_created`, `award_updated`, `award_deleted`, `award_archived`, `award_restored` | an Award was | `awardId`, `award`: its title after the change, a deleted one's last; `fields` of `award_updated` |
 | `award_given`, `award_taken` | a manual Award was given to an Entrant, or taken back | `awardId`, `award`, `entrantId` |
 | `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
+| `results_imported`, `import_reverted` | results were imported from a file, or that import was taken back | `importId`, `stageId`, `rows`: how many ledger rows were written or taken back; `reason` of a revert |
+| `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
@@ -715,8 +834,9 @@ The rank is decided in this order, the same for every strategy:
 
 1. the score, the highest first;
 2. the Stage's `tieChain` (in its `config`): `penalty_time`, `last_accepted`,
-   `higher_item`, `fewer_submissions`, `shared`. Each strategy takes only the rules it has a
-   value for: `manual` has none, so it takes an empty chain or `shared`;
+   `higher_item`, `fewer_submissions`, `external_rank`, `shared`. Each strategy takes only the rules it has a
+   value for: `manual` takes `external_rank`, the place in the source a score
+   was imported from (**Importing results**), and `shared`;
    `problems` takes `last_accepted` and `shared`, and under `icpc`
    `penalty_time`;
 3. the tiebreaks;
@@ -981,7 +1101,7 @@ Migration `20261012140000_competitions` adds `competitions`,
 `competition_submissions` and `competition_adjustments`. The database keeps the rules on its own:
 
 - a Ticket is in one Entrant of a Competition, and is a Ticket of its Event;
-- one live manual score per Entrant and Stage;
+- one live score per Entrant and Stage, typed in or imported;
 - ledger rows are never deleted or edited; a row is revoked once, with a
   reason; purging an account only clears the actor columns;
 - a Competition stays with its Event (`event_id` cannot change);
@@ -1086,3 +1206,14 @@ table; the lifecycle record keeps its rows.
 
 Migration `20261224700000_certificate_awards` adds the Awards' certificates:
 [award-certificates.md](award-certificates.md#migration-and-rollback).
+
+Migration `20261224410000_competition_imports` adds `competition_imports`
+(**Importing results**: the format, the file's SHA-256 and counts, never the
+file or a name in it) and `competition_submissions.import_id` and
+`external_rank`, both `NULL` on the rows there are. The ledger's append-only
+rule covers the new table, and the index of the one live score covers imported
+totals. Its constraints on the ledger come `NOT VALID`;
+`20261224410100_competition_imports_validate` validates them. The down
+migration refuses while an import exists.
+`20261224760000_competition_import_kinds` adds the kinds of the lifecycle
+record, and refuses down while it has a row of them.

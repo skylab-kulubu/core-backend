@@ -102,6 +102,9 @@ var largerBodies = map[string]int{
 	"POST /v1/events/:eventId/attendee-imports/preview": handlers.ListBody,
 	"POST /v1/events/:eventId/attendee-imports":         handlers.ListBody,
 	"POST /v1/events/:eventId/exports":                  handlers.ListBody,
+	// External results.
+	"POST /v1/competitions/:id/imports":         handlers.ImportBody,
+	"POST /v1/competitions/:id/imports/preview": handlers.ImportBody,
 	// Uploads keep the server's limit; Forms' old report is never read.
 	"POST /v1/media":                    handlers.UploadBody,
 	"POST /v1/users/me/profile-picture": handlers.UploadBody,
@@ -201,6 +204,7 @@ var bodyLimitLabels = map[int]string{
 	handlers.MediumBody: "256 KiB",
 	handlers.LargeBody:  "1 MiB",
 	handlers.ListBody:   "4 MiB",
+	handlers.ImportBody: "6 MiB",
 }
 
 // The document answers every body route's limit: a 413 that names

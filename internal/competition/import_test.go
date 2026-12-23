@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
@@ -503,5 +505,58 @@ func TestServiceStaffImport(t *testing.T) {
 	}
 	if _, err := f.svc.RevertImport(t.Context(), staff, c.ID, made.ID, "Yanlış"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestServiceExportLeaderboard(t *testing.T) {
+	t.Parallel()
+	runExportLeaderboard(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresExportLeaderboard(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runExportLeaderboard(t, f)
+}
+
+// The addresses come only to who reads the Event's Tickets, and the lifecycle
+// record says who took them; the board itself is the leaderboard.
+func runExportLeaderboard(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy(), authz.WithTeamSettings(allMembers{})))
+	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
+	a, b := f.guest(t, "Ada", "Lovelace"), f.registered(t, "Linus", "Torvalds")
+	team := f.team(t, c.ID, "Kediler", a.ID, b.ID)
+	owner, err := f.users.Get(ctx, *b.OwnerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := func() int {
+		history, err := f.svc.History(ctx, agcLeader, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range history {
+			if e.Kind == audit.EmailsExported && e.Data.Rows == 2 && e.Basis == "leader" {
+				n++
+			}
+		}
+		return n
+	}
+	plain, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, false)
+	if err != nil || plain.Emails != nil || plain.CompetitionName != c.Name || len(plain.Rows) != 1 || kinds() != 0 {
+		t.Fatalf("without addresses %+v %v", plain, err)
+	}
+	if _, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, true); !errors.Is(err, competition.ErrForbidden) || kinds() != 0 {
+		t.Fatalf("a member through the setting: %v", err)
+	}
+	with, err := f.svc.ExportLeaderboard(ctx, agcLeader, c.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := with.Emails[team.ID]
+	if len(got) != 2 || !slices.Contains(got, a.GuestEmail) || !slices.Contains(got, owner.Email) || kinds() != 1 {
+		t.Fatalf("addresses %v, %d rows", got, kinds())
 	}
 }
