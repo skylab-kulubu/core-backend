@@ -40,16 +40,17 @@ type ManagedTeamsSource interface {
 // that decides their requests (docs/authz-roles.md), and which sites they
 // may edit in the CMS, a hint for the UI that decides nothing.
 type CapabilitiesHandler struct {
-	az         authz.Authorizer
-	sites      EditableSitesSource
-	teams      ManagedTeamsSource
-	expired    ExpiredMembershipsSource
-	attendance AttendanceMailSource
-	workspace  WorkspaceCapabilitiesSource
-	news       NewsCapabilitiesSource
-	reports    ProblemReportTeams
-	reviews    AccessReviewSource
-	logger     *log.Logger
+	az             authz.Authorizer
+	sites          EditableSitesSource
+	teams          ManagedTeamsSource
+	expired        ExpiredMembershipsSource
+	attendance     AttendanceMailSource
+	workspace      WorkspaceCapabilitiesSource
+	news           NewsCapabilitiesSource
+	reports        ProblemReportTeams
+	reviews        AccessReviewSource
+	accessRequests AccessRequestsSource
+	logger         *log.Logger
 }
 
 // AccessReviewSource answers the open access review as a reviewer's menu
@@ -128,6 +129,19 @@ func (h *CapabilitiesHandler) WithExpiredMemberships(source ExpiredMembershipsSo
 	return h
 }
 
+// AccessRequestsSource counts the access requests waiting for a caller's
+// decision (accessrequest.Service, docs/access-requests.md).
+type AccessRequestsSource interface {
+	PendingFor(ctx context.Context, p authz.Principal) (int, error)
+}
+
+// WithAccessRequests answers pendingAccessRequests from source; without it
+// the answer has no such field.
+func (h *CapabilitiesHandler) WithAccessRequests(source AccessRequestsSource) *CapabilitiesHandler {
+	h.accessRequests = source
+	return h
+}
+
 // NewCapabilitiesHandler answers from az, and the editable sites from sites;
 // nil sites answers every caller an empty list.
 func NewCapabilitiesHandler(az authz.Authorizer, sites EditableSitesSource) *CapabilitiesHandler {
@@ -160,6 +174,10 @@ type capabilitiesAnswer struct {
 	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
+	// PendingAccessRequests is how many waiting access requests the caller
+	// may decide: the panel's badge. Absent while ACCESS_REQUESTS is off, 0
+	// when they cannot be read, and at most half a minute old.
+	PendingAccessRequests *int `json:"pendingAccessRequests,omitempty"`
 	// Features are what core sends now whatever an Event asks for
 	// (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
@@ -216,7 +234,7 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	}
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
-		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
+		ExpiredManagementMemberships: h.expiredMemberships(c, p), PendingAccessRequests: h.pendingAccessRequests(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
 		News: h.newsOf(c, p), AccessReview: h.accessReview(c, p),
 	})
 }
@@ -233,6 +251,19 @@ func (h *CapabilitiesHandler) accessReview(c fiber.Ctx, p authz.Principal) *acce
 		return nil
 	}
 	return pending
+}
+
+// pendingAccessRequests never fails the answer: a count that cannot be read
+// is 0, and the read is logged.
+func (h *CapabilitiesHandler) pendingAccessRequests(c fiber.Ctx, p authz.Principal) *int {
+	if h.accessRequests == nil {
+		return nil
+	}
+	n, err := h.accessRequests.PendingFor(c.Context(), p)
+	if err != nil {
+		h.logRead(c, "access_requests", "requests", 0, err)
+	}
+	return &n
 }
 
 // newsOf never fails the answer: Teams that cannot be read answer none,

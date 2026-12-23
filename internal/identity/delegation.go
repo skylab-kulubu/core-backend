@@ -671,29 +671,38 @@ func (d *TeamDelegation) protected(ctx context.Context, ids []string, fresh bool
 // Groups are kept TTL: core's own creates and renames keep names unique,
 // so only a change made in Keycloak's console is seen late.
 func (d *TeamDelegation) nameClash(ctx context.Context, g authz.ManagedGroup) (string, error) {
-	d.mu.Lock()
-	entry := d.names
-	d.mu.Unlock()
-	if entry.groups == nil || !d.options.Now().Before(entry.expires) {
-		generation := d.current()
-		groups, err := d.dir.ListGroups(ctx)
-		if err != nil {
-			return "", err
-		}
-		entry = namesEntry{groups: groups, expires: d.options.Now().Add(d.options.TTL)}
-		d.keep(generation, func() { d.names = entry })
+	groups, err := d.allGroups(ctx)
+	if err != nil {
+		return "", err
 	}
 	for _, node := range append([]authz.GroupNode{g.Group}, g.Ancestors...) {
 		if slices.Contains(d.policy.LeaderSubgroups, node.Name) {
 			continue
 		}
-		for _, other := range entry.groups {
+		for _, other := range groups {
 			if other.ID != node.ID && strings.EqualFold(strings.TrimSpace(other.Name), strings.TrimSpace(node.Name)) {
 				return node.Name, nil
 			}
 		}
 	}
 	return "", nil
+}
+
+// allGroups are the realm's Groups, kept TTL.
+func (d *TeamDelegation) allGroups(ctx context.Context) ([]Group, error) {
+	d.mu.Lock()
+	entry := d.names
+	d.mu.Unlock()
+	if entry.groups != nil && d.options.Now().Before(entry.expires) {
+		return entry.groups, nil
+	}
+	generation := d.current()
+	groups, err := d.dir.ListGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.keep(generation, func() { d.names = namesEntry{groups: groups, expires: d.options.Now().Add(d.options.TTL)} })
+	return groups, nil
 }
 
 // ManagedTeam is a Team the caller is a Leader of (capabilities'
