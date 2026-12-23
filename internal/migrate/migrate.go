@@ -3081,6 +3081,43 @@ $guard$)
 			SELECT 1 FROM pg_constraint
 			WHERE conrelid = to_regclass('public.news_revalidations') AND conname = 'news_revalidations_event_check')
 		  AND to_regclass('public.news_revalidations_due_idx') IS NOT NULL`,
+	// The learning path and the resource library: the tables, the one
+	// completion per person, the statement triggers that write a resource's
+	// Media attachment, and the role tables that know its role.
+	20261223150000: `
+		SELECT 1
+		WHERE to_regclass('public.team_courses') IS NOT NULL
+		  AND to_regclass('public.team_course_scope') IS NOT NULL
+		  AND to_regclass('public.team_course_modules') IS NOT NULL
+		  AND to_regclass('public.team_module_progress_person_idx') IS NOT NULL
+		  AND to_regclass('public.team_module_progress_user_idx') IS NOT NULL
+		  AND to_regclass('public.team_resources') IS NOT NULL
+		  AND to_regclass('public.team_resource_scope') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('team_resources_attachments_insert', 4),
+				('team_resources_attachments_update', 16),
+				('team_resources_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.team_resources')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'team_resource') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''team_resource'', ''team_resource'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''team_resource'')%'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
