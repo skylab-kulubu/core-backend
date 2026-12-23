@@ -89,14 +89,21 @@ func TestNewsMailMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, email_due, created_at, updated_at) VALUES ($1, $2, 1, true, now(), now())`,
+	if _, err := pool.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, created_at, updated_at) VALUES ($1, $2, 1, now(), now())`,
 		version, news); err != nil {
 		t.Fatal(err)
 	}
-	refused("an approved e-mail waiting")
-	if _, err := pool.Exec(ctx, `UPDATE news_versions SET email_due = false`); err != nil {
-		t.Fatal(err)
+	to := func(set string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE news_versions SET `+set+` WHERE id = $1`, version); err != nil {
+			t.Fatal(err)
+		}
 	}
+	to(`state = 'in_review', submitted_at = now()`)
+	to(`state = 'approved', approval = 'approved', decided_at = now(), email_due = true`)
+	refused("an approved e-mail waiting")
+	// Withdrawn, the version waits for nothing: what it still says goes.
+	to(`state = 'withdrawn'`)
 	undoNewsMail(t, pool)
 	var kinds int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM news_notices WHERE kind = 'mail_failed'`).Scan(&kinds); err != nil || kinds != 0 {

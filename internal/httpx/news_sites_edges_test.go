@@ -420,8 +420,9 @@ func TestNewsApprovedWithoutTheSiteByHand(t *testing.T) {
 		t.Errorf("YK's own choice warns: %v", doc["warnings"])
 	}
 	for _, surface := range []string{"artlab", "yildizjam"} {
-		if state, _ := e.requestState(v, surface); state != news.RequestDropped {
-			t.Errorf("%s's request is %s", surface, state)
+		// YK's answer now: the acceptance's note is not shown as YK's.
+		if state, note := e.requestState(v, surface); state != news.RequestDropped || note != "" {
+			t.Errorf("%s's request is %s with the note %q", surface, state, note)
 		}
 	}
 	if !slices.Contains(e.kinds(id), news.EventSurfaceDropped) {

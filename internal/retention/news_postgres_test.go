@@ -297,3 +297,53 @@ func TestNewsRulesOnlyCountWithoutTheirSwitch(t *testing.T) {
 		t.Fatalf("attention %+v", a)
 	}
 }
+
+// What a transition changes while a sweep runs stays: the sweep passes over
+// the rows it holds, and finds nothing once it committed.
+func TestNewsSweepLeavesWhatATransitionChanges(t *testing.T) {
+	pool := migrated(t)
+	ctx := context.Background()
+	f := newsFixture{t, pool}
+	old := testNow.Add(-400 * day)
+	trashed, empty, waiting := f.trashed(old), f.news(old), f.news(old)
+	version, draft := f.version(waiting, 1, "in_review", old, nil), uuid.New()
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, step := range []struct {
+		sql  string
+		args []any
+	}{
+		{`UPDATE news SET trashed_at = NULL, updated_at = $2 WHERE id = $1`, []any{trashed, testNow}},
+		{`INSERT INTO news_versions (id, news_id, number, state, title, created_at, updated_at) VALUES ($1, $2, 1, 'draft', 'Yeniden', $3, $3)`,
+			[]any{draft, empty, testNow}},
+		{`UPDATE news SET draft_version_id = $2, updated_at = $3 WHERE id = $1`, []any{empty, draft, testNow}},
+		{`UPDATE news_versions SET state = 'dropped', updated_at = $2 WHERE id = $1`, []any{version, testNow}},
+		{`UPDATE news SET pending_version_id = NULL, updated_at = $2 WHERE id = $1`, []any{waiting, testNow}},
+	} {
+		if _, err := tx.Exec(ctx, step.sql, step.args...); err != nil {
+			t.Fatalf("%v\n%s", err, step.sql)
+		}
+	}
+	now := testNow
+	s := sweeper(pool, newsApplyConfig(), &now, nil)
+	sweep := func(when string) {
+		t.Helper()
+		for _, rule := range []string{"news_trash", "news_unpublished_versions", "news_without_versions"} {
+			report, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerCLI, Rule: rule})
+			if err != nil || results(report)[rule].Changed != 0 {
+				t.Errorf("%s, %s: %v %+v", rule, when, err, report)
+			}
+		}
+	}
+	sweep("while it is under way")
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sweep("after it")
+	f.kept("news", map[uuid.UUID]string{trashed: "out of the trash", empty: "a draft again", waiting: "dropped"})
+	f.kept("news_versions", map[uuid.UUID]string{version: "just dropped", draft: "a new draft"})
+}

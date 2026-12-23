@@ -55,19 +55,22 @@ func (w newsErasure) text(sql string, args ...any) string {
 	return v
 }
 
-// news is a News of by with its first draft, last written by updated.
-func (w newsErasure) news(source string, by, updated uuid.UUID) (id, draft uuid.UUID) {
+// news is a News of by with its first draft, written by them, then by writers.
+func (w newsErasure) news(source string, by uuid.UUID, writers ...uuid.UUID) (id, draft uuid.UUID) {
 	w.t.Helper()
 	id = uuid.New()
 	w.exec(`INSERT INTO news (id, kind, source, created_by, created_at, updated_at) VALUES ($1, 'haber', $2, $3, now(), now())`, id, source, by)
-	return id, w.draft(id, 1, by, updated)
+	return id, w.draft(id, 1, by, writers...)
 }
 
-func (w newsErasure) draft(newsID uuid.UUID, number int, by, updated uuid.UUID) uuid.UUID {
+func (w newsErasure) draft(newsID uuid.UUID, number int, by uuid.UUID, writers ...uuid.UUID) uuid.UUID {
 	w.t.Helper()
 	id := uuid.New()
-	w.exec(`INSERT INTO news_versions (id, news_id, number, title, change_note, created_by, created_at, updated_by, updated_at)
-		VALUES ($1, $2, $3, 'Işıl Öz kazandı', 'yazım', $4, now(), $5, now())`, id, newsID, number, by, updated)
+	w.exec(`INSERT INTO news_versions (id, news_id, number, title, change_note, created_by, created_at, updated_by, updated_at, others_wrote)
+		VALUES ($1, $2, $3, 'Işıl Öz kazandı', 'yazım', $4, now(), $4, now(), false)`, id, newsID, number, by)
+	for _, writer := range writers {
+		w.exec(`UPDATE news_versions SET updated_by = $2 WHERE id = $1`, id, writer)
+	}
 	w.exec(`UPDATE news SET draft_version_id = $1 WHERE id = $2`, id, newsID)
 	return id
 }
@@ -111,35 +114,38 @@ func newsCounts(counts map[string]int64) map[string]int64 {
 }
 
 // The drafts only the person wrote go, and a News that was nothing else with
-// them. A draft somebody else wrote on last, an import's, and everything ever
-// sent stay.
+// them. A draft somebody else wrote on, first or last, one nobody knows of, an
+// import's, and everything ever sent stay.
 func TestAnonymizationDeletesThePersonsNewsDrafts(t *testing.T) {
 	w := newNewsErasure(t)
-	alone, _ := w.news("panel", w.person, w.person)
-	trashed, _ := w.news("panel", w.person, w.person)
+	alone, _ := w.news("panel", w.person)
+	trashed, _ := w.news("panel", w.person)
 	w.exec(`UPDATE news SET trashed_at = now(), trashed_by = $2 WHERE id = $1`, trashed, w.person)
 	shared, _ := w.news("panel", w.person, w.other)
-	imported, _ := w.news("import", w.person, w.person)
-	others, _ := w.news("panel", w.other, w.other)
-	live, first := w.news("panel", w.person, w.person)
+	touched, _ := w.news("panel", w.person, w.other, w.person)
+	unknown, before := w.news("panel", w.person)
+	w.exec(`UPDATE news_versions SET others_wrote = NULL WHERE id = $1`, before)
+	imported, _ := w.news("import", w.person)
+	others, _ := w.news("panel", w.other)
+	live, first := w.news("panel", w.person)
 	w.publish(live, first, w.person, w.other, w.other, "tamam")
-	second := w.draft(live, 2, w.person, w.person)
-	returned, sent := w.news("panel", w.person, w.person)
+	second := w.draft(live, 2, w.person)
+	returned, sent := w.news("panel", w.person)
 	w.comeBack(returned, sent, w.person, w.other, "kısalt")
-	w.draft(returned, 2, w.person, w.person)
+	w.draft(returned, 2, w.person)
 	image := uuid.New()
 	w.exec(`INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, uploaded_by)
 		VALUES ($1, 'a.jpg', 'image/jpeg', 'images/a.jpg', 8, 'IMAGE', 'news_image', 'pending', $2)`, image, w.other)
 	w.exec(`UPDATE news_versions SET cover = jsonb_build_object('mediaId', $2::text, 'alt', 'Kapak') WHERE id = $1`, second, image)
 
 	counts := newsCounts(w.erase())
-	names := map[uuid.UUID]string{alone: "alone", trashed: "trashed", shared: "shared", imported: "imported", others: "others", live: "live", returned: "returned"}
+	names := map[uuid.UUID]string{alone: "alone", trashed: "trashed", shared: "shared", touched: "touched", unknown: "unknown", imported: "imported", others: "others", live: "live", returned: "returned"}
 	got := map[string]string{}
 	for id, name := range names {
 		got[name] = w.text(`SELECT COALESCE((SELECT n.revision || ':' || COALESCE((SELECT string_agg(v.number || v.state, ',' ORDER BY v.number)
 			FROM news_versions v WHERE v.news_id = n.id), '') FROM news n WHERE n.id = $1), 'gone')`, id)
 	}
-	want := map[string]string{"alone": "gone", "trashed": "gone", "shared": "1:1draft", "imported": "1:1draft", "others": "1:1draft",
+	want := map[string]string{"alone": "gone", "trashed": "gone", "shared": "1:1draft", "touched": "1:1draft", "unknown": "1:1draft", "imported": "1:1draft", "others": "1:1draft",
 		"live": "2:1live", "returned": "2:1returned"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("News %v\nwant %v", got, want)
@@ -151,9 +157,9 @@ func TestAnonymizationDeletesThePersonsNewsDrafts(t *testing.T) {
 		WHERE $1 IN (n.created_by, v.created_by, v.updated_by, v.submitted_by)`, w.person); n != "0" {
 		t.Fatalf("%s rows still name the person", n)
 	}
-	// Four News and the version left in each.
-	if want := map[string]int64{user.NewsDraftsErasedCount: 4, user.NewsRecordsErasedCount: 2, user.NewsRowsAnonymizedCount: 8,
-		user.NewsEventsAnonymizedCount: 0, user.NewsNoticesErasedCount: 0}; !maps.Equal(counts, want) {
+	// Six News and the version left in each.
+	if want := map[string]int64{user.NewsDraftsErasedCount: 4, user.NewsRecordsErasedCount: 2, user.NewsRowsAnonymizedCount: 12,
+		user.NewsEventsAnonymizedCount: 0, user.NewsNoticesErasedCount: 0, user.NewsNotesClearedCount: 0}; !maps.Equal(counts, want) {
 		t.Fatalf("proof %v, want %v", counts, want)
 	}
 }
@@ -163,14 +169,14 @@ func TestAnonymizationDeletesThePersonsNewsDrafts(t *testing.T) {
 // them; the notices to them go. Another's rows are left alone.
 func TestAnonymizationForgetsThePersonInNews(t *testing.T) {
 	w := newNewsErasure(t)
-	theirs, version := w.news("panel", w.person, w.person)
+	theirs, version := w.news("panel", w.person)
 	w.publish(theirs, version, w.person, w.person, w.person, "onay notum")
 	w.exec(`UPDATE news SET unpublished_at = now(), unpublished_by = $2, archived_at = now(), archived_by = $2 WHERE id = $1`, theirs, w.person)
-	returned, sent := w.news("panel", w.other, w.other)
+	returned, sent := w.news("panel", w.other)
 	w.comeBack(returned, sent, w.other, w.person, "kısalt")
-	named, about := w.news("panel", w.other, w.other)
+	named, about := w.news("panel", w.other)
 	w.publish(named, about, w.other, w.other, w.other, "IŞIL ÖZ ile konuştum")
-	plain, untouched := w.news("panel", w.other, w.other)
+	plain, untouched := w.news("panel", w.other)
 	w.publish(plain, untouched, w.other, w.other, w.other, "tamam")
 	for _, row := range []struct {
 		news, version, by uuid.UUID
@@ -224,9 +230,55 @@ func TestAnonymizationForgetsThePersonInNews(t *testing.T) {
 			t.Errorf("%s\n%s, want %s", sql, got, want)
 		}
 	}
-	// The record, two versions, a removal, an answer and a pin.
+	// The record, two versions, a removal, an answer and a pin; the notes that
+	// name them are a decision's and an audit row's.
 	if want := map[string]int64{user.NewsDraftsErasedCount: 0, user.NewsRecordsErasedCount: 0, user.NewsRowsAnonymizedCount: 6,
-		user.NewsEventsAnonymizedCount: 2, user.NewsNoticesErasedCount: 1}; !maps.Equal(counts, want) {
+		user.NewsEventsAnonymizedCount: 2, user.NewsNoticesErasedCount: 1, user.NewsNotesClearedCount: 2}; !maps.Equal(counts, want) {
 		t.Fatalf("proof %v, want %v", counts, want)
+	}
+}
+
+// A publication under way holds its News and then reads who sent it: the
+// erasure waits for the News before it holds the person, so neither stops the
+// other.
+func TestAnonymizationWaitsForANewsUnderWay(t *testing.T) {
+	w := newNewsErasure(t)
+	ctx := context.Background()
+	id, version := w.news("panel", w.person)
+	w.publish(id, version, w.person, w.other, w.other, "tamam")
+	if _, err := w.users.RequestDeletion(ctx, w.person, nil); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := w.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE news SET inscribed_synced_at = now() WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	erased := make(chan error, 1)
+	go func() {
+		_, err := w.users.AnonymizeAccountCounted(ctx, w.person, time.Now().UTC(), nil)
+		erased <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); w.text(`SELECT count(*)::text FROM pg_stat_activity
+		WHERE datname = current_database() AND wait_event_type = 'Lock'`) == "0"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the erasure never waited for the News")
+		}
+	}
+	var state string
+	if err := tx.QueryRow(ctx, `SELECT account_state FROM users WHERE id = $1 FOR SHARE`, w.person).Scan(&state); err != nil || state != "deletion_pending" {
+		t.Fatalf("the publication reads who sent it: %q %v", state, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-erased; err != nil {
+		t.Fatalf("the erasure: %v", err)
+	}
+	if s := w.text(`SELECT account_state || ' ' || (SELECT count(submitted_by) FROM news_versions) FROM users WHERE id = $1`, w.person); s != "anonymized 0" {
+		t.Fatalf("after both: %s", s)
 	}
 }
