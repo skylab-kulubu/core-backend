@@ -38,6 +38,10 @@ var (
 	// ErrIdempotencyConflict is an Idempotency-Key its author already used
 	// for another adjustment, or other scores, of the Competition.
 	ErrIdempotencyConflict = errors.New("competition: idempotency key used for something else")
+	// ErrSlugTaken is a slug another Competition has.
+	ErrSlugTaken = errors.New("competition: slug taken")
+	// ErrSlugFixed is a new slug for a Competition with a published result.
+	ErrSlugFixed = errors.New("competition: the slug is fixed once a result is published")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
 	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
@@ -79,6 +83,7 @@ const (
 	ErrScoreListEmpty        InvalidReason = "score_list_empty"
 	ErrTooManyScores         InvalidReason = "too_many_scores"
 	ErrAttendanceScope       InvalidReason = "attendance_scope_invalid"
+	ErrSlugInvalid           InvalidReason = "slug_invalid"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -126,7 +131,7 @@ type Store interface {
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	// Update changes what in gives and nothing else: two edits at once keep
-	// each other's fields.
+	// each other's fields. ErrSlugFixed and ErrSlugTaken refuse a new slug.
 	Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error)
 	// Transition moves the Competition to status `to` when its status is
 	// one of from (ErrStatus otherwise), with reason for a cancellation.

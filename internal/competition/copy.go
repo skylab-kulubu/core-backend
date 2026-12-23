@@ -213,6 +213,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	if w.Name != nil {
 		copied.Name = *w.Name
 	}
+	copied.Slug = newSlug(copied.Name)
 	shift := stageShift(from.StartDate, target.StartDate)
 	for _, st := range source.Stages {
 		st.ID, st.CompetitionID = uuid.New(), w.ID

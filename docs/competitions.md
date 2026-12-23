@@ -49,7 +49,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -157,7 +157,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/events/{eventId}/competitions/copy` | `{id, sourceCompetitionId, name?}` | `201` the new Competition; the same request again `200`. See **Copying a Competition** below |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?}` | `200` |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
@@ -295,7 +295,7 @@ Competitions the same way).
 |---|---|
 | Copied | name (or the `name` sent), description, `entrantMode`, `publicResults`; every stage's position, name, strategy, config and config version |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
-| Not copied | Entrants, members, scores, adjustments, published results, status, cancel reason, history (the copy's starts with `copied_from`) |
+| Not copied | Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
 - **Who:** an organizer of both Events' Competitions (**Who** above); the two
   may have different Owner teams. Without the right on the target: `403`. Who
@@ -461,7 +461,7 @@ A name goes from every version at once and for good; the place and score stay:
 | `nameState` | `displayName` | When |
 |---|---|---|
 | `shown` | the name at the publication | |
-| `erased` | `Silinmiş kullanıcı` | the person's account was erased ([account-lifecycle.md](account-lifecycle.md)), or the guest's identity was (`competition_result_names`, [retention-sweep.md](retention-sweep.md)) |
+| `erased` | `Silinmiş kullanıcı` | the person's account was erased, or its deletion was asked for ([account-lifecycle.md](account-lifecycle.md)), or the guest's identity was (`competition_result_names`, [retention-sweep.md](retention-sweep.md)) |
 | `hidden` | `Gizli yarışmacı` | an organizer took it off on the person's objection: `POST …/results/names/{entrantId}/hide` with a `reason` |
 
 Only the organizers hide a name (as they archive), never a member through the
@@ -469,7 +469,8 @@ team setting. The mark is the Entrant's (`nameHidden` in `GET …/entrants`),
 so it is set before a result is published too, and then no version ever shows
 the name. It works on an archived or cancelled Competition and on one of an
 archived Event as well. A second time is `204` and leaves no row in the
-history. A team's name is not a person's and is not
+history. Its `reason` stays in the history, account erasure included, and no
+public route answers it: nobody's name is written in it either. A team's name is not a person's and is not
 erased with a member's account.
 
 ## Storage
@@ -528,3 +529,8 @@ Migration `20261223210000_competition_results` adds `competition_results`,
 `competitions.public_results` and `competition_entrants.name_hidden`. The database refuses every change to a version
 but forgetting its publisher, and every change to a row but losing its name,
 once. The down migration refuses while a result or a hidden name exists.
+
+Migration `20261223230000_competition_slug` adds `competitions.slug`, unique.
+A trigger makes it for a row written without one, so a copied Competition gets
+its own; the rows already there get theirs in the migration. The down
+migration refuses while a result is published: its address would be lost.

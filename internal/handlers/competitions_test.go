@@ -144,6 +144,7 @@ func TestCompetitionInvalidReasons(t *testing.T) {
 		{competition.ErrScoreListEmpty, "score_list_empty", "En az bir puan"},
 		{competition.ErrTooManyScores, "too_many_scores", "500 puan"},
 		{competition.ErrAttendanceScope, "attendance_scope_invalid", "giriş yapanlar"},
+		{competition.ErrSlugInvalid, "slug_invalid", "kısa çizgi"},
 		{competition.ErrCandidateQueryTooLong, "candidate_query_too_long", "100 karakter"},
 		{competition.ErrInvalid, "invalid_input", "Yarışma bilgilerini"},
 		{competition.InvalidReason("private-value"), "invalid_input", "Yarışma bilgilerini"},

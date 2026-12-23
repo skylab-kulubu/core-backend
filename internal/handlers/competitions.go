@@ -48,6 +48,7 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrScoreListEmpty:        "En az bir puan gönderin.",
 	competition.ErrTooManyScores:         fmt.Sprintf("Tek seferde en fazla %d puan gönderin.", competition.MaxScoresPerRequest),
 	competition.ErrAttendanceScope:       "Kimlerin ekleneceğini seçin: giriş yapanlar ya da bütün biletler.",
+	competition.ErrSlugInvalid:           fmt.Sprintf("Adres yalnız küçük harf (a-z), rakam ve kısa çizgi içerir, en fazla %d karakterdir.", competition.MaxSlugLength),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -71,6 +72,10 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
+	case errors.Is(err, competition.ErrSlugTaken):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu adresi başka bir yarışma kullanıyor. Başka bir adres seçin.", "slug_taken")
+	case errors.Is(err, competition.ErrSlugFixed):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç ilan edildikten sonra yarışmanın adresi değişmez.", "slug_fixed")
 	case errors.Is(err, competition.ErrScoreChanged):
 		fields := fiber.Map{}
 		var changed *competition.ScoreChangedError
@@ -391,12 +396,15 @@ type competitionUpdateBody struct {
 	// PublicResults is whether the public pages may show the published
 	// result.
 	PublicResults *bool `json:"publicResults"`
+	// Slug is the address of the public result; it does not change once a
+	// result is published.
+	Slug *string `json:"slug" example:"agc-hafta-1"`
 } //	@name	CompetitionUpdateRequest
 
 // Update is PATCH /v1/competitions/{id}.
 //
 //	@Summary		Yarışmayı düzenle
-//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -405,11 +413,11 @@ type competitionUpdateBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionUpdateRequest	true	"Değişecek alanlar"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id} [patch]
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
@@ -419,7 +427,7 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{
-			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults,
+			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults, Slug: body.Slug,
 		})
 		return got, fiber.StatusOK, err
 	})
@@ -1229,7 +1237,10 @@ type competitionDoc struct {
 	ID      uuid.UUID `json:"id"`
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's.
-	OwnerTeam   string `json:"ownerTeam" example:"WEBLAB"`
+	OwnerTeam string `json:"ownerTeam" example:"WEBLAB"`
+	// Slug is the address of the public result; fixed with the first
+	// publication.
+	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`
 	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
 	EntrantMode string `json:"entrantMode" example:"individual"`
