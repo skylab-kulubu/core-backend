@@ -417,6 +417,25 @@ func runOrganizerAwards(t *testing.T, f fixture) {
 	if got := warned(f.preview(t, teams.ID), competition.WarningOrganizerAwards); len(got) != 1 || got[0] != squad.ID {
 		t.Errorf("the award of who added the team: %v, want %v", got, squad.ID)
 	}
+
+	// The Competition's staff run it before they write anything.
+	helped := f.create(t)
+	helper := f.registered(t, "Katherine", "Johnson")
+	theirs, err := f.svc.AddEntrants(ctx, ykMember, helped.ID, []uuid.UUID{helper.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, agcLeader, helped.ID, competition.ScoreInput{EntrantID: theirs[0].ID, Points: pts(5)}); err != nil {
+		t.Fatal(err)
+	}
+	f.ranged(t, helped.ID, "Birincilik", 1, 1)
+	if got := warned(f.preview(t, helped.ID), competition.WarningOrganizerAwards); got != nil {
+		t.Errorf("before they are staff: %v", got)
+	}
+	f.assigned(t, helped.ID, authz.Principal{ID: helper.OwnerID.String()})
+	if got := warned(f.preview(t, helped.ID), competition.WarningOrganizerAwards); len(got) != 1 || got[0] != theirs[0].ID {
+		t.Errorf("the award of the staff: %v, want %v", got, theirs[0].ID)
+	}
 }
 
 func TestServiceSeriesCountsAwards(t *testing.T) {

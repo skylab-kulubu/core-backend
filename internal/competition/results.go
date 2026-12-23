@@ -533,7 +533,15 @@ func (s *service) awardWarnings(ctx context.Context, ev event.Event, l stageLedg
 	if err != nil {
 		return nil, err
 	}
-	if own := l.ranOwn(d.rows, history, ev.CoOrganizerIDs); len(own) > 0 {
+	staff, err := s.store.Staff(ctx, d.stage.CompetitionID)
+	if err != nil {
+		return nil, err
+	}
+	people := slices.Clone(ev.CoOrganizerIDs)
+	for _, m := range staff {
+		people = append(people, m.UserID)
+	}
+	if own := l.ranOwn(d.rows, history, people); len(own) > 0 {
 		out = append(out, ResultWarning{Code: WarningOrganizerAwards, EntrantIDs: own})
 	}
 	return out, nil
