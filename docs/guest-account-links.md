@@ -155,6 +155,13 @@ Log line of a pass that linked something:
 `{"event":"guest_account_link","source":"sync","tickets_linked":1,…}`.
 A failure: `{"event":"guest_account_link_failed","level":"warn","stage":"switch|directory|database",…}`.
 
+## Telling the person
+
+With `RECORD_NOTIFICATION=on` a person whose guest Tickets or certificates the
+user sync's pass linked gets one inbox item with their number
+([record-notices.md](record-notices.md)). A Ticket written linked has its own
+mail, and the one-time command tells nobody.
+
 ## Rolling back
 
 - `-undo` (or the migration's down): the switch goes off and every link core
