@@ -11,7 +11,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM competition_imports)
         OR EXISTS (SELECT 1 FROM competition_submissions WHERE external_rank IS NOT NULL)
     THEN
-        RAISE EXCEPTION 'imported competition results exist; rolling back 20261224410000 would lose them';
+        RAISE EXCEPTION 'imported competition results exist; rolling back 20261224770000 would lose them';
     END IF;
     -- The constraints and the import's index go with the columns.
     ALTER TABLE competition_submissions

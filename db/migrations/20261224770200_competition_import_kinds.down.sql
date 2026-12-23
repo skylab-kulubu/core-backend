@@ -6,7 +6,7 @@ DO $$
 BEGIN
     LOCK TABLE competition_audit_events IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM competition_audit_events WHERE kind IN ('results_imported', 'import_reverted', 'emails_exported')) THEN
-        RAISE EXCEPTION 'the lifecycle record has imports or exports; rolling back 20261224760000 would refuse its rows';
+        RAISE EXCEPTION 'the lifecycle record has imports or exports; rolling back 20261224770200 would refuse its rows';
     END IF;
     ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_kind_check;
     ALTER TABLE competition_audit_events

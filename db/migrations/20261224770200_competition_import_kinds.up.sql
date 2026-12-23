@@ -1,9 +1,8 @@
 -- The lifecycle record's kinds of an import, its revert and a download of the
 -- leaderboard with e-mail addresses (docs/competitions.md "History"), beside
--- every kind so far. The numbers of the imports themselves are lower; the
--- list is widened here because the last migration that writes it decides.
+-- every kind so far.
 --
--- 20261224760100 validates it.
+-- 20261224770300 validates it.
 SET LOCAL lock_timeout = '5s';
 
 -- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it

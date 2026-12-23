@@ -10,11 +10,11 @@ import (
 )
 
 const (
-	competitionImportsVersion             = "20261224410000"
-	competitionImportsValidateVersion     = "20261224410100"
+	competitionImportsVersion             = "20261224770000"
+	competitionImportsValidateVersion     = "20261224770100"
 	competitionImportsDown                = competitionImportsVersion + "_competition_imports.down.sql"
-	competitionImportKindsVersion         = "20261224760000"
-	competitionImportKindsValidateVersion = "20261224760100"
+	competitionImportKindsVersion         = "20261224770200"
+	competitionImportKindsValidateVersion = "20261224770300"
 	competitionImportKindsDown            = competitionImportKindsVersion + "_competition_import_kinds.down.sql"
 )
 

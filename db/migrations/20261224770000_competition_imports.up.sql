@@ -10,7 +10,7 @@
 -- it is, and the new table too: an import is taken back once, never edited.
 --
 -- The constraints over the rows there are come NOT VALID, so the ledger is
--- not held for a scan; 20261224410100 validates them.
+-- not held for a scan; 20261224770100 validates them.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS competition_imports (

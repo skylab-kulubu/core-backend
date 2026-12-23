@@ -1207,13 +1207,13 @@ table; the lifecycle record keeps its rows.
 Migration `20261224700000_certificate_awards` adds the Awards' certificates:
 [award-certificates.md](award-certificates.md#migration-and-rollback).
 
-Migration `20261224410000_competition_imports` adds `competition_imports`
+Migration `20261224770000_competition_imports` adds `competition_imports`
 (**Importing results**: the format, the file's SHA-256 and counts, never the
 file or a name in it) and `competition_submissions.import_id` and
 `external_rank`, both `NULL` on the rows there are. The ledger's append-only
 rule covers the new table, and the index of the one live score covers imported
 totals. Its constraints on the ledger come `NOT VALID`;
-`20261224410100_competition_imports_validate` validates them. The down
+`20261224770100_competition_imports_validate` validates them. The down
 migration refuses while an import exists.
-`20261224760000_competition_import_kinds` adds the kinds of the lifecycle
+`20261224770200_competition_import_kinds` adds the kinds of the lifecycle
 record, and refuses down while it has a row of them.
