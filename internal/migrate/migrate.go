@@ -3210,6 +3210,8 @@ $guard$)
 					AND tgname IN ('competition_results_append_only', 'competition_results_require_active_publisher'))
 				OR (tgrelid = to_regclass('public.competition_result_rows') AND tgname = 'competition_result_rows_append_only'))
 		  ) = 3`,
+	// How the Teams stand (docs/team-workspace.md "Team status").
+	20261223220000: `SELECT 1 WHERE to_regclass('public.team_status_updates_team_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

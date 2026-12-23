@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // The sample answers of the team workspace (api-belge 09 B): each route is
@@ -313,6 +314,44 @@ func TestOpenAPISampleWorkspacePolls(t *testing.T) {
 	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusConflict)
 	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusOK)
 	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusConflict)
+}
+
+// A Team's status, and the club's overview with its file.
+func TestOpenAPISampleWorkspaceClub(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	seedReport(t, e)
+	const (
+		statusPath = "/workspaces/{groupId}/status-updates"
+		clubPath   = "/club/workspaces"
+		csvPath    = "/club/workspaces.csv"
+	)
+	status, club := e.ws(airlab)+"/status-updates", "/v1/club/workspaces"
+	const body = `{"status":"at_risk","note":"Vize haftası; iki kişi ayrıldı"}`
+	for _, c := range []struct {
+		as, method, target, path, body string
+		want                           int
+	}{
+		{"leader", fiber.MethodPost, status, statusPath, body, fiber.StatusCreated},
+		{"leader", fiber.MethodPost, status, statusPath, `{"status":"done"}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPost, status, statusPath, body, fiber.StatusUnauthorized},
+		{"dk", fiber.MethodPost, status, statusPath, body, fiber.StatusForbidden},
+		{"admin", fiber.MethodPost, e.ws(weblab) + "/status-updates", statusPath, body, fiber.StatusNotFound},
+		{"leader", fiber.MethodPost, status, statusPath, `{"status":"on_track","note":"` + strings.Repeat("x", 17<<10) + `"}`, fiber.StatusRequestEntityTooLarge},
+		{"dk", fiber.MethodGet, status, statusPath, "", fiber.StatusOK},
+		{"", fiber.MethodGet, status, statusPath, "", fiber.StatusUnauthorized},
+		{"member", fiber.MethodGet, status, statusPath, "", fiber.StatusForbidden},
+		{"admin", fiber.MethodGet, e.ws(weblab) + "/status-updates", statusPath, "", fiber.StatusNotFound},
+		{"dk", fiber.MethodGet, club, clubPath, "", fiber.StatusOK},
+		{"dk", fiber.MethodGet, club + "?weeks=x", clubPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, club, clubPath, "", fiber.StatusUnauthorized},
+		{"leader", fiber.MethodGet, club, clubPath, "", fiber.StatusForbidden},
+		{"dk", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusOK},
+		{"dk", fiber.MethodGet, club + ".csv?area=" + uuid.NewString(), csvPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusUnauthorized},
+		{"leader", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusForbidden},
+	} {
+		workspaceSample(t, e, c.as, c.method, c.target, c.path, c.body, c.want)
+	}
 }
 
 // A Team's report, a person's card and the downloads.

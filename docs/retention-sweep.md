@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v27)
+## Rules (rule set v28)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -215,6 +215,12 @@ The learning path and the resource library ([`team-workspace.md`](team-workspace
 |---|---|---|---|
 | `team_resource_files` | a `team_resources` row that still has its file, archived or not | `TeamResourceFilePeriod`, a year after the Season it was added in ended (as `team_task_files`); one without a Season, a year after it was added | `media_id` emptied, `file_removed_at` set; the resource, its title and tags stay; its Media is detached and purged 30 days later as any detached Media |
 | `team_module_progress_people` | a `team_module_progress` row that still names a person | once two Seasons that began after the module was completed have both ended, a day after the second's last day (`TeamModuleProgressSlack`) | `user_id` emptied; the row stays as a count |
+
+Team status ([`team-workspace.md`](team-workspace.md#team-status); rule set v28):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_status_updates_age` | a `team_status_updates` row: how a Team stood, as its Leader wrote it | `TeamStatusUpdatePeriod`, three years after `written_at` | row deleted |
 
 Problem reports (rule set v18, their screenshots v20)
 

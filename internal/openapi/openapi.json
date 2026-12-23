@@ -14694,6 +14694,26 @@
                 },
                 "type": "object"
             },
+            "workspace.Alert": {
+                "properties": {
+                    "code": {
+                        "description": "Code is no_recent_meeting, low_attendance, attendance_drop,\nlow_on_time, no_leader or no_status; a list has them in this order.",
+                        "type": "string"
+                    },
+                    "since": {
+                        "description": "Since is the last meeting's start, the last update or the end of the\nlast Leader's term; null when there is none, and for the rates.",
+                        "type": "string"
+                    },
+                    "threshold": {
+                        "type": "number"
+                    },
+                    "value": {
+                        "description": "Value is what crossed Threshold: whole days for no_recent_meeting and\nno_status, a rate for low_attendance and low_on_time, how far the rate\nfell for attendance_drop (0.2: twenty points). Null when there never\nwas a meeting or an update, and for no_leader.",
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.Assignment": {
                 "properties": {
                     "canSubmit": {
@@ -15217,6 +15237,83 @@
                 "properties": {
                     "outcome": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ClubMembers": {
+                "properties": {
+                    "active": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ClubOverview": {
+                "properties": {
+                    "areas": {
+                        "description": "Areas are every area with an open Team, for the filter.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.TeamRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "club": {
+                        "$ref": "#/components/schemas/workspace.ClubTotals",
+                        "description": "Club counts every open Team, whatever area is asked for: what a Team\nis compared with."
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/workspace.ReportPeriod"
+                    },
+                    "teams": {
+                        "description": "Teams are the area's, the ones with the most alerts first, then by\nname.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.TeamOverview"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ClubTeams": {
+                "properties": {
+                    "active": {
+                        "type": "integer"
+                    },
+                    "alerted": {
+                        "type": "integer"
+                    },
+                    "previouslyActive": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.ClubTotals": {
+                "properties": {
+                    "attendance": {
+                        "$ref": "#/components/schemas/workspace.ReportAttendance"
+                    },
+                    "meetings": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "$ref": "#/components/schemas/workspace.ClubMembers",
+                        "description": "Members counts a person of two Teams once."
+                    },
+                    "tasks": {
+                        "$ref": "#/components/schemas/workspace.TaskTally"
+                    },
+                    "teams": {
+                        "$ref": "#/components/schemas/workspace.ClubTeams"
                     }
                 },
                 "type": "object"
@@ -16357,6 +16454,14 @@
             },
             "workspace.Report": {
                 "properties": {
+                    "alerts": {
+                        "description": "Alerts are the whole Team's, as of now whatever the period (alerts.go);\nnull in a Sub-team's report.",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.Alert"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "attendance": {
                         "$ref": "#/components/schemas/workspace.ReportAttendance"
                     },
@@ -16952,6 +17057,56 @@
                     "StatusCancelled"
                 ]
             },
+            "workspace.StatusAuthor": {
+                "properties": {
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.StatusInput": {
+                "properties": {
+                    "note": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.StatusUpdate": {
+                "properties": {
+                    "author": {
+                        "$ref": "#/components/schemas/workspace.StatusAuthor",
+                        "description": "Author is who wrote it; null once their account is being erased or is\nerased (\"Silinmiş kullanıcı\")."
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "description": "Status is on_track, at_risk or off_track.",
+                        "type": "string"
+                    },
+                    "writtenAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.SubTeam": {
                 "properties": {
                     "canManage": {
@@ -17238,6 +17393,44 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.TeamOverview": {
+                "properties": {
+                    "alerts": {
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.Alert"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "area": {
+                        "$ref": "#/components/schemas/workspace.TeamRef"
+                    },
+                    "attendance": {
+                        "$ref": "#/components/schemas/workspace.ReportAttendance",
+                        "description": "Attendance.Weeks are the same weeks for every Team, oldest first."
+                    },
+                    "lastMeetingAt": {
+                        "type": "string"
+                    },
+                    "meetings": {
+                        "type": "integer"
+                    },
+                    "members": {
+                        "$ref": "#/components/schemas/workspace.ClubMembers"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/workspace.StatusUpdate",
+                        "description": "Status is the last status update; null for none."
+                    },
+                    "tasks": {
+                        "$ref": "#/components/schemas/workspace.TaskTally"
+                    },
+                    "team": {
+                        "$ref": "#/components/schemas/workspace.TeamRef"
                     }
                 },
                 "type": "object"
@@ -22086,6 +22279,229 @@
                 "summary": "Client rollerini listele",
                 "tags": [
                     "Kişiler"
+                ]
+            }
+        },
+        "/club/workspaces": {
+            "get": {
+                "description": "Çalışma alanı açık olan bütün üst ekipler yan yana. teams ekip başına: üye ve etkin üye (şimdi; etkinlik ekip raporundaki gibi), dönemdeki toplantı sayısı, devam sayıları ve oranı (son dört hafta, önceki dört hafta, fark; weeks her ekipte aynı haftalar, eskiden yeniye), zamanında teslim, son toplantı (lastMeetingAt), son ekip durumu (status) ve uyarılar (alerts); en çok uyarılı ekip önce, sonra ada göre. Uyarı kodları, listedeki sırayla: no_recent_meeting (21 gündür toplantı yok), low_attendance (son dört haftanın devamı %60'ın altında), attendance_drop (önceki dört haftaya göre 15 puan ya da daha çok düşüş), low_on_time (son dört haftada son tarihi geçen görevlerde zamanında teslim %50'nin altında), no_leader (Lider yok ya da hepsinin Yönetim süresi dolmuş), no_status (30 gündür ekip durumu yazılmamış); her birinde value, threshold ve since. club bütün açık ekiplerin toplamı, area süzgecinden bağımsız: ekip sayıları (son 21 günde ve ondan önceki 21 günde toplantı yapan, uyarılı), üyeler (iki ekipteki kişi bir kez), toplantı, devam, teslim; oranlar bütün satırların oranıdır, ekip oranlarının ortalaması değil. areas alan süzgecinin seçenekleri. season yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz); weeks haftalık serinin uzunluğu (1–53, varsayılan 12); area alanın Keycloak grup kimliği. Üyeler, son toplantı, durum ve uyarılar her dönemde şimdikidir. Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "getClubWorkspaces",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği; yoksa bugünün dönemi",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Haftalık serinin uzunluğu (varsayılan 12)",
+                        "in": "query",
+                        "name": "weeks",
+                        "schema": {
+                            "maximum": 53,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Alanın Keycloak grup kimliği; yoksa bütün alanlar",
+                        "in": "query",
+                        "name": "area",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.ClubOverview"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süzgeç geçersiz (invalid_query, param); area bir alan değil (area_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Privileged ya da Privileged okuyucu değil, ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "TEAM_WORKSPACE off (rota yok)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable); özet zamanında çıkmadı (club_overview_timeout)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kulüp geneli ekip özetini getir",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/club/workspaces.csv": {
+            "get": {
+                "description": "Kulüp geneli ekip özetinin ekip satırları CSV dosyası olarak, aynı süzgeçlerle ve aynı sırada: Alan, Ekip, Üye, Etkin üye, Toplantı, Devam oranı, Son dört hafta, Önceki dört hafta, Zamanında, Geç, Eksik, Zamanında teslim, Son toplantı, Durum, Durum notu, Durum tarihi, Uyarılar ve haftaların devam oranları; son satır bütün açık ekipler (Kulüp geneli). Kişi adı yazılmaz. Formül, tarih ya da sayı sanılacak metin kesme işaretiyle başlar. Dosya bellekte yapılır, saklanmaz; her indirme Ekip denetim kaydına workspace.export satırı olarak yazılır, kayıt açılamazsa dosya verilmez (503 audit_unavailable). Geçersiz süzgeç 400 (invalid_query, param); alan olmayan area 400 area_invalid. Yetki: Privileged ve Privileged okuyucu (ADMIN, YK, DK; workspace:manage, global:read); Lider, üye ve servis hesabı 403 workspace_forbidden. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'teki ekipler sayılır. Keycloak okunamazsa 503 directory_unavailable, özet 15 saniyede çıkmazsa 503 club_overview_timeout (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "exportClubWorkspaces",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği; yoksa bugünün dönemi",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Haftalık serinin uzunluğu (varsayılan 12)",
+                        "in": "query",
+                        "name": "weeks",
+                        "schema": {
+                            "maximum": 53,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Alanın Keycloak grup kimliği; yoksa bütün alanlar",
+                        "in": "query",
+                        "name": "area",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "CSV dosya",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "attachment; dosya adı",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Süzgeç geçersiz (invalid_query, param); area bir alan değil (area_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Privileged ya da Privileged okuyucu değil, ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "TEAM_WORKSPACE off (rota yok)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip denetim kaydı açılamadı, dosya verilmedi (audit_unavailable); Keycloak okunamadı (directory_unavailable); özet zamanında çıkmadı (club_overview_timeout)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kulüp geneli ekip özetini indir",
+                "tags": [
+                    "Çalışma alanı"
                 ]
             }
         },
@@ -64753,7 +65169,7 @@
         },
         "/workspaces/{groupId}/report": {
             "get": {
-                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Ekibin ya da bir alt ekibinin (scope) toplantı ve görev raporu. members: şimdiki kişi sayısı ve etkin olanlar (son 28 günde en az bir toplantıda Var ya da Geç, en az bir görev teslim etmiş ya da bir modülü kendisi tamamlamış; oylamada oy vermek sayılmaz, çünkü oyu ele verirdi). attendance: kapanmış, arşivde olmayan toplantıların Var, Geç, Mazeretli, Yok sayıları ve oranı (rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null), son dört hafta (recent), önceki dört hafta (previous), aradaki fark (change) ve hafta hafta seri (weeks; haftanın pazartesisi, İstanbul). tasks: yayımlanmış görevlerin (arşivdekiler de) zamanında, geç, eksik, bekleyen, muaf ve kapsam dışı atama sayıları, zamanında teslim oranı ve açık görev sayısı; items görev başına. learning: arşivde olmayan kursların, süre sonuna (asOf) dek başlamış modüllerinden, kursun kapsamındaki şimdiki üyelerin (Liderler hariç) tamamladıkları (completed, total, rate); modules modül başına, people[].learning kişi başına; dönem ve from bunu daraltmaz. meetings toplantı başına sayılar. people üye × toplantı tablosunun satırları: kişinin sayıları, meetings'te toplantı kimliğine göre durumu, attention'da ilgi bekleme nedenleri (absent_in_a_row: son 3 ya da daha çok toplantısında üst üste Yok; missing_tasks: son dört haftada 2 ya da daha çok eksik görev). Artık kapsamda olmayanlar former true ile sonda, ilgi listesine girmez; hesabı silinenler yalnız sayılarda. alerts bütün ekibin uyarıları, dönemden bağımsız, şimdiki durum (code: no_recent_meeting, low_attendance, attendance_drop, low_on_time, no_leader, no_status; value, threshold, since; GET /v1/club/workspaces'teki gibi); alt ekip raporunda null. Alt ekip raporu o ekibin kişilerini bütün toplantı ve görevleriyle sayar; ayrılanları ve anonim satırları yalnız o alt ekibe özel kayıtlardan alır. Süre: season dönem kimliği; from (dahil) ve to (hariç) RFC 3339 zaman, toplantının başlangıcına ve görevin teslim tarihine göre; hiçbiri yoksa bugünün dönemi (bugünü kapsayan dönem yoksa period.noSeason true olur, toplantı ve görev sayılmaz; arşivli dönem kimliğiyle okunur); birlikte verilirse ikisi de uygulanır. Geçersiz süzgeç 400 (invalid_query, param); ekibin alt ekibi olmayan scope 400 scope_invalid. Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibini, scope ile), Privileged (ADMIN, YK) ve Privileged okuyucu (DK, global:read); üye, ekipte olmayan ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getWorkspaceReport",
                 "parameters": [
                     {
@@ -65568,6 +65984,195 @@
                     }
                 ],
                 "summary": "Kaynak dosyasına okuma bağlantısı al",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/status-updates": {
+            "get": {
+                "description": "Ekibin durum güncellemeleri, yeniden eskiye, en çok 100: status (on_track Yolunda, at_risk Riskli, off_track Yolunda değil), note, yazıldığı dönem (seasonId), yazan (author; hesabı silinen ya da silinmekte olan kişide null) ve writtenAt. Bir güncelleme değişmez; yenisi yazılır. Üç yıl sonra silinir. Yetki: bütün ekibi yöneten Lider, Privileged (ADMIN, YK: workspace:manage) ve Privileged okuyucu (DK, global:read); üye, alt ekip Lideri, ekipte olmayan ve servis hesabı 403 workspace_forbidden. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "listWorkspaceStatusUpdates",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/workspace.StatusUpdate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bütün ekibi yönetmiyor, Privileged okuyucu değil ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (workspace_not_found; TEAM_WORKSPACE, pilot)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip durumlarını listele",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "post": {
+                "description": "Ekibin durumunu yazar: status zorunlu (on_track Yolunda, at_risk Riskli, off_track Yolunda değil), note isteğe bağlı, en çok 2 000 karakter. Güncelleme bugünün dönemine yazılır ve sonra değişmez; yenisi yazılır. Alan kuralı bozuksa 400 field_required, field_invalid ya da field_too_long (field, max); gövde okunamazsa ya da bilinmeyen alan varsa 400 invalid_body. Yetki: bütün ekibi yöneten Lider ve Privileged (ADMIN, YK: workspace:manage); Privileged okuyucu (DK, global:read), üye, alt ekip Lideri, ekipte olmayan ve servis hesabı 403 workspace_forbidden. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "writeWorkspaceStatus",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/workspace.StatusInput",
+                                "description": "Durum"
+                            }
+                        }
+                    },
+                    "description": "Durum",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.StatusUpdate"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da bilinmeyen alan (invalid_body); alan kuralı bozuk (field_required, field_invalid, field_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bütün ekibi yönetmiyor ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil (workspace_not_found; TEAM_WORKSPACE, pilot)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip durumunu yaz",
                 "tags": [
                     "Çalışma alanı"
                 ]
