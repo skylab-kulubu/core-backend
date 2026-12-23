@@ -208,7 +208,10 @@ var nullableProperties = map[string][]string{
 	// A Series without best_n, a table of all its rounds, an Event without a
 	// date or Season, and a Competition taken out of its Series
 	// (docs/competitions.md "Series").
-	"competition.Series":            {"bestN"},
+	"competition.Series": {"bestN"},
+	// A Competition without a limit on its teams (docs/competitions.md
+	// "Teams").
+	"Competition":                   {"teamMin", "teamMax"},
 	"competition.SeriesLeaderboard": {"period", "seasonId"},
 	"competition.Round":             {"startsAt", "seasonId"},
 	"CompetitionSeriesRequest":      {"seriesId"},

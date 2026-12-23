@@ -44,6 +44,12 @@ var (
 	ErrSlugFixed = errors.New("competition: the slug is fixed once a result is published")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
+	// ErrEntrantMode is an Entrant of a kind the Competition does not take.
+	ErrEntrantMode = errors.New("competition: the entrant mode does not take this kind")
+	// ErrEntrantsExist is a new entrantMode for a Competition with Entrants.
+	ErrEntrantsExist = errors.New("competition: the entrant mode is fixed once there are entrants")
+	// ErrTeamNameTaken is a team name another team of the Competition has.
+	ErrTeamNameTaken = errors.New("competition: team name taken")
 	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
 	// cancelled while it was out.
 	ErrEntrantTicket = errors.New("competition: the entrant's ticket is not active")
@@ -67,8 +73,14 @@ const (
 	ErrNameTooLong           InvalidReason = "name_too_long"
 	ErrDescriptionTooLong    InvalidReason = "description_too_long"
 	ErrReasonTooLong         InvalidReason = "reason_too_long"
-	ErrTeamModeUnavailable   InvalidReason = "team_mode_unavailable"
 	ErrEntrantModeInvalid    InvalidReason = "entrant_mode_invalid"
+	ErrTeamSize              InvalidReason = "team_size_invalid"
+	ErrTeamNameRequired      InvalidReason = "team_name_required"
+	ErrTeamNameTooLong       InvalidReason = "team_name_too_long"
+	ErrTeamNameInvalid       InvalidReason = "team_name_invalid"
+	ErrTeamEmpty             InvalidReason = "team_empty"
+	ErrNotTeam               InvalidReason = "entrant_not_team"
+	ErrTicketNotMember       InvalidReason = "ticket_not_member"
 	ErrTicketListEmpty       InvalidReason = "ticket_list_empty"
 	ErrTooManyTickets        InvalidReason = "too_many_tickets"
 	ErrTicketIDRequired      InvalidReason = "ticket_id_required"
@@ -122,7 +134,7 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // lifecycle record with it, or does not happen; one that changes nothing
 // writes none.
 //
-// The writes of Entrants and scores (AddIndividuals, AddFromAttendance,
+// The writes of Entrants and scores (AddIndividuals, AddFromAttendance, AddTeam, ChangeTeam,
 // SetEntrantStatus, SetManualScore, SetManualScores, Revoke) read the Competition again in their own
 // transaction: ErrStatus when its status no longer allows them, ErrNotFound
 // when it is archived. No row lands after a cancellation did.
@@ -145,7 +157,8 @@ type Store interface {
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	// Update changes what in gives and nothing else: two edits at once keep
-	// each other's fields. ErrSlugFixed and ErrSlugTaken refuse a new slug.
+	// each other's fields. ErrSlugFixed and ErrSlugTaken refuse a new slug,
+	// ErrStatus and ErrEntrantsExist new entrant settings.
 	Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error)
 	// Transition moves the Competition to status `to` when its status is
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
@@ -166,6 +179,16 @@ type Store interface {
 	// returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
+	// AddTeam writes a team Entrant with its members, on AddIndividuals'
+	// terms for each Ticket; ErrTeamNameTaken when another team of the
+	// Competition has the name, case aside. Both, and AddFromAttendance, are
+	// ErrEntrantMode when the Competition does not take the kind.
+	AddTeam(ctx context.Context, in TeamWrite) (uuid.UUID, error)
+	// ChangeTeam renames a team and takes members out and in, all or none,
+	// each change with its row in the lifecycle record: ErrNotTeam for a
+	// person, ErrTicketNotMember for one to take out that is not in it,
+	// ErrTeamEmpty when nobody would be left.
+	ChangeTeam(ctx context.Context, in TeamChange) error
 	// AddFromAttendance writes one individual Entrant per active Ticket of
 	// the Event in scope that is in none, oldest Ticket first, and returns
 	// their ids and how many Tickets of the scope it left out: already in an
@@ -243,6 +266,11 @@ type Store interface {
 	// Competition's row's order with Publish: ErrNotFound when it is not of
 	// the Competition. A second time writes nothing.
 	HideName(ctx context.Context, in NameHiding) error
+	// HideMemberName is HideName for the name of one member, by Ticket, of
+	// the team in.EntrantID, whatever team of the Competition they are in;
+	// ErrNotFound when they neither are in it nor in a published version of
+	// it.
+	HideMemberName(ctx context.Context, in NameHiding, ticketID uuid.UUID) error
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
 	// says, the Competition's Entrants marked. A Ticket whose account is
 	// deleted, or being deleted, or whose guest's name was erased is not one

@@ -12,11 +12,11 @@ import (
 )
 
 // copySourceCols are what a copy takes from its source Competition.
-const copySourceCols = `id, event_id, name, description, entrant_mode, public_results`
+const copySourceCols = `id, event_id, name, description, entrant_mode, team_min, team_max, public_results`
 
 func scanCopySource(row pgx.CollectableRow) (Competition, error) {
 	var c Competition
-	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &c.PublicResults)
+	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &c.PublicResults)
 	return c, err
 }
 
@@ -46,8 +46,8 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 // CopyOne copies the source Competition into the Event as the Competition
 // id, inside the caller's transaction: ErrNotFound when the source is not
 // there or archived. The copy starts as a draft with the source's
-// description, entrant mode and whether its results are public, and its name
-// unless name gives another; each stage keeps its position, name, strategy,
+// description, entrant mode, team limits and whether its results are public,
+// and its name unless name gives another; each stage keeps its position, name, strategy,
 // config and config version, its dates moved by shift (nil: the copy's stages
 // have no dates). Entrants and their members, submissions, adjustments,
 // published results and the cancel reason are not copied. by is who copies:
@@ -76,9 +76,9 @@ func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name
 // writeCopy writes source's copy, with source's name, and its stages.
 func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID uuid.UUID, shift func(time.Time) time.Time, by audit.Actor) error {
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results, created_by)
-		VALUES ($1, $2, $3, $4, $5, 'draft', $6, (SELECT id FROM users WHERE id = $7))`,
-		id, eventID, source.Name, source.Description, source.EntrantMode, source.PublicResults, by.ID); err != nil {
+		INSERT INTO competitions (id, event_id, name, description, entrant_mode, team_min, team_max, status, public_results, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, (SELECT id FROM users WHERE id = $9))`,
+		id, eventID, source.Name, source.Description, source.EntrantMode, source.TeamMin, source.TeamMax, source.PublicResults, by.ID); err != nil {
 		return err
 	}
 	if err := audit.Record(ctx, tx, id, audit.CopiedFrom, by,
@@ -207,7 +207,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	now := time.Now().UTC()
 	copied := Competition{
 		ID: w.ID, EventID: w.EventID, Name: source.Name, Description: source.Description,
-		EntrantMode: source.EntrantMode, Status: StatusDraft, PublicResults: source.PublicResults,
+		EntrantMode: source.EntrantMode, TeamMin: source.TeamMin, TeamMax: source.TeamMax, Status: StatusDraft, PublicResults: source.PublicResults,
 		CreatedBy: w.By.ID, CreatedAt: now, UpdatedAt: now, Stages: []Stage{},
 	}
 	if w.Name != nil {

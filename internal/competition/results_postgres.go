@@ -37,7 +37,11 @@ func latestResults(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 		return out, err
 	}
 	names, err := q.Query(ctx, `
-		SELECT r.competition_id, w.entrant_id, w.display_name FROM competition_result_rows w
+		SELECT r.competition_id, w.named, w.display_name FROM (
+			SELECT result_id, entrant_id AS named, display_name, name_state FROM competition_result_rows
+			UNION ALL
+			SELECT result_id, ticket_id, display_name, name_state FROM competition_result_members
+		) w
 		JOIN competition_results r ON r.id = w.result_id
 		WHERE r.competition_id = ANY($1) AND w.name_state = 'shown'
 		  AND r.version = (SELECT max(l.version) FROM competition_results l WHERE l.competition_id = r.competition_id)`, ids)
@@ -46,13 +50,13 @@ func latestResults(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 	}
 	defer names.Close()
 	for names.Next() {
-		var id, entrant uuid.UUID
+		var id, named uuid.UUID
 		var name string
-		if err := names.Scan(&id, &entrant, &name); err != nil {
+		if err := names.Scan(&id, &named, &name); err != nil {
 			return nil, err
 		}
 		if latest := out[id]; latest != nil {
-			latest.names[entrant] = name
+			latest.names[named] = name
 		}
 	}
 	return out, names.Err()
@@ -176,7 +180,10 @@ func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d 
 			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11)`,
 			id, row.Position, row.Rank, row.EntrantID, name, row.NameState, row.TeamName, int64(row.Score), keys, breakdown, awards)
 	}
-	return tx.SendBatch(ctx, batch).Close()
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return err
+	}
+	return insertResultMembers(ctx, tx, id, d.rows)
 }
 
 const resultVersionSQL = `
@@ -240,7 +247,7 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
 		var r ResultRow
 		var name string
 		var score int64
@@ -255,6 +262,10 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 		}
 		return r, json.Unmarshal(breakdown, &r.ScoreBreakdown)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return out, s.readResultMembers(ctx, resultID, out)
 }
 
 func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {

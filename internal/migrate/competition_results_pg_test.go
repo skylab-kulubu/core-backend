@@ -29,10 +29,14 @@ func TestCompetitionResultsMigration(t *testing.T) {
 		_, err := pool.Exec(ctx, sql, args...)
 		return err
 	}
+	// The teams' members in a result came later: they go first.
+	if err := exec(readDown(t, competitionTeamsDown)); err != nil {
+		t.Fatal(err)
+	}
 	if err := exec(readDown(t, competitionResultsDown)); err != nil {
 		t.Fatalf("down without a result: %v", err)
 	}
-	if err := exec(`DELETE FROM schema_migrations WHERE version = ` + competitionResultsVersion); err != nil {
+	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + competitionResultsVersion + `, ` + competitionTeamsVersion + `, ` + competitionTeamsValidateVersion + `)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, competitionResultsVersion) {

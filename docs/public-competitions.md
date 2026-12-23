@@ -87,7 +87,11 @@ The same fields and `rows`, in the order of the result:
 | `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay. |
 | `score` | the points, penalties and bonuses in them |
 | `awards` | the names of the awards won, as they were when the version was published; empty without one |
-| `teamName` | the team's, absent for a person |
+| `teamName` | the team's, absent for a person and once the team's name is hidden |
+| `members` | the names of who was in the team, each as `displayName`; absent for a person |
+
+A team's row shows its name and every member's. The notice people read before
+they enter a team Competition says so.
 
 ## The slug
 

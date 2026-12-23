@@ -63,9 +63,12 @@ func TestPostgresCopyCompetition(t *testing.T) {
 // people, results and status do not; the same request again is the same copy.
 func runCopy(t *testing.T, f fixture) {
 	ctx := t.Context()
-	source := f.create(t)
 	description, private := "Haftalık yarışma", false
-	if _, err := f.svc.Update(ctx, agcLeader, source.ID, competition.UpdateInput{Description: &description, PublicResults: &private}); err != nil {
+	mode, least, most := competition.ModeBoth, 2, 4
+	source, err := f.svc.Update(ctx, agcLeader, f.create(t).ID, competition.UpdateInput{
+		Description: &description, PublicResults: &private, EntrantMode: &mode, TeamMin: &least, TeamMax: &most,
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	entrants, err := f.svc.AddEntrants(ctx, agcLeader, source.ID, []uuid.UUID{f.guest(t, "Ada", "Lovelace").ID})
@@ -89,6 +92,9 @@ func runCopy(t *testing.T, f fixture) {
 		got.EntrantMode != source.EntrantMode || got.Status != competition.StatusDraft || got.CancelReason != "" || got.PublicResults ||
 		got.LatestResult != nil || !got.Can.Publish || got.CreatedBy == nil || got.CreatedBy.String() != agcLeader.ID {
 		t.Fatalf("copy %+v", got)
+	}
+	if got.EntrantMode != mode || got.TeamMin == nil || *got.TeamMin != least || got.TeamMax == nil || *got.TeamMax != most {
+		t.Fatalf("copy's teams: %s %v %v", got.EntrantMode, got.TeamMin, got.TeamMax)
 	}
 	if got.Slug == "" || got.Slug == source.Slug {
 		t.Fatalf("copy's slug %q, the source's %q", got.Slug, source.Slug)

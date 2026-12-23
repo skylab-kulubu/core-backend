@@ -1123,6 +1123,11 @@
                         "type": "string"
                     },
                     "entrantMode": {
+                        "enum": [
+                            "individual",
+                            "team",
+                            "both"
+                        ],
                         "example": "individual",
                         "type": "string"
                     },
@@ -1182,6 +1187,29 @@
                         "description": "Status is draft, open, running, closed or cancelled.",
                         "example": "draft",
                         "type": "string"
+                    },
+                    "teamMax": {
+                        "anyOf": [
+                            {
+                                "example": 4,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "teamMin": {
+                        "anyOf": [
+                            {
+                                "example": 2,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "TeamMin and TeamMax are how many members a team should have, null\nwithout a limit. They only warn (competition.ResultPreview)."
                     },
                     "unpublishedChanges": {
                         "description": "UnpublishedChanges is whether places, scores, awards or names changed\nsince that version; false without one.",
@@ -1395,11 +1423,52 @@
                         "type": "string"
                     },
                     "entrantMode": {
+                        "enum": [
+                            "individual",
+                            "team",
+                            "both"
+                        ],
                         "example": "individual",
                         "type": "string"
                     },
                     "name": {
                         "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "teamMax": {
+                        "example": 4,
+                        "type": "integer"
+                    },
+                    "teamMin": {
+                        "description": "TeamMin and TeamMax are how many members a team should have, 1-100; 0\nor absent for no limit.",
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionEntrantUpdateRequest": {
+                "properties": {
+                    "addTicketIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "reason": {
+                        "example": "Takım değiştirdi",
+                        "type": "string"
+                    },
+                    "removeTicketIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teamName": {
+                        "example": "Kediler",
                         "type": "string"
                     }
                 },
@@ -1424,6 +1493,19 @@
             },
             "CompetitionEntrantsRequest": {
                 "properties": {
+                    "kind": {
+                        "description": "Kind is individual (the default, one Entrant per Ticket) or team (one\nEntrant of all the Tickets, with TeamName).",
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "example": "team",
+                        "type": "string"
+                    },
+                    "teamName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    },
                     "ticketIds": {
                         "items": {
                             "type": "string"
@@ -1552,6 +1634,14 @@
                         "description": "EntryID is the Entrant's live manual score in the Stage.",
                         "type": "string"
                     },
+                    "kind": {
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "example": "individual",
+                        "type": "string"
+                    },
                     "members": {
                         "items": {
                             "$ref": "#/components/schemas/competition.Member"
@@ -1572,6 +1662,19 @@
                         "description": "Score has the penalties and bonuses in it.",
                         "example": 50.5,
                         "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionNameHideRequest": {
+                "properties": {
+                    "reason": {
+                        "example": "Kişinin itirazı",
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "description": "TicketID is the member of a team whose name goes; without it the\nEntrant's own name does.",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -1728,6 +1831,16 @@
                     "description": {
                         "type": "string"
                     },
+                    "entrantMode": {
+                        "description": "EntrantMode, TeamMin and TeamMax change while the Competition is a\ndraft or open; EntrantMode only without Entrants. A limit of 0 is taken\noff.",
+                        "enum": [
+                            "individual",
+                            "team",
+                            "both"
+                        ],
+                        "example": "team",
+                        "type": "string"
+                    },
                     "name": {
                         "example": "AGC Hafta 1",
                         "type": "string"
@@ -1740,6 +1853,14 @@
                         "description": "Slug is the address of the public result; it does not change once a\nresult is published.",
                         "example": "agc-hafta-1",
                         "type": "string"
+                    },
+                    "teamMax": {
+                        "example": 4,
+                        "type": "integer"
+                    },
+                    "teamMin": {
+                        "example": 2,
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -5370,7 +5491,7 @@
                         "type": "string"
                     },
                     "entrantId": {
-                        "description": "EntrantID is whose status changed (entrant_status), whose name was\ntaken off (name_hidden), or who the Award was given to or taken from\n(award_given, award_taken).",
+                        "description": "EntrantID is whose status changed (entrant_status), whose name was\ntaken off (name_hidden), who the Award was given to or taken\nfrom (award_given, award_taken), or the team (member_joined,\nmember_left, entrant_renamed).",
                         "type": "string"
                     },
                     "eventId": {
@@ -5397,6 +5518,10 @@
                     },
                     "seriesId": {
                         "description": "SeriesID is the Series (series_attached, series_detached).",
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "description": "TicketID is the member's (member_joined, member_left, and name_hidden\nfor one member of a team).",
                         "type": "string"
                     },
                     "to": {
@@ -7098,6 +7223,10 @@
                     "displayName": {
                         "type": "string"
                     },
+                    "nameHidden": {
+                        "description": "NameHidden is whether the published results do not show this member of\na team by name, on their objection (Service.HideMemberName).",
+                        "type": "boolean"
+                    },
                     "ticketId": {
                         "type": "string"
                     },
@@ -7309,6 +7438,14 @@
                         "example": "Ayşe Işık",
                         "type": "string"
                     },
+                    "members": {
+                        "description": "Members are the names of who was in the team, as DisplayName; absent\nfor a person.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "rank": {
                         "example": 1,
                         "type": "integer"
@@ -7393,6 +7530,27 @@
                 },
                 "type": "object"
             },
+            "competition.ResultMember": {
+                "properties": {
+                    "displayName": {
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "nameState": {
+                        "enum": [
+                            "shown",
+                            "erased",
+                            "hidden"
+                        ],
+                        "example": "shown",
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.ResultPreview": {
                 "properties": {
                     "basedOn": {
@@ -7458,6 +7616,14 @@
                     "entrantId": {
                         "type": "string"
                     },
+                    "members": {
+                        "description": "Members are who was in the team, absent for a person.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ResultMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "nameState": {
                         "enum": [
                             "shown",
@@ -7486,6 +7652,7 @@
                         "type": "number"
                     },
                     "teamName": {
+                        "description": "TeamName is a team's name while it is shown, absent for a person.",
                         "type": "string"
                     }
                 },
@@ -7553,6 +7720,8 @@
                         "enum": [
                             "unscored_entrants",
                             "shared_ranks",
+                            "team_too_small",
+                            "team_too_large",
                             "ranks_without_award",
                             "awards_without_entrant",
                             "recipients_not_in_result",
@@ -24095,7 +24264,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. entrantMode (individual, team, both), teamMin ve teamMax (1–100, 0 sınırı kaldırır) yalnız draft ve open durumunda değişir (409 competition_status); yarışmacı varken, çekilen ve diskalifiye edilen dahil, entrantMode değişmez (409 entrants_exist). İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetition",
                 "parameters": [
                     {
@@ -24140,7 +24309,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama, katılım türü, takım sınırı ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, entrant_mode_invalid, team_size_invalid, slug_invalid)"
                     },
                     "401": {
                         "content": {
@@ -24180,7 +24349,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
+                        "description": "Yarışma iptal edilmiş ya da durumu katılım türünün ve takım sınırının değişmesine izin vermiyor (competition_status), yarışmacı varken katılım türü değişmez (entrants_exist), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
                     },
                     "413": {
                         "content": {
@@ -25870,7 +26039,7 @@
                 ]
             },
             "post": {
-                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. kind team ise biletlerin hepsi teamName adlı tek takım olur: ad 1–100 karakter, büyük/küçük harf ayrılmadan yarışmada tekil (409 team_name_taken). Yarışmanın entrantMode değeri türü almalı (409 entrant_mode). Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionEntrants",
                 "parameters": [
                     {
@@ -25918,7 +26087,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid; takımda ayrıca team_name_required, team_name_too_long, team_name_invalid; tür geçersizse ya da bireysel eklemede teamName varsa entrant_kind_invalid)"
                     },
                     "401": {
                         "content": {
@@ -25958,7 +26127,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmanın durumu izin vermiyor (competition_status) ya da bilet zaten katılımcı (ticket_taken)"
+                        "description": "Yarışmanın durumu izin vermiyor (competition_status), bilet zaten katılımcı (ticket_taken), yarışma bu türü almıyor (entrant_mode) ya da takım adı kullanılıyor (team_name_taken)"
                     },
                     "413": {
                         "content": {
@@ -25984,7 +26153,7 @@
         },
         "/competitions/{id}/entrants/from-attendance": {
             "post": {
-                "description": "Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yalnız takım alan yarışmada 409 entrant_mode. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionEntrantsFromAttendance",
                 "parameters": [
                     {
@@ -26069,7 +26238,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmanın durumu izin vermiyor (competition_status)"
+                        "description": "Yarışmanın durumu izin vermiyor (competition_status) ya da yarışma yalnız takım alıyor (entrant_mode)"
                     },
                     "413": {
                         "content": {
@@ -26088,6 +26257,127 @@
                     }
                 ],
                 "summary": "Gelenleri yarışmacı yap",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/entrants/{entrantId}": {
+            "patch": {
+                "description": "Takımın adını değiştirir, üye ekler ve çıkarır; hepsi birlikte ya da hiçbiri. Yalnız takım yarışmacısında (bireyselde entrant_not_team). Çıkarılan bilet başka bir yarışmacıya eklenebilir; takımın puanı takımda kalır. Takımda en az bir üye kalır (team_empty); takımı çıkarmak için withdraw kullanılır. Her giriş, çıkış ve ad değişikliği geçmişe yazılır ve silinmez (member_joined, member_left, entrant_renamed); reason isteğe bağlı, en çok 1000 karakter. Üyeler yarışma draft, open ya da running iken, ad iptal edilmemiş yarışmada değişir (409 competition_status). Çekilmiş ya da diskalifiye edilmiş takım da düzenlenir. Kimse üyesi olduğu takımı düzenleyemez, kendini var olan bir takıma ekleyemez (403 own_entrant). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "updateCompetitionEntrant",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Takım",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionEntrantUpdateRequest",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Entrant"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da bilet listesi geçersiz (competition_invalid; reason: team_name_required, team_name_too_long, team_name_invalid, team_empty, entrant_not_team, ticket_not_member, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid, reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi takımın üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmanın durumu izin vermiyor (competition_status), bilet zaten bir yarışmacıda (ticket_taken) ya da takım adı kullanılıyor (team_name_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımı düzenle",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -26782,7 +27072,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -27431,7 +27721,7 @@
         },
         "/competitions/{id}/results/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. Takımda ticketId verilirse yalnız o üyenin adı kalkar, takımın adı durur; verilmezse takımın adı kalkar, üyelerinki durur. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "hideCompetitionResultName",
                 "parameters": [
                     {
@@ -27459,12 +27749,12 @@
                     "content": {
                         "application/json": {
                             "schema": {
-                                "$ref": "#/components/schemas/CompetitionReasonRequest",
-                                "description": "Kaldırma nedeni"
+                                "$ref": "#/components/schemas/CompetitionNameHideRequest",
+                                "description": "Kaldırma nedeni, takım üyesinde bileti"
                             }
                         }
                     },
-                    "description": "Kaldırma nedeni",
+                    "description": "Kaldırma nedeni, takım üyesinde bileti",
                     "required": true
                 },
                 "responses": {
@@ -27509,7 +27799,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma yok, yarışmacı yarışmanın değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                        "description": "Yarışma yok, yarışmacı yarışmanın değil, ticketId takımın üyesi değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
                     },
                     "413": {
                         "content": {
@@ -27535,7 +27825,7 @@
         },
         "/competitions/{id}/results/preview": {
             "get": {
-                "description": "Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu, ödüller ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish alır. warnings ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar), ranks_without_award (son ödüllü dereceden önce olup hiçbir derece aralığına girmeyenler), awards_without_entrant (kimsenin almadığı ödüller; awardIds), recipients_not_in_result (elle ödül verilmiş ama sonuçta olmayanlar), organizer_awards (ödül alan ve üyelerinden biri yarışmayı yürütenlerden, yani burada puan yazan ya da değişiklik yapanlardan veya etkinliğin Ortak düzenleyici kişilerinden olanlar). Satırın awards alanı aldığı ödüllerdir. Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu, takımların üyeleri, ödüller ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish alır. warnings ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar), team_too_small ve team_too_large (üye sayısı teamMin altında ya da teamMax üstünde olan takımlar), ranks_without_award (son ödüllü dereceden önce olup hiçbir derece aralığına girmeyenler), awards_without_entrant (kimsenin almadığı ödüller; awardIds), recipients_not_in_result (elle ödül verilmiş ama sonuçta olmayanlar), organizer_awards (ödül alan ve üyelerinden biri yarışmayı yürütenlerden, yani burada puan yazan ya da değişiklik yapanlardan veya etkinliğin Ortak düzenleyici kişilerinden olanlar). Satırın awards alanı aldığı ödüllerdir. Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "previewCompetitionResult",
                 "parameters": [
                     {
@@ -33295,7 +33585,7 @@
                 ]
             },
             "post": {
-                "description": "Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir, iptal edilmişe eklenmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode individual (boşsa da), team ya da both. teamMin ve teamMax bir takımın en az ve en çok üye sayısı (1–100, 0 sınır yok); yalnız ilan önizlemesinde uyarır. Taslak etkinliğe de eklenir, iptal edilmişe eklenmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "createCompetition",
                 "parameters": [
                     {
@@ -33340,7 +33630,7 @@
                                 }
                             }
                         },
-                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, team_mode_unavailable, entrant_mode_invalid)"
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, entrant_mode_invalid, team_size_invalid)"
                     },
                     "401": {
                         "content": {
@@ -51116,7 +51406,7 @@
         },
         "/public/competitions/{slug}": {
             "get": {
-                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve takım adı (yalnız takımda). Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
+                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve yalnız takımda takım adı ile üyelerin adları. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
                 "operationId": "getPublicCompetition",
                 "parameters": [
                     {

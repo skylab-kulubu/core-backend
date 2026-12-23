@@ -55,11 +55,16 @@ type MemoryStore struct {
 	series  map[uuid.UUID]Series
 	// awards are each Competition's, in order.
 	awards map[uuid.UUID][]Award
+	// hidden are the Tickets of team members whose name is not shown, by
+	// Competition; a list is never written over.
+	hidden map[uuid.UUID][]uuid.UUID
 }
 
 type memoryEntrant struct {
 	Entrant
 	ticketIDs []uuid.UUID
+	// hidden is the Competition's MemoryStore.hidden.
+	hidden []uuid.UUID
 }
 
 func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) *MemoryStore {
@@ -74,6 +79,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		results:      map[uuid.UUID][]Result{},
 		series:       map[uuid.UUID]Series{},
 		awards:       map[uuid.UUID][]Award{},
+		hidden:       map[uuid.UUID][]uuid.UUID{},
 	}
 }
 
@@ -203,6 +209,9 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if old.LatestResult == nil && in.outdatesSlug(old) {
 		in.Slug = new(newSlug(*in.Name))
 	}
+	if err := in.checkEntrantSettings(old, func() (bool, error) { return len(s.entrants[id]) > 0, nil }); err != nil {
+		return Competition{}, err
+	}
 	edited, fields := in.apply(old)
 	if edited.Slug != old.Slug {
 		if old.LatestResult != nil {
@@ -292,7 +301,7 @@ func (s *MemoryStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef
 		if !t.Active() {
 			continue
 		}
-		out = append(out, TicketRef{ID: t.ID, EventID: t.EventID})
+		out = append(out, TicketRef{ID: t.ID, EventID: t.EventID, OwnerID: t.OwnerID})
 	}
 	return out, nil
 }
@@ -322,6 +331,9 @@ func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUI
 	}
 	if usable != len(ticketIDs) {
 		return nil, ErrTicketInvalid
+	}
+	if err := s.takesKind(competitionID, KindIndividual); err != nil {
+		return nil, err
 	}
 	for _, tid := range ticketIDs {
 		if s.taken(competitionID, tid) {
@@ -353,6 +365,9 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
+		return nil, 0, err
+	}
+	if err := s.takesKind(competitionID, KindIndividual); err != nil {
 		return nil, 0, err
 	}
 	var ids []uuid.UUID
@@ -511,6 +526,7 @@ func (s *MemoryStore) named(ctx context.Context, list []memoryEntrant) ([]Entran
 			if err != nil {
 				return nil, err
 			}
+			m.NameHidden = slices.Contains(e.hidden, tid)
 			entrant.Members = append(entrant.Members, m)
 		}
 		entrant.DisplayName = entrantName(entrant)

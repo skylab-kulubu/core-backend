@@ -45,6 +45,11 @@ type Service interface {
 	History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
 
 	AddEntrants(ctx context.Context, p authz.Principal, id uuid.UUID, ticketIDs []uuid.UUID) ([]Entrant, error)
+	// AddTeam adds a team of the Tickets by name, ChangeTeam renames one and
+	// takes members out and in; nobody changes a team they are in, or puts
+	// themselves into one that is there.
+	AddTeam(ctx context.Context, p authz.Principal, id uuid.UUID, name string, ticketIDs []uuid.UUID) (Entrant, error)
+	ChangeTeam(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, in TeamInput) (Entrant, error)
 	// AddEntrantsFromAttendance adds the Event's Tickets of scope that are
 	// not in the Competition yet; the others are counted, not refused.
 	AddEntrantsFromAttendance(ctx context.Context, p authz.Principal, id uuid.UUID, scope AttendanceScope) (AttendanceEntrants, error)
@@ -106,6 +111,8 @@ type Service interface {
 	// HideName keeps an Entrant's name off every published version, the
 	// ones there are and the ones to come, for good.
 	HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error
+	// HideMemberName is HideName for one member of a team, by Ticket.
+	HideMemberName(ctx context.Context, p authz.Principal, id, entrantID, ticketID uuid.UUID, reason string) error
 
 	// The Series and the Competitions in them (series.go).
 	CreateSeries(ctx context.Context, p authz.Principal, in SeriesInput) (Series, error)
@@ -356,12 +363,15 @@ func (s *service) create(ctx context.Context, p authz.Principal, ev event.Event,
 	if err != nil {
 		return Competition{}, err
 	}
-	switch in.EntrantMode {
-	case "", ModeIndividual:
-	case ModeTeam, ModeBoth:
-		return Competition{}, ErrTeamModeUnavailable
-	default:
-		return Competition{}, ErrEntrantModeInvalid
+	mode := ModeIndividual
+	if in.EntrantMode != "" {
+		if mode, err = cleanEntrantMode(in.EntrantMode); err != nil {
+			return Competition{}, err
+		}
+	}
+	least, most := teamLimit(in.TeamMin), teamLimit(in.TeamMax)
+	if err := checkTeamSize(least, most); err != nil {
+		return Competition{}, err
 	}
 	strategy, _ := scoring.Lookup(scoring.SourceManual)
 	config := json.RawMessage(`{}`)
@@ -369,7 +379,7 @@ func (s *service) create(ctx context.Context, p authz.Principal, ev event.Event,
 		return Competition{}, err
 	}
 	created, err := s.store.Create(ctx, Competition{
-		EventID: ev.ID, Name: name, Description: desc, EntrantMode: ModeIndividual,
+		EventID: ev.ID, Name: name, Description: desc, EntrantMode: mode, TeamMin: least, TeamMax: most,
 		Status: StatusDraft, SeriesID: seriesID,
 	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1}, s.actor(p, ev))
 	return s.answer(ctx, s.of(p, ev, created), created, err)
@@ -493,6 +503,11 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		}
 		in.Description = &desc
 	}
+	if in.EntrantMode != nil {
+		if _, err := cleanEntrantMode(*in.EntrantMode); err != nil {
+			return Competition{}, err
+		}
+	}
 	if in.Slug != nil && !validSlug(*in.Slug) {
 		return Competition{}, ErrSlugInvalid
 	}
@@ -584,34 +599,8 @@ func (s *service) AddEntrants(ctx context.Context, p authz.Principal, id uuid.UU
 	if !allowed(c.Status, entrantStatuses) {
 		return nil, ErrStatus
 	}
-	if len(ticketIDs) == 0 {
-		return nil, ErrTicketListEmpty
-	}
-	if len(ticketIDs) > MaxEntrantsPerRequest {
-		return nil, ErrTooManyTickets
-	}
-	seen := make(map[uuid.UUID]bool, len(ticketIDs))
-	for _, tid := range ticketIDs {
-		if tid == uuid.Nil {
-			return nil, ErrTicketIDRequired
-		}
-		if seen[tid] {
-			return nil, ErrDuplicateTicket
-		}
-		seen[tid] = true
-	}
-	refs, err := s.store.Tickets(ctx, ticketIDs)
-	if err != nil {
+	if _, err := s.eventTickets(ctx, c, ticketIDs); err != nil {
 		return nil, err
-	}
-	ofEvent := 0
-	for _, ref := range refs {
-		if ref.EventID == c.EventID {
-			ofEvent++
-		}
-	}
-	if ofEvent != len(ticketIDs) {
-		return nil, ErrTicketInvalid
 	}
 	newIDs, err := s.store.AddIndividuals(ctx, c.ID, ticketIDs, lifecycle.ActorID(p.ID))
 	if err != nil {
@@ -928,7 +917,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID]}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID]}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}
@@ -937,7 +926,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 	}
 	for _, e := range l.entrants {
 		if e.Status == EntrantActive && !ranked[e.ID] {
-			out = append(out, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
+			out = append(out, LeaderboardRow{EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
 		}
 	}
 	return out

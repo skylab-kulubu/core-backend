@@ -101,6 +101,9 @@ type PublicRow struct {
 	// Awards are the names of the awards won, as they were published.
 	Awards   []string `json:"awards"`
 	TeamName string   `json:"teamName,omitempty"`
+	// Members are the names of who was in the team, as DisplayName; absent
+	// for a person.
+	Members []string `json:"members,omitempty"`
 }
 
 // PublicResult is a published Competition with its rows, in the result's
@@ -123,7 +126,11 @@ func publicRow(r ResultRow) PublicRow {
 	for i, a := range r.Awards {
 		awards[i] = a.Title
 	}
-	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: awards, TeamName: r.TeamName}
+	var members []string
+	for _, m := range r.Members {
+		members = append(members, m.DisplayName)
+	}
+	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
 }
 
 func publicTeam(code string) PublicTeam {
@@ -247,6 +254,11 @@ func (s watchedStore) Publish(ctx context.Context, p Publication) (Result, error
 func (s watchedStore) HideName(ctx context.Context, in NameHiding) error {
 	defer s.public.Forget()
 	return s.Store.HideName(ctx, in)
+}
+
+func (s watchedStore) HideMemberName(ctx context.Context, in NameHiding, ticketID uuid.UUID) error {
+	defer s.public.Forget()
+	return s.Store.HideMemberName(ctx, in, ticketID)
 }
 
 func (s watchedStore) UpdateSeries(ctx context.Context, id uuid.UUID, in SeriesInput, by audit.Actor) (Series, error) {

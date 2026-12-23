@@ -621,13 +621,19 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// version; the place and score stay (docs/competitions.md "Result
 		// publication"). Before the Tickets lose their owner and address, and
 		// with them held: a publication holds them too, so no name lands
-		// after this. A team's name is not the person's.
+		// after this. A team's name is not the person's; theirs among its
+		// members is.
 		if _, err := tx.Exec(ctx, `
 			UPDATE competition_result_rows SET display_name = NULL, name_state = 'erased'
 			WHERE name_state = 'shown' AND entrant_id IN (
 				SELECT e.id FROM competition_entrants e
 				JOIN competition_entrant_members m ON m.entrant_id = e.id
 				WHERE e.kind = 'individual' AND m.ticket_id = ANY($1::uuid[]))`, tickets); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_result_members SET display_name = NULL, name_state = 'erased'
+			WHERE name_state = 'shown' AND ticket_id = ANY($1::uuid[])`, tickets); err != nil {
 			return err
 		}
 	}

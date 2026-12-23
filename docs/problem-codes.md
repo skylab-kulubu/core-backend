@@ -319,6 +319,9 @@ one that is not a UUID or comes with a `period`.
 | 409 | `event_cancelled` | | The Event a Competition is created in, copied into or, archived and not cancelled itself, restored in is cancelled. |
 | 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
+| 409 | `entrant_mode` | | The Competition's `entrantMode` does not take a person, or a team. |
+| 409 | `entrants_exist` | | `entrantMode` does not change once the Competition has an Entrant, one that is out included. |
+| 409 | `team_name_taken` | | Another team of the Competition has the name, case aside. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status, an Award or the published version changed. Nothing is written; show the new preview and ask again. |
@@ -347,14 +350,21 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `name_required` | create, copy, `PATCH` | The name is empty after trimming. |
 | `name_too_long` | create, copy, `PATCH` | The name is longer than 200 characters. |
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
-| `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
-| `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status, publication, name hiding | The reason is longer than 1000 characters. |
+| `team_size_invalid` | create, `PATCH` | `teamMin` or `teamMax` is not 1–100, or the least is above the most. |
+| `entrant_mode_invalid` | create, `PATCH` | `entrantMode` is not a known mode. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, restore, Entrant status, publication, name hiding, edit a team | The reason is longer than 1000 characters. |
+| `entrant_kind_invalid` | add Entrants | `kind` is not `individual` or `team`, or `teamName` comes without `kind: team`. |
+| `team_name_required` | add a team, edit a team | The team's name is empty after trimming. |
+| `team_name_too_long` | add a team, edit a team | The team's name is longer than 100 characters. |
+| `team_name_invalid` | add a team, edit a team | The team's name has a control character. |
+| `team_empty` | edit a team | Nobody would be left in the team. |
+| `entrant_not_team` | edit a team | The Entrant is a person. |
+| `ticket_not_member` | edit a team | A Ticket to take out is not in the team. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
-| `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
-| `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
-| `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
-| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event, or its account is deleted (or being deleted), or its guest's name was erased. |
+| `too_many_tickets` | add Entrants, edit a team | More than 500 Tickets. |
+| `ticket_id_required` | add Entrants, edit a team | A Ticket id is the zero UUID. |
+| `duplicate_ticket` | add Entrants, edit a team | The same Ticket is listed twice. |
+| `ticket_invalid` | add Entrants, edit a team | A Ticket is not an active Ticket of the Competition's Event, or its account is deleted (or being deleted), or its guest's name was erased. |
 | `stage_not_manual` | score write (single and bulk), restore | The stage does not take manual scores, or the row is not one. |
 | `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
 | `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
