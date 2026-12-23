@@ -106,9 +106,11 @@ const (
 
 // Task is a Team's task.
 type Task struct {
-	ID              uuid.UUID      `json:"id"`
-	TeamGroupID     uuid.UUID      `json:"teamId"`
-	SeasonID        *uuid.UUID     `json:"seasonId"`
+	ID          uuid.UUID  `json:"id"`
+	TeamGroupID uuid.UUID  `json:"teamId"`
+	SeasonID    *uuid.UUID `json:"seasonId"`
+	// ModuleID is the course module the task belongs to; null for none.
+	ModuleID        *uuid.UUID     `json:"moduleId"`
 	Title           string         `json:"title"`
 	Description     string         `json:"description"`
 	DueAt           time.Time      `json:"dueAt"`
@@ -172,6 +174,9 @@ type TaskInput struct {
 	LeadersIncluded *bool               `json:"leadersIncluded"`
 	Scope           *[]string           `json:"scope"`
 	People          *[]uuid.UUID        `json:"people"`
+	// ModuleID links the task to a course module of the Team (null
+	// unlinks), on a published task too.
+	ModuleID Nullable[uuid.UUID] `json:"moduleId"`
 }
 
 // draftOnly reports whether in changes what only a draft changes: its

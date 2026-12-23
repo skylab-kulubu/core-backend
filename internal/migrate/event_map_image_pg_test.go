@@ -94,11 +94,12 @@ func TestEventMapImageMigration(t *testing.T) {
 }
 
 // undoEventMapImage rolls back the map migration (and the ticket image's,
-// the certificate fonts', the team tasks' and the News Media's after it), whose triggers use the Media attachments' function and whose
+// the certificate fonts', the team tasks', the News Media's and the team learning's after it), whose triggers use the Media attachments' function and whose
 // role tables an older down replaces, so that an older down migration can
 // run; applying again brings it back.
 func undoEventMapImage(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
+	undoTeamLearning(t, pool)
 	undoProblemReportImages(t, pool)
 	undoNewsMedia(t, pool)
 	undoTeamTasks(t, pool)

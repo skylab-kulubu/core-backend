@@ -32,8 +32,8 @@ type TeamSettings struct {
 	NewsMemberAuthoring *string `json:"newsMemberAuthoring,omitempty"`
 	// MeetingLateMinutes is how many minutes after a team meeting's start
 	// a check-in counts as Late (TeamAttrMeetingLateMinutes,
-	// docs/team-workspace.md): 0 to 240, 10 by default. It and
-	// AbsenceNoticeExcused are a workspace's: nil (left out) for a Team
+	// docs/team-workspace.md): 0 to 240, 10 by default. It,
+	// AbsenceNoticeExcused and MemberResources are a workspace's: nil (left out) for a Team
 	// whose team workspace is not open (Options.TeamWorkspace) and for a
 	// Sub-team, which has none of its own.
 	MeetingLateMinutes *int `json:"meetingLateMinutes,omitempty"`
@@ -41,6 +41,10 @@ type TeamSettings struct {
 	// at a team meeting's close (TeamAttrAbsenceNoticeExcused): on by
 	// default; off, the Leader decides each one.
 	AbsenceNoticeExcused *bool `json:"absenceNoticeExcused,omitempty"`
+	// MemberResources is whether the Team's members add to its resource
+	// library too (TeamAttrMemberResources): on by default; off, its
+	// managers alone.
+	MemberResources *bool `json:"memberResources,omitempty"`
 }
 
 const (
@@ -74,6 +78,7 @@ func preserveReportAccess(current, next map[string]string) map[string]string {
 const (
 	TeamAttrMeetingLateMinutes   = "team_meeting_late_minutes"
 	TeamAttrAbsenceNoticeExcused = "team_absence_notice_excused"
+	TeamAttrMemberResources      = "team_member_resources"
 	// DefaultMeetingLateMinutes and MaxMeetingLateMinutes bound the late
 	// setting.
 	DefaultMeetingLateMinutes = 10
@@ -121,6 +126,12 @@ func AbsenceNoticeExcusedOf(attrs map[string]string) bool {
 	return !strings.EqualFold(strings.TrimSpace(attrs[TeamAttrAbsenceNoticeExcused]), "false")
 }
 
+// MemberResourcesOf reads the resource setting from attrs: only "false"
+// (case and blanks aside) turns it off.
+func MemberResourcesOf(attrs map[string]string) bool {
+	return !strings.EqualFold(strings.TrimSpace(attrs[TeamAttrMemberResources]), "false")
+}
+
 // The values of TeamSettings.CompetitionManagers.
 const (
 	CompetitionManagersLeaders = "leaders"
@@ -137,6 +148,7 @@ type TeamSettingsChange struct {
 	NewsMemberAuthoring  *string
 	MeetingLateMinutes   *int
 	AbsenceNoticeExcused *bool
+	MemberResources      *bool
 }
 
 // TeamSettingsOf are the settings g's attributes hold; workspace adds the
@@ -157,15 +169,16 @@ func TeamSettingsOf(g Group, workspace, news, reports bool) TeamSettings {
 		out.NewsMemberAuthoring = &authoring
 	}
 	if workspace {
-		late, excused := MeetingLateMinutesOf(g.Attributes), AbsenceNoticeExcusedOf(g.Attributes)
-		out.MeetingLateMinutes, out.AbsenceNoticeExcused = &late, &excused
+		late, excused, resources := MeetingLateMinutesOf(g.Attributes), AbsenceNoticeExcusedOf(g.Attributes), MemberResourcesOf(g.Attributes)
+		out.MeetingLateMinutes, out.AbsenceNoticeExcused, out.MemberResources = &late, &excused, &resources
 	}
 	return out
 }
 
 // sets reports whether the change sets anything.
 func (c TeamSettingsChange) sets() bool {
-	return c.ProblemReportAccess != nil || c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
+	return c.ProblemReportAccess != nil || c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil ||
+		c.MemberResources != nil
 }
 
 // check refuses a change that sets nothing, or a value that is not known.
@@ -211,6 +224,9 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 	if c.AbsenceNoticeExcused != nil {
 		attrs[TeamAttrAbsenceNoticeExcused] = strconv.FormatBool(*c.AbsenceNoticeExcused)
 	}
+	if c.MemberResources != nil {
+		attrs[TeamAttrMemberResources] = strconv.FormatBool(*c.MemberResources)
+	}
 }
 
 // SetTeamSettings writes a Team's settings: Privileged on any Team, a
@@ -223,7 +239,7 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // Privileged; on a protected Group Privileged alone. Only a Team
 // takes settings (not a Leader group, an area or a root), and a change
 // sets something known: 400 (ErrInvalid) otherwise. The team workspace's
-// two settings are a top Team's whose workspace is open (TeamWorkspace):
+// settings are a top Team's whose workspace is open (TeamWorkspace):
 // elsewhere (the switch off, a Team outside the pilot, a Sub-team) they
 // are ignored and left out of the answer, and a change of nothing else is
 // 400 too. The News setting is taken and answered only while
@@ -255,7 +271,7 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 		workspace := s.workspaceTeam(g)
 		change := change
 		if !workspace {
-			change.MeetingLateMinutes, change.AbsenceNoticeExcused = nil, nil
+			change.MeetingLateMinutes, change.AbsenceNoticeExcused, change.MemberResources = nil, nil, nil
 		}
 		if !s.newsWorkflow {
 			change.NewsMemberAuthoring = nil

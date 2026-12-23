@@ -10,8 +10,8 @@ import (
 )
 
 // clearTeamTexts applies the free text rule of account erasure
-// (docs/account-erasure-command.md §8) to the team meetings' minutes and the
-// team polls: a field that holds one of the person's addresses or their full
+// (docs/account-erasure-command.md §8) to the team meetings' minutes, the
+// team polls and the courses and resources of the Teams: a field that holds one of the person's addresses or their full
 // name is deleted whole; the case and the Turkish letters do not matter, and
 // a name of one word is not looked for. It runs before the person's row loses
 // their names.
@@ -35,7 +35,10 @@ func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []st
 	if err := clearTeamMinutes(ctx, tx, needles, at); err != nil {
 		return err
 	}
-	return clearTeamPolls(ctx, tx, needles)
+	if err := clearTeamPolls(ctx, tx, needles); err != nil {
+		return err
+	}
+	return clearTeamLearning(ctx, tx, needles)
 }
 
 // clearTeamMinutes clears the notes and the decisions that hold a needle. The

@@ -2,8 +2,8 @@
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance and
-minutes, its tasks with their submissions and reviews, its polls and its
-report. **A team meeting is no Event**: nothing here
+minutes, its tasks with their submissions and reviews, its courses and
+resource library, its polls and its report. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -13,7 +13,7 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [polls](#polls) · [report](#report) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [minutes](#minutes) · [tasks](#tasks) · [learning](#learning) · [resources](#resources) · [polls](#polls) · [report](#report) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -88,7 +88,7 @@ every role.
 
 Read from the top Team's Group attributes, written by its Leaders (and
 Privileged) through `PUT /v1/groups/{id}/settings`
-`{"meetingLateMinutes": 15, "absenceNoticeExcused": false}`
+`{"meetingLateMinutes": 15, "absenceNoticeExcused": false, "memberResources": false}`
 ([team-delegation.md](team-delegation.md#team-settings); a Team audit
 `group.attributes` row each):
 
@@ -96,10 +96,11 @@ Privileged) through `PUT /v1/groups/{id}/settings`
 |---|---|---|
 | `team_meeting_late_minutes` | minutes after a meeting's start past which a check-in is Late (0–240) | 10 |
 | `team_absence_notice_excused` | `false` turns off counting an absence notice as Excused at the close | on |
+| `team_member_resources` (`memberResources`) | `false` leaves adding to the [resource library](#resources) to its managers | on |
 
 A meeting copies the late setting when it is made.
 
-The two are a workspace's, so only a top Team whose workspace is open
+The three are a workspace's, so only a top Team whose workspace is open
 (`TEAM_WORKSPACE=on`, or `pilot` naming it) takes and answers them. Elsewhere
 (`off`, a Team outside the pilot, a Sub-team: the workspace reads only its
 top Team's) the route leaves them out of its answer and ignores them in a
@@ -382,14 +383,15 @@ score), `leadersIncluded` (whether people only in the scope's Leader groups
 get an assignment; off by default, as Google Classroom's teachers get no
 assignment), `scope` (Groups of the Team's tree as for a
 meeting; none is the whole Team), `people` (optional: named people inside
-the scope, at most 200; the task is then for them alone). A new task needs
+the scope, at most 200; the task is then for them alone), `moduleId` (optional:
+the [course module](#learning) it belongs to). A new task needs
 `title`, `dueAt` and `submissionType`. Its **Season** is the one its due
 falls in (else the one active Season, else none), set again when the due
 moves. `status` is `draft` or `published`; `archivedAt` marks an archived
 one.
 
 - A **draft** changes any field (`PATCH`). Published, only `title`,
-  `description`, `dueAt` and `closeAt` change; the type, score, Leaders,
+  `description`, `dueAt`, `closeAt` and `moduleId` change; the type, score, Leaders,
   scope and people are `409 task_not_editable`. An archived task does not
   change.
 - **Publish** (`POST …/publish`): a draft whose due is ahead
@@ -688,6 +690,125 @@ GET /v1/users/me/work
                  "assignment": {…the caller's assignment, without names and submissions…}}]}
 ```
 
+## Learning
+
+A Team's **courses**, each a path of ordered **modules** ("Hafta 3: CNN"),
+and who completed which module (AIR LAB's "eğitim takibi"). Code:
+`internal/workspace/learning.go`, `courses.go`, `postgres_learning.go`;
+routes in `internal/handlers/workspace_learning.go`.
+
+**Course.** `title` (1–120), `summary` (Markdown, ≤ 5000), `scope` as a
+meeting's. At most 100 that are not archived. **Module.** `title`,
+`summary`, `startsOn` (a day the Team plans it for, or `null`; it locks
+nothing), `position` (1 the first; past the end is the end; the others move
+aside) and `completion`. At most 100 in a course. Every write answers the
+whole course again.
+
+**Who.** The managers of a course's scope write it and its modules; the
+people of the scope and the Privileged readers read it; to anyone else it is
+404. An archived course or module is its managers' and the Privileged
+readers' to see (`archived=true`) and changes only by `"archived": false`.
+
+**Completion.**
+
+- `manual`: the person says it themself ("Tamamladım", `PUT
+  …/modules/{id}/progress`; `DELETE` takes it back). Only for themself, and
+  only in the course's scope (`403 not_in_scope`); nobody marks it for
+  another.
+- `task`: the module completes once a task linked to it (`moduleId`) is
+  **accepted** for the person. With more tasks linked, one is enough. When
+  that acceptance goes (the task is returned after all, the person excused,
+  the task linked elsewhere) and no other accepted task holds it, the
+  completion goes with it, whichever way the module completes by then. The
+  person's own mark is `409 module_by_task`.
+
+Changing how a module completes, moving or archiving it takes no completion
+back; turned to `task`, it also completes for who was accepted before.
+
+A `PATCH` of a course, a module or a resource writes the fields it has over
+the record as it is at that moment: what somebody else changed meanwhile
+stays, and a change of its scope or archive is decided on again.
+
+`mine` on a module is the caller's own completion (`completedAt`, `source`
+`manual` or `task`), `completed` on the course how many of its modules they
+completed. Nobody sees another member's but the managers:
+`GET …/courses/{id}/progress` is the member × module matrix (`modules` the
+columns with `completed`, `total`, `rate` and `others`; `people` the rows).
+`total` counts the scope's members now, without its Leader groups;
+`others` the Leaders, those who left and the rows that name nobody any
+more. A Sub-team's Leader reads it with `scope` for their own people.
+
+```
+POST /v1/workspaces/7d1c…/courses
+{"title": "Derin öğrenme", "summary": "On hafta, haftada bir modül", "scope": []}
+→ 201 {"id": "c0a1…", "title": "Derin öğrenme", "completed": 0, "modules": [], "can": {"manage": true, "complete": true}, …}
+
+POST /v1/workspaces/7d1c…/courses/c0a1…/modules
+{"title": "Hafta 3: CNN", "startsOn": "2026-12-07", "completion": "task"}
+→ 201 {"id": "c0a1…", …, "modules": [{"id": "d3f2…", "position": 1, "title": "Hafta 3: CNN", "summary": "", "startsOn": "2026-12-07",
+       "completion": "task", "mine": null, …}]}
+```
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `field_required`, `field_invalid`, `field_too_long` | `field` (`max`) | a value outside its rule |
+| 400 | `scope_invalid` | | a Group that is not the Team's; a matrix's `scope` the course is not for |
+| 400 | `module_invalid` | `field` | a task's or a resource's `moduleId` that is no module the caller reads, or an archived one |
+| 403 | `not_in_scope` | | a completion by somebody not in the course's scope |
+| 409 | `course_archived`, `module_archived` | | |
+| 409 | `module_by_task` | | an own mark on a module that completes by task, or taking back what a task gave |
+| 409 | `too_many_courses`, `too_many_modules` | `max` | a 101st |
+
+## Resources
+
+The Team's library: `link` (`url`, http(s), ≤ 500), `file` (one private
+Media) and `note` (Markdown, ≤ 10 000), each with a `title`, up to 10
+`tags` (≤ 30 characters each), a `scope` and, if wanted, the `moduleId` it
+belongs to. Code: `internal/workspace/resources.go`,
+`postgres_learning.go`.
+
+**Who.** The people of its scope read a resource, and the Privileged
+readers. The managers of the scope add and change every one of it. A member
+adds too while the Team's `memberResources` is on (the default), to the
+whole Team or to Sub-teams they are in, and changes and archives their own;
+they bring back what they archived themself, while one a manager archived is
+the managers' alone to see and bring back. Off, that is
+`403 resources_closed`, and what they added stays. A member adds at most
+100, a Team keeps at most 500, archived ones aside; bringing one back counts
+as adding it.
+
+**Files.** Uploaded first with `POST /v1/media` (`purpose=team_resource`):
+private, malware-scanned, 50 MiB at most, PDF, JPEG, PNG, DOCX, PPTX or ZIP.
+The resource takes one the **caller uploaded** that is linked to nothing yet
+(else `422 file_invalid`), and keeps its kind and its file: another file is
+another resource. `POST …/resources/{id}/link` gives whoever reads the
+resource a five-minute read link, written to the read link log
+(`409 media_scanning` until the scan is over).
+
+**Finding.** `q` looks in the title, address, note and tags, the case and
+the Turkish letters aside; `tag`, `module` and `kind` narrow; the newest
+first. The list has a note's beginning (`excerpt`, 300 characters), the
+resource itself the whole `note`.
+
+```
+POST /v1/workspaces/7d1c…/resources
+{"kind": "file", "title": "CNN sunumu", "mediaId": "9c3e…", "tags": ["cnn"], "moduleId": "d3f2…"}
+→ 201 {"id": "…", "kind": "file", "title": "CNN sunumu", "url": "", "note": null, "excerpt": "",
+       "file": {"mediaId": "9c3e…", "name": "cnn.pptx", "type": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "size": 482113, "scan": "pending"}, "fileRemoved": false, "tags": ["cnn"], "moduleId": "d3f2…", "seasonId": "…", "scope": [],
+       "addedBy": {"userId": "…", "firstName": "Ayşe", …}, "can": {"edit": true}, …}
+```
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `field_required`, `field_invalid`, `field_too_long` | `field` (`max`) | a value outside its rule; `kind` or `mediaId` in a change |
+| 400 | `scope_invalid`, `module_invalid` | | as above |
+| 400 | `invalid_query` | `param` | the list's `q` (over 100 characters, or no valid text), `tag` (no valid text), `kind` or `module` |
+| 403 | `resources_closed` | | the Team keeps its library to its managers |
+| 409 | `resource_archived` | | a change of an archived one |
+| 409 | `too_many_resources`, `too_many_own_resources` | `max` | |
+| 422 | `file_invalid` | | a file that is not the caller's own `team_resource` upload, or is linked already |
+
 ## Polls
 
 A Team's poll asks one of three things: an opinion on each idea of a board
@@ -806,9 +927,10 @@ nobody of another Sub-team shows in it.
 
 | Field | Is |
 |---|---|
-| `members.total`, `members.active` | the scope's people now (its Leaders too), and those of them who, in the 28 days before now, came to a meeting of the Team (Present or Late) or submitted a task of it. A vote does not count, neither in a person's `active` nor in the total: the report would tell who voted |
+| `members.total`, `members.active` | the scope's people now (its Leaders too), and those of them who, in the 28 days before now, came to a meeting of the Team (Present or Late), submitted a task of it or marked a module of it completed. A vote does not count, neither in a person's `active` nor in the total: the report would tell who voted |
 | `attendance` | the four statuses and `rate` = (Present + Late) / (Present + Late + Absent), `null` with nothing to divide by; `recent` the last four weeks, `previous` the four before, `change` the difference of their rates (`null` when either has none); `weeks` one entry per week from the first meeting's to the last's (`week` its Monday, Istanbul), `rate` `null` in a week without a meeting |
 | `tasks` | the assignments: `onTime` and `late` (submitted, by the last version), `missing` (none by the person's due), `pending` (none yet), `excused`, `outOfScope` (the person left the task's scope; counted nowhere else); `rate` = onTime / (onTime + late + missing); `open` the tasks still waiting (not archived, due ahead); `items` each task's |
+| `learning` | the modules that are not archived and have begun by `asOf` (a planned day that came, or none): `completed` of `total` expected completions, the members of the course's scope without its Leaders; `modules` each one's. It is how the paths stand, whichever `season`, `from` or `to` was asked |
 | `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
 | `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
 | `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
@@ -823,10 +945,11 @@ GET /v1/workspaces/7d1c…/report?scope=1a2b…
                   "weeks": [{"week": "2026-11-23", "meetings": 1, "present": 9, "late": 1, "excused": 0, "absent": 2, "rate": 0.833}]},
    "tasks": {"onTime": 20, "late": 3, "missing": 5, "pending": 8, "excused": 1, "outOfScope": 0, "rate": 0.714, "open": 2,
              "items": [{"id": "…", "title": "Hafta 3 ödevi", "dueAt": "…", "scope": [], "archived": false, "onTime": 9, …}]},
+   "learning": {"completed": 31, "total": 44, "rate": 0.705, "modules": [{"id": "d3f2…", "title": "Hafta 3: CNN", "completed": 7, "total": 11, "rate": 0.636, …}]},
    "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "scope": [], "present": 9, …}],
    "people": [{"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true,
                "attendance": {"present": 5, …, "rate": 1, "recent": {…}, "previous": {…}, "change": 0},
-               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "attention": []}]}
+               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "learning": {"completed": 3, "total": 4, "rate": 0.75}, "attention": []}]}
 
 GET /v1/workspaces/7d1c…/members/{userId}/progress
 → {"team": {…}, "period": {…}, "person": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true},
@@ -834,7 +957,9 @@ GET /v1/workspaces/7d1c…/members/{userId}/progress
    "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "status": "present"}],
    "tasks": {"onTime": 2, …},
    "assignments": [{"taskId": "…", "title": "Hafta 3 ödevi", "maxScore": 10, "dueAt": "…", "state": "accepted", "late": false,
-                    "submittedAt": "…", "score": 9, "outOfScope": false}]}
+                    "submittedAt": "…", "score": 9, "outOfScope": false}],
+   "learning": {"completed": 3, "total": 4, "rate": 0.75, "modules": [{"id": "d3f2…", "course": "Derin öğrenme", "title": "Hafta 3: CNN",
+                "expected": true, "done": {"completedAt": "…", "source": "task"}, …}]}}
 ```
 
 **Files.** `GET …/exports/attendance.csv`, `attendance.xlsx`, `tasks.csv`
@@ -890,6 +1015,16 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `PATCH /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}`, `POST …/review` | their reviewers |
 | `GET`, `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/comments` | the person and their reviewers (read: Privileged readers too) |
 | `POST /v1/workspaces/{groupId}/tasks/{id}/assignments/{userId}/files/{mediaId}/link` | the person, their reviewers, Privileged readers |
+| `GET /v1/workspaces/{groupId}/courses?archived=` | readers; each course its scope's |
+| `POST /v1/workspaces/{groupId}/courses` | managers of the scope given |
+| `PATCH /v1/workspaces/{groupId}/courses/{id}`, `POST …/modules` | managers of its scope (and of the new one) |
+| `GET /v1/workspaces/{groupId}/courses/{id}/progress?scope=` | managers of its scope, a Sub-team's Leader (their people), Privileged readers |
+| `PATCH /v1/workspaces/{groupId}/modules/{id}` | managers of its course's scope |
+| `PUT`, `DELETE /v1/workspaces/{groupId}/modules/{id}/progress` | the person, in the course's scope |
+| `GET /v1/workspaces/{groupId}/resources?q=&tag=&module=&kind=&archived=` | readers; each resource its scope's |
+| `POST /v1/workspaces/{groupId}/resources` | managers of the scope given; with `memberResources` the people in it |
+| `GET /v1/workspaces/{groupId}/resources/{id}`, `POST …/link` | readers of its scope |
+| `PATCH`, `DELETE /v1/workspaces/{groupId}/resources/{id}` | managers of its scope; with `memberResources` who added it |
 | `GET /v1/workspaces/{groupId}/polls?status=&season=&scope=&archived=` | readers; each poll its scope's |
 | `POST /v1/workspaces/{groupId}/polls` | managers of the scope given |
 | `GET /v1/workspaces/{groupId}/polls/{id}` | readers of its scope |
@@ -913,7 +1048,7 @@ GET /v1/workspaces/7d1c…
    "role": "subteam_leader",
    "can": {"read": true, "manage": false, "manageSome": true},
    "subTeams": [{"id": "1a2b…", "code": "CV", "path": "/UYELER/ARGE/AIRLAB/CV", "displayName": {"tr": "CV"}, "canManage": true}],
-   "settings": {"lateAfterMinutes": 10, "absenceNoticeExcused": true}}
+   "settings": {"lateAfterMinutes": 10, "absenceNoticeExcused": true, "memberResources": true}}
 ```
 
 `role` is `leader` (manages the whole Team), `privileged` (ADMIN, YK),
@@ -1017,7 +1152,7 @@ would guard nothing they could not do anyway.
 
 Migration `20261202120000_team_tasks`: `team_tasks` (a draft or
 published; `source_meeting_id` the meeting an action item came from;
-`module_id` for later),
+`module_id` the course module it belongs to),
 `team_task_scope`, `team_task_people` (named people),
 `team_task_assignments` (one named row per person and task,
 `team_task_assignments_person_idx`; rows without a person are counts),
@@ -1047,6 +1182,14 @@ count and to show a person their own) and `team_poll_option_totals` (the
 counts, written in the transaction of the close, with `team_polls.voters`).
 The down refuses while a poll is kept; a code rollback needs no down.
 
+Migration `20261223150000_team_learning`: `team_courses`,
+`team_course_scope`, `team_course_modules`, `team_module_progress` (one named
+row per person and module, `team_module_progress_person_idx`; rows without a
+person are counts), `team_resources` (its statement triggers write the
+file's Media attachment, role and owner `team_resource`) and
+`team_resource_scope`; the Media role tables learn `team_resource`. The down
+refuses while a course or a resource is kept; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -1065,8 +1208,9 @@ kullanıcı").
 
 Tasks (rule set v17): `team_task_files` and `team_task_submission_content`
 (a submission's files, links and text a year after the task's Season
-ended, or its due without a Season; the version, its time and lateness
-stay; a file's Media is detached and purged 30 days later),
+ended, or its due without a Season; a Season with no end date keeps them
+while it runs, and until the later of its archiving and the task's due;
+the version, its time and lateness stay; a file's Media is detached and purged 30 days later),
 `team_task_people` (an assignment loses its person, reviewer and writer
 once two Seasons after the task's have ended; status and score stay as
 counts), `team_task_comments` and `team_task_named_people` (the
@@ -1100,6 +1244,17 @@ them. The free text rule applies as to the minutes: a poll's description or
 outcome, or an option's description or link, that holds the person's address
 or full name is deleted whole; a title, which cannot be empty, becomes
 `[silindi]`.
+
+Courses and resources (rule set v23): `team_resource_files` (a resource's
+file a year after its Season ended, as a submission's, or a year after it
+was added without one; the resource stays with `fileRemoved`, and the Media is purged 30 days
+later) and `team_module_progress_people` (a completion loses its person once
+two Seasons that began after it have ended; the row stays as a count).
+Account erasure: the person's completions go; the courses, modules and
+resources they wrote stay without them, a file they uploaded too, being the
+Team's teaching material; the free text rule applies to the titles,
+summaries, addresses, notes and tags, and to the name of a resource's file
+(which is emptied, the file staying).
 
 The rule is not applied to the texts of the series, the meetings (title,
 place, agenda) and the tasks (title, description): one that names a person
@@ -1174,3 +1329,13 @@ Excel download. Deviations: a fixed, stated rule for who needs attention
 and no prediction; no reading time, last visit or page views (nothing about
 a person that they did not do as part of the Team's work); each download is
 recorded.
+
+Learning matches Moodle's activity completion (by the learner's own mark or
+by a condition, here one accepted task), Canvas' modules in an order the
+teacher moves, and both products' completion report per learner and activity;
+the library matches Google Classroom's "Classwork" materials and Moodle's
+file, URL and page resources. Deviations: no prerequisites and no lock
+before a day (Canvas and Moodle have both, optional); no quiz; no
+certificate from a finished course; a member adds to the library unless the
+Team turns it off (Microsoft Teams' channel files do that, Classroom does
+not); a file is replaced by adding another, without versions.

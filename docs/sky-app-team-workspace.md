@@ -3,7 +3,8 @@
 What sky-app (Mobile Lab) calls to show a member their team work: "İşlerim",
 the attendance code (typed or from the meeting's QR), the absence notice,
 their tasks, a file upload and a submission, the conversation under it, a
-read link to their own file, and a poll with their vote ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
+read link to their own file, a poll with their vote, and the learning path with
+their own progress ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
 each answer are in [team-workspace.md](team-workspace.md); this page is the
 same API seen from the app, with what the app needs to rely on. Contract
 tests: `internal/httpx/workspace_sky_app_contract_test.go` and
@@ -14,7 +15,8 @@ Contents: [sign-in](#sign-in) · [conventions](#conventions) ·
 [check-in](#check-in) · [the QR link](#the-qr-link) ·
 [absence notice](#absence-notice) · [tasks](#tasks) ·
 [upload and submit](#upload-and-submit) · [conversation](#conversation) ·
-[read link](#read-link) · [polls](#polls) · [later](#later) · [contract tests](#contract-tests)
+[read link](#read-link) · [polls](#polls) ·
+[learning path](#learning-path) · [later](#later) · [contract tests](#contract-tests)
 
 ## Sign-in
 
@@ -414,11 +416,43 @@ PUT /v1/workspaces/7d1c…/polls/{pollId}/vote
   (`description`, `link`); a member adds ten at most
   (`409 too_many_own_options`).
 
+## Learning path
+
+```
+GET /v1/workspaces/7d1c…/courses
+→ 200 [{"id": "c0a1…", "teamId": "7d1c…", "title": "Derin öğrenme", "summary": "On hafta", "scope": [], "completed": 1,
+        "modules": [{"id": "d3f2…", "courseId": "c0a1…", "position": 1, "title": "Hafta 3: CNN", "summary": "", "startsOn": "2026-12-07",
+                     "completion": "manual", "mine": {"completedAt": "2026-12-01T09:00:00Z", "source": "manual"}, …}],
+        "can": {"manage": false, "complete": true}, …}]
+
+PUT /v1/workspaces/7d1c…/modules/{moduleId}/progress       ("Tamamladım", no body)
+→ 200 {…the module with "mine"…}
+
+DELETE /v1/workspaces/7d1c…/modules/{moduleId}/progress    (takes it back)
+→ 204
+```
+
+- Courses come oldest first, `modules` in the order to show; there is no
+  route for one course. `summary` is Markdown. `startsOn` is the day the Team
+  plans the module for, `YYYY-MM-DD` or `null`; it locks nothing.
+- `mine` is the person's own completion, `null` until then; `completed` is
+  how many of the course's modules they completed (of `modules.length`).
+  Nobody else's progress is in the answer.
+- `completion: "manual"`: show "Tamamladım" when `can.complete`. A second
+  `PUT` keeps the first date, a `DELETE` with nothing to take back is `204`.
+- `completion: "task"`: no button; it completes by itself once a task of the
+  module is accepted, and is undone if that acceptance is. A task names its
+  module in `moduleId` (`null` for none), in the list and alone. Marking one
+  by hand is `409 module_by_task`, and so is taking back a `mine` whose
+  `source` is `task`, whatever `completion` says by then.
+- `403 not_in_scope`: they read the course but are not in its scope
+  (`can.complete` false). `409 module_archived`, `409 course_archived`, and
+  `404` for a module the person does not read: read the list again.
+
 ## Later
 
 Not in core yet; the fields are not decided, so the app must not guess them:
 
-- **Module progress** (öğrenme yolu).
 - **Notifications**: the `team.*` kinds come to the
   SkyNotify inbox sky-app already reads; nothing new on core's side. The
   first three (`team.task.assigned`, `team.task.returned`,
@@ -435,7 +469,8 @@ pilot Team (`TestSkyAppContract`), and fixes:
 
 - **Fields:** each field of the capabilities' `workspace`, İşlerim (its
   teams, meetings with `can`, `mine` and `team`, rates, tasks with their
-  assignment, polls), a poll with its options, `mine` and `result`, the
+  assignment, polls), a poll with its options, `mine` and `result`, a course
+  with its modules and `mine`, a task's `moduleId`, the
   check-in, the absence notice, a task in the list and
   alone (`can`, `counts`, `mine`), the person's own assignment with its
   versions and files, the upload's `id`, `name`, `type`, `size`, `purpose`
@@ -451,7 +486,8 @@ pilot Team (`TestSkyAppContract`), and fixes:
   `retryAfterSeconds` and `Retry-After`, `not_expected`, `meeting_closed`;
   the notice's `meeting_not_editable`; the upload's
   `media_type_not_allowed` (`allowedTypes`); the vote's `field_invalid`
-  and `poll_closed`; the submission's
+  and `poll_closed`; a module's `module_by_task` (marked by hand, and
+  taken back once a task gave it) and `not_in_scope`; the submission's
   `file_invalid`, `assignment_accepted` (and `submitRefusal`),
   `submission_closed`, `not_assigned`, `task_not_open` (a comment too); the
   read link's `media_scanning` with `retryAfterSeconds` and `Retry-After`.
@@ -466,7 +502,8 @@ fixes its `options` and the rate limit's rounding at the handler.
 
 Named on this page but **not** fixed by these contract tests (read from
 the code):
-`assignment_excused`, a submission's `not_in_scope`, `media_too_large`,
+`assignment_excused`, a submission's `not_in_scope`, `module_archived`,
+`course_archived`, `media_too_large`,
 `media_rate_limited`, `media_rejected` and a file's `scan: rejected`,
 `503 directory_unavailable`, the bare `413` past the body limit.
 

@@ -230,7 +230,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 		return AssignmentDetail{}, err
 	}
 	for _, file := range checked.Files {
-		if err := s.checkFile(ctx, c, file); err != nil {
+		if err := s.checkFile(ctx, c, file, media.PurposeTeamSubmission, media.RoleTeamSubmission); err != nil {
 			return AssignmentDetail{}, err
 		}
 	}
@@ -241,7 +241,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 	case errors.As(err, &state):
 		return AssignmentDetail{}, submittable(t, Assignment{Status: state.status}, now)
 	case errors.Is(err, errFileTaken):
-		return AssignmentDetail{}, problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this task")
+		return AssignmentDetail{}, fileInvalid()
 	case err != nil:
 		return AssignmentDetail{}, err
 	}
@@ -252,11 +252,16 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 	return s.detail(ctx, c, team, t, ta, a)
 }
 
-// checkFile refuses a file the caller may not send: no such Media, not a
-// team_submission, not theirs, or one that cannot be linked. Each is the
+// fileInvalid is the one answer for every file the caller may not use.
+func fileInvalid() error {
+	return problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this")
+}
+
+// checkFile refuses a file the caller may not send: no such Media, not of
+// purpose, not theirs, or one that cannot be linked in role. Each is the
 // same 422 file_invalid, so the answer tells nothing of another's Media.
-func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error {
-	refused := problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this task")
+func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID, purpose string, role media.Role) error {
+	refused := fileInvalid()
 	if s.files == nil {
 		return refused
 	}
@@ -267,10 +272,10 @@ func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error 
 	if err != nil {
 		return err
 	}
-	if m.Purpose != media.PurposeTeamSubmission || m.UploadedBy != c.id {
+	if m.Purpose != purpose || m.UploadedBy != c.id {
 		return refused
 	}
-	if err := s.files.Linker.CheckLink(ctx, id, media.RoleTeamSubmission); err != nil {
+	if err := s.files.Linker.CheckLink(ctx, id, role); err != nil {
 		var link *media.LinkRefusal
 		if errors.As(err, &link) {
 			return refused
