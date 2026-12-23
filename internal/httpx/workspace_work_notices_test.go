@@ -255,7 +255,7 @@ func TestWorkspaceMeetingReminder(t *testing.T) {
 	e := newWorkEnv(t, memberStreams)
 	route := e.meetingAt("leader", "2026-12-03T15:00:00Z", `,"location":"B-201","onlineUrl":"https://meet.example.test/x?pwd=gizli"`)
 	e.ok("member", fiber.MethodPut, route+"/absence-notice", `{"note":"Vize"}`)
-	e.at("2026-12-03T08:59:00Z")
+	e.at("2026-12-03T07:59:00Z")
 	if n := e.waiting(); n != 0 {
 		t.Fatalf("%d queued seven hours before", n)
 	}
