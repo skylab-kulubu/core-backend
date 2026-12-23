@@ -66,7 +66,7 @@ var sources = map[string]source{
 	// a Team's work minutes to hours later: each counts from then, or from
 	// its first try.
 	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed', 'guest_items_linked', 'app_role_changed', 'certificate_revoked', " +
-		"'competition_entry_added', 'competition_entry_removed', 'team_meeting_reminder', 'team_minutes_published', 'team_task_due_soon', 'team_task_changed', " +
+		"'competition_entry_added', 'competition_entry_removed', 'team_meeting_reminder', 'team_meeting_changed', 'team_minutes_published', 'team_task_due_soon', 'team_task_changed', " +
 		"'team_poll_opened', 'team_poll_closing', 'team_notice_posted', 'team_weekly_digest', 'team_status_reminder') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
 	// A Welcome mail whose try may have reached SkyNotify and is not
 	// answered for good yet; one owed and never tried is the user sync's

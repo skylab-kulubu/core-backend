@@ -181,7 +181,7 @@ func (j *NoticeJob) Prometheus() string {
 		typ string
 		on  bool
 	}{
-		{mail.TeamMeetingReminderType, on.Meetings}, {mail.TeamMinutesPublishedType, on.Minutes}, {mail.TeamTaskDueSoonType, on.Dues},
+		{mail.TeamMeetingReminderType, on.Meetings}, {mail.TeamMeetingChangedType, on.Meetings}, {mail.TeamMinutesPublishedType, on.Minutes}, {mail.TeamTaskDueSoonType, on.Dues},
 		{mail.TeamTaskChangedType, on.Dues}, {mail.TeamPollOpenedType, on.Polls}, {mail.TeamPollClosingType, on.Polls},
 		{mail.TeamNoticePostedType, on.Notices}, {mail.TeamWeeklyDigestType, on.Digest}, {mail.TeamStatusReminderType, on.Status},
 	} {

@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -16,7 +17,8 @@ import (
 
 // NoticeStreams are the notices that are on, one switch a stream.
 type NoticeStreams struct {
-	// Meetings: a meeting that starts in an hour.
+	// Meetings: a meeting that starts in an hour, and one called off or
+	// moved once its people heard of it.
 	Meetings bool
 	// Minutes: a meeting's minutes published.
 	Minutes bool
@@ -149,6 +151,143 @@ func dropDueMove(ctx context.Context, tx pgx.Tx, assignmentID uuid.UUID) error {
 		FROM team_work_notices n
 		WHERE n.id = m.ref_id AND n.ref_id = $1 AND m.kind = 'team_task_changed' AND m.done_at IS NULL AND m.claim_token IS NULL`, assignmentID)
 	return err
+}
+
+// MeetingChangeLead is how long before its start a meeting called off or
+// moved is told, whether it has reminded yet or not. Before that its new
+// time's reminder is enough.
+const MeetingChangeLead = 24 * time.Hour
+
+// knownMeeting is a meeting as its people know it: when, where, and whether
+// it is on. One archived is off.
+type knownMeeting struct {
+	starts, ends time.Time
+	place        string
+	off          bool
+}
+
+func (k knownMeeting) equal(o knownMeeting) bool {
+	return k.off == o.off && (k.off || k.starts.Equal(o.starts) && k.place == o.place)
+}
+
+func (k knownMeeting) near(now time.Time) bool { return k.starts.Before(now.Add(MeetingChangeLead)) }
+
+// meetingsBefore reads and locks, in tx, the meetings where picks before a
+// write changes them; nothing while that tells nobody.
+func (s *PostgresStore) meetingsBefore(ctx context.Context, tx pgx.Tx, where string, args ...any) (map[uuid.UUID]knownMeeting, error) {
+	if !s.notify().Meetings {
+		return nil, nil
+	}
+	return knownMeetings(ctx, tx, where, args...)
+}
+
+func knownMeetings(ctx context.Context, tx pgx.Tx, where string, args ...any) (map[uuid.UUID]knownMeeting, error) {
+	rows, err := tx.Query(ctx, `SELECT m.id, m.starts_at, m.ends_at, m.location, m.status = 'cancelled' OR m.archived_at IS NOT NULL
+		FROM team_meetings m WHERE `+where+` ORDER BY m.id FOR UPDATE`, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]knownMeeting{}
+	var id uuid.UUID
+	var k knownMeeting
+	_, err = pgx.ForEachRow(rows, []any{&id, &k.starts, &k.ends, &k.place, &k.off}, func() error { out[id] = k; return nil })
+	return out, err
+}
+
+// toldMeetings are those of ids whose people were told of them: by the
+// reminder, or by a change since. A notice that may have gone counts.
+func toldMeetings(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT n.ref_id FROM team_work_notices n JOIN mail_outbox m ON m.ref_id = n.id AND m.kind = n.kind
+		WHERE n.kind IN ('team_meeting_reminder', 'team_meeting_changed') AND n.ref_id = ANY($1::uuid[])
+		  AND (m.outcome = 'sent' OR m.done_at IS NULL AND NOT (`+stillToTell+`))`, ids)
+	if err != nil {
+		return nil, err
+	}
+	var id uuid.UUID
+	_, err = pgx.ForEachRow(rows, []any{&id}, func() error { out[id] = true; return nil })
+	return out, err
+}
+
+// heardOf are the meetings of before whose people are to hear that they are
+// off: they start within MeetingChangeLead, or the people were told of them.
+func heardOf(ctx context.Context, tx pgx.Tx, before map[uuid.UUID]knownMeeting, now time.Time) ([]uuid.UUID, error) {
+	told, err := toldMeetings(ctx, tx, slices.Collect(maps.Keys(before)))
+	if err != nil {
+		return nil, err
+	}
+	out := []uuid.UUID{}
+	for id, was := range before {
+		if !was.off && (was.near(now) || told[id]) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// queueMeetingChanges queues, in tx, a notice for each meeting that is no
+// longer as in before: called off, on again, or at another time or place. Only
+// of one that starts within MeetingChangeLead, before the change or after it,
+// or whose people were told of it; one that is on again, only when they were:
+// nobody else heard that it was off. A meeting that had ended tells nobody.
+// Not while an earlier change still waits: its notice says what holds when it
+// goes, against what people knew before the first of them.
+func queueMeetingChanges(ctx context.Context, tx pgx.Tx, before map[uuid.UUID]knownMeeting, now time.Time) error {
+	if len(before) == 0 {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(before))
+	after, err := knownMeetings(ctx, tx, `m.id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return err
+	}
+	told, err := toldMeetings(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(ids, func(id uuid.UUID) bool {
+		was, is := before[id], after[id]
+		_, there := after[id]
+		return !there || is.equal(was) || !was.ends.After(now) || !told[id] && (was.off || !was.near(now) && !is.near(now))
+	})
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT n.ref_id FROM mail_outbox m JOIN team_work_notices n ON n.id = m.ref_id
+		WHERE m.kind = 'team_meeting_changed' AND n.ref_id = ANY($1::uuid[]) AND `+stillToTell+` ORDER BY m.id FOR UPDATE OF m`, ids)
+	if err != nil {
+		return err
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(ids, func(id uuid.UUID) bool { return slices.Contains(waiting, id) })
+	notices := make([]uuid.UUID, len(ids))
+	for i, id := range ids {
+		notices[i] = uuid.New()
+		was := before[id]
+		if _, err := tx.Exec(ctx, `INSERT INTO team_work_notices (id, kind, ref_id, occasion, place, cancelled) VALUES ($1, $2, $3, $4, $5, $6)`,
+			notices[i], string(mailoutbox.KindTeamMeetingChanged), id, was.starts, was.place, was.off); err != nil {
+			return err
+		}
+	}
+	_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindTeamMeetingChanged, notices, TaskNoticeDelay)
+	return err
+}
+
+// meetingChange is a changed meeting's notice: the meeting, as people knew it
+// before, and who wrote it last (nil: nobody known).
+func (s *PostgresStore) meetingChange(ctx context.Context, id uuid.UUID) (meeting uuid.UUID, was knownMeeting, by *uuid.UUID, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT n.ref_id, n.occasion, n.place, n.cancelled, m.updated_by
+		FROM team_work_notices n JOIN team_meetings m ON m.id = n.ref_id WHERE n.id = $1`, id).Scan(&meeting, &was.starts, &was.place, &was.off, &by)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return meeting, was, by, err
 }
 
 // The notices due at a time are queued noticeHorizon before it, for what

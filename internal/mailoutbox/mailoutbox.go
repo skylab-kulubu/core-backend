@@ -83,6 +83,7 @@ const (
 	// team_work_notices row, which names what it is about and the time it
 	// stands for. All are written due later and say what holds then.
 	KindTeamMeetingReminder  Kind = "team_meeting_reminder"
+	KindTeamMeetingChanged   Kind = "team_meeting_changed"
 	KindTeamMinutesPublished Kind = "team_minutes_published"
 	KindTeamTaskDueSoon      Kind = "team_task_due_soon"
 	KindTeamTaskChanged      Kind = "team_task_changed"
@@ -94,7 +95,7 @@ const (
 )
 
 // TeamWorkKinds are the kinds of a Team's work.
-var TeamWorkKinds = []Kind{KindTeamMeetingReminder, KindTeamMinutesPublished, KindTeamTaskDueSoon, KindTeamTaskChanged,
+var TeamWorkKinds = []Kind{KindTeamMeetingReminder, KindTeamMeetingChanged, KindTeamMinutesPublished, KindTeamTaskDueSoon, KindTeamTaskChanged,
 	KindTeamPollOpened, KindTeamPollClosing, KindTeamNoticePosted, KindTeamWeeklyDigest, KindTeamStatusReminder}
 
 // RecordNoticeDelay is how long a notice of a person's own record waits

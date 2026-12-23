@@ -294,6 +294,7 @@ func TestWorkspaceMeetingReminderFollowsTheMeeting(t *testing.T) {
 	}
 	e.ok("leader", fiber.MethodPatch, moved, `{"startsAt":"2026-12-03T14:00:00Z"}`)
 	e.ok("leader", fiber.MethodPost, off+"/cancel", "")
+	e.told("the changes", "team.meeting.changed", append(without("leader"), without("leader")...)...)
 	e.exec(`UPDATE team_meetings SET archived_at = now() WHERE id = $1`, lastPart(archived))
 	e.at("2026-12-03T11:00:00Z")
 	e.nobody("moved, called off, archived")
@@ -320,6 +321,119 @@ func TestWorkspaceMeetingReminderFollowsTheMeeting(t *testing.T) {
 	e.at("2026-12-03T16:00:00Z")
 	e.now = time.Date(2026, 12, 3, 18, 0, 0, 0, time.UTC)
 	e.nobody("begun " + late)
+}
+
+// A meeting that starts within a day, or that its people were told of, tells
+// them when it is called off, on again, or at another time or place: what
+// holds when the notice goes, against what they knew. Nothing else of it does.
+func TestWorkspaceMeetingChanged(t *testing.T) {
+	t.Parallel()
+	e := newWorkEnv(t, memberStreams)
+	others := without("leader")
+	far := e.meetingAt("leader", "2026-12-20T15:00:00Z", "")
+	e.ok("leader", fiber.MethodPatch, far, `{"startsAt":"2026-12-21T15:00:00Z","location":"B-101"}`)
+	e.ok("leader", fiber.MethodPost, far+"/cancel", "")
+	e.ok("leader", fiber.MethodPost, far+"/restore", "")
+	e.ok("leader", fiber.MethodPost, far+"/cancel", "")
+
+	e.at("2026-12-10T15:00:00Z")
+	route := e.meetingAt("leader", "2026-12-11T12:00:00Z", `,"location":"B-201"`)
+	e.ok("member", fiber.MethodPut, route+"/absence-notice", `{"note":"Vize"}`)
+	e.ok("leader", fiber.MethodPatch, route, `{"title":"Planlama","agenda":"Gündem","durationMinutes":90,"onlineUrl":"https://meet.example.test/x?pwd=gizli"}`)
+	if n := e.waiting(); n != 0 {
+		t.Fatalf("%d queued for a far meeting, or for what is neither its time nor its place", n)
+	}
+	says := func(step, change, oldStart, start, oldPlace, place, ends string) {
+		t.Helper()
+		s := e.told(step, "team.meeting.changed", others...)
+		e.says(s, "team_meeting", lastPart(route), ends, map[string]any{"Change": change, "MeetingTitle": "Planlama", "MeetingId": lastPart(route),
+			"OldStartsAt": oldStart, "StartsAt": start, "OldVenue": oldPlace, "Venue": place, "Online": true})
+	}
+	e.ok("leader", fiber.MethodPatch, route, `{"startsAt":"2026-12-11T13:00:00Z","location":"B-301"}`)
+	e.ok("leader", fiber.MethodPatch, route, `{"startsAt":"2026-12-11T14:00:00Z"}`)
+	says("moved twice", "moved", "11.12.2026 15:00", "11.12.2026 17:00", "B-201", "B-301", "2026-12-11T15:30:00Z")
+	e.ok("leader", fiber.MethodPost, route+"/cancel", "")
+	e.ok("leader", fiber.MethodPost, route+"/restore", "")
+	e.nobody("called off and on again")
+	e.ok("leader", fiber.MethodPatch, route, `{"location":"B-401"}`)
+	e.ok("leader", fiber.MethodPost, route+"/cancel", "")
+	says("called off, as they knew it", "cancelled", "", "11.12.2026 17:00", "", "B-301", "2026-12-11T15:30:00Z")
+	e.ok("leader", fiber.MethodPost, route+"/restore", "")
+	says("on again", "restored", "", "11.12.2026 17:00", "", "B-401", "2026-12-11T15:30:00Z")
+
+	// Told of it once, they hear of it however far it goes.
+	e.ok("leader", fiber.MethodPatch, route, `{"startsAt":"2026-12-20T14:00:00Z"}`)
+	says("moved far", "moved", "11.12.2026 17:00", "20.12.2026 17:00", "", "B-401", "2026-12-20T15:30:00Z")
+	e.ok("leader", fiber.MethodPatch, route, `{"location":"B-501"}`)
+	says("another place", "moved", "", "20.12.2026 17:00", "B-401", "B-501", "2026-12-20T15:30:00Z")
+	// A change while the last one is being sent is told after it.
+	e.ok("leader", fiber.MethodPatch, route, `{"startsAt":"2026-12-20T15:00:00Z"}`)
+	e.during = func() { e.ok("leader", fiber.MethodPost, route+"/cancel", "") }
+	says("the first", "moved", "20.12.2026 17:00", "20.12.2026 18:00", "", "B-501", "2026-12-20T16:30:00Z")
+	says("the one meanwhile", "cancelled", "", "20.12.2026 18:00", "", "B-501", "2026-12-20T16:30:00Z")
+
+	// Nobody was told that the far one was off.
+	e.at("2026-12-21T10:00:00Z")
+	e.ok("leader", fiber.MethodPost, far+"/restore", "")
+	e.nobody("on again, unheard of")
+	// Reminded, then called off; and one that is over.
+	e.at("2026-12-21T13:00:00Z")
+	e.at("2026-12-21T14:00:00Z")
+	e.told("the reminder", "team.meeting.reminder", wholeTeam...)
+	e.ok("leader", fiber.MethodPost, far+"/cancel", "")
+	e.told("called off within its hour", "team.meeting.changed", others...)
+	e.ok("leader", fiber.MethodPost, far+"/restore", "")
+	e.now = time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC)
+	e.nobody("over before it went")
+	e.ok("leader", fiber.MethodPatch, far, `{"startsAt":"2026-12-21T20:00:00Z"}`)
+	if n := e.waiting(); n != 0 {
+		t.Fatalf("%d queued for a meeting that was over", n)
+	}
+	// Pulled in to within a day.
+	soon := e.meetingAt("leader", "2026-12-28T15:00:00Z", "")
+	e.ok("leader", fiber.MethodPatch, soon, `{"startsAt":"2026-12-22T09:00:00Z"}`)
+	e.told("pulled in", "team.meeting.changed", others...)
+}
+
+// A series that moves or drops the meeting its people are about to come to
+// tells them of that one alone; its day planned again is the same meeting.
+func TestWorkspaceMeetingChangedBySeries(t *testing.T) {
+	t.Parallel()
+	e := newWorkEnv(t, memberStreams)
+	others := without("leader")
+	e.at("2026-12-10T16:00:00Z")
+	got := e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"Haftalık","weekday":5,"startTime":"18:00","durationMinutes":60,"location":"B-201"}`)
+	wantStatus(t, "a series", got, fiber.StatusCreated, "")
+	series := e.ws(airlab) + "/meeting-series/" + decode[meetingAnswer](t, got).ID
+	const next = `SELECT count(*) FROM team_meetings WHERE starts_at < '2026-12-12T21:00:00Z' AND archived_at IS NULL`
+	var id string
+	if err := e.pool.QueryRow(t.Context(), `SELECT id::text FROM team_meetings ORDER BY starts_at LIMIT 1`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	says := func(step, change, oldStart, start, ends string) {
+		t.Helper()
+		s := e.told(step, "team.meeting.changed", others...)
+		e.says(s, "team_meeting", id, ends, map[string]any{"Change": change, "MeetingTitle": "Haftalık", "MeetingId": id,
+			"OldStartsAt": oldStart, "StartsAt": start, "OldVenue": "", "Venue": "B-201", "Online": false})
+	}
+	e.nobody("made")
+	e.ok("leader", fiber.MethodPatch, series, `{"startTime":"19:00"}`)
+	says("another hour", "moved", "11.12.2026 18:00", "11.12.2026 19:00", "2026-12-11T17:00:00Z")
+	e.ok("leader", fiber.MethodPatch, series, `{"weekday":6}`)
+	e.ok("leader", fiber.MethodPatch, series, `{"weekday":5}`)
+	e.nobody("another day and back")
+	e.ok("leader", fiber.MethodPatch, series, `{"weekday":6}`)
+	says("another day", "cancelled", "", "11.12.2026 19:00", "2026-12-11T17:00:00Z")
+	if n := e.count(next); n != 1 {
+		t.Fatalf("%d meetings that week, want Saturday's", n)
+	}
+	e.ok("leader", fiber.MethodPatch, series, `{"weekday":5}`)
+	says("back", "restored", "", "11.12.2026 19:00", "2026-12-11T17:00:00Z")
+	if n := e.count(next); n != 1 {
+		t.Fatalf("%d meetings that week, want Friday's", n)
+	}
+	e.ok("leader", fiber.MethodDelete, series, "")
+	says("ended", "cancelled", "", "11.12.2026 19:00", "2026-12-11T17:00:00Z")
 }
 
 // Minutes published tell the meeting's people once; a correction nobody.
@@ -762,8 +876,11 @@ func TestWorkspaceWorkNoticesOff(t *testing.T) {
 	e.pollOf("leader", nil)
 	route := e.published(dueTask + `}`)
 	e.ok("leader", fiber.MethodPatch, route, `{"dueAt":"2026-12-09T20:59:00Z"}`)
-	e.meetingAt("leader", "2026-12-07T09:30:00Z", "")
+	soon := e.meetingAt("leader", "2026-12-07T09:30:00Z", "")
 	e.at("2026-12-07T08:00:00Z")
+	e.ok("leader", fiber.MethodPatch, soon, `{"location":"B-201"}`)
+	e.ok("leader", fiber.MethodPost, soon+"/cancel", "")
+	e.ok("leader", fiber.MethodPost, soon+"/restore", "")
 	if n := e.count(`SELECT (SELECT count(*) FROM mail_outbox) + (SELECT count(*) FROM team_work_notices)`); n != 0 {
 		t.Fatalf("%d queued while off", n)
 	}

@@ -17,6 +17,7 @@ const (
 	TeamTaskDueSoonType      = "team.task.due_soon"
 	TeamTaskChangedType      = "team.task.changed"
 	TeamMeetingReminderType  = "team.meeting.reminder"
+	TeamMeetingChangedType   = "team.meeting.changed"
 	TeamMinutesPublishedType = "team.meeting.minutes_published"
 	TeamPollOpenedType       = "team.poll.opened"
 	TeamPollClosingType      = "team.poll.closing"

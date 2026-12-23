@@ -56,6 +56,7 @@ func (n *WorkNotices) Deliverers(on NoticeStreams) map[mailoutbox.Kind]mailoutbo
 		send deliverWork
 	}{
 		mailoutbox.KindTeamMeetingReminder:  {on.Meetings, n.meetingReminder},
+		mailoutbox.KindTeamMeetingChanged:   {on.Meetings, n.meetingChanged},
 		mailoutbox.KindTeamMinutesPublished: {on.Minutes, n.minutesPublished},
 		mailoutbox.KindTeamTaskDueSoon:      {on.Dues, n.taskDueSoon},
 		mailoutbox.KindTeamTaskChanged:      {on.Dues, n.taskChanged},
@@ -183,6 +184,63 @@ func (n *WorkNotices) meetingReminder(ctx context.Context, ref uuid.UUID, key st
 		meetingSource(m.ID), map[string]any{
 			"MeetingTitle": m.Title, "MeetingId": m.ID.String(), "StartsAt": noticeTime(m.StartsAt), "Venue": m.Location, "Online": m.OnlineURL != "",
 		}, &m.EndsAt)
+}
+
+// What became of a meeting its people had heard of (mail.TeamMeetingChangedType).
+const (
+	MeetingCancelled = "cancelled"
+	MeetingMoved     = "moved"
+	// MeetingRestored: it is on again, after they were told it was off.
+	MeetingRestored = "restored"
+)
+
+// meetingChanged tells who is expected at a meeting, except who changed it,
+// that it is off, on again, or at another time or place, by what they knew
+// before. Who said they will not come is told too: their reason may have been
+// the time. Nothing goes once it is as they knew it, or over.
+func (n *WorkNotices) meetingChanged(ctx context.Context, ref uuid.UUID, key string) error {
+	id, was, by, err := n.svc.store.meetingChange(ctx, ref)
+	if err != nil {
+		return err
+	}
+	m, err := n.svc.store.noticeMeeting(ctx, id)
+	if err != nil {
+		return err
+	}
+	is := knownMeeting{starts: m.StartsAt, ends: m.EndsAt, place: m.Location, off: m.ArchivedAt != nil || m.Status == StatusCancelled}
+	change := MeetingMoved
+	switch {
+	case is.equal(was):
+		return mailoutbox.ErrNothingToSend
+	case is.off:
+		// The time and place called off are the ones they knew.
+		change, is = MeetingCancelled, knownMeeting{starts: was.starts, ends: was.starts.Add(m.EndsAt.Sub(m.StartsAt)), place: was.place}
+	case was.off:
+		change = MeetingRestored
+	}
+	if m.Status == StatusClosed || !is.ends.After(n.svc.now()) {
+		return mailoutbox.ErrNothingToSend
+	}
+	team, err := n.place(ctx, m.TeamGroupID)
+	if err != nil {
+		return err
+	}
+	people, err := n.scopeIDs(ctx, team, m.Scope, m.LeadersIncluded)
+	if err != nil {
+		return err
+	}
+	// What did not change has no old value.
+	oldStart, oldPlace := noticeTime(was.starts), was.place
+	if is.starts.Equal(was.starts) {
+		oldStart = ""
+	}
+	if is.place == was.place {
+		oldPlace = ""
+	}
+	return n.tell(ctx, mail.TeamMeetingChangedType, key, team, people, except(by), meetingSource(m.ID), map[string]any{
+		"Change": change, "MeetingTitle": m.Title, "MeetingId": m.ID.String(), "OldStartsAt": oldStart, "StartsAt": noticeTime(is.starts),
+		"OldVenue": oldPlace, "Venue": is.place, "Online": m.OnlineURL != "",
+	}, &is.ends)
 }
 
 // minutesPublished tells who the meeting was for that its minutes are out,

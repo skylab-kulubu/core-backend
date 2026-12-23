@@ -115,6 +115,7 @@ optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
 `team.task.due_soon`, `team.task.changed`, `team.meeting.reminder`,
+`team.meeting.changed`,
 `team.meeting.minutes_published`, `team.poll.opened`, `team.poll.closing`,
 `team.notice.posted`, `team.leader.weekly_digest` and `team.status.reminder`
 go the same way, each off until its stream's setting is on. A request with a

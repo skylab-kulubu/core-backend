@@ -128,7 +128,8 @@ expected at the meetings; on), `scope`.
   takes the new title, place, link, time, `leadersIncluded`, scope and the
   Season of its new start (its late minutes stay its own). A day the series
   no longer has (another weekday, an end moved earlier) is taken away, with
-  its absence notices; a new day is made at once. A meeting held, begun,
+  its absence notices (archived, once its people [heard of
+  it](#work-notifications)); a new day is made at once. A meeting held, begun,
   moved, edited or cancelled on its own stays ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The job
   makes nothing from a series read before an edit or an archive that
   committed meanwhile: it looks at the series' `updated_at` under its lock.
@@ -1132,6 +1133,7 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
 | Setting | Type | Who | When |
 |---|---|---|---|
 | `TEAM_MEETING_NOTIFICATION` | `team.meeting.reminder` | the people the meeting expects, except who gave an [absence notice](#attendance) | an hour before it starts |
+| | `team.meeting.changed` | the people the meeting expects, except who changed it | the meeting is called off, or its start or place changes, once it starts within 24 hours or its people were told of it |
 | `TEAM_MINUTES_NOTIFICATION` | `team.meeting.minutes_published` | the people the meeting expected, except who published | the minutes are published; a correction tells nobody |
 | `TEAM_TASK_DUE_NOTIFICATION` | `team.task.due_soon` | whoever still owes the task (`assigned` or `returned`, in its scope) | 24 hours before their own due |
 | | `team.task.changed` | whoever still owes the task and whose own due moved | the task's due, their own or the bulk extension changed it |
@@ -1170,12 +1172,27 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
   returned, to the person still waits, a moved due has none of its own: that
   one names the new due. A due moved twice is told once, one put back not at
   all; a return with a new due is told by `team.task.returned` alone.
+- **A meeting changed.** `Change` is `cancelled`, `moved` or `restored` (on
+  again, after they were told it was off). The notice says what holds when it
+  goes, against what its people knew before the first change that waits:
+  called off and on again within two minutes tells nobody, two changes are
+  one notice. Further ahead than 24 hours nobody is told, the reminder at the
+  new time being enough, unless they were told of the meeting already, by the
+  reminder or by an earlier change. Who gave an absence notice is told too:
+  the time may have been their reason. A title, an agenda, a length or an
+  address that changes, and a meeting that had ended, tell nobody. A series'
+  edit or end counts for the meetings it moves or takes away; one taken away
+  that its people heard of is archived rather than deleted, and comes back as
+  itself if its day is planned again.
 - **Nobody learns who has not voted.** `team.poll.closing` goes to those who
   voted too: the list of who a mail went to is kept, and would be the list of
   who did not vote.
 - **What goes.** `TeamName`, `TeamId` and the type's own, every one of them
   always (`""` when unknown): `MeetingTitle`, `MeetingId`, `StartsAt`, and
-  in the reminder `Venue` and `Online` (whether there is an address);
+  in the reminder and a change `Venue` and `Online` (whether there is an
+  address), in a change `Change`, `OldStartsAt` and `OldVenue` (`""` for what
+  did not change; called off, `StartsAt` and `Venue` are the ones people
+  knew);
   `TaskTitle`, `TeamTaskId`, `DueAt`; `PollTitle`, `PollId`, `ClosesAt`;
   nothing of a notice. The digest's `WeekStart`, `WeekEnd`, `MeetingCount`,
   `AttendanceRate` (whole percent as text, `""` without one),
@@ -1444,6 +1461,12 @@ moved (what it is about and a time, no person), and the nine kinds of
 `mail_outbox`; `20261224012000` validates its check. The down refuses while
 such a notice waits; a code rollback needs no down.
 
+Migration `20261224013000_team_meeting_changed`: the kind
+`team_meeting_changed`, and on `team_work_notices` the place and whether the
+meeting was off, as its people knew them; `20261224014000` validates the
+outbox's check. The down refuses while such a notice waits; a code rollback
+needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -1522,8 +1545,9 @@ after its archive; one nobody archives stays. Account erasure: the notices
 the person wrote, changed or archived stay without them, being the Team's;
 one whose text holds their address or full name becomes `[silindi]`.
 
-`team_work_notices` holds ids and times alone; the workspace job deletes a
-row 60 days after it was made, the switch aside.
+`team_work_notices` holds ids and times, and of a meeting that changed the
+place it had; the workspace job deletes a row 60 days after it was made, the
+switch aside.
 
 The rule is not applied to the texts of the series, the meetings (title,
 place, agenda) and the tasks (title, description): one that names a person
