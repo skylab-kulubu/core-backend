@@ -974,6 +974,11 @@ the audience and sends its answer, SkyNotify takes approved sends
 (`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
 `skynotify:news:send`.
 
+**Rolling back.** The release before neither reads nor writes the table, so
+going back to it needs no down. Down (`20261224610000`) refuses while
+`news_mail_outbox` holds a row or an approved e-mail waits for its News:
+without them core would e-mail the same audience again, or never.
+
 **Records.** `news_mail_outbox` keeps who asked and who approved; account
 erasure empties both, and an account erased, or waiting to be, when its
 version is published is not written there (SkyNotify is then told of a deleted user and of nobody),
