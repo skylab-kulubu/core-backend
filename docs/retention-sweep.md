@@ -27,6 +27,16 @@ rule), so they cannot drift: apply's batch selects exactly the rows the dry
 run counted (`TestDryRunAndApplyShareOneWhereClause`,
 `TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent`).
 
+**The News rules have a second switch.** `NEWS_RETENTION`: `dry-run` (or
+unset; default) or `apply`; any other value stops core at startup while the
+sweep is on, and the command. Until it is `apply`, an apply run, the
+command's `--apply --allow-large --rule` included, only counts what the
+News rules (below) find: the rule is recorded and logged as `dry_run` (or
+`would_refuse_large`), nothing is deleted, and its rows raise no `overdue`.
+With it `apply`, the daily run deletes when `RETENTION_SWEEP_MODE` is `apply`
+too; the command's `--apply` deletes at any `RETENTION_SWEEP_MODE`, as for
+every rule.
+
 **Apply also changes two hourly cleanups**, because only apply has something
 that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):
 
@@ -45,7 +55,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v35)
+## Rules (rule set v36)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -234,6 +244,25 @@ News e-mails ([`news-workflow.md`](news-workflow.md#e-mail); rule set v35):
 |---|---|---|---|
 | `news_mail_outbox_age` | a `news_mail_outbox` row that ended (sent, failed or cancelled): to whom a News was e-mailed, who asked for it and who approved it | `NewsMailPeriod`, three years after `done_at`; one still waiting is never selected | row deleted |
 
+News ([`news-workflow.md`](news-workflow.md#retention-and-erasure); rule set
+v36). They only count until `NEWS_RETENTION=apply` ([Modes](#modes)); the
+order is a run's, so a News the second rule leaves without a version goes in
+the same run:
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `news_trash` | a `news` row in the trash | `NewsTrashPeriod`, 30 days after `trashed_at` | row deleted, with its versions, their Media links and its notices |
+| `news_unpublished_versions` | a `news_versions` row that came back (`returned`, `rejected`, `withdrawn`, `dropped`) and was never published, of any News; a draft or one still waiting is never selected | `NewsUnpublishedPeriod`, 365 days after `updated_at`, its last change | row deleted, with its Media links |
+| `news_without_versions` | a `news` row without a version (the rule above or account erasure took the last one) | `NewsTrashPeriod`, 30 days after `updated_at` | row deleted |
+| `news_events_age` | a `news_events` row, the publisher's too | `NewsAuditPeriod`, three years after `occurred_at` | row deleted |
+| `news_surface_pins_ended` | a `news_surface_pins` row whose pin ended; who pinned is in the audit rows | `NewsPinPeriod`, 30 days after `pinned_until` | row deleted |
+
+`news_trash` and `news_without_versions` never select a News that is live,
+waits, was ever published, or that inscribed knows, whatever its other
+columns say. A published version is kept as long as its News, and nothing
+here writes to inscribed. A Media no version links any more is detached with
+the row and purged 7 days later; one that another version shows stays.
+
 Problem reports (rule set v18, their screenshots v20)
 
 | Rule | Selects | Period | Action |
@@ -409,7 +438,8 @@ rule=…`):
 - `run_failed`: the latest run stopped before its end;
 - `rule_failed`, `refused_large`: in the latest run;
 - `overdue`: rows a day past their period remain after an apply run's rule,
-  or an alarming audit counts any (its hourly cleanup is not working);
+  or an alarming audit counts any (its hourly cleanup is not working); not
+  the rows of a rule its own switch only lets count;
 - `period_without_run`: the last period closed without the run its mode
   needed (above): an apply run for an apply period, any run for a dry-run
   period.
@@ -476,6 +506,10 @@ operations on age, so one run removes them again.
    --allow-large --rule NAME` for each rule the dry run says
    `would_refuse_large` about, then `RETENTION_SWEEP_MODE=apply` and
    redeploy.
-4. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
+4. The News rules apart: read their counts, clear a `would_refuse_large` one
+   as above (with `NEWS_RETENTION=apply` in the command's environment), then
+   `NEWS_RETENTION=apply` and redeploy. A deleted version does not come back;
+   the switch taken off stops the next run.
+5. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
    fields do not come back (backups hold them for 31/90 days, [ADR 0053](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0053-erasure-is-replayed-after-a-restore-from-matching-backups.md)); the
    hourly cleanups return to 90 days and a year.

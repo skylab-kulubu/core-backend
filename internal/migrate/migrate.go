@@ -3583,6 +3583,14 @@ $guard$)
 	20261224810000: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.console_audit_cursor') AND conname = 'console_audit_cursor_accounts_since_check'`,
+	// Whether anybody but a News version's maker wrote its text.
+	20261224900000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name = 'others_wrote'
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
+		  )`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

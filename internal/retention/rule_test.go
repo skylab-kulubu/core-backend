@@ -61,6 +61,35 @@ func TestConfigReadsThePeriodOnlyWhenTheSweepIsOn(t *testing.T) {
 	}
 }
 
+// The News rules count until their own switch says apply; the switch is read
+// only with the sweep on, and a typo in it stops core.
+func TestNewsRulesFollowTheirOwnSwitch(t *testing.T) {
+	t.Parallel()
+	for raw, apply := range map[string]bool{"": false, "dry-run": false, " apply ": true} {
+		config, err := ConfigFromEnv(env(map[string]string{ModeEnv: "apply", NewsEnv: raw}), 0)
+		if err != nil || config.NewsApply != apply {
+			t.Fatalf("%q: %+v %v", raw, config, err)
+		}
+		held := 0
+		for _, rule := range Rules(config, Schema{}) {
+			if rule.CountOnly != "" {
+				held++
+			}
+		}
+		if want := map[bool]int{true: 0, false: 5}[apply]; held != want {
+			t.Fatalf("%q: %d rules only count, want %d", raw, held, want)
+		}
+	}
+	for _, bad := range []string{"off", "on", "true"} {
+		if _, err := ConfigFromEnv(env(map[string]string{ModeEnv: "dry-run", NewsEnv: bad}), 0); err == nil || err.Error() != "NEWS_RETENTION must be dry-run or apply" {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	if _, err := ConfigFromEnv(env(map[string]string{NewsEnv: "on"}), 0); err != nil {
+		t.Fatalf("sweep off: %v", err)
+	}
+}
+
 // The hourly cleanups keep today's windows until apply: only then does
 // something empty a click's or an open's address after a year (ADR-0062).
 func TestHourlyCleanupWindowsChangeOnlyInApply(t *testing.T) {
@@ -202,6 +231,11 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"access_requests_age":                {365 * day, ActionDelete, "access_requests", "", 1},
 		"competition_staff":                  {90 * day, ActionDelete, "competition_staff", "", 1},
 		"news_mail_outbox_age":               {3 * 365 * day, ActionDelete, "news_mail_outbox", "", 1},
+		"news_trash":                         {30 * day, ActionDelete, "news", "", 1},
+		"news_unpublished_versions":          {365 * day, ActionDelete, "news_versions", "", 1},
+		"news_without_versions":              {30 * day, ActionDelete, "news", "", 1},
+		"news_events_age":                    {3 * 365 * day, ActionDelete, "news_events", "", 1},
+		"news_surface_pins_ended":            {30 * day, ActionDelete, "news_surface_pins", "", 1},
 	}
 	sweeps := 0
 	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
@@ -214,7 +248,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 35 {
+	if sweeps != len(want) || RuleSetVersion != 36 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }
@@ -374,7 +408,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 50 || names[43] != "competition_staff" || names[29] != "team_poll_votes" || names[33] != "problem_reports_age" || names[34] != "event_messages_age" || names[23] != "team_action_item_requests_age" || names[24] != "team_task_files" || names[28] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" || names[35] != "team_invitations_age" || names[36] != "team_invitation_address_counts_age" || names[30] != "team_resource_files" || names[31] != "team_module_progress_people" || names[37] != "access_review_items_age" || names[38] != "access_requests_age" || names[39] != "news_mail_outbox_age" || names[40] != "competition_result_names" || names[42] != "team_notices_archived" || names[32] != "team_status_updates_age" || names[41] != "competition_result_member_names" {
+	if len(names) != 55 || names[43] != "competition_staff" || names[44] != "news_trash" || names[45] != "news_unpublished_versions" || names[46] != "news_without_versions" || names[47] != "news_events_age" || names[48] != "news_surface_pins_ended" || names[29] != "team_poll_votes" || names[33] != "problem_reports_age" || names[34] != "event_messages_age" || names[23] != "team_action_item_requests_age" || names[24] != "team_task_files" || names[28] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" || names[35] != "team_invitations_age" || names[36] != "team_invitation_address_counts_age" || names[30] != "team_resource_files" || names[31] != "team_module_progress_people" || names[37] != "access_review_items_age" || names[38] != "access_requests_age" || names[39] != "news_mail_outbox_age" || names[40] != "competition_result_names" || names[42] != "team_notices_archived" || names[32] != "team_status_updates_age" || names[41] != "competition_result_member_names" {
 		t.Fatalf("names %v", names)
 	}
 }

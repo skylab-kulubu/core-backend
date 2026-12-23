@@ -8,7 +8,8 @@ foundation (the records, who writes them, the Team setting, the draft
 routes), the workflow (submission, the Leader's review, YK's approval, the
 restrictive change, the schedule, the audit routes and the notices) and the
 publisher (the outbox, inscribed's record, the consistency check). The Media
-purposes, "publish and e-mail" and retention and erasure build on it.
+purposes, "publish and e-mail" and [retention and
+erasure](#retention-and-erasure) build on it.
 
 ## Switch
 
@@ -23,7 +24,7 @@ switch is on, as the team workspace's settings follow theirs.
 | Table | What |
 |---|---|
 | `news` | A News: `kind` (`haber`, `duyuru`; never changes), `owner_team_group_id` (the owner Team's Keycloak Group id; `NULL` is the club, SKY LAB), `slug` (fixed at the first approval), `source` (`panel`, `skyapp`, `import`, `system`), `created_by`, `revision` (the entity tag), the pointers `draft_version_id`, `pending_version_id`, `live_version_id`, inscribed's side (`published_slug`, `inscribed_version`, `inscribed_state` `none`/`live`/`archived`, `inscribed_synced_at`; only the publisher writes them), and `unpublished_*`, `archived_*`, `trashed_*`. |
-| `news_versions` | A version: `number` (1, 2, …), `state`, every field of the version (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
+| `news_versions` | A version: `number` (1, 2, …; a deleted one's is not given again while an audit row names it), `state`, every field of the version (`title` ≤ 120, `summary` ≤ 280, `body` sanitized HTML, `cover`, `gallery` ≤ 40, `attachments` ≤ 10, `links` ≤ 10, `cta`, `event_id` → `events`, `season_id` → `seasons`, `form_url`, `related_team_ids` ≤ 10, `tags` ≤ 8, `surfaces`, `publish_at`, `expires_at`, `featured_until`, `seo`, `credits`, `email`, `change_note`) and the workflow's columns (`submitted_*`, `leader_reviewed_*`, `decided_*`, `decision_note`, `self_approved`, `approved_surfaces`, `approved_email`). One draft per News; a pointer names only a version of its own News. |
 | `news_version_media` | A version's Media by role (`cover`, `gallery`, `attachment`, `body`, `og`) and place, each `media_id` a Media (foreign key). Written by the database from the version's own fields (see [Media](#media)). |
 | `news_events` | The audit record, append-only: kind, News, version, actor, basis (`leader`, `member`, `manager`, `approver`, `system`, `import`), the Team it was done for, source, surfaces, e-mail decision, `self_approved`, note, the publisher's result, the request's id, and the News's owner Team when it was written (`owner_team_group_id`: a Team's record stays readable by Team after the trash's purge). The Team "it was done for" (`actor_via_group_id`) is the Group the right came from: for a Leader the Team whose Leader group grants it (the owner Team or one above it), for a member the owner Team, none for `news:manage`. A row is never changed but to drop its person (`actor_id`, `note` to `NULL`: account erasure) and is deleted only by the retention sweep. No foreign key: a row outlives its News. |
 
@@ -41,7 +42,9 @@ and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
 `sync_failing` and `sync_drift` ([Publisher](#publisher)); `20261205120000` makes the
 narrowing check hold the Media and the terms too (below). `20261224610000`
 adds `news_mail_outbox`, the versions' `leader_email` and `email_due`, and the
-notice kind `mail_failed` ([E-mail](#e-mail)).
+notice kind `mail_failed` ([E-mail](#e-mail)). `20261224900000` adds the
+versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
+its down refuses while a version says it, and a code rollback needs none.
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -153,7 +156,7 @@ header its row names. A News answer carries
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?, surfaceRequests?, surfaceOutcomes?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
 | `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions', `removeMedia` and, here only, `withdrawEmail`), `emailSends` and `emailTeams` ([E-mail](#e-mail)) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
-| `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
+| `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days ([Retention and erasure](#retention-and-erasure)); a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
 | `GET /v1/news/featured` | `{limit, items: [{id, kind, title, slug?, featuredUntil, publication}]}`: the News the five-at-once limit counts (featured now, or approved to be; `publication` `live` or `scheduled`), each once, the earliest end first: YK's decision screen shows "5'ten 3'ü dolu". Readers of every News (`news:approve`, `news:manage`, DK, `global:read`); others `403 news_view_not_allowed`. `slug` is the published record's, none before the first publication. |
 | `GET /v1/news/featured?surface=` | The same shape, a surface's public read (SkyApp's strip: `surface=uygulama`): the News featured now on that surface and nothing else (live, its record live in inscribed, not archived, trashed, unpublished or expired, its featuring not ended; a featuring approved for later is not in it), at most five, the earliest end first, `publication` always `live`. No sign-in, the same to anyone; the rest of the News (summary, cover, body) is the surface's record, by `slug`. A budget per client address (120 a minute, `429 rate_limited`), `Cache-Control: public, max-age=300` and an ETag, as the sites' public Event reads. A key the register does not have: `400 invalid_query` (`param: surface`). |
@@ -997,6 +1000,11 @@ the audience and sends its answer, SkyNotify takes approved sends
 (`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
 `skynotify:news:send`.
 
+**Rolling back.** The release before neither reads nor writes the table, so
+going back to it needs no down. Down (`20261224610000`) refuses while
+`news_mail_outbox` holds a row or an approved e-mail waits for its News:
+without them core would e-mail the same audience again, or never.
+
 **Records.** `news_mail_outbox` keeps who asked and who approved; account
 erasure empties both, and an account erased, or waiting to be, when its
 version is published is not written there (SkyNotify is then told of a deleted user and of nobody),
@@ -1094,23 +1102,65 @@ first and turn it on in a later deployment, once SkyNotify has the types.
   forwarded, since when it waits, the surfaces and e-mail it asks for),
   `publication` and `failingSince`; every person is named by the answer's
   `people` ([People](#people)).
-- **18 (retention and erasure):** never-published versions a year after
-  their last change; trashed News (with their Media) after 30 days;
-  `news_events` three years; account erasure sets `news.created_by`,
-  `trashed_by`, `unpublished_by`, `archived_by`, the versions' `*_by`
-  columns (`submitted_by`, `leader_reviewed_by`, `decided_by` among them),
-  `decision_note`, `news_events.actor_id`/`note` and
-  `news_media_removals.removed_by`/`reason` and
-  `news_surface_requests.decided_by`/`note` and
-  `news_surface_pins.pinned_by` to `NULL` ("Silinmiş
-  kullanıcı"), deletes the person's never-submitted drafts and their
-  `news_notices`, and leaves inscribed alone (no person there).
-  `news_publications`, `news_revalidations` and `news_consistency_checks`
-  hold no person; `news_mail_outbox` is done ([E-mail](#e-mail)). A
-  restrictive version names the one it narrowed
-  (`restricted_from_version_id`, no `ON DELETE`): a sweep deletes the
-  narrowing with it or first. Done notices are deleted after 30 days by
-  the scheduler.
+
+## Retention and erasure
+
+What goes by itself, and when:
+
+| What | Goes | By |
+|---|---|---|
+| a published version (live or superseded), its Media; the News; inscribed's record | never: as long as the News | |
+| a News in the trash (never published), with its versions | 30 days after it was put there | the sweep's `news_trash` |
+| a version that came back (`returned`, `rejected`, `withdrawn`, `dropped`) and was never published | a year after its last change | `news_unpublished_versions` |
+| a News left without a version | 30 days after its last change | `news_without_versions` |
+| a draft | never by age | |
+| a Media no version links any more | 7 days | the Media purge ([Media](#media)) |
+| `news_events` | three years | `news_events_age` |
+| `news_mail_outbox`, once ended | three years | `news_mail_outbox_age` |
+| `news_surface_pins`, once ended | 30 days; at the next pin on the same site | `news_surface_pins_ended`; the pin |
+| `news_surface_requests`, `news_media_removals` | with their version, their News | |
+| `news_notices`, once done | 30 days | the scheduler |
+| `news_publications`, once done or superseded | 30 days; the trail is `news_events` | the publisher |
+| `news_consistency_checks` | 90 days | the publisher |
+
+The sweep's rules ([retention-sweep.md](retention-sweep.md)) delete
+nothing until `NEWS_RETENTION=apply`: then the daily run does with
+`RETENTION_SWEEP_MODE=apply`, and the command's `--apply` whatever that is
+(`news_mail_outbox_age` does not follow `NEWS_RETENTION`).
+
+**Account erasure** (`anonymize_core`, `internal/user/news_erasure.go`), in
+its one transaction, the affected News locked before the person's row, the
+order the publisher holds them in:
+
+- The person's drafts never sent are deleted (`state` `draft`, no
+  `submitted_at`, theirs), with a News that was nothing else, but only where it
+  is known that nobody else wrote any of it: `news_versions.others_wrote` is
+  `false`. It becomes `true`, for good, once somebody other than its maker
+  saves the draft, and is `true` from the start when the draft was made from a
+  version somebody else made or wrote on (returned to the Leader who sent a
+  member's text, taken back, restored, or changed over the live version).
+  `NULL` is not known: a version from before migration `20261224900000`, or a
+  draft made from one. Such drafts, and an import's, stay without the person.
+  An editor open on a deleted draft gets `412`; a News that had been sent
+  before keeps the version that came back, to restore from.
+- Everything sent stays, and what readers see does not change. The person's
+  columns become `NULL`: `news` `created_by`, `trashed_by`, `unpublished_by`,
+  `archived_by`; `news_versions` `created_by`, `updated_by`, `submitted_by`,
+  `leader_reviewed_by`, `decided_by`; `news_events.actor_id` (`reapplied`
+  included); `news_media_removals.removed_by`;
+  `news_surface_requests.decided_by`; `news_surface_pins.pinned_by`;
+  `news_mail_outbox` ([E-mail](#e-mail)). Core answers them left out.
+- The notes they wrote go with them (`decision_note`, an audit row's `note`, a
+  site's answer, a removal's `reason`), and so does another's note that holds
+  their full name or address. A version's own text, its `change_note`
+  included, is frozen once sent and stays.
+- The notices to them are deleted.
+- inscribed is not called: it holds no person (the byline is the Team's).
+
+The proof counts `news_drafts_deleted`, `news_records_deleted`,
+`news_rows_anonymized`, `news_events_anonymized`, `news_notices_deleted` and
+`news_notes_cleared`, the others' notes that named them
+([account-lifecycle.md](account-lifecycle.md)).
 
 ## Against the industry
 

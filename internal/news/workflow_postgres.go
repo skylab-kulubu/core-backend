@@ -131,15 +131,22 @@ func (w *wtx) setPending(id *uuid.UUID) error {
 	return w.exec(`UPDATE news SET pending_version_id = $2 WHERE id = $1`, w.n.ID, id)
 }
 
+// nextNumberSQL is the next version number of the News $1: past every version
+// it has, and every one its audit events still name after it was deleted.
+const nextNumberSQL = `SELECT GREATEST(
+	(SELECT COALESCE(max(number), 0) FROM news_versions WHERE news_id = $1),
+	(SELECT COALESCE(max(version_number), 0) FROM news_events WHERE news_id = $1)) + 1`
+
 // nextNumber is the record's next version number.
 func (w *wtx) nextNumber() (int, error) {
 	var n int
-	err := w.tx.QueryRow(w.ctx, `SELECT COALESCE(max(number), 0) + 1 FROM news_versions WHERE news_id = $1`, w.n.ID).Scan(&n)
+	err := w.tx.QueryRow(w.ctx, nextNumberSQL, w.n.ID).Scan(&n)
 	return n, err
 }
 
-// writeDraft writes content over the record's draft, or makes one.
-func (w *wtx) writeDraft(c Content, by *uuid.UUID) (Version, error) {
+// writeDraft writes the content of the version from over the record's draft,
+// or makes one.
+func (w *wtx) writeDraft(c Content, from uuid.UUID, by *uuid.UUID) (Version, error) {
 	args, err := contentArgs(c)
 	if err != nil {
 		return Version{}, err
@@ -148,8 +155,9 @@ func (w *wtx) writeDraft(c Content, by *uuid.UUID) (Version, error) {
 		// The content's placeholders first, then ours after them.
 		next := len(args)
 		update := `UPDATE news_versions SET (` + contentColumnNames + `, updated_by, updated_at) = (` +
-			contentPlaceholders(1) + `, $` + itoa(next+1) + `, $` + itoa(next+2) + `) WHERE id = $` + itoa(next+3) + ` AND state = 'draft'`
-		if err := w.exec(update, append(args, by, w.now, *w.n.DraftVersionID)...); err != nil {
+			contentPlaceholders(1) + `, $` + itoa(next+1) + `, $` + itoa(next+2) + `), others_wrote = others_wrote OR ` +
+			othersWrote("$"+itoa(next+1), "$"+itoa(next+4)) + ` WHERE id = $` + itoa(next+3) + ` AND state = 'draft'`
+		if err := w.exec(update, append(args, by, w.now, *w.n.DraftVersionID, from)...); err != nil {
 			return Version{}, err
 		}
 		return w.version(*w.n.DraftVersionID)
@@ -160,8 +168,9 @@ func (w *wtx) writeDraft(c Content, by *uuid.UUID) (Version, error) {
 		return Version{}, err
 	}
 	insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-		contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `)`
-	if err := w.exec(insert, append([]any{id, w.n.ID, number, by, w.now}, args...)...); err != nil {
+		contentColumnNames + `, others_wrote) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `, ` +
+		othersWrote("$4", "$28") + `)`
+	if err := w.exec(insert, append(append([]any{id, w.n.ID, number, by, w.now}, args...), from)...); err != nil {
 		return Version{}, err
 	}
 	if err := w.exec(`UPDATE news SET draft_version_id = $2 WHERE id = $1`, w.n.ID, id); err != nil {
@@ -185,7 +194,7 @@ func (w *wtx) copyToDraft(from Version, by *uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	d, err := w.writeDraft(content, by)
+	d, err := w.writeDraft(content, from.ID, by)
 	if err != nil {
 		return err
 	}

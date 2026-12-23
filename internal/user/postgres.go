@@ -556,9 +556,9 @@ func (s *PostgresStore) AnonymizeAccount(ctx context.Context, id uuid.UUID, at t
 const FormRespondentsErasedCount = "form_respondents_deleted"
 
 // AnonymizeAccountCounted is AnonymizeAccount answering the counts the
-// completion proof keeps for anonymize_core (FormRespondentsErasedCount):
-// numbers only, never an address. A person anonymized already answers
-// none.
+// completion proof keeps for anonymize_core (FormRespondentsErasedCount and
+// News's, news_erasure.go): numbers only, never an address. A person
+// anonymized already answers none.
 func (s *PostgresStore) AnonymizeAccountCounted(ctx context.Context, id uuid.UUID, at time.Time, emails []string) (map[string]int64, error) {
 	counts := map[string]int64{}
 	err := s.anonymizeAccount(ctx, id, at, emails, counts)
@@ -579,6 +579,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		LOCK TABLE events, event_images, users, certificate_templates, certificate_template_versions
 		IN SHARE ROW EXCLUSIVE MODE
 	`); err != nil {
+		return err
+	}
+
+	if err := lockNews(ctx, tx, id); err != nil {
 		return err
 	}
 
@@ -902,12 +906,16 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 	if err := clearTeamStatusNotes(ctx, tx, id, addresses); err != nil {
 		return err
 	}
+	// Before the News e-mails: a transition holds the News, then its rows.
+	if err := eraseNews(ctx, tx, id, counts); err != nil {
+		return err
+	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
 			return err
 		}
 	}
-	if err := clearTeamTexts(ctx, tx, id, addresses, at); err != nil {
+	if err := clearTeamTexts(ctx, tx, id, addresses, at, counts); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `

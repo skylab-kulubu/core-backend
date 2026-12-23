@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,8 +15,8 @@ const (
 	newsMailValidateVersion = "20261224611000"
 )
 
-// undoNewsMail rolls back the News e-mail while its table is there, so that an
-// older News down can run and up brings both back.
+// undoNewsMail rolls back the News e-mail, which holds no row, while its table
+// is there, so that an older News down can run and up brings both back.
 func undoNewsMail(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
@@ -67,6 +68,42 @@ func TestNewsMailMigration(t *testing.T) {
 	if row("a", "teams:x") == nil {
 		t.Fatal("the same key twice")
 	}
+	// Down refuses, and changes nothing, while a send is recorded or an
+	// approved e-mail waits.
+	refused := func(why string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, readDown(t, newsMailVersion+"_news_mail.down.sql")); err == nil || !strings.Contains(err.Error(), "refusing") {
+			t.Fatalf("down with %s: %v", why, err)
+		}
+		var notices int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM news_notices WHERE kind = 'mail_failed'`).Scan(&notices); err != nil || notices != 1 {
+			t.Fatalf("down with %s left %d notices: %v", why, notices, err)
+		}
+	}
+	for _, step := range []struct{ why, leave string }{
+		{"a send waiting", `UPDATE news_mail_outbox SET state = 'cancelled', done_at = now()`},
+		{"a send that ended", `DELETE FROM news_mail_outbox`},
+	} {
+		refused(step.why)
+		if _, err := pool.Exec(ctx, step.leave); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO news_versions (id, news_id, number, created_at, updated_at) VALUES ($1, $2, 1, now(), now())`,
+		version, news); err != nil {
+		t.Fatal(err)
+	}
+	to := func(set string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE news_versions SET `+set+` WHERE id = $1`, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	to(`state = 'in_review', submitted_at = now()`)
+	to(`state = 'approved', approval = 'approved', decided_at = now(), email_due = true`)
+	refused("an approved e-mail waiting")
+	// Withdrawn, the version waits for nothing: what it still says goes.
+	to(`state = 'withdrawn'`)
 	undoNewsMail(t, pool)
 	var kinds int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM news_notices WHERE kind = 'mail_failed'`).Scan(&kinds); err != nil || kinds != 0 {
