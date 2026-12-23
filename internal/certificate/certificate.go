@@ -86,7 +86,8 @@ type Store interface {
 	GetActive(ctx context.Context, eventID, ticketID uuid.UUID) (Certificate, error)
 	ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]Certificate, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID) ([]Certificate, error)
-	Revoke(ctx context.Context, serial string) (Certificate, error)
+	// Revoke revokes serial, by the person by (uuid.Nil for none).
+	Revoke(ctx context.Context, serial string, by uuid.UUID) (Certificate, error)
 }
 
 type Service interface {
