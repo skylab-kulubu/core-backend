@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -282,7 +283,7 @@ func runFrozenTable(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	board, err := f.public().Leaderboard(ctx, c.Slug)
-	if err != nil || board.Version != 1 || board.PublishedAt == nil || fmt.Sprint(board.Rows) != fmt.Sprint(result.Rows) {
+	if err != nil || board.Version != 1 || board.PublishedAt == nil || !reflect.DeepEqual(board.Rows, result.Rows) {
 		t.Errorf("published table %+v, result %+v, %v", board, result, err)
 	}
 	// What follows the publication waits for the next one.
@@ -1309,8 +1310,10 @@ func TestServiceTableIsComputedOnce(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	close(gate.wait)
 	all.Wait()
-	if got := gate.reads.Load(); got != 1 {
-		t.Errorf("%d readings of one name for 21 requests", got)
+	got := gate.reads.Swap(0)
+	f.open(t, c.Slug)
+	if one := gate.reads.Load(); got != one || one == 0 {
+		t.Errorf("%d readings of the Ticket for 21 requests, %d for one", got, one)
 	}
 	f.correct(t, c.ID, 70)
 	if got := score(); got != "60" {
