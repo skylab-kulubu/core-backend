@@ -2,6 +2,7 @@ package competition_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -111,6 +113,121 @@ func TestPostgresPublicErasedName(t *testing.T) {
 	if got, err := public.Result(t.Context(), c.Slug); err != nil || got.Rows[0].DisplayName != user.DeletedDisplayName || got.Rows[0].Score != pts(50) {
 		t.Fatalf("erased: %+v %v", got, err)
 	}
+}
+
+func TestServicePublicQuestions(t *testing.T) {
+	t.Parallel()
+	runPublicQuestions(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublicQuestions(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runPublicQuestions(t, f)
+}
+
+// The whole of each row anyone reads, so a field more is seen too.
+func wantPublicRows(t *testing.T, f fixture, slug string, want ...string) {
+	t.Helper()
+	got, err := f.public().Result(t.Context(), slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, row := range got.Rows {
+		raw, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, string(raw))
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("version %d:\n%s\nwant\n%s", got.Version, strings.Join(rows, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A result scored by questions tells which ones were solved and the penalty
+// time that decided the place. That a question was tried and not solved, how
+// often, when and for how many points is not told, and neither is anything
+// that is not published yet.
+func runPublicQuestions(t *testing.T, f fixture) {
+	t.Helper()
+	pr := f.problems(t, 2)
+	slug := f.get(t, pr.id).Slug
+	configure := func(preset, a, b string) {
+		t.Helper()
+		questions := func(a, b string) {
+			t.Helper()
+			for item, config := range map[uuid.UUID]string{pr.a.ID: a, pr.b.ID: b} {
+				if _, err := pr.edit(t, item, competition.ItemInput{Config: json.RawMessage(config), Reason: "Kural"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		questions(`{}`, `{}`) // which every preset takes
+		if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"` + preset + `"}`), Reason: "Kural"}); err != nil {
+			t.Fatal(err)
+		}
+		questions(a, b)
+	}
+	configure("icpc", `{}`, `{}`)
+	pr.verdict(t, 0, pr.a, scoring.Rejected, 5)
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 30) // 30 + 20
+	pr.verdict(t, 1, pr.a, scoring.Accepted, 40)
+	pr.verdict(t, 1, pr.b, scoring.Rejected, 41)
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	first := []string{
+		`{"rank":1,"displayName":"Yarışmacı B","score":1,"awards":[],"solved":1,"penaltyTime":40,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`,
+		`{"rank":2,"displayName":"Yarışmacı A","score":1,"awards":[],"solved":1,"penaltyTime":50,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`,
+	}
+	wantPublicRows(t, f, slug, first...)
+
+	// Another question, a verdict and an archived question are not published.
+	c := pr.item(t, competition.ItemInput{Key: new("C")})
+	pr.verdict(t, 0, c, scoring.Accepted, 50)
+	pr.verdict(t, 0, pr.b, scoring.Accepted, 55)
+	if _, err := pr.edit(t, c.ID, competition.ItemInput{Archived: new(true), Reason: "Hatalı soru"}); err != nil {
+		t.Fatal(err)
+	}
+	wantPublicRows(t, f, slug, first...)
+	f.publish(t, pr.id, "Eksik gönderim")
+	wantPublicRows(t, f, slug,
+		`{"rank":1,"displayName":"Yarışmacı A","score":2,"awards":[],"solved":2,"penaltyTime":105,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
+		`{"rank":2,"displayName":"Yarışmacı B","score":1,"awards":[],"solved":1,"penaltyTime":40,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
+
+	// Seconds by the AtCoder rules; a hidden name leaves the rest.
+	configure("atcoder", `{"points":100}`, `{"points":200}`)
+	f.publish(t, pr.id, "Kural")
+	if err := f.svc.HideName(t.Context(), agcLeader, pr.id, pr.entrants[0], "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	wantPublicRows(t, f, slug,
+		`{"rank":1,"displayName":"Gizli yarışmacı","score":300,"awards":[],"solved":2,"penaltySeconds":3600,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
+		`{"rank":2,"displayName":"Yarışmacı B","score":100,"awards":[],"solved":1,"penaltySeconds":2400,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
+
+	// By the IOI rules a part of a question is in the score alone.
+	configure("ioi", `{"subtasks":[30,70]}`, `{"subtasks":[60,40]}`)
+	if _, err := f.svc.AddVerdict(t.Context(), agcLeader, pr.id, pr.stage, competition.VerdictInput{
+		EntrantID: pr.entrants[1], ItemID: pr.b.ID, Verdict: scoring.Rejected, Subtasks: []scoring.Points{pts(60), 0}, OccurredAt: minute(60),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(t, pr.id, "Kural")
+	wantPublicRows(t, f, slug,
+		`{"rank":1,"displayName":"Gizli yarışmacı","score":200,"awards":[],"solved":2,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
+		`{"rank":2,"displayName":"Yarışmacı B","score":160,"awards":[],"solved":1,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
+
+	// Scored by hand again: as every result was before.
+	if _, err := pr.set(t, competition.StageInput{Strategy: new("manual"), Config: json.RawMessage(`{}`), Reason: "Elle"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, points := range []float64{100, 70} {
+		if _, err := f.svc.SetScore(t.Context(), agcLeader, pr.id, competition.ScoreInput{EntrantID: pr.entrants[i], Points: pts(points)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.publish(t, pr.id, "Elle")
+	wantPublicRows(t, f, slug, `{"rank":1,"displayName":"Gizli yarışmacı","score":100,"awards":[]}`, `{"rank":2,"displayName":"Yarışmacı B","score":70,"awards":[]}`)
 }
 
 func (f fixture) public() *competition.Public {

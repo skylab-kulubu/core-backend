@@ -6120,6 +6120,19 @@
                 },
                 "type": "object"
             },
+            "competition.PublicItem": {
+                "properties": {
+                    "key": {
+                        "example": "A",
+                        "type": "string"
+                    },
+                    "solved": {
+                        "example": true,
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "competition.PublicPage": {
                 "properties": {
                     "items": {
@@ -6184,6 +6197,24 @@
                         "example": "Ayşe Işık",
                         "type": "string"
                     },
+                    "items": {
+                        "description": "Items are the questions of the publication, the same ones in the same\norder on every row; absent with Solved.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is PenaltyTime by rules that count it in seconds.",
+                        "example": 963,
+                        "type": "integer"
+                    },
+                    "penaltyTime": {
+                        "description": "PenaltyTime is what breaks a tie in it, in minutes, the less the\nbetter; absent without one, and by rules that count it in seconds.",
+                        "example": 135,
+                        "type": "integer"
+                    },
                     "rank": {
                         "example": 1,
                         "type": "integer"
@@ -6191,6 +6222,11 @@
                     "score": {
                         "example": 50.5,
                         "type": "number"
+                    },
+                    "solved": {
+                        "description": "Solved is how many of Items are solved; absent in a Competition that is\nnot scored by questions.",
+                        "example": 3,
+                        "type": "integer"
                     },
                     "teamName": {
                         "type": "string"
@@ -45323,7 +45359,7 @@
         },
         "/public/competitions/{slug}": {
             "get": {
-                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve takım adı (yalnız takımda). Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
+                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve takım adı (yalnız takımda). Soruyla puanlanan yarışmada satır ayrıca çözülen soru sayısını (solved), kuralda varsa ceza süresini (dakika olarak penaltyTime ya da saniye olarak penaltySeconds) ve sorulardan hangilerinin çözüldüğünü (items) verir; deneme sayısı, denenip çözülemeyen soru, gönderim zamanı ve soru başına puan yanıtta yoktur. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
                 "operationId": "getPublicCompetition",
                 "parameters": [
                     {

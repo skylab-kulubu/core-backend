@@ -156,9 +156,35 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 		t.Errorf("a hidden name: %d %s", resp.StatusCode, hidden)
 	}
 
+	// Scored by questions now: each row has a summary of them, and nothing
+	// that names a question to the API or tells a submission.
+	stage := one + "/stages/" + created["stages"].([]any)[0].(map[string]any)["id"].(string)
+	if got := sendJSON(t, app, yk, fiber.MethodPatch, stage, `{"strategy":"problems","config":{"preset":"icpc"},"startsAt":"2026-12-01T10:00:00Z","reason":"Soruyla"}`); got.status != fiber.StatusOK {
+		t.Fatalf("the Stage: %d %v", got.status, got.body)
+	}
+	itemID := post(stage+"/items", `{"key":"A","name":"Köprüler","reason":"Soruyla"}`, fiber.StatusCreated)["id"].(string)
+	for _, verdict := range []string{`"rejected","occurredAt":"2026-12-01T10:05:00Z"`, `"accepted","occurredAt":"2026-12-01T10:30:00Z"`} {
+		post(stage+"/verdicts", `{"entrantId":"`+entrantID+`","itemId":"`+itemID+`","verdict":`+verdict+`}`, fiber.StatusCreated)
+	}
+	preview = sendJSON(t, app, yk, fiber.MethodGet, one+"/results/preview", "")
+	post(one+"/results", `{"basedOn":"`+preview.body["basedOn"].(string)+`","reason":"Soruyla"}`, fiber.StatusCreated)
+	_, body = get(detail)
+	result.Rows = nil
+	if err := json.Unmarshal([]byte(body), &result); err != nil || len(result.Rows) != 1 {
+		t.Fatalf("by questions: %s %v", body, err)
+	}
+	row := result.Rows[0]
+	if got := keysOf(row); got != "awards displayName items penaltyTime rank score solved" {
+		t.Errorf("a row by questions has %q", got)
+	}
+	if got := keysOf(row["items"].([]any)[0]); got != "key solved" || row["solved"] != 1.0 || row["penaltyTime"] != 50.0 {
+		t.Errorf("a question has %q: %v", got, row)
+	}
+
 	for _, query := range []string{detail, list} {
 		_, body := get(query)
-		for _, private := range []string{"nameHidden", "nameState", "reason", "İtiraz", "gerekçe", entrantID} {
+		for _, private := range []string{"nameHidden", "nameState", "reason", "İtiraz", "gerekçe", entrantID,
+			itemID, "Köprüler", "attempts", "acceptedAt", "minute", "points", "problems", "icpc"} {
 			if strings.Contains(body, private) {
 				t.Errorf("%s tells %q: %s", query, private, body)
 			}

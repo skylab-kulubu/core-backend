@@ -101,6 +101,24 @@ type PublicRow struct {
 	// Awards are the names of the awards won; none exist yet.
 	Awards   []string `json:"awards"`
 	TeamName string   `json:"teamName,omitempty"`
+	// Solved is how many of Items are solved; absent in a Competition that is
+	// not scored by questions.
+	Solved *int `json:"solved,omitempty" example:"3"`
+	// PenaltyTime is what breaks a tie in it, in minutes, the less the
+	// better; absent without one, and by rules that count it in seconds.
+	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is PenaltyTime by rules that count it in seconds.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
+	// Items are the questions of the publication, the same ones in the same
+	// order on every row; absent with Solved.
+	Items []PublicItem `json:"items,omitempty"`
+}
+
+// PublicItem is whether an Entrant solved a question. That one was tried and
+// not solved, how often, when, and what it gave are the organizers' alone.
+type PublicItem struct {
+	Key    string `json:"key" example:"A"`
+	Solved bool   `json:"solved" example:"true"`
 }
 
 // PublicResult is a published Competition with its rows, in the result's
@@ -119,7 +137,18 @@ type PublicPage struct {
 }
 
 func publicRow(r ResultRow) PublicRow {
-	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: []string{}, TeamName: r.TeamName}
+	out := PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: []string{}, TeamName: r.TeamName}
+	if r.Items == nil {
+		return out
+	}
+	out.Solved, out.PenaltyTime, out.PenaltySeconds = new(0), r.PenaltyTime, r.PenaltySeconds
+	for _, item := range r.Items {
+		out.Items = append(out.Items, PublicItem{Key: item.Key, Solved: item.Solved})
+		if item.Solved {
+			*out.Solved++
+		}
+	}
+	return out
 }
 
 func publicTeam(code string) PublicTeam {

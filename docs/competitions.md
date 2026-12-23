@@ -512,7 +512,8 @@ accepted submission and the rejected ones before it, or every rejected one
 without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
 rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
 an unpublished change, though nobody moves. A published version keeps the
-`items` it was published with. The public pages do not show them.
+`items` it was published with. The public pages show only which of them were
+solved, and the penalty time ([public-competitions.md](public-competitions.md)).
 
 #### Changing how a Stage is scored
 
