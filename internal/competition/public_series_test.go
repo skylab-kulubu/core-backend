@@ -102,6 +102,11 @@ func runPublicSeries(t *testing.T, f fixture, season competition.PublicSeason) *
 		t.Errorf("the organizers' table: %v", inside)
 	}
 
+	if list, err := public.SeriesCompetitions(ctx, "agc", ""); err != nil || list.Period != nil || len(list.Items) != 2 ||
+		list.Items[0].Slug != one.Slug || list.Items[1].Slug != two.Slug {
+		t.Errorf("rounds without periods: %+v %v", list, err)
+	}
+
 	periods := []competition.SeriesPeriod{
 		{Slug: "guz", Name: "2019 Güz", StartsOn: "2019-09-01", EndsOn: "2020-01-31"},
 		{Slug: "bahar", Name: "2020 Bahar", StartsOn: "2020-02-01", EndsOn: "2020-06-30"},

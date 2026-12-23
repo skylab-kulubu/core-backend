@@ -166,17 +166,34 @@ are no pages.
 
 ### The AGC site's table
 
-One read shows the current term, another fills a period picker:
+The AGC site is a page in the browser, so it reads core with a plain `fetch`;
+its origin has to be in the edge's CORS list. One read shows the current
+term, another fills a period picker:
 
 ```ts
 const base = "https://api.yildizskylab.com/v1/public/series/agc";
-const { periods, currentPeriod } = await readJSON(base);
-const { period, rows } = await readJSON(`${base}/leaderboard`);
-// Another period of the picker:
-const older = await readJSON(`${base}/leaderboard?period=${encodeURIComponent(periods[0].slug)}`);
+
+// null: nothing to show (switched off, not public, archived).
+async function read(path = "") {
+  const res = await fetch(base + path);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`core answered ${res.status}`);
+  return res.json();
+}
+
+const [series, table] = await Promise.all([read(), read("/leaderboard")]);
+if (series && table) {
+  showPicker(series.periods, series.currentPeriod);
+  showTable(table.period, table.rows);
+}
+
+// The visitor picks another period; it may be gone since.
+const picked = await read(`/leaderboard?period=${encodeURIComponent(slug)}`);
+if (picked) showTable(picked.period, picked.rows);
 ```
 
-`readJSON` is the read of "Reading it from a site" below, `404` included.
+On `null` leave the section out; on an error say that the table cannot be
+read now.
 
 ## The slug
 
