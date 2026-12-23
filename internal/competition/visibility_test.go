@@ -234,14 +234,14 @@ func runFrozenTable(t *testing.T, f fixture) {
 		t.Errorf("the organizers' table did not change: %v", got)
 	}
 
-	// The organizers' table of a moment is the public one's, and theirs says
-	// it holds more.
+	// The organizers' table of a moment is the public one's, with who had no
+	// score then, and says it holds more.
 	asOf, err := f.svc.LeaderboardAt(ctx, agcLeader, c.ID, &at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(asOf.Rows) != 3 || asOf.Rows[0].EntrantID != pr.entrants[1] || *asOf.Rows[0].Score != pts(200) || *asOf.Rows[1].Score != pts(150) ||
-		asOf.Rows[0].EntryID != nil || asOf.AheadOfPublic || asOf.AsOf == nil {
+		asOf.Rows[0].EntryID != nil || !asOf.AheadOfPublic || asOf.AsOf == nil {
 		t.Errorf("as of the freeze %+v", asOf)
 	}
 	now, err := f.svc.Leaderboard(ctx, agcLeader, c.ID)

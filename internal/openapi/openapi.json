@@ -1674,7 +1674,7 @@
             "CompetitionLeaderboard": {
                 "properties": {
                     "aheadOfPublic": {
-                        "description": "AheadOfPublic is whether the rows may hold what not everyone sees: a\nscreen that others see must not show them.",
+                        "description": "AheadOfPublic is whether the rows may hold what not everyone sees, a\nlater record, a row or a name: a screen that others see must not show\nthem.",
                         "example": true,
                         "type": "boolean"
                     },
