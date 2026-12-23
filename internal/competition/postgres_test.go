@@ -165,6 +165,14 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 	if _, err := f.svc.SetScore(ctx, organizer, c.ID, competition.ScoreInput{EntrantID: entrant, ReplacesID: &first.ID, Points: pts(60), Reason: "Bonus"}); err != nil {
 		t.Fatal(err)
 	}
+	corrected := latest(t, f, c.ID, entrant)
+	if _, err := f.svc.SetScores(ctx, organizer, c.ID, competition.ScoresInput{
+		Items:      []competition.ScoreItem{{EntrantID: entrant, Points: pts(70), ReplacesID: &corrected.ID}},
+		Reason:     "Yeniden okundu",
+		RequestKey: "toplu",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, `INSERT INTO competition_adjustments (id, competition_id, stage_id, entrant_id, kind, value, reason, recorded_by, revoked_at, revoked_by, revoke_reason)
 		VALUES ($1, $2, $3, $4, 'bonus', 1000, 'Bonus', $5, now(), $5, 'Yanlış')`, uuid.New(), c.ID, c.Stages[0].ID, entrant, organizerID); err != nil {
 		t.Fatal(err)
@@ -183,7 +191,7 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		+ (SELECT count(*) FROM competition_submissions WHERE recorded_by = $1 OR revoked_by = $1)
 		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)`
 	var before int
-	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 12 {
+	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 13 {
 		t.Fatalf("rows naming the organizer before = %d, %v", before, err)
 	}
 
@@ -198,7 +206,7 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		t.Fatalf("rows naming the organizer after anonymization = %d, %v", after, err)
 	}
 	entries, err := f.svc.Entries(ctx, ykMember, c.ID)
-	if err != nil || len(entries) != 2 {
+	if err != nil || len(entries) != 3 {
 		t.Fatalf("entries %+v %v", entries, err)
 	}
 	for _, e := range entries {
@@ -212,7 +220,7 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		t.Fatalf("history %+v %v", history, err)
 	}
 	board, err := f.svc.Leaderboard(ctx, ykMember, c.ID)
-	if err != nil || len(board.Rows) != 1 || board.Rows[0].Score == nil || *board.Rows[0].Score != pts(60) {
+	if err != nil || len(board.Rows) != 1 || board.Rows[0].Score == nil || *board.Rows[0].Score != pts(70) {
 		t.Fatalf("board %+v %v", board, err)
 	}
 }

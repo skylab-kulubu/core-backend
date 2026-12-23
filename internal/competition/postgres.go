@@ -33,7 +33,7 @@ const stageCols = `id, competition_id, position, name, strategy, config, config_
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
-	restores_id, COALESCE(restore_reason, '')`
+	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, '')`
 
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
@@ -60,7 +60,7 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	var reason *string
 	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
 		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
-		&e.RestoresID, &e.RestoreReason)
+		&e.RestoresID, &e.RestoreReason, &e.RequestHash)
 	if value != nil {
 		p := scoring.Points(*value)
 		e.Points = &p
@@ -384,27 +384,46 @@ func (s *PostgresStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketR
 }
 
 func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error) {
-	ids := make([]uuid.UUID, len(ticketIDs))
+	var ids []uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockToWrite(ctx, tx, competitionID, entrantStatuses, nil); err != nil {
 			return err
 		}
-		batch := &pgx.Batch{}
-		for i, tid := range ticketIDs {
-			ids[i] = uuid.New()
-			// clock_timestamp keeps the Tickets' order among Entrants
-			// written in one transaction.
-			batch.Queue(`INSERT INTO competition_entrants (id, competition_id, kind, created_by, created_at, updated_at)
-				VALUES ($1, $2, 'individual', $3, clock_timestamp(), clock_timestamp())`, ids[i], competitionID, actor)
-			batch.Queue(`INSERT INTO competition_entrant_members (entrant_id, competition_id, ticket_id)
-				VALUES ($1, $2, $3)`, ids[i], competitionID, tid)
+		// Again, with the Tickets held: one cancelled since the service
+		// looked is refused, and a cancellation that comes later sees the
+		// Entrant.
+		tag, err := tx.Exec(ctx, `
+			SELECT 1 FROM tickets WHERE id = ANY($1) AND status = 'active' ORDER BY id FOR SHARE`, ticketIDs)
+		if err != nil {
+			return err
 		}
-		return tx.SendBatch(ctx, batch).Close()
+		if tag.RowsAffected() != int64(len(ticketIDs)) {
+			return ErrTicketInvalid
+		}
+		ids, err = insertIndividuals(ctx, tx, competitionID, ticketIDs, actor)
+		return err
 	})
 	if err != nil {
 		return nil, writeErr(err)
 	}
 	return ids, nil
+}
+
+// insertIndividuals writes one individual Entrant per Ticket within tx and
+// returns their ids in the Tickets' order.
+func insertIndividuals(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, len(ticketIDs))
+	batch := &pgx.Batch{}
+	for i, tid := range ticketIDs {
+		ids[i] = uuid.New()
+		// clock_timestamp keeps the Tickets' order among Entrants written in
+		// one transaction.
+		batch.Queue(`INSERT INTO competition_entrants (id, competition_id, kind, created_by, created_at, updated_at)
+			VALUES ($1, $2, 'individual', $3, clock_timestamp(), clock_timestamp())`, ids[i], competitionID, actor)
+		batch.Queue(`INSERT INTO competition_entrant_members (entrant_id, competition_id, ticket_id)
+			VALUES ($1, $2, $3)`, ids[i], competitionID, tid)
+	}
+	return ids, tx.SendBatch(ctx, batch).Close()
 }
 
 // querier is the pool, or a transaction that reads what it is about to
@@ -533,10 +552,10 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name,
-			EXISTS (SELECT 1 FROM ticket_checkins c WHERE c.ticket_id = t.id),
-			EXISTS (SELECT 1 FROM competition_entrant_members m JOIN competition_entrants e ON e.id = m.entrant_id
-				WHERE m.ticket_id = t.id AND e.competition_id = $2)
+			`+cameSQL+`,
+			EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.ticket_id = t.id AND m.competition_id = $2)
 		FROM tickets t
+		JOIN events e ON e.id = t.event_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE t.event_id = $1 AND t.status = 'active'
 		ORDER BY t.created_at, t.id`, eventID, competitionID)

@@ -137,7 +137,7 @@ func (s *MemoryStore) detailed(e Event) Event {
 }
 
 // liveSessionsLocked reports whether the Event has a live Session, as
-// liveSessionsSQL does; s.mu is held.
+// LiveSessionsSQL does; s.mu is held.
 func (s *MemoryStore) liveSessionsLocked(eventID uuid.UUID) bool {
 	for _, sess := range s.sessions {
 		if sess.ArchivedAt != nil || sess.Cancelled {

@@ -24,14 +24,16 @@ import (
 type competitionEnv struct {
 	events  *event.MemoryStore
 	tickets *ticket.MemoryStore
+	users   *user.MemoryStore
 	svc     competition.Service
 }
 
 func newCompetitionEnv() competitionEnv {
 	events := event.NewMemoryStore()
 	tickets := ticket.NewMemoryStore()
-	store := competition.NewMemoryStore(events, tickets, user.NewMemoryStore())
-	return competitionEnv{events: events, tickets: tickets,
+	users := user.NewMemoryStore()
+	store := competition.NewMemoryStore(events, tickets, users)
+	return competitionEnv{events: events, tickets: tickets, users: users,
 		svc: competition.NewService(store, events, authz.NewAuthorizer(authz.DefaultPolicy()))}
 }
 
@@ -58,6 +60,8 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	app.Post("/v1/competitions/:id/entrants", h.AddEntrants)
 	app.Get("/v1/competitions/:id/entrant-candidates", h.EntrantCandidates)
 	app.Post("/v1/competitions/:id/scores", h.SetScore)
+	app.Post("/v1/competitions/:id/scores/bulk", h.SetScores)
+	app.Post("/v1/competitions/:id/entrants/from-attendance", h.AddEntrantsFromAttendance)
 	app.Post("/v1/competitions/:id/entrants/:entrantId/withdraw", h.WithdrawEntrant)
 	app.Post("/v1/competitions/:id/entrants/:entrantId/disqualify", h.DisqualifyEntrant)
 	app.Post("/v1/competitions/:id/entrants/:entrantId/reinstate", h.ReinstateEntrant)
@@ -131,6 +135,9 @@ func TestCompetitionInvalidReasons(t *testing.T) {
 		{competition.ErrDuplicateTicket, "duplicate_ticket", "Tekrarlanan biletleri"},
 		{competition.ErrTicketInvalid, "ticket_invalid", "Bilet listesini yenileyip"},
 		{competition.ErrStageNotManual, "stage_not_manual", "elle puan"},
+		{competition.ErrScoreListEmpty, "score_list_empty", "En az bir puan"},
+		{competition.ErrTooManyScores, "too_many_scores", "500 puan"},
+		{competition.ErrAttendanceScope, "attendance_scope_invalid", "giriş yapanlar"},
 		{competition.ErrCandidateQueryTooLong, "candidate_query_too_long", "100 karakter"},
 		{competition.ErrInvalid, "invalid_input", "Yarışma bilgilerini"},
 		{competition.InvalidReason("private-value"), "invalid_input", "Yarışma bilgilerini"},
@@ -184,6 +191,9 @@ func TestCompetitionRequestProblems(t *testing.T) {
 		{"PATCH", base, "{", "invalid_body", ""},
 		{"POST", base + "/cancel", "{", "invalid_body", ""},
 		{"POST", base + "/entrants", "{", "invalid_body", ""},
+		{"POST", base + "/entrants/from-attendance", "{", "invalid_body", ""},
+		{"POST", base + "/scores/bulk", "{", "invalid_body", ""},
+		{"POST", base + "/scores/bulk", "{}", "invalid_id", "id"},
 		{"POST", base + "/entries/bad/revoke", "{", "invalid_body", ""},
 	} {
 		got := competitionCall(t, app, tc.method, tc.path, tc.body)
@@ -491,6 +501,138 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 	} {
 		if got := competitionCall(t, e.app(ident), "GET", "/v1/competitions/me", ""); got.status != want {
 			t.Errorf("%+v: %d, want %d", ident, got.status, want)
+		}
+	}
+}
+
+// The bulk score write over HTTP: written in order, refused with every
+// refused item and its code, repeated with a key; and the Entrants from
+// attendance before it.
+func TestCompetitionBulkScoresHTTP(t *testing.T) {
+	t.Parallel()
+	env := newCompetitionEnv()
+	leader := weblabLeader()
+	app := env.app(&leader)
+	ev, err := env.events.Create(t.Context(), event.Event{Name: "Hafta 1", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := leader.ID
+	if _, _, err := env.users.Upsert(t.Context(), user.User{ID: owner, Email: "lead@example.com", FirstName: "Lider"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tk := range []ticket.Ticket{
+		{EventID: ev.ID, TicketType: ticket.Guest, GuestFirstName: "Ada", GuestLastName: "Lovelace", GuestEmail: "ada@example.test"},
+		{EventID: ev.ID, TicketType: ticket.Guest, GuestFirstName: "Alan", GuestLastName: "Turing", GuestEmail: "alan@example.test"},
+		{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &owner},
+	} {
+		if _, err := env.tickets.Create(t.Context(), tk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/competitions", `{"name":"Hafta 1"}`)
+	base := "/v1/competitions/" + created.body["id"].(string)
+
+	if got := competitionCall(t, app, fiber.MethodPost, base+"/entrants/from-attendance", `{"scope":"checked_in"}`); got.status != fiber.StatusOK || !strings.Contains(got.raw, `"added":[]`) || got.body["skipped"] != 0.0 {
+		t.Fatalf("nobody came %d %s", got.status, got.raw)
+	}
+	all := competitionCall(t, app, fiber.MethodPost, base+"/entrants/from-attendance", `{"scope":"all"}`)
+	added, _ := all.body["added"].([]any)
+	if all.status != fiber.StatusOK || len(added) != 3 || strings.Contains(all.raw, "example.test") {
+		t.Fatalf("from attendance %d %s", all.status, all.raw)
+	}
+	ids := map[string]string{}
+	for _, e := range added {
+		e := e.(map[string]any)
+		kind := e["members"].([]any)[0].(map[string]any)["ticketType"].(string)
+		if kind == string(ticket.Guest) {
+			kind = e["displayName"].(string)
+		}
+		ids[kind] = e["id"].(string)
+	}
+	ada, alan, own := ids["Ada Lovelace"], ids["Alan Turing"], ids[string(ticket.Registered)]
+	item := func(entrant, points, more string) string {
+		return `{"entrantId":"` + entrant + `","points":` + points + more + `}`
+	}
+	bulk := func(items ...string) string {
+		return `{"items":[` + strings.Join(items, ",") + `],"reason":"Yeniden okundu"}`
+	}
+	send := func(key string, items ...string) competitionAnswer {
+		t.Helper()
+		return competitionCallWithKey(t, app, base+"/scores/bulk", bulk(items...), key)
+	}
+
+	first := send("tek", item(alan, "20", ""), item(ada, "30.5", ""))
+	if first.status != fiber.StatusCreated || len(first.list) != 2 {
+		t.Fatalf("bulk %d %s", first.status, first.raw)
+	}
+	row := first.list[1].(map[string]any)
+	if row["entrantId"] != ada || row["points"] != 30.5 || row["basis"] != "leader" || strings.Contains(strings.ToLower(first.raw), "hash") {
+		t.Errorf("row %v", row)
+	}
+	live := row["id"].(string)
+	if got := send("tek", item(alan, "20", ""), item(ada, "30.5", "")); got.status != fiber.StatusCreated || got.raw != first.raw {
+		t.Errorf("again %d %s", got.status, got.raw)
+	}
+	if got := send("tek", item(ada, "30.5", "")); got.status != fiber.StatusConflict || got.body["code"] != "idempotency_conflict" {
+		t.Errorf("the key for other scores %d %s", got.status, got.raw)
+	}
+	if got := send(strings.Repeat("k", 129), item(ada, "1", "")); got.status != fiber.StatusBadRequest || got.body["code"] != "request_key_too_long" {
+		t.Errorf("too long a key %d %s", got.status, got.raw)
+	}
+
+	replaces := `,"replacesId":"` + live + `"`
+	stranger := uuid.NewString()
+	for _, tc := range []struct {
+		name   string
+		body   string
+		status int
+		code   string
+		errors []string
+	}{
+		{"unseen", bulk(item(ada, "31", replaces), item(alan, "21", "")), fiber.StatusConflict, "score_changed", []string{"1 score_changed"}},
+		{"400 before 409", bulk(item(alan, "21", ""), item(stranger, "1", ""), item(ada, "31", replaces), item(ada, "31", "")), fiber.StatusBadRequest, "unknown_entrant",
+			[]string{"0 score_changed", "1 unknown_entrant", "3 duplicate_entrant"}},
+		{"403 first", bulk(item(alan, "21", ""), item(stranger, "1", ""), item(own, "5", "")), fiber.StatusForbidden, "own_entrant",
+			[]string{"0 score_changed", "1 unknown_entrant", "2 own_entrant"}},
+		{"reason", `{"items":[` + item(ada, "31", replaces) + `]}`, fiber.StatusBadRequest, "reason_required", []string{"0 reason_required"}},
+		{"points", bulk(item(ada, "31", replaces), item(alan, `"21"`, ""), `{"entrantId":"`+alan+`"}`, `{"points":3}`, item(alan, "1.2345", "")), fiber.StatusBadRequest, "invalid_points",
+			[]string{"1 invalid_points", "2 missing_field", "3 missing_field", "4 invalid_points"}},
+	} {
+		got := competitionCall(t, app, fiber.MethodPost, base+"/scores/bulk", tc.body)
+		var errs []string
+		list, _ := got.body["errors"].([]any)
+		for _, e := range list {
+			e := e.(map[string]any)
+			errs = append(errs, fmt.Sprintf("%v %v", e["index"], e["code"]))
+			current, has := e["current"].(map[string]any)
+			if changed := e["code"] == "score_changed"; changed != has || changed && current["points"] != 20.0 {
+				t.Errorf("%s: current of %v", tc.name, e)
+			}
+		}
+		if got.status != tc.status || got.body["code"] != tc.code || !slices.Equal(errs, tc.errors) {
+			t.Errorf("%s: %d %s", tc.name, got.status, got.raw)
+		}
+	}
+	if got := competitionCall(t, app, fiber.MethodGet, base+"/entries", ""); len(got.list) != 2 {
+		t.Errorf("a refused request wrote: %s", got.raw)
+	}
+
+	many := make([]string, 501)
+	for i := range many {
+		many[i] = item(uuid.NewString(), "null", "")
+	}
+	if got := send("", many...); got.status != fiber.StatusBadRequest || got.body["reason"] != "too_many_scores" {
+		t.Errorf("501 scores %d %s", got.status, got.raw)
+	}
+	if got := send(""); got.status != fiber.StatusBadRequest || got.body["reason"] != "score_list_empty" {
+		t.Errorf("no scores %d %s", got.status, got.raw)
+	}
+	member := weblabLeader()
+	member.Groups = []string{"/UYELER/ARGE/WEBLAB"}
+	for path, body := range map[string]string{"/scores/bulk": bulk(item(ada, "1", "")), "/entrants/from-attendance": `{"scope":"all"}`} {
+		if got := competitionCall(t, env.app(&member), fiber.MethodPost, base+path, body); got.status != fiber.StatusForbidden {
+			t.Errorf("a member: %s %d %s", path, got.status, got.raw)
 		}
 	}
 }
