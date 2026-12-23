@@ -549,8 +549,10 @@ type SeriesStore interface {
 	// Events' start, one without a date last.
 	Rounds(ctx context.Context, seriesID uuid.UUID) ([]Round, error)
 	// SetSeriesNameHidden marks every Ticket of the person in the Series, or
-	// takes the marks off, with one row in the Series' lifecycle record;
-	// nothing when it is so already. ErrNotFound for an Entrant of no
+	// takes the marks off, with one row in the Series' lifecycle record. No
+	// row when hiding finds every one marked, or showing finds the name not
+	// hidden; a Ticket whose name another one's mark hides is still marked,
+	// and that is a row. ErrNotFound for an Entrant of no
 	// Competition of the Series or a Ticket that is not the Entrant's,
 	// ErrPersonUnknown (hiding only).
 	SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error

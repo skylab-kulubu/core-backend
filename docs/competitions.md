@@ -114,7 +114,7 @@ that starts last comes first, one without a date last. A service account is
 | Thing | What |
 |---|---|
 | Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual`, `team` or `both`), `teamMin` and `teamMax` (how many members a team should have, 1–100, `null` without a limit; **Teams**), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores, awards or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `can.assignStaff` (the caller may assign and take back staff), `can.archive` (the caller may archive, restore and hide a published name), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
-| Stage | one per Competition for now; a new one is `position` 1, `strategy` `manual`, `config` `{}`. `config` is the strategy's setting, `configVersion` counts its changes and its questions', `startsAt` and `endsAt` are optional |
+| Stage | one per Competition for now; a new one is `position` 1, `strategy` `manual`, `config` `{}`. `config` is the strategy's setting, `configVersion` counts its changes and its questions', `startsAt` and `endsAt` are optional; `visibility` and `freezeAt` say who sees the table before the result (**Who sees the table**) |
 | Item | a question of a Stage: `key` (what the table calls it, `A`), `name`, `position`, `config` (what the strategy needs to know of it, such as its points), `archivedAt` |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`), or a team of them (**Teams**); an individual's `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; or a verdict, with `itemId`, `verdict` and no `points` (`null`). A correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -306,7 +306,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/mine-staff` | | `200` the Competitions the caller is staff of. See **Staff** above |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has or its table was ever set for everyone ([public-competitions.md](public-competitions.md) "The slug"). `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event that is not cancelled itself: `409 event_cancelled` |
@@ -327,7 +327,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
-| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, configVersion?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
+| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, visibility?, freezeAt?, configVersion?, basedOn?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too, and **Who sees the table** |
 | `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
@@ -336,7 +336,8 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard[?asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
+| `GET /v1/competitions/{id}/me/leaderboard` | | `200` the table a person who is in the Competition may see. See **Who sees the table** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
 | `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
@@ -473,8 +474,8 @@ Competitions the same way).
 
 | | |
 |---|---|
-| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config and config version, and its questions but the archived ones |
-| Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start |
+| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version and `visibility`, and its questions but the archived ones |
+| Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start. `freezeAt` moves with them; a frozen table whose moment is empty is `hidden` in the copy |
 | Not copied | staff, Entrants, members, scores, adjustments, Awards, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
 - **Who:** an organizer of both Events' Competitions (**Who** above); the two
@@ -743,11 +744,19 @@ It is a new computation over the same ledger:
   of the Stage or of a question makes a new one, so another one now is
   `409 stage_changed` and nothing is written: send it with
   `clearItemConfigs`, or a question added meanwhile loses its points unseen.
+- `basedOn`, optional, is the Stage's `updatedAt` the change was made on,
+  checked the same way. It sees a change of `visibility` and `freezeAt` too,
+  which make no new `configVersion`: send it with those, or two people who
+  change who sees the table at once write over each other unseen. Send the text
+  of `updatedAt` as it was read: cut to milliseconds, as a JavaScript `Date`
+  does, it is another moment and `409`.
 - A setting the strategy does not take is `400 competition_invalid` with
   `reason` `stage_config_invalid` and the settings at fault in `fields`
   (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out
   a live verdict are `stage_dates_exclude_verdicts`: revoke it first.
 - `null` takes `startsAt` or `endsAt` off.
+- `visibility` and `freezeAt` score nothing: they do not raise `configVersion`
+  and a preview stays good (**Who sees the table**).
 
 An Item's `key` is 1–32 letters, digits, `-` and `_`, and one live Item of the
 Stage has it, whatever its case. `position` is its place in the list, from 1;
@@ -760,6 +769,81 @@ A new kind of scoring is a `scoring.Strategy` (`internal/competition/scoring`)
 registered with `scoring.Register`: it describes itself, checks its settings
 and computes the standings from the ledger, whatever the order of its rows.
 One with questions is a `scoring.ItemStrategy`.
+
+### Who sees the table
+
+Until the result is published an organizer decides who sees the table, with
+the Stage's `visibility`:
+
+| `visibility` | Before the publication |
+|---|---|
+| `hidden` | nobody but the organizers; the default |
+| `live` | anyone, live |
+| `frozen` | anyone, live until `freezeAt`; the table of that moment from then on |
+| `participants` | the signed-in people who are in the Competition, live |
+
+Anyone reads it at `GET /v1/public/competitions/{slug}/leaderboard`
+([public-competitions.md](public-competitions.md)), a participant at
+`GET /v1/competitions/{id}/me/leaderboard`
+([mobile-competitions.md](mobile-competitions.md)). Both answer `404` while
+`PUBLIC_COMPETITIONS` is off, and `public` below says `hidden` for `nobody`.
+Whatever `visibility` is:
+
+- there is a table only while the Competition is `running` or `closed`, not
+  archived, and its Event is published. `publicResults` off closes it to
+  everyone but the participants of a `participants` one;
+- once closed it stays as it was at the closing until the result is published:
+  what is typed in or corrected afterwards is not seen. Reopening makes it live
+  again, those included. One closed by a release before this rule has no such
+  moment and shows no table;
+- once published it is the last published version, for everyone (with
+  `publicResults` off, for the participants of a `participants` one);
+- a submission typed in a little ahead of its time is in it from that time on;
+- a name an organizer hid, or the Series hides, reads `Gizli yarışmacı`, a team
+  member's too.
+
+**A frozen table is computed, not kept**: the standings of the ledger as it was
+at `freezeAt`. A row that was recorded later, or occurred later, is not in it,
+the ones about an earlier submission included; one that was revoked later still
+counts; an Entrant is in the status, and the Stage scored the way, of that
+moment. Core decides the moment, by the time each row was written; no request
+can name another. Who is in a team and every name are today's: a name that is
+hidden or erased leaves the frozen table too.
+
+**Changing it**, `PATCH …/stages/{stageId}`, is for whoever may publish. Once
+the Competition is `running` or `closed` it needs a `reason`
+(`400 reason_required`); each change is a row of the **History** with the old
+and the new value.
+
+- `frozen` needs `freezeAt` (`stage_freeze_required`), within the Stage's
+  dates; `freezeAt` with any other `visibility` is `stage_freeze_invalid`.
+  Another `visibility` drops the moment.
+- `freezeAt` may be a moment already past. Moving it back shows the table of
+  that moment again: rows written since then disappear from it, but whoever saw
+  them saw them, and a copy may live on in a cache
+  ([public-competitions.md](public-competitions.md) "Cache").
+- Moving a passed `freezeAt` forward, or choosing `live`, shows what the freeze
+  hid. That is how a table is opened before the publication; there is no
+  undoing it.
+
+**The organizers' table is always the live one**, `GET …/leaderboard`:
+
+- `public` is the table outside: `{state, audience, asOf}`, `state` `hidden`,
+  `live`, `frozen`, `ended` (closed, not published) or `published`, `audience`
+  `nobody`, `participants` or `everyone`, `asOf` the last moment it shows.
+- `aheadOfPublic` is `true` when the rows may hold what not everyone sees: a
+  record the public table has not, an Entrant without a score, a hidden name (a
+  person's or a team member's, hidden in the Competition or in its Series).
+  **Never put such a table on a screen others see**: project the public page
+  instead. A client shows it with a clear mark.
+- `false` says only that there is no such record, row or name. The attempts, the
+  subtasks' points, the accepted minutes and the adjustments in the organizers'
+  rows are for them alone all the same: do not project your own table, project
+  the public page.
+- `?asOf=` (RFC 3339) answers the table of that moment by the rule above; the
+  public read ignores it. `aheadOfPublic` is then `true` but at the very moment
+  of the freeze or of the closing, `public.asOf`: a score taken back before the
+  table was open is in the earlier ones, and nobody else ever saw it.
 
 ### History
 
@@ -774,7 +858,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 |---|---|---|
 | `created` | the Competition was created | `{}` |
 | `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
-| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `strategy`, `config`, `startsAt`, `endsAt`; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored (`strategy`, `config`, `startsAt`, `endsAt`, `items.config`, `items.archived`), `null` for none; of the other fields only the name is kept, never the value |
+| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` (absent when it is scored the same) and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored or who sees its table (`strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`, `items.config`, `items.archived`), `null` for none; of the other fields only the name is kept, never the value |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
@@ -1114,7 +1198,8 @@ a published version of it. Anywhere else the body may be left out.
   well, until that Series shows the name.
 - Those that stay keep the name hidden too: as a Competition leaves, the places
   its marks hide in the others are marked there, a guest's Ticket linked to the
-  account after the name was hidden among them.
+  account after the name was hidden among them. Neither history has a row for
+  these marks, as for a publication's; `/show` takes them off with the others.
 - Once no marked Ticket of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
 - Account erasure leaves the mark on a Ticket that names nobody; the results
@@ -1234,6 +1319,22 @@ Migration `20261224760000_competition_series_hidden_tickets` adds
 `competition_entrants.name_hidden_in_series` is not read or written after it.
 The down migration puts the marks back on the individual Entrants, and refuses
 while a member of a team is hidden.
+
+Migration `20261224790000_competition_visibility` adds
+`competition_stages.visibility` and `freeze_at`, `competitions.closed_at` (when
+it was closed last, taken from the lifecycle record for the ones that are) and
+`competition_stage_past_settings`, how a Stage was scored before each change
+(**Who sees the table**). A row of the last is written with the change, only for
+a Stage that has a row in the ledger; it holds settings and questions, nobody's
+name or account. The down migration refuses while a Stage's `visibility` is not
+`hidden`, whatever its Competition's status, the archived ones included. Set
+each to `hidden` first (`PATCH …/stages/{stageId}`); an archived Competition has
+to be restored for that and can be archived again, and a cancelled one takes no
+change, so its Stage is set in the database: `UPDATE competition_stages SET
+visibility = 'hidden', freeze_at = NULL WHERE id = …`. While a deploy still runs
+a release without the migration beside the new one, do not reopen and close a
+Competition: that release does not write `closed_at`, so the table would be that
+of an earlier closing, or none.
 
 Migration `20261224500000_competition_staff` adds `competition_staff`
 (**Staff**): one row an assignment, at most one live row a person and

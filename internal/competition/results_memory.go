@@ -57,7 +57,7 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 	})
 	if c.Status != StatusClosed {
 		s.record(c.ID, audit.Status, p.By, audit.Data{From: string(c.Status), To: string(StatusClosed)})
-		c.Status, c.UpdatedAt = StatusClosed, now
+		c.Status, c.UpdatedAt, c.closedAt = StatusClosed, now, &now
 	}
 	c.LatestResult = &LatestResult{Version: version, PublishedAt: now, standingsHash: d.standingsHash, names: shownNames(d.rows)}
 	s.competitions[c.ID] = c

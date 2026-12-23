@@ -74,7 +74,8 @@ var (
 	// ErrItemNotFound is an Item that is not the Stage's, or an archived one
 	// where only a live one will do.
 	ErrItemNotFound = errors.New("competition: item not found")
-	// ErrStageChanged is a change made on another StageInput.ConfigVersion.
+	// ErrStageChanged is a change made on another StageInput.ConfigVersion
+	// or BasedOn.
 	ErrStageChanged = errors.New("competition: the stage changed since it was read")
 )
 
@@ -139,7 +140,15 @@ type StageInput struct {
 	// ConfigVersion is the Stage's the change was made on, nil without a
 	// check: another one now is ErrStageChanged.
 	ConfigVersion *int
-	// Reason is needed once the change is a rescore (rescoreNeedsReason).
+	// BasedOn is the UpdatedAt of the Stage the change was made on, as
+	// ConfigVersion; it covers who sees the table too, which is no new
+	// config version.
+	BasedOn *time.Time
+	// Visibility and FreezeAt say who sees the table (showTo).
+	Visibility *string
+	FreezeAt   optional.Field[time.Time]
+	// Reason is needed once the change is a rescore (rescoreNeedsReason), or
+	// changes who sees the table while the Competition runs or is closed.
 	Reason string
 }
 
@@ -278,6 +287,9 @@ func (st Stage) check(ledger []Entry) error {
 	if st.StartsAt != nil && st.EndsAt != nil && !st.EndsAt.After(*st.StartsAt) {
 		return ErrStageDates
 	}
+	if st.FreezeAt != nil && !st.during(*st.FreezeAt) {
+		return &SettingError{Reason: ErrFreeze, Fields: []string{"freezeAt"}}
+	}
 	items, ok := strategy.(scoring.ItemStrategy)
 	if !ok {
 		return nil
@@ -369,8 +381,8 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 // Competition, in every status that takes a score, and returns the
 // Competition as it was. change names the changed fields, those of an Item in
 // a row of its own, and says whether they change how the Stage is scored; every
-// change is a new config version, so a result previewed before it is not the
-// one published after.
+// change but one of who sees the table is a new config version, so a result
+// previewed before it is not the one published after.
 func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, reason string,
 	change func(stage *Stage, ledger []Entry) (changed []audit.Data, rescore bool, err error)) (Competition, error) {
 	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
@@ -390,12 +402,19 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		if err != nil || len(rows) == 0 {
 			return nil, err
 		}
-		if rescore && reason == "" && rescoreNeedsReason(status, *stage, ledger) {
+		if reason == "" && (rescore && rescoreNeedsReason(status, *stage, ledger) ||
+			anyRow(rows, shows) && (status == StatusRunning || status == StatusClosed)) {
 			return nil, ErrReasonRequired
 		}
-		stage.ConfigVersion++
+		scored := anyRow(rows, scores)
+		if scored {
+			stage.ConfigVersion++
+		}
 		for i := range rows {
-			rows[i].StageID, rows[i].Reason, rows[i].ConfigVersion = &stageID, reason, stage.ConfigVersion
+			rows[i].StageID, rows[i].Reason = &stageID, reason
+			if scored {
+				rows[i].ConfigVersion = stage.ConfigVersion
+			}
 		}
 		return rows, nil
 	})
@@ -403,7 +422,7 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
 	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry) ([]audit.Data, bool, error) {
-		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion {
+		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion || in.BasedOn != nil && !in.BasedOn.Equal(stage.UpdatedAt) {
 			return nil, false, ErrStageChanged
 		}
 		old, rows, data := *stage, []audit.Data{}, audit.Data{}
@@ -445,7 +464,11 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 				*date.at = at
 			}
 		}
-		return append(rows, data), true, stage.check(ledger)
+		rescore := len(rows) > 0 || scores(data.Fields)
+		if err := in.showTo(stage, &data); err != nil {
+			return nil, false, err
+		}
+		return append(rows, data), rescore, stage.check(ledger)
 	})
 	if err != nil {
 		return Competition{}, err

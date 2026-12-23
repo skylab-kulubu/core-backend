@@ -54,8 +54,35 @@ cancelled. Otherwise it is their place in the last published version:
 
 `score` is a decimal as text. `entrants` is how many entrants the result
 ranks. `version` grows when a published result is corrected. While `result` is
-`null` say that there is no published result; never show a score from another
-endpoint.
+`null` say that there is no published result; the only other score to show is
+the table's, below.
+
+## The table
+
+`GET /v1/competitions/{id}/me/leaderboard`, `{id}` from `competition.id` above,
+is the table of a competition the person is in, while the organizers show it to
+them. Same token, `Cache-Control: no-store`.
+
+```json
+{
+  "slug": "agc-hafta-7-1f9c2e",
+  "name": "AGC 7. Hafta",
+  "event": {"name": "AGC Buluşması", "startsAt": "2026-12-10T15:00:00Z"},
+  "ownerTeam": {"code": "AGC", "displayName": "AGC"},
+  "state": "live",
+  "rows": [{"rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": []}]
+}
+```
+
+`state`, `freezeAt`, `publishedAt`, `version` and `rows` are as in
+[public-competitions.md](public-competitions.md)
+("`GET /v1/public/competitions/{slug}/leaderboard`"): `score` is a JSON number
+here. Nothing marks the person's own row. While `state` is `live` read it again
+every ten seconds at most, and only while the screen is open.
+
+`404` means there is no table to show: hidden, not started, or the person is
+not in the competition (any more). It is no error; ask for it when the person
+opens the competition, not for the whole list.
 
 ## Errors
 

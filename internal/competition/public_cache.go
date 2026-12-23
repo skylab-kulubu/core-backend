@@ -2,13 +2,20 @@ package competition
 
 import (
 	"container/list"
+	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // publicCacheSize bounds the kept answers: a page or a result each. Past it
 // the one read longest ago goes, so made-up filters cannot fill the memory.
 const publicCacheSize = 256
+
+// tableCacheSize bounds the kept tables, which are larger: a row per Entrant
+// and a mark per question. That there is none to show is not kept.
+const tableCacheSize = 64
 
 // publicCache keeps answers in this process's memory for ttl. core runs as
 // one process; a second one would only answer as late as ttl.
@@ -24,6 +31,10 @@ type publicCache struct {
 	// cleared counts clear: an answer whose reading began before the last
 	// one is not kept, for it may show what was just taken down.
 	cleared uint64
+
+	// reading are the answers being read now, by cleared and key: whoever
+	// asks meanwhile waits for the same reading.
+	reading singleflight.Group
 }
 
 type publicEntry struct {
@@ -53,7 +64,7 @@ func (c *publicCache) get(key string) (value any, ok bool, cleared uint64) {
 	return entry.value, true, c.cleared
 }
 
-func (c *publicCache) put(key string, value any, cleared uint64) {
+func (c *publicCache) put(key string, value any, ttl time.Duration, cleared uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if cleared != c.cleared {
@@ -62,7 +73,7 @@ func (c *publicCache) put(key string, value any, cleared uint64) {
 	if at, ok := c.entries[key]; ok {
 		c.drop(at)
 	}
-	c.entries[key] = c.recent.PushFront(publicEntry{key: key, value: value, until: c.now().Add(c.ttl)})
+	c.entries[key] = c.recent.PushFront(publicEntry{key: key, value: value, until: c.now().Add(ttl)})
 	if c.recent.Len() > c.max {
 		c.drop(c.recent.Back())
 	}
@@ -83,14 +94,27 @@ func (c *publicCache) clear() {
 // cached is key's kept answer, or what read gives now; an error is not kept.
 // The answer is shared: nobody changes it.
 func cached[T any](c *publicCache, key string, read func() (T, error)) (T, error) {
+	return cachedFor(c, key, read, func(T) time.Duration { return c.ttl })
+}
+
+// cachedFor is cached for an answer that says how long it is kept. One reading
+// of a key runs at a time; a request that comes after clear does not share one
+// that began before it.
+func cachedFor[T any](c *publicCache, key string, read func() (T, error), ttl func(T) time.Duration) (T, error) {
 	value, ok, cleared := c.get(key)
 	if ok {
 		return value.(T), nil
 	}
-	fresh, err := read()
-	if err != nil {
+	got, err, _ := c.reading.Do(strconv.FormatUint(cleared, 10)+" "+key, func() (any, error) {
+		// Another reading may have ended since the look above.
+		if value, ok, _ := c.get(key); ok {
+			return value, nil
+		}
+		fresh, err := read()
+		if err == nil {
+			c.put(key, fresh, ttl(fresh), cleared)
+		}
 		return fresh, err
-	}
-	c.put(key, fresh, cleared)
-	return fresh, nil
+	})
+	return got.(T), err
 }

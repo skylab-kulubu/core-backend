@@ -92,6 +92,9 @@ type Competition struct {
 	// is whether that Series is archived.
 	seriesTeam     string
 	seriesArchived bool
+	// closedAt is when it was closed last; nil on one that is not, and on a
+	// cancelled one kept from before.
+	closedAt *time.Time
 }
 
 // Stage is a part of a Competition with one Scoring strategy. A new
@@ -106,8 +109,12 @@ type Stage struct {
 	ConfigVersion int             `json:"configVersion"`
 	StartsAt      *time.Time      `json:"startsAt,omitempty"`
 	EndsAt        *time.Time      `json:"endsAt,omitempty"`
-	CreatedAt     time.Time       `json:"createdAt"`
-	UpdatedAt     time.Time       `json:"updatedAt"`
+	// Visibility is who sees the table before the result is published
+	// (VisibilityHidden), FreezeAt when a frozen one freezes.
+	Visibility string     `json:"visibility"`
+	FreezeAt   *time.Time `json:"freezeAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
 
 	// items are its Items in their order, the archived ones included; read
 	// only when the strategy scores them (takesItems).
@@ -202,9 +209,18 @@ type Entry struct {
 
 // Leaderboard is a Stage's live standings for its organizers.
 type Leaderboard struct {
-	CompetitionID uuid.UUID        `json:"competitionId"`
-	StageID       uuid.UUID        `json:"stageId"`
-	Strategy      string           `json:"strategy"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	Strategy      string    `json:"strategy"`
+	// AsOf is the earlier moment that was asked for; absent on the live
+	// table.
+	AsOf *time.Time `json:"asOf,omitempty"`
+	// Public is the table outside the organizers' screens.
+	Public TableView `json:"public"`
+	// AheadOfPublic is whether the rows may hold what Public does not show
+	// everyone, a later record, a row or a name: a screen that others see must
+	// not show them.
+	AheadOfPublic bool             `json:"aheadOfPublic"`
 	Rows          []LeaderboardRow `json:"rows"`
 }
 

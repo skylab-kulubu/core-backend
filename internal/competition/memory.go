@@ -62,6 +62,8 @@ type MemoryStore struct {
 	// Competition.
 	hiddenInRounds map[uuid.UUID][]uuid.UUID
 	staff          []staffRow
+	// past are the Stages of each Competition as they were scored before.
+	past map[uuid.UUID][]pastStage
 }
 
 type memoryEntrant struct {
@@ -84,6 +86,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		series:       map[uuid.UUID]Series{},
 		awards:       map[uuid.UUID][]Award{},
 		hidden:       map[uuid.UUID][]uuid.UUID{},
+		past:         map[uuid.UUID][]pastStage{},
 
 		hiddenInRounds: map[uuid.UUID][]uuid.UUID{},
 	}
@@ -149,6 +152,7 @@ func (s *MemoryStore) Create(ctx context.Context, c Competition, first Stage, by
 	c.PublicResults = true
 	first.ID = uuid.New()
 	first.CompetitionID = c.ID
+	first.Visibility, first.FreezeAt = VisibilityHidden, nil
 	first.CreatedAt, first.UpdatedAt = now, now
 	c.Stages = []Stage{first}
 	s.competitions[c.ID] = c
@@ -212,7 +216,7 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if err != nil {
 		return Competition{}, err
 	}
-	if old.LatestResult == nil && in.outdatesSlug(old) {
+	if old.LatestResult == nil && !s.tableOpened(old) && in.outdatesSlug(old) {
 		in.Slug = new(newSlug(*in.Name))
 	}
 	if err := in.checkEntrantSettings(old, func() (bool, error) { return len(s.entrants[id]) > 0, nil }); err != nil {
@@ -249,8 +253,13 @@ func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status,
 	}
 	s.record(id, audit.Status, by, audit.Data{From: string(got.Status), To: string(to), Reason: reason})
 	got.Status, got.UpdatedAt = to, time.Now().UTC()
-	if to == StatusCancelled {
+	switch to {
+	case StatusCancelled:
 		got.CancelReason = reason
+	case StatusClosed:
+		got.closedAt = &got.UpdatedAt
+	default:
+		got.closedAt = nil
 	}
 	s.competitions[id] = got
 	return cloneCompetition(got), nil

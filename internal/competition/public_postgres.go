@@ -56,7 +56,7 @@ func (s *PostgresStore) PublicResult(ctx context.Context, slug string) (PublicRe
 	if err != nil {
 		return PublicResult{}, err
 	}
-	rows, err := s.resultRows(ctx, result)
+	rows, err := queryResultRows(ctx, s.pool, result)
 	if err != nil {
 		return PublicResult{}, err
 	}

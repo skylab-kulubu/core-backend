@@ -25,6 +25,9 @@ var stageInputDetails = map[competition.InvalidReason]string{
 	competition.ErrStageDates:        "Aşamanın bitişi başlangıcından sonra olmalı.",
 	competition.ErrStageNeedsStart:   "Bu puanlama kuralı süreyi aşamanın başlangıcından sayar. Önce başlangıç zamanını girin.",
 	competition.ErrStageWindow:       "Bu tarihlerin dışında kalan gönderimler var. Tarihleri onları kapsayacak şekilde seçin ya da önce o gönderimleri geri çekin.",
+	competition.ErrVisibilityUnknown: "Puan tablosunu kimin göreceğini listeden seçin.",
+	competition.ErrFreezeRequired:    "Tablonun donacağı zamanı girin.",
+	competition.ErrFreeze:            "Dondurma zamanı yalnız donan tabloda olur ve aşamanın başlangıcı ile bitişi arasında kalır.",
 	competition.ErrStageTakesNoItems: "Bu aşama sorularla puanlanmıyor. Önce aşamanın puanlama yöntemini değiştirin.",
 	competition.ErrItemKey:           "Soru kodu harf ya da rakamla başlar; harf (A-Z), rakam, kısa çizgi ve alt çizgi içerir, en fazla 32 karakterdir.",
 	competition.ErrItemKeyTaken:      "Bu aşamada aynı kodla başka bir soru var.",
@@ -146,15 +149,24 @@ type stageBody struct {
 	// ConfigVersion is the stage's the change was made on: another one now is
 	// 409 stage_changed. Without it nothing is checked.
 	ConfigVersion *int `json:"configVersion" example:"4"`
+	// BasedOn is the updatedAt of the stage the change was made on, checked
+	// as configVersion is; it sees a change of visibility and freezeAt too.
+	BasedOn *time.Time `json:"basedOn" format:"date-time"`
+	// Visibility is who sees the table before the result is published. Any
+	// but frozen drops freezeAt.
+	Visibility *string `json:"visibility" enums:"hidden,live,frozen,participants" example:"frozen"`
+	// FreezeAt is when a frozen table freezes, within the Stage's dates.
+	FreezeAt optional.Field[time.Time] `json:"freezeAt" swaggertype:"string" format:"date-time"`
 	// Reason is required once the Competition runs or is closed, or the
-	// Stage has a live row in its ledger.
+	// Stage has a live row in its ledger and the change is one of how it is
+	// scored.
 	Reason string `json:"reason" maxLength:"1000" example:"Kural duyurudaki gibi düzeltildi"`
 } //	@name	CompetitionStageRequest
 
 // UpdateStage is PATCH /v1/competitions/{id}/stages/{stageId}.
 //
 //	@Summary		Aşamanın puanlamasını düzenle
-//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. basedOn (aşamanın okunan updatedAt'i, metni değiştirilmeden) aynı denetimi yapar ve configVersion'ı artırmayan visibility ile freezeAt değişikliğini de yakalar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her puanlama değişikliği configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. visibility, sonuç ilan edilene kadar tabloyu kimin gördüğüdür: hidden kimse (varsayılan), live herkes canlı, frozen herkes ama freezeAt'ten sonraki kayıtlar, düzeltmeler ve durum değişiklikleri olmadan, participants yalnız giriş yapmış yarışmacılar canlı. frozen freezeAt ister, başka bir seçim onu siler. Yarışma başladıktan sonra visibility ve freezeAt değişikliği de reason ister, puanlamayı değiştirmez. freezeAt'i geriye almak tabloyu o ana döndürür; görülmüş satırları görülmemiş yapmaz. İleri almak ya da visibility'yi live yapmak dondurmadan sonraki kayıtları gösterir. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -164,11 +176,11 @@ type stageBody struct {
 //	@Param			stageId	path		string					true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageRequest	true	"Değişen alanlar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, reason_too_long; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_freeze_required, stage_freeze_invalid, reason_too_long; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Aşama ya da bir sorusu configVersion okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages/{stageId} [patch]
 func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {
@@ -178,7 +190,8 @@ func (h *CompetitionHandler) UpdateStage(c fiber.Ctx) error {
 	}
 	return h.withStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
 		got, err := h.svc.UpdateStage(c.Context(), p, id, stageID, competition.StageInput{
-			Strategy: body.Strategy, Config: body.Config, ClearItemConfigs: body.ClearItemConfigs, StartsAt: body.StartsAt, EndsAt: body.EndsAt, ConfigVersion: body.ConfigVersion, Reason: body.Reason,
+			Strategy: body.Strategy, Config: body.Config, ClearItemConfigs: body.ClearItemConfigs, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
+			Visibility: body.Visibility, FreezeAt: body.FreezeAt, ConfigVersion: body.ConfigVersion, BasedOn: body.BasedOn, Reason: body.Reason,
 		})
 		return got, fiber.StatusOK, err
 	})

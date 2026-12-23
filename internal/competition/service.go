@@ -101,6 +101,7 @@ type Service interface {
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
+	LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, asOf *time.Time) (Leaderboard, error)
 
 	// Awards are the Competition's Awards, archived ones included. The
 	// writes below take a Competition that takes a score; a published
@@ -192,6 +193,8 @@ type service struct {
 	authz  authz.Authorizer
 	teams  *ownerteam.Rule
 	people StaffPeople
+	// publicOff is whether the public pages are off (WithPublic).
+	publicOff bool
 }
 
 // Option configures the Service.
@@ -201,6 +204,12 @@ type Option func(*service)
 // Without it a code is kept as given and no team has Sub-teams.
 func WithOwnerTeams(rule *ownerteam.Rule) Option {
 	return func(s *service) { s.teams = rule }
+}
+
+// WithPublic tells whether the public pages are on: with p nil nobody but the
+// organizers sees a table. Without it they are.
+func WithPublic(p *Public) Option {
+	return func(s *service) { s.publicOff = p == nil }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -417,7 +426,7 @@ func (s *service) create(ctx context.Context, p authz.Principal, ev event.Event,
 	created, err := s.store.Create(ctx, Competition{
 		EventID: ev.ID, Name: name, Description: desc, EntrantMode: mode, TeamMin: least, TeamMax: most,
 		Status: StatusDraft, SeriesID: seriesID,
-	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1}, s.actor(p, ev))
+	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1, Visibility: VisibilityHidden}, s.actor(p, ev))
 	return s.answer(ctx, s.of(p, ev, created), created, err)
 }
 
@@ -905,23 +914,7 @@ func (s *service) Entries(ctx context.Context, p authz.Principal, id uuid.UUID) 
 // ledger on every read: ranked Entrants first, then the active ones
 // without a score.
 func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error) {
-	c, err := s.load(ctx, p, id, authz.Read, false)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	stage, err := stageOf(c, nil)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	l, err := s.ledger(ctx, c.ID)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	standings, err := l.rank(stage)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	return Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, Rows: l.table(stage, standings)}, nil
+	return s.LeaderboardAt(ctx, p, id, nil)
 }
 
 // table is the Stage's standings as they are shown: the ranked Entrants in

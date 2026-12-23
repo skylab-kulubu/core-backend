@@ -1,10 +1,12 @@
 package competition_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -386,6 +388,7 @@ func TestServiceSeriesHiddenNameAfterTheMarkedRoundLeaves(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, memoryStore)
 	runSeriesHiddenByAnotherSeriesMark(t, f)
+	runSeriesHiddenByAMarkThatCameAlone(t, f)
 	runSeriesHiddenNameOfAGuestLinkedLater(t, f, func(entrant competition.Entrant, owner uuid.UUID) {
 		tk, err := f.tickets.Get(t.Context(), entrant.Members[0].TicketID)
 		if err != nil {
@@ -401,6 +404,7 @@ func TestServiceSeriesHiddenNameAfterTheMarkedRoundLeaves(t *testing.T) {
 func TestPostgresSeriesHiddenNameAfterTheMarkedRoundLeaves(t *testing.T) {
 	f, pool := postgresFixture(t)
 	runSeriesHiddenByAnotherSeriesMark(t, f)
+	runSeriesHiddenByAMarkThatCameAlone(t, f)
 	runSeriesHiddenNameOfAGuestLinkedLater(t, f, func(entrant competition.Entrant, owner uuid.UUID) {
 		linkTicket(t, pool, entrant.ID, owner)
 	})
@@ -459,6 +463,136 @@ func runSeriesHiddenByAnotherSeriesMark(t *testing.T, f fixture) {
 	result("the round that brought the mark left", "1 Gizli yarışmacı", "2 Linus Torvalds")
 	must(f.svc.ShowSeriesName(ctx, agcLeader, to.ID, second[0].ID, nil))
 	result("shown again", "1 Ada Lovelace", "2 Linus Torvalds")
+}
+
+// Nobody hides the name in the Series the mark was brought to: it stays hidden
+// there all the same whichever round leaves first, with no row in its record,
+// until it is shown there. What left keeps its mark, and brings it back.
+func runSeriesHiddenByAMarkThatCameAlone(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	public := f.public()
+	from, to := f.series(t), f.series(t)
+	ada := f.person(t, "Ada", "Lovelace")
+	moved, first := f.week(t, from.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5})
+	leaves, _ := f.week(t, to.ID, event.Event{StartDate: istanbulTime(t, "2026-10-08T18:00:00")}, weekScore{ada, 4})
+	stays, last := f.week(t, to.ID, event.Event{StartDate: istanbulTime(t, "2026-10-15T18:00:00")}, weekScore{ada, 3})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(c competition.Competition, seriesID *uuid.UUID) {
+		t.Helper()
+		_, err := f.svc.SetSeries(ctx, agcLeader, c.ID, seriesID)
+		must(err)
+	}
+	names := func(what string, want ...string) {
+		t.Helper()
+		public.Forget()
+		for i, c := range []competition.Competition{moved, leaves, stays} {
+			wantBoard(t, fmt.Sprintf("%s, round %d", what, i+1), publicResult(t, public, c.Slug), "1 "+want[i])
+		}
+	}
+	record := func(what string, want ...string) {
+		t.Helper()
+		if got := f.nameChanges(t, to.ID); !slices.Equal(got, want) {
+			t.Errorf("%s: record %v, want %v", what, got, want)
+		}
+	}
+	const shown, hidden = "Ada Lovelace", "Gizli yarışmacı"
+	must(f.svc.HideSeriesName(ctx, agcLeader, from.ID, first[0].ID, nil))
+	names("before it came", hidden, shown, shown)
+
+	put(moved, &to.ID)
+	names("it came", hidden, hidden, hidden)
+	put(moved, nil)
+	names("it left", hidden, hidden, hidden)
+	record("nobody hid it here")
+	must(f.svc.ShowSeriesName(ctx, agcLeader, to.ID, last[0].ID, nil))
+	names("shown here", hidden, shown, shown)
+	record("shown here", "name_shown "+last[0].ID.String())
+
+	// A round that had no mark of its own leaves before the one that did.
+	put(moved, &to.ID)
+	put(leaves, nil)
+	put(moved, nil)
+	names("the other order", hidden, hidden, hidden)
+	must(f.svc.ShowSeriesName(ctx, agcLeader, to.ID, last[0].ID, nil))
+	names("shown to who stayed", hidden, hidden, shown)
+	put(leaves, &to.ID)
+	names("back with its mark", hidden, hidden, hidden)
+	must(f.svc.ShowSeriesName(ctx, agcLeader, to.ID, last[0].ID, nil))
+	names("shown to both", hidden, shown, shown)
+	record("each time it was shown", slices.Repeat([]string{"name_shown " + last[0].ID.String()}, 3)...)
+}
+
+func TestServiceSeriesNameWhileARoundMoves(t *testing.T) {
+	t.Parallel()
+	runSeriesNameWhileARoundMoves(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesNameWhileARoundMoves(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runSeriesNameWhileARoundMoves(t, f)
+}
+
+// A name is hidden or shown in a Series at the same time as a round leaves it
+// or comes to it. Whichever is first, neither fails, and the rounds that are
+// in one Series say the same about a person.
+func runSeriesNameWhileARoundMoves(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	public := f.public()
+	const shown, hidden = "1 Ada Lovelace", "1 Gizli yarışmacı"
+	ada := f.person(t, "Ada", "Lovelace")
+	for range 5 {
+		sr, other := f.series(t), f.series(t)
+		moves, _ := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5})
+		stays, entrants := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-08T18:00:00")}, weekScore{ada, 4})
+		entrant := entrants[0].ID
+		names := func() (inMoves, inStays string) {
+			t.Helper()
+			public.Forget()
+			return publicResult(t, public, moves.Slug)[0], publicResult(t, public, stays.Slug)[0]
+		}
+		atOnce := func(to *uuid.UUID, change func(context.Context, authz.Principal, uuid.UUID, uuid.UUID, *uuid.UUID) error) {
+			t.Helper()
+			var wg sync.WaitGroup
+			var moved, changed error
+			wg.Go(func() { _, moved = f.svc.SetSeries(ctx, agcLeader, moves.ID, to) })
+			wg.Go(func() { changed = change(ctx, agcLeader, sr.ID, entrant, nil) })
+			wg.Wait()
+			if err := errors.Join(moved, changed); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// It left with the mark, or before there was one.
+		atOnce(&other.ID, f.svc.HideSeriesName)
+		if _, got := names(); got != hidden {
+			t.Fatalf("hidden while a round left: %q", got)
+		}
+		// It came before the name was shown, or brought its mark after.
+		atOnce(&sr.ID, f.svc.ShowSeriesName)
+		if inMoves, inStays := names(); inMoves != inStays {
+			t.Fatalf("shown while a round came: %q and %q", inMoves, inStays)
+		}
+		if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, entrant, nil); err != nil {
+			t.Fatal(err)
+		}
+		if inMoves, inStays := names(); inMoves != hidden || inStays != hidden {
+			t.Fatalf("hidden in both: %q and %q", inMoves, inStays)
+		}
+		// It left with the mark still on, or after it was taken off.
+		atOnce(nil, f.svc.ShowSeriesName)
+		if _, got := names(); got != shown {
+			t.Fatalf("shown while a round left: %q", got)
+		}
+	}
 }
 
 // A guest's Ticket linked to an account after the account's name was hidden is

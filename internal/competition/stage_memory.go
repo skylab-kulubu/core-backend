@@ -49,7 +49,8 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	if err != nil {
 		return err
 	}
-	old := slices.Clone(st.items)
+	old, before := slices.Clone(st.items), st
+	before.items = old
 	c := cloneCompetition(s.competitions[competitionID])
 	changed, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
 	if err != nil || len(changed) == 0 {
@@ -67,6 +68,9 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 		if was < 0 || !item.sameRow(old[was]) {
 			item.UpdatedAt = now
 		}
+	}
+	if keepsPast(before, st, s.entries[competitionID]) {
+		s.past[competitionID] = append(s.past[competitionID], pastStage{stage: before, until: now})
 	}
 	c.Stages[at] = st
 	s.competitions[competitionID] = c

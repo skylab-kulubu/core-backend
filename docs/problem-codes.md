@@ -331,7 +331,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
 | 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
-| 409 | `stage_changed` | | The Stage or one of its questions changed after the `configVersion` of an edit. Nothing is written; reload the Competition and its questions. |
+| 409 | `stage_changed` | | The Stage or one of its questions changed after the `configVersion` or the `basedOn` of an edit. Nothing is written; reload the Competition and its questions. |
 | 404 | `stage_not_found` | | The Competition has no Stage with that id. |
 | 404 | `item_not_found` | | The Stage has no question with that id, or it is archived and the request changes something else of it. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
@@ -388,6 +388,9 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
 | `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
 | `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
+| `stage_visibility_unknown` | Stage | `visibility` is not `hidden`, `live`, `frozen` or `participants`. |
+| `stage_freeze_required` | Stage | `visibility` is `frozen` and there is no `freezeAt`. |
+| `stage_freeze_invalid` | Stage | `freezeAt` is outside the Stage's dates, or the table does not freeze. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
 | `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |
 | `item_key_taken` | questions | Another live question of the Stage has the `key`. |

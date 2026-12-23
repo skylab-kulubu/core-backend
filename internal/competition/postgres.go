@@ -28,10 +28,10 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 }
 
 const competitionCols = `id, event_id, series_id, slug, name, description, entrant_mode, team_min, team_max, status, cancel_reason, public_results,
-	created_by, archived_at, archived_by, created_at, updated_at`
+	created_by, archived_at, archived_by, created_at, updated_at, closed_at`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
-	starts_at, ends_at, created_at, updated_at`
+	starts_at, ends_at, created_at, updated_at, visibility, freeze_at`
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
@@ -42,7 +42,7 @@ func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
 	err := row.Scan(&c.ID, &c.EventID, &c.SeriesID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &status, &c.CancelReason,
-		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
+		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt, &c.closedAt)
 	c.Status = Status(status)
 	c.Stages, c.ScorePresets = []Stage{}, []scoring.Points{}
 	return c, err
@@ -52,7 +52,7 @@ func scanStage(row pgx.Row) (Stage, error) {
 	var st Stage
 	var config []byte
 	err := row.Scan(&st.ID, &st.CompetitionID, &st.Position, &st.Name, &st.Strategy, &config, &st.ConfigVersion,
-		&st.StartsAt, &st.EndsAt, &st.CreatedAt, &st.UpdatedAt)
+		&st.StartsAt, &st.EndsAt, &st.CreatedAt, &st.UpdatedAt, &st.Visibility, &st.FreezeAt)
 	st.Config = json.RawMessage(config)
 	return st, err
 }
@@ -315,15 +315,16 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 			return ErrNotFound
 		}
 		if outdated := in.outdatesSlug(old); outdated || in.Slug != nil && *in.Slug != old.Slug {
-			// A publication holds the same row, so this sees it.
-			var published bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, id).Scan(&published); err != nil {
+			// A publication and a change of a Stage hold the same row, so this
+			// sees them.
+			var published, opened bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1), `+tableOpenedSQL, id).Scan(&published, &opened); err != nil {
 				return err
 			}
 			if published && !outdated {
 				return ErrSlugFixed
 			}
-			if !published && outdated {
+			if !published && !opened && outdated {
 				if err := tx.QueryRow(ctx, `SELECT public.competition_new_slug($1)`, *in.Name).Scan(&in.Slug); err != nil {
 					return err
 				}
@@ -355,6 +356,12 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 	return s.Get(ctx, id)
 }
 
+// closedAtSQL is a Competition's closed_at when its status becomes $2. The
+// moment is this row's, not its transaction's: whatever was written while the
+// change waited for the row is before it. An Event's cancellation and its
+// undoing leave the moment as it was.
+const closedAtSQL = `CASE WHEN $2 = 'closed' THEN clock_timestamp() END`
+
 func (s *PostgresStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		old, err := lockCompetition(ctx, tx, id)
@@ -371,6 +378,7 @@ func (s *PostgresStore) Transition(ctx context.Context, id uuid.UUID, from []Sta
 			UPDATE competitions
 			SET status = $2,
 				cancel_reason = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancel_reason END,
+				closed_at = `+closedAtSQL+`,
 				updated_at = now()
 			WHERE id = $1`, id, string(to), reason); err != nil {
 			return err

@@ -8,6 +8,7 @@ organizers' side, publishing and hiding a name included, is
 |---|---|
 | `GET /v1/public/competitions` | the Competitions with a public result, the latest published first, a page at a time |
 | `GET /v1/public/competitions/{slug}` | one of them with its rows |
+| `GET /v1/public/competitions/{slug}/leaderboard` | its [table](#get-v1publiccompetitionsslugleaderboard): live or frozen while the organizers show it, the published result after |
 | `GET /v1/public/series/{slug}` | a [Series](#series): its periods and Seasons |
 | `GET /v1/public/series/{slug}/leaderboard` | the Series' table of a period or a Season |
 | `GET /v1/public/series/{slug}/competitions` | the published results of a period |
@@ -22,7 +23,9 @@ penalty time, and a Series' table their total.** Every published result whose
 `publicResults` is on (the
 default) is then public at once, the ones published before included: look
 through them first, and turn `publicResults` off on the ones that should stay
-inside. Any other value stops startup. The `slug` of a Competition exists
+inside. A table the organizers open ([competitions.md](competitions.md) "Who
+sees the table") shows the same before the result is published, so the notice
+has to say that too before one is opened. Any other value stops startup. The `slug` of a Competition exists
 either way.
 
 ## What is public
@@ -35,7 +38,8 @@ Only the last published version, and only when all of this holds:
 
 Anything else is `404 not_found`, the same as a slug nobody has: the answer
 does not tell which. A score written after the publication is not in the
-answer until a new version is published.
+answer until a new version is published. The one read of a Competition without
+a published version is its table, below, while the organizers show it.
 
 The answers carry the fields below and no other. An account, Ticket, Entrant,
 Event or Competition id, an e-mail, a school, a photo, who scored or published
@@ -54,6 +58,12 @@ gave. Some of it can still be worked out from the score and the penalty time:
 - What the organizers' penalties and bonuses add up to is the score less the
   solved questions' points, for whoever knows those; by the ICPC rules it is
   `score` less `solved`. The reason is never in the answer.
+- A `live` [table](#get-v1publiccompetitionsslugleaderboard) that is read again
+  and again tells more: whose row changed between two reads had a submission
+  judged in between, solved or not where a rejected one shows (a part of a
+  question by the IOI rules, a penalty time). Nothing after the freeze, or the
+  end, can be worked out: not from the score, the penalty time or `items`
+  either.
 
 ## `GET /v1/public/competitions`
 
@@ -128,8 +138,8 @@ penalty time only when its rules have one:
 }
 ```
 
-- They are the published version's, as the rest: a verdict written, a question
-  added or a rule changed after it is not in them.
+- They are the published version's, or the table's of its moment, as the rest:
+  a verdict written, a question added or a rule changed after it is not in them.
 - By the ICPC rules `score` is `solved`, plus the organizers' bonuses, minus
   their penalties. By the others they are in `score` too.
 - By the IOI rules a part of a question is in `score`, and the question is
@@ -138,6 +148,43 @@ penalty time only when its rules have one:
   different ranks: whose last accepted submission came earlier is ahead, or
   whom an organizer's `tiebreak` put there. The answer does not say so. Show
   the rows in their order and the `rank` as it is.
+
+## `GET /v1/public/competitions/{slug}/leaderboard`
+
+The table to show while a Competition runs, at the same address after it:
+
+```json
+{
+  "slug": "agc-hafta-1-1f9c2e",
+  "name": "AGC Hafta 1",
+  "event": { "name": "AGC Hafta 1", "startsAt": "2026-12-01T15:00:00Z" },
+  "ownerTeam": { "code": "WEBLAB", "displayName": "WEBLAB · Web Geliştirme" },
+  "state": "frozen",
+  "freezeAt": "2026-12-01T17:30:00Z",
+  "rows": [{ "rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": [] }]
+}
+```
+
+| `state` | |
+|---|---|
+| `live` | the table now. `freezeAt` is there when it will freeze: a countdown |
+| `frozen` | the table of `freezeAt`. Say that it is frozen |
+| `ended` | the Competition is over and its result not published yet: the table as it was last seen, `freezeAt` included when it was a frozen one. Say that the result is awaited |
+| `published` | the last published version, the rows of `GET /v1/public/competitions/{slug}`, with `publishedAt` and `version` |
+
+- `404` while the organizers do not show it, or show it to the participants
+  alone, and for everything "What is public" leaves out but the published
+  version. Such a table is not computed: the answer takes as long as for a slug
+  nobody has.
+- `rows` are as above, `solved`, the penalty time and `items` with them, and
+  hold only who has a score. `awards` is empty until
+  the result is published. Before it a name is the person's name now; a hidden
+  or an erased one is hidden here as well, in a frozen table too.
+- **After `freezeAt`, or the end, nothing tells that something was written**:
+  not a row, not the order, not a field, and not the `ETag`. The answer has no
+  "last updated" time for that reason; do not show one that suggests it.
+- No parameter changes the table: `stage`, `asOf` and any other are ignored.
+- Read it every ten seconds while it is `live`, once a minute otherwise.
 
 ## Series
 
@@ -247,10 +294,16 @@ read now.
 ## The slug
 
 core makes it with the Competition: the name in plain letters and six random
-characters. Until the first publication a new name makes a new slug, and an
-organizer may give one of their own (`PATCH /v1/competitions/{id}` with
-`slug`; [competitions.md](competitions.md)), which a new name then keeps.
-After it the slug never changes: `409 slug_fixed`.
+characters. A new name makes a new slug until the organizers first choose a
+table for everyone (`live` or `frozen`), hidden again later or not: from then on
+a link or a QR code that was shared keeps working whatever the Competition is
+called. A copy ([competitions.md](competitions.md)) comes with its source's
+choice, which counts for it once it starts; before that its address follows its
+name until the organizers choose such a table for it themselves. Until the
+first publication an organizer may still give a slug of their own (`PATCH
+/v1/competitions/{id}` with `slug`; [competitions.md](competitions.md)), which
+a new name keeps as well; the old address then answers `404`. After the
+publication the slug never changes: `409 slug_fixed`.
 
 ## Cache
 
@@ -266,13 +319,26 @@ After it the slug never changes: `409 slug_fixed`.
   included, on top of core's own minute. Each cache on the way adds its own,
   and a site that keeps the answer itself is not bound by it: see **Reading it
   from a site**. A `404` carries no `Cache-Control`.
+- A **table** (`…/leaderboard`) is kept apart, 64 at most: a live one for 10
+  seconds (`PUBLIC_COMPETITIONS_LIVE_TTL`, 1s to 1m), the others as long as any
+  answer. It is computed once in that time for anyone and once for the
+  participants, however many ask at once and however many scores come in: a
+  score does not drop it. A change of who sees
+  the table does, with all of the above. A live or an ended one is answered with
+  `Cache-Control: public, max-age=10, stale-while-revalidate=10`, so that the
+  result, or a reopened table, is seen soon. So a table
+  that is closed to the public, or whose freeze is moved back, may be read for
+  up to about half a minute more, and one that was frozen or published up to
+  the six minutes above.
 - A weak `ETag` over the whole answer; `If-None-Match` answers `304` until a
   new version or a gone name changes it.
 
 ## Limits
 
 120 requests a minute per client address for all these reads together, then `429`
-with `Retry-After`. The address is only counted in memory; it is neither
+with `Retry-After`. A Competition's table has 1200 of its own: a hall that
+watches one is behind one address. That is about 200 people who read it every
+ten seconds; for more, show it on one screen. The address is only counted in memory; it is neither
 stored nor logged. An `Authorization` header is not read: the answer is the
 same to anyone.
 

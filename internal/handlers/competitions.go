@@ -1395,21 +1395,30 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			asOf	query		string	false	"Tablonun istenen anı"	format(date-time)
 //	@Success		200		{object}	CompetitionLeaderboard
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz ya da asOf okunamadı (invalid_query; param)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Router			/competitions/{id}/leaderboard [get]
 func (h *CompetitionHandler) Leaderboard(c fiber.Ctx) error {
+	var asOf *time.Time
+	if raw := c.Query("asOf"); raw != "" {
+		at, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			return badQuery(c, "asOf")
+		}
+		asOf = new(at.UTC())
+	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
-		board, err := h.svc.Leaderboard(c.Context(), p, id)
+		board, err := h.svc.LeaderboardAt(c.Context(), p, id, asOf)
 		return board, fiber.StatusOK, err
 	})
 }
@@ -1472,8 +1481,12 @@ type competitionStageDoc struct {
 	ConfigVersion int        `json:"configVersion" example:"1"`
 	StartsAt      *time.Time `json:"startsAt,omitempty"`
 	EndsAt        *time.Time `json:"endsAt,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// Visibility is who sees the table before the result is published;
+	// FreezeAt is when a frozen one freezes, absent for the others.
+	Visibility string     `json:"visibility" enums:"hidden,live,frozen,participants" example:"hidden"`
+	FreezeAt   *time.Time `json:"freezeAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
 } //	@name	CompetitionStage
 
 // competitionEntryDoc is competition.Entry for the document: points is a
@@ -1540,9 +1553,18 @@ type competitionAdjustmentDoc struct {
 
 // competitionLeaderboardDoc is competition.Leaderboard for the document.
 type competitionLeaderboardDoc struct {
-	CompetitionID uuid.UUID                      `json:"competitionId"`
-	StageID       uuid.UUID                      `json:"stageId"`
-	Strategy      string                         `json:"strategy" example:"manual"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	Strategy      string    `json:"strategy" example:"manual"`
+	// AsOf is the earlier moment that was asked for; absent on the live
+	// table.
+	AsOf *time.Time `json:"asOf,omitempty"`
+	// Public is the table outside the organizers' screens now.
+	Public competition.TableView `json:"public"`
+	// AheadOfPublic is whether the rows may hold what not everyone sees, a
+	// later record, a row or a name: a screen that others see must not show
+	// them.
+	AheadOfPublic bool                           `json:"aheadOfPublic" example:"true"`
 	Rows          []competitionLeaderboardRowDoc `json:"rows"`
 } //	@name	CompetitionLeaderboard
 

@@ -48,8 +48,9 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 // there or archived. The copy starts as a draft with the source's
 // description, entrant mode, team limits and whether its results are public,
 // and its name unless name gives another; each stage keeps its position, name, strategy,
-// config and config version, its dates moved by shift (nil: the copy's stages
-// have no dates), and its Items but the archived ones. Entrants and their members, submissions, adjustments,
+// config, config version and who sees its table, its dates moved by shift
+// (nil: the copy's stages have no dates, and a table that would freeze is
+// hidden), and its Items but the archived ones. Entrants and their members, submissions, adjustments,
 // published results and the cancel reason are not copied. by is who copies:
 // the copy's creator when they have an account row, and the actor of its
 // lifecycle record's first row, which names the source.
@@ -87,14 +88,14 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 		return err
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id, position, name, strategy, config, config_version, starts_at, ends_at
+		SELECT id, position, name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at
 		FROM competition_stages WHERE competition_id = $1 ORDER BY position`, source.ID)
 	if err != nil {
 		return err
 	}
 	stages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
 		var st Stage
-		err := row.Scan(&st.ID, &st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt)
+		err := row.Scan(&st.ID, &st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt, &st.Visibility, &st.FreezeAt)
 		return st, err
 	})
 	if err != nil {
@@ -102,11 +103,12 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 	}
 	for _, st := range stages {
 		copiedStage := uuid.New()
+		visibility, freezeAt := copiedVisibility(st, shift)
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			copiedStage, id, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
-			moved(st.StartsAt, shift), moved(st.EndsAt, shift)); err != nil {
+			moved(st.StartsAt, shift), moved(st.EndsAt, shift), visibility, freezeAt); err != nil {
 			return err
 		}
 		if err := copyItems(ctx, tx, st.ID, copiedStage); err != nil {
@@ -114,6 +116,16 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 		}
 	}
 	return nil
+}
+
+// copiedVisibility is who sees the table of st's copy, and when it freezes: a
+// frozen one without a moment is hidden, never live.
+func copiedVisibility(st Stage, shift func(time.Time) time.Time) (string, *time.Time) {
+	freezeAt := moved(st.FreezeAt, shift)
+	if st.Visibility == VisibilityFrozen && freezeAt == nil {
+		return VisibilityHidden, nil
+	}
+	return st.Visibility, freezeAt
 }
 
 func moved(t *time.Time, shift func(time.Time) time.Time) *time.Time {
@@ -223,6 +235,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	for _, st := range source.Stages {
 		st.ID, st.CompetitionID = uuid.New(), w.ID
 		st.StartsAt, st.EndsAt = moved(st.StartsAt, shift), moved(st.EndsAt, shift)
+		st.Visibility, st.FreezeAt = copiedVisibility(st, shift)
 		st.CreatedAt, st.UpdatedAt = now, now
 		st.items = copiedItems(st, now)
 		copied.Stages = append(copied.Stages, st)

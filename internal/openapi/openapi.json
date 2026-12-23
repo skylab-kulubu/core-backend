@@ -1685,8 +1685,21 @@
             },
             "CompetitionLeaderboard": {
                 "properties": {
+                    "aheadOfPublic": {
+                        "description": "AheadOfPublic is whether the rows may hold what not everyone sees, a\nlater record, a row or a name: a screen that others see must not show\nthem.",
+                        "example": true,
+                        "type": "boolean"
+                    },
+                    "asOf": {
+                        "description": "AsOf is the earlier moment that was asked for; absent on the live\ntable.",
+                        "type": "string"
+                    },
                     "competitionId": {
                         "type": "string"
+                    },
+                    "public": {
+                        "$ref": "#/components/schemas/competition.TableView",
+                        "description": "Public is the table outside the organizers' screens now."
                     },
                     "rows": {
                         "items": {
@@ -1917,6 +1930,9 @@
                     "endsAt": {
                         "type": "string"
                     },
+                    "freezeAt": {
+                        "type": "string"
+                    },
                     "id": {
                         "type": "string"
                     },
@@ -1937,12 +1953,28 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    },
+                    "visibility": {
+                        "description": "Visibility is who sees the table before the result is published;\nFreezeAt is when a frozen one freezes, absent for the others.",
+                        "enum": [
+                            "hidden",
+                            "live",
+                            "frozen",
+                            "participants"
+                        ],
+                        "example": "hidden",
+                        "type": "string"
                     }
                 },
                 "type": "object"
             },
             "CompetitionStageRequest": {
                 "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the updatedAt of the stage the change was made on, checked\nas configVersion is; it sees a change of visibility and freezeAt too.",
+                        "format": "date-time",
+                        "type": "string"
+                    },
                     "clearItemConfigs": {
                         "description": "ClearItemConfigs empties the config of every question that is not\narchived in the same write, for a preset that takes another one.",
                         "example": false,
@@ -1968,8 +2000,13 @@
                             }
                         ]
                     },
+                    "freezeAt": {
+                        "description": "FreezeAt is when a frozen table freezes, within the Stage's dates.",
+                        "format": "date-time",
+                        "type": "string"
+                    },
                     "reason": {
-                        "description": "Reason is required once the Competition runs or is closed, or the\nStage has a live row in its ledger.",
+                        "description": "Reason is required once the Competition runs or is closed, or the\nStage has a live row in its ledger and the change is one of how it is\nscored.",
                         "example": "Kural duyurudaki gibi düzeltildi",
                         "maxLength": 1000,
                         "type": "string"
@@ -1988,6 +2025,17 @@
                     },
                     "strategy": {
                         "example": "problems",
+                        "type": "string"
+                    },
+                    "visibility": {
+                        "description": "Visibility is who sees the table before the result is published. Any\nbut frozen drops freezeAt.",
+                        "enum": [
+                            "hidden",
+                            "live",
+                            "frozen",
+                            "participants"
+                        ],
+                        "example": "frozen",
                         "type": "string"
                     }
                 },
@@ -5775,7 +5823,7 @@
                         "type": "string"
                     },
                     "changes": {
-                        "description": "Changes are the values of those of Fields that decide how a Stage is\nscored, so that who changed a result by them can be seen and undone.\nOf any other field there is only the name: what a person typed is not\nkept here.",
+                        "description": "Changes are the values of those of Fields that decide how a Stage is\nscored or who sees its table, so that who changed a result or showed\none by them can be seen and undone.\nOf any other field there is only the name: what a person typed is not\nkept here.",
                         "items": {
                             "$ref": "#/components/schemas/audit.Change"
                         },
@@ -5828,7 +5876,7 @@
                         "type": "string"
                     },
                     "stageId": {
-                        "description": "StageID is the Stage whose setting or Items an edit changed, ItemID\nthe Item of them, and ConfigVersion the Stage's after it (updated).",
+                        "description": "StageID is the Stage whose setting or Items an edit changed, ItemID\nthe Item of them, and ConfigVersion the Stage's after it, absent when\nit is still scored the same (updated).",
                         "type": "string"
                     },
                     "ticketId": {
@@ -8009,6 +8057,56 @@
                 },
                 "type": "object"
             },
+            "competition.PublicLeaderboard": {
+                "properties": {
+                    "event": {
+                        "$ref": "#/components/schemas/competition.PublicEvent"
+                    },
+                    "freezeAt": {
+                        "description": "FreezeAt is when the table freezes, or froze; absent for one that does\nnot, and once the result is published.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "$ref": "#/components/schemas/competition.PublicTeam"
+                    },
+                    "publishedAt": {
+                        "description": "PublishedAt and Version are the published version's, absent before.",
+                        "type": "string"
+                    },
+                    "rows": {
+                        "description": "Rows are the Entrants with a score. Awards are the published\nversion's: empty before.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "example": "agc-hafta-1-1f9c2e",
+                        "type": "string"
+                    },
+                    "state": {
+                        "description": "State is live, frozen (nothing after FreezeAt is in the rows), ended\n(the table as it was last seen, its result not published yet) or\npublished.",
+                        "enum": [
+                            "live",
+                            "frozen",
+                            "ended",
+                            "published"
+                        ],
+                        "example": "live",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "competition.PublicPage": {
                 "properties": {
                     "items": {
@@ -8961,6 +9059,35 @@
                         "type": "string"
                     },
                     "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TableView": {
+                "properties": {
+                    "asOf": {
+                        "description": "AsOf is the moment its records end at (frozen, ended); null in the\nother states.",
+                        "type": "string"
+                    },
+                    "audience": {
+                        "enum": [
+                            "nobody",
+                            "participants",
+                            "everyone"
+                        ],
+                        "example": "everyone",
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "hidden",
+                            "live",
+                            "frozen",
+                            "ended",
+                            "published"
+                        ],
+                        "example": "frozen",
                         "type": "string"
                     }
                 },
@@ -28616,7 +28743,7 @@
         },
         "/competitions/{id}/leaderboard": {
             "get": {
-                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "getCompetitionLeaderboard",
                 "parameters": [
                     {
@@ -28626,6 +28753,15 @@
                         "required": true,
                         "schema": {
                             "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Tablonun istenen anı",
+                        "in": "query",
+                        "name": "asOf",
+                        "schema": {
+                            "format": "date-time",
                             "type": "string"
                         }
                     }
@@ -28649,7 +28785,7 @@
                                 }
                             }
                         },
-                        "description": "id geçersiz"
+                        "description": "id geçersiz ya da asOf okunamadı (invalid_query; param)"
                     },
                     "401": {
                         "content": {
@@ -28688,6 +28824,85 @@
                     }
                 ],
                 "summary": "Sıralamayı al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/me/leaderboard": {
+            "get": {
+                "description": "Yarışmacının görebildiği tablo: tablo yarışmacılara açıksa canlı, herkese açıksa herkesin gördüğü, sonuç ilan edildiyse ilan edilen son sürüm. Alanlar ve state GET /public/competitions/{slug}/leaderboard ile aynıdır; yanıtta kişinin kendi satırını gösteren bir işaret yoktur. Tablo gizliyse, kişinin etkin bileti bu yarışmanın etkin bir yarışmacısında değilse ya da PUBLIC_COMPETITIONS kapalıysa 404; hangisi olduğu söylenmez. Yanıt saklanmaz (no-store); canlı tablo sunucuda 10 saniyede bir hesaplanır. Yetki: girişli yarışmacı; servis hesabı 403 alır.",
+                "operationId": "getMyCompetitionLeaderboard",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicLeaderboard"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin görebileceği bir tablo yok (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Katıldığım yarışmanın puan tablosunu al",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -30331,7 +30546,7 @@
         },
         "/competitions/{id}/stages/{stageId}": {
             "patch": {
-                "description": "Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. basedOn (aşamanın okunan updatedAt'i, metni değiştirilmeden) aynı denetimi yapar ve configVersion'ı artırmayan visibility ile freezeAt değişikliğini de yakalar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her puanlama değişikliği configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. visibility, sonuç ilan edilene kadar tabloyu kimin gördüğüdür: hidden kimse (varsayılan), live herkes canlı, frozen herkes ama freezeAt'ten sonraki kayıtlar, düzeltmeler ve durum değişiklikleri olmadan, participants yalnız giriş yapmış yarışmacılar canlı. frozen freezeAt ister, başka bir seçim onu siler. Yarışma başladıktan sonra visibility ve freezeAt değişikliği de reason ister, puanlamayı değiştirmez. freezeAt'i geriye almak tabloyu o ana döndürür; görülmüş satırları görülmemiş yapmaz. İleri almak ya da visibility'yi live yapmak dondurmadan sonraki kayıtları gösterir. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetitionStage",
                 "parameters": [
                     {
@@ -30386,7 +30601,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, reason_too_long; ayar hatasında fields)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_freeze_required, stage_freeze_invalid, reason_too_long; ayar hatasında fields)"
                     },
                     "401": {
                         "content": {
@@ -30426,7 +30641,7 @@
                                 }
                             }
                         },
-                        "description": "Aşama ya da bir sorusu configVersion okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -54053,6 +54268,79 @@
                 ]
             }
         },
+        "/public/competitions/{slug}/leaderboard": {
+            "get": {
+                "description": "Sonuç ilan edilene kadar düzenleyicinin seçtiği tablo, ilandan sonra yalnız ilan edilen son sürüm (GET /public/competitions/{slug} ile aynı satırlar). state: live canlı tablo; frozen dondurulmuş tablo, freezeAt'ten sonra yazılan hiçbir kayıt, düzeltme, geri alma ya da durum değişikliği yanıtta yoktur; ended yarışma bitti, sonuç ilan edilmedi, tablo son görünen hâlindedir; published ilan edilmiş sonuç. Dondurma anını sunucu bilir, istekteki hiçbir parametre tabloyu değiştirmez. Tabloda yalnız puanı olanlar vardır; gösterim adı ilana kadar kişinin bugünkü adıdır, hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Tablo gizliyse ya da yalnız yarışmacılara açıksa 404. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 1200 istek; ETag ve Cache-Control (live ve ended tabloda public, max-age=10, stale-while-revalidate=10; ötekilerde max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "operationId": "getPublicCompetitionLeaderboard",
+                "parameters": [
+                    {
+                        "description": "Yarışmanın adresi",
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki yanıtın ETag'i",
+                        "in": "header",
+                        "name": "If-None-Match",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.PublicLeaderboard"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın sürümü",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "304": {
+                        "description": "If-None-Match'teki sürüm değişmedi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Böyle bir yarışma yok ya da tablosu herkese açık değil; hangisi olduğu söylenmez (not_found)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresi başına dakikada 1200 istek aşıldı (rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [],
+                "summary": "Yarışmanın puan tablosunu herkese açık al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/public/events.ics": {
             "get": {
                 "description": "Sitelerin abone olunabilir takvimi (RFC 5545): herkesin görebildiği, bitmemiş ya da son 90 günde bitmiş etkinlikler (yayımlanmış ve iptal edilmiş; taslak ve silinmiş yok), en çok 1000. team bir ekibin (Owner team ya da görünür Ortak düzenleyici ekip), season bir sezonun etkinlikleri; bilinmeyen ekip ya da sezon boş takvim. Giriş yok; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=300): abone istemci If-None-Match ile yeniden doğrular.",
@@ -56333,7 +56621,7 @@
         },
         "/series/{id}/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda, kendi başına da takımda da, yerine 'Gizli yarışmacı' görünür. Takım üyesi ticketId ile verilir; takımın adı ve öteki üyeler durur. Gövde isteğe bağlıdır, bireysel yarışmacıda gerekmez. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler, takımda üyenin kendi satırında. Yarışma seriden çıksa da ad orada gizli kalır. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId, takım üyesinde data.ticketId de); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
+                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda, kendi başına da takımda da, yerine 'Gizli yarışmacı' görünür. Takım üyesi ticketId ile verilir; takımın adı ve öteki üyeler durur. Gövde isteğe bağlıdır, bireysel yarışmacıda gerekmez. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler, takımda üyenin kendi satırında. Yarışma seriden çıksa da ad orada gizli kalır. Geri alınabilir (show). Kişinin serideki bütün biletleri zaten işaretliyse değişiklik olmadan 204; işaretsiz bileti varsa, adı başka bir biletinin işaretiyle zaten gizli görünse bile, o bilet de işaretlenir. Her işaretlemede serinin geçmişine name_hidden yazılır (data.entrantId, takım üyesinde data.ticketId de); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
                 "operationId": "hideSeriesName",
                 "parameters": [
                     {

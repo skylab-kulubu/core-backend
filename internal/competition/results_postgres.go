@@ -131,7 +131,7 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 			return err
 		}
 		if c.Status != StatusClosed {
-			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, updated_at = now() WHERE id = $1`,
+			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, closed_at = `+closedAtSQL+`, updated_at = now() WHERE id = $1`,
 				c.ID, string(StatusClosed)); err != nil {
 				return err
 			}
@@ -223,12 +223,12 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 		return Result{}, err
 	}
 	out := Result{ResultVersion: v}
-	out.Rows, err = s.resultRows(ctx, v.ID)
+	out.Rows, err = queryResultRows(ctx, s.pool, v.ID)
 	return out, err
 }
 
 // nameStateSQL is the state of the name of a competition_result_rows w now:
-// see resultRows.
+// see queryResultRows.
 const nameStateSQL = `CASE WHEN w.name_state = 'shown' AND EXISTS (
 				SELECT 1 FROM competition_entrants e
 				JOIN competition_entrant_members m ON m.entrant_id = e.id
@@ -237,13 +237,13 @@ const nameStateSQL = `CASE WHEN w.name_state = 'shown' AND EXISTS (
 				WHERE e.id = w.entrant_id AND e.kind = 'individual' AND u.account_state <> 'active'
 			) THEN 'erased' ELSE w.name_state END`
 
-// resultRows are a version's rows in order. The name of a person whose
+// queryResultRows are a version's rows in order. The name of a person whose
 // account is being deleted already reads as erased: the account's own reads
 // show it so too (docs/account-lifecycle.md), and the row loses it when the
 // account is anonymized. The scores are read as numbers: a sum may be more
 // than one value in a request may be (scoring.MaxPoints).
-func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]ResultRow, error) {
-	rows, err := s.pool.Query(ctx, `
+func queryResultRows(ctx context.Context, q querier, resultID uuid.UUID) ([]ResultRow, error) {
+	rows, err := q.Query(ctx, `
 		SELECT w.position, w.rank, w.entrant_id, COALESCE(w.display_name, ''),
 			`+nameStateSQL+`,
 			COALESCE(w.team_name, ''), w.score,
@@ -269,14 +269,14 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	if err != nil {
 		return nil, err
 	}
-	if err := s.readResultMembers(ctx, resultID, out); err != nil {
+	if err := readResultMembers(ctx, q, resultID, out); err != nil {
 		return nil, err
 	}
-	of, err := collectIDs(ctx, s.pool, `SELECT competition_id FROM competition_results WHERE id = $1`, resultID)
+	of, err := collectIDs(ctx, q, `SELECT competition_id FROM competition_results WHERE id = $1`, resultID)
 	if err != nil {
 		return nil, err
 	}
-	hidden, err := hiddenInSeries(ctx, s.pool, of...)
+	hidden, err := hiddenInSeries(ctx, q, of...)
 	if err != nil {
 		return nil, err
 	}

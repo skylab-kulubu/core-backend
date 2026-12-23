@@ -692,6 +692,10 @@ func New(deps Deps) *fiber.App {
 	publicResultsLimit, publicResultsETag := perClientLimit(trustedProxies), etag.New(etag.Config{Weak: true})
 	app.Get("/v1/public/competitions", publicResultsLimit, publicResultsETag, publicResults.List)
 	app.Get("/v1/public/competitions/:slug", publicResultsLimit, publicResultsETag, publicResults.Get)
+	// The table is read again and again while a contest runs: a budget of its
+	// own, larger.
+	app.Get("/v1/public/competitions/:slug/leaderboard", perClientLimitOf(trustedProxies, handlers.PublicTablesPerClientMinute, nil),
+		publicResultsETag, publicResults.Leaderboard)
 	app.Get("/v1/public/series/:slug", publicResultsLimit, publicResultsETag, publicResults.Series)
 	app.Get("/v1/public/series/:slug/leaderboard", publicResultsLimit, publicResultsETag, publicResults.SeriesLeaderboard)
 	app.Get("/v1/public/series/:slug/competitions", publicResultsLimit, publicResultsETag, publicResults.SeriesCompetitions)
@@ -1529,6 +1533,7 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", body16K, comps.RevokeAdjustment)
 		app.Post("/v1/competitions/:id/entries/:entryId/restore", body16K, comps.RestoreEntry)
 		app.Get("/v1/competitions/:id/leaderboard", comps.Leaderboard)
+		app.Get("/v1/competitions/:id/me/leaderboard", publicResults.MyLeaderboard)
 		app.Get("/v1/competitions/:id/awards", comps.Awards)
 		app.Post("/v1/competitions/:id/awards", body16K, comps.CreateAward)
 		app.Patch("/v1/competitions/:id/awards/:awardId", body16K, comps.UpdateAward)

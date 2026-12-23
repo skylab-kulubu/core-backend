@@ -242,13 +242,13 @@ func insertResultMembers(ctx context.Context, tx pgx.Tx, resultID uuid.UUID, row
 }
 
 // readResultMembers fills the rows' Members. The name of a person whose
-// account is being deleted already reads as erased, as in resultRows.
-func (s *PostgresStore) readResultMembers(ctx context.Context, resultID uuid.UUID, rows []ResultRow) error {
+// account is being deleted already reads as erased, as in queryResultRows.
+func readResultMembers(ctx context.Context, q querier, resultID uuid.UUID, rows []ResultRow) error {
 	at := make(map[uuid.UUID]int, len(rows))
 	for i, row := range rows {
 		at[row.EntrantID] = i
 	}
-	found, err := s.pool.Query(ctx, `
+	found, err := q.Query(ctx, `
 		SELECT w.entrant_id, w.ticket_id, COALESCE(w.display_name, ''),
 			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END
 		FROM competition_result_members w
