@@ -12,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -145,6 +146,9 @@ type Deps struct {
 	// (docs/team-membership-mail.md). Nil publishes none.
 	TeamMailMetrics interface{ Prometheus() string }
 
+	// AccessReviews keeps the access reviews (docs/access-reviews.md,
+	// ACCESS_REVIEWS_MODE); off, its routes are not served.
+	AccessReviews *accessreview.Service
 	// ManagementTerms keeps the management membership terms
 	// (docs/management-membership-terms.md): its metrics on /v1/metrics,
 	// the capabilities' expiredManagementMemberships and, in apply mode,
@@ -532,7 +536,7 @@ func New(deps Deps) *fiber.App {
 		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
 	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
-		deps.GuestCheckInMetrics != nil || deps.AttendanceDisplayMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
+		deps.GuestCheckInMetrics != nil || deps.AttendanceDisplayMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil || deps.AccessReviews != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
 		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
@@ -585,6 +589,9 @@ func New(deps Deps) *fiber.App {
 			}
 			if !deps.TrustedProxies.Empty() {
 				text += deps.TrustedProxies.Prometheus()
+			}
+			if deps.AccessReviews != nil {
+				text += deps.AccessReviews.Prometheus()
 			}
 			if deps.TeamMailMetrics != nil {
 				text += deps.TeamMailMetrics.Prometheus()
@@ -896,6 +903,9 @@ func New(deps Deps) *fiber.App {
 		if deps.ManagementTerms != nil {
 			capabilities.WithExpiredMemberships(deps.ManagementTerms)
 		}
+		if deps.AccessReviews.On() {
+			capabilities.WithAccessReviews(deps.AccessReviews)
+		}
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
@@ -1107,6 +1117,17 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/management-memberships/:termId/extend", body16K, terms.Extend)
 		app.Post("/v1/management-memberships/:termId/handover", body16K, terms.Handover)
 		app.Delete("/v1/management-memberships/:termId", body16K, terms.Remove)
+	}
+
+	// Access reviews (docs/access-reviews.md): served only while they run
+	// (ACCESS_REVIEWS_MODE is dry-run or apply).
+	if deps.AccessReviews.On() {
+		reviews := handlers.NewAccessReviewsHandler(deps.AccessReviews)
+		app.Get("/v1/access-reviews", reviews.List)
+		app.Post("/v1/access-reviews", body16K, reviews.Start)
+		app.Get("/v1/access-reviews/:reviewId/items", reviews.Items)
+		app.Put("/v1/access-reviews/:reviewId/decisions", body256K, reviews.Decide)
+		app.Post("/v1/access-reviews/:reviewId/close", body16K, reviews.Close)
 	}
 
 	if deps.AppAssignments {

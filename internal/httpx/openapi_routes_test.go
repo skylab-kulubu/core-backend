@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -77,6 +78,12 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	}
 	deps.Workspace, err = workspace.NewService(workspace.Options{Config: workspace.Config{Mode: workspace.ModeOn},
 		Store: workspace.NewPostgresStore(nil), Dir: delegation, Authz: deps.Authz, Seasons: season.NewMemoryStore()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.AccessReviews, err = accessreview.NewService(accessreview.Config{Mode: accessreview.ModeDryRun,
+		Store: accessreview.NewPostgresStore(nil), Directory: dir, Seasons: season.NewMemoryStore(), Accounts: user.NewMemoryStore(),
+		Teams: delegation, Rosters: teammail.DirectoryRosters{Directory: dir}, Authz: deps.Authz})
 	if err != nil {
 		t.Fatal(err)
 	}

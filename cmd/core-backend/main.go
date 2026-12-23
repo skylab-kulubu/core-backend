@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
@@ -1781,6 +1782,17 @@ func main() {
 		Notices: accountNotices, Logf: log.Printf,
 	})
 
+	// Access reviews (docs/access-reviews.md): once a season, whoever may
+	// change a Team's membership says of each member whether it stays.
+	reviews, err := startAccessReviews(workers, os.Getenv, accessReviewsDeps{
+		pool: pool, dir: dir, seasons: seasons, users: users, teams: delegation, audit: teamAudit, az: az,
+		rules: accessreview.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups}, apps: apps,
+	}, worker, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	reviews.UseMemberships(identityService)
+
 	// The Co-organizer writes (EVENT_CO_ORGANIZERS_WRITE,
 	// docs/co-organizers.md): off until the decisions, the audit record and
 	// the mails ship with them.
@@ -1860,6 +1872,7 @@ func main() {
 		AccountErasureMetrics:  optionalErasureMetrics(erasureGauges),
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
 		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
+		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
 		TeamDelegationMetrics:  delegationMetrics,

@@ -50,6 +50,11 @@ const (
 	// (docs/subject-requests.md), three years after it was answered or
 	// rejected; the row goes with its trail. An open request stays.
 	SubjectRequestPeriod = 3 * 365 * day
+	// AccessReviewItemPeriod: an access review's items (who was reviewed,
+	// the answer and the reviewer), 30 days after it closed: long enough to
+	// see a wrong answer and put it right. The review's row and its counts,
+	// which name nobody, stay.
+	AccessReviewItemPeriod = 30 * day
 	// ManagementTermPeriod: a management membership term (YK, DK, a Team's
 	// Leaders; docs/management-membership-terms.md), three years after the
 	// membership ended (ended_at). An open term, expired
@@ -168,6 +173,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	rules = append(rules, teamInvitationRules()...)
+	rules = append(rules, accessReviewRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -389,6 +395,16 @@ func subjectRequestRules() []Rule {
 		Name: "subject_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "subject_requests", alias: "sr", key: "id", Period: SubjectRequestPeriod,
 		where: `sr.answered_on < $1::date`,
+	}}
+}
+
+// accessReviewRules: a review that waits in closing counts from its last
+// moment, so waiting never keeps the items longer.
+func accessReviewRules() []Rule {
+	return []Rule{{
+		Name: "access_review_items_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "access_review_items", alias: "ri", key: "id", Period: AccessReviewItemPeriod,
+		where: `(SELECT LEAST(ar.closed_at, ar.closes_at) FROM access_reviews ar WHERE ar.id = ri.review_id) < $1`,
 	}}
 }
 

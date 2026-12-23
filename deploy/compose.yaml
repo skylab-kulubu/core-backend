@@ -111,6 +111,8 @@ services:
       PROBLEM_REPORTS: ${PROBLEM_REPORTS:-off}
       PROBLEM_REPORT_IMAGES: ${PROBLEM_REPORT_IMAGES:-off}
       PROBLEM_REPORT_TEAM_NOTICES: ${PROBLEM_REPORT_TEAM_NOTICES:-off}
+      # Access reviews (docs/access-reviews.md).
+      ACCESS_REVIEWS_MODE: ${ACCESS_REVIEWS_MODE:-off}
       # Management membership terms (docs/management-membership-terms.md).
       MANAGEMENT_TERMS_MODE: ${MANAGEMENT_TERMS_MODE:-off}
       MANAGEMENT_TERMS_AUTO_REMOVE: ${MANAGEMENT_TERMS_AUTO_REMOVE:-off}
