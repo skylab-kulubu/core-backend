@@ -105,6 +105,9 @@ type Standing struct {
 	// TieKeys are the strategy's values for the rules of a tie chain, the
 	// lower one ranking first.
 	TieKeys map[TieRule]int64
+	// PenaltyTime is the minutes the solved Items took and their rejected
+	// submissions cost; nil in a strategy without one.
+	PenaltyTime *int64
 	// Items are the Entrant's results on every Item of the Stage, in the
 	// Items' order; none for a strategy without Items.
 	Items []ItemResult
@@ -167,6 +170,9 @@ type ItemStrategy interface {
 	// ValidateItem checks an Item's setting in a Stage of that config
 	// (SettingError).
 	ValidateItem(config, item json.RawMessage) error
+	// NeedsStart is whether the standings under a setting Validate accepted
+	// are counted from the Stage's start.
+	NeedsStart(config json.RawMessage) bool
 }
 
 var registry = map[string]Strategy{}

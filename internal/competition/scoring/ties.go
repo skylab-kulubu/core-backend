@@ -20,6 +20,8 @@ const (
 	// LastAccepted is the earlier last accepted submission of those that
 	// gave points.
 	LastAccepted TieRule = "last_accepted"
+	// PenaltyTime is the lower Standing.PenaltyTime.
+	PenaltyTime TieRule = "penalty_time"
 	// Shared breaks nothing: equal scores share a rank. It ends a chain,
 	// and is what an empty one means.
 	Shared TieRule = "shared"
@@ -36,7 +38,7 @@ func TieChain(config json.RawMessage) ([]TieRule, error) {
 	if err := json.Unmarshal(config, &c); err != nil {
 		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
-	if !validChain(c.TieChain, HigherItem, FewerSubmissions, LastAccepted, Shared) {
+	if !validChain(c.TieChain, HigherItem, FewerSubmissions, LastAccepted, PenaltyTime, Shared) {
 		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
 	return c.TieChain, nil

@@ -34,6 +34,9 @@ const (
 	ErrStrategyUnknown InvalidReason = "strategy_unknown"
 	ErrStageConfig     InvalidReason = "stage_config_invalid"
 	ErrStageDates      InvalidReason = "stage_dates_invalid"
+	// ErrStageNeedsStart is a strategy that counts from the Stage's start,
+	// without one.
+	ErrStageNeedsStart InvalidReason = "stage_start_required"
 	// ErrStageWindow refuses dates that a live verdict is outside of.
 	ErrStageWindow InvalidReason = "stage_dates_exclude_verdicts"
 	// ErrStageTakesNoItems is an Item or a verdict for a Stage whose
@@ -245,6 +248,9 @@ func (st Stage) check(ledger []Entry) error {
 	items, ok := strategy.(scoring.ItemStrategy)
 	if !ok {
 		return nil
+	}
+	if st.StartsAt == nil && items.NeedsStart(st.Config) {
+		return &SettingError{Reason: ErrStageNeedsStart, Fields: []string{"startsAt"}}
 	}
 	for _, item := range st.liveItems() {
 		if err := items.ValidateItem(st.Config, item.Config); err != nil {
@@ -503,8 +509,12 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 
 // check is whether the verdict may be written to the Stage now.
 func (w VerdictWrite) check(stage Stage) error {
-	if !stage.takesItems() {
+	strategy, ok := stage.itemStrategy()
+	if !ok {
 		return ErrStageTakesNoItems
+	}
+	if stage.StartsAt == nil && strategy.NeedsStart(stage.Config) {
+		return ErrStageNeedsStart
 	}
 	if at := itemIndex(stage.items, w.ItemID); at < 0 || stage.items[at].ArchivedAt != nil {
 		return ErrUnknownItem

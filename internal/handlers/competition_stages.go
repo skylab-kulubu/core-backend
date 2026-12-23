@@ -23,6 +23,7 @@ var stageInputDetails = map[competition.InvalidReason]string{
 	competition.ErrStrategyUnknown:   "Puanlama yöntemi geçersiz. Listeden birini seçin.",
 	competition.ErrStageConfig:       "Puanlama ayarlarını kontrol edin.",
 	competition.ErrStageDates:        "Aşamanın bitişi başlangıcından sonra olmalı.",
+	competition.ErrStageNeedsStart:   "Bu puanlama kuralı süreyi aşamanın başlangıcından sayar. Önce başlangıç zamanını girin.",
 	competition.ErrStageWindow:       "Bu tarihlerin dışında kalan gönderimler var. Tarihleri onları kapsayacak şekilde seçin ya da önce o gönderimleri geri çekin.",
 	competition.ErrStageTakesNoItems: "Bu aşama sorularla puanlanmıyor. Önce aşamanın puanlama yöntemini değiştirin.",
 	competition.ErrItemKey:           "Soru kodu harf ya da rakamla başlar; harf (A-Z), rakam, kısa çizgi ve alt çizgi içerir, en fazla 32 karakterdir.",
@@ -94,7 +95,7 @@ type competitionPreset struct {
 // Strategies is GET /v1/competition-strategies.
 //
 //	@Summary		Puanlama yöntemlerini listele
-//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar. Yetki: giriş yapmış herkes.
+//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur. Yetki: giriş yapmış herkes.
 //	@ID				listCompetitionStrategies
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -138,7 +139,7 @@ type stageBody struct {
 // UpdateStage is PATCH /v1/competitions/{id}/stages/{stageId}.
 //
 //	@Summary		Aşamanın puanlamasını düzenle
-//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -148,7 +149,7 @@ type stageBody struct {
 //	@Param			stageId	path		string					true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageRequest	true	"Değişen alanlar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_dates_exclude_verdicts, reason_too_long; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, reason_too_long; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
@@ -204,7 +205,7 @@ type itemBody struct {
 // CreateItem is POST /v1/competitions/{id}/stages/{stageId}/items.
 //
 //	@Summary		Soru ekle
-//	@Description	Sorularla puanlanan aşamaya (problems) bir soru ekler. key tablodaki kodudur (A, B, C); büyük küçük harf ayırmadan arşivde olmayan sorular arasında tektir. config soru ayarıdır (GET /competition-strategies, itemSchema): puan verilmezse soru 1 puandır. position verilmezse listenin sonuna eklenir. Bir aşamada en çok 100 soru olur, arşivdekiler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Sorularla puanlanan aşamaya (problems) bir soru ekler. key tablodaki kodudur (A, B, C); büyük küçük harf ayırmadan arşivde olmayan sorular arasında tektir. config soru ayarıdır (GET /competition-strategies, itemSchema): puan verilmezse soru 1 puandır, icpc'de puan verilmez. position verilmezse listenin sonuna eklenir. Bir aşamada en çok 100 soru olur, arşivdekiler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				createCompetitionItem
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -312,7 +313,7 @@ type verdictBody struct {
 //	@Param			Idempotency-Key	header		string						false	"İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter"
 //	@Param			body			body		CompetitionVerdictRequest	true	"Yarışmacı, soru ve sonuç"
 //	@Success		201		{object}	CompetitionEntry
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, stage_start_required)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
