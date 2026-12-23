@@ -1629,7 +1629,7 @@ func main() {
 	if workspaceConfig.Enabled() && !delegation.On() {
 		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
-	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
+	log.Printf("team workspace: %s (%s), notices %s (%s)", workspaceConfig, workspace.ModeEnv, onOffWord(workspaceConfig.Notices), workspace.NoticesEnv)
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	if delegation != nil {

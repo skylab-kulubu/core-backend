@@ -103,8 +103,8 @@ func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *C
 }
 
 // capabilityFeatures says whether core sends what an Event's switches ask
-// for and whether it reviews access: the same for every caller, a hint for
-// the panel that decides nothing.
+// for, whether it reviews access and whether Teams have notices: the same
+// for every caller, a hint for the panel that decides nothing.
 type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
@@ -117,6 +117,10 @@ type capabilityFeatures struct {
 	// AccessReviews is whether core serves the access reviews' routes
 	// (ACCESS_REVIEWS_MODE is not off), a review open or not.
 	AccessReviews bool `json:"accessReviews"`
+	// TeamNotices is whether the workspaces have notices
+	// (TEAM_NOTICES is on and TEAM_WORKSPACE not off): the panel offers
+	// "Ekip notu" only then.
+	TeamNotices bool `json:"teamNotices"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -206,7 +210,7 @@ type capabilitiesAnswer struct {
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
@@ -302,7 +306,7 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 
 // features reads what is on; what has no source is off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	out := capabilityFeatures{AccessReviews: h.reviews != nil}
+	out := capabilityFeatures{AccessReviews: h.reviews != nil, TeamNotices: h.workspace != nil && h.workspace.NoticesOn()}
 	if h.attendance != nil {
 		out.AttendanceWelcomeMail, out.AttendanceRecordedMail, out.AttendanceSummaryMail = h.attendance.AttendanceMailOn()
 	}

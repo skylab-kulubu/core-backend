@@ -32,6 +32,10 @@ type Work struct {
 	// Polls are the open polls the caller may vote in, the first to close
 	// first.
 	Polls []WorkPoll `json:"polls"`
+	// Notices are the notices the caller reads, pinned now or written
+	// in the last two weeks: the pinned ones first, then the newest, at
+	// most ten. Empty while the Teams have no notices (TEAM_NOTICES off).
+	Notices []WorkNotice `json:"notices"`
 }
 
 // WorkTask is an open assignment in "İşlerim", with its task and Team.
@@ -65,7 +69,7 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 	if err != nil {
 		return Work{}, err
 	}
-	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}, Tasks: []WorkTask{}, Polls: []WorkPoll{}}
+	out := Work{Teams: teams, Meetings: []WorkMeeting{}, AttendanceRates: []Rate{}, Tasks: []WorkTask{}, Polls: []WorkPoll{}, Notices: []WorkNotice{}}
 	if len(teams) == 0 {
 		return out, nil
 	}
@@ -106,7 +110,13 @@ func (s *Service) MyWork(ctx context.Context, p authz.Principal) (Work, error) {
 			return Work{}, err
 		}
 		out.Polls = append(out.Polls, polls...)
+		notices, err := s.workNotices(ctx, c, team, now)
+		if err != nil {
+			return Work{}, err
+		}
+		out.Notices = append(out.Notices, notices...)
 	}
+	out.Notices = orderWorkNotices(out.Notices)
 	slices.SortStableFunc(out.Polls, func(a, b WorkPoll) int { return a.ClosesAt.Compare(b.ClosesAt) })
 	slices.SortStableFunc(out.Tasks, func(a, b WorkTask) int { return a.Assignment.DueAt.Compare(b.Assignment.DueAt) })
 	sortWork(out.Meetings)

@@ -104,6 +104,7 @@ services:
       # The team workspace (docs/team-workspace.md).
       TEAM_WORKSPACE: ${TEAM_WORKSPACE:-off}
       TEAM_WORKSPACE_PILOT_TEAMS: ${TEAM_WORKSPACE_PILOT_TEAMS:-}
+      TEAM_NOTICES: ${TEAM_NOTICES:-off}
       TEAM_TASK_NOTIFICATION: ${TEAM_TASK_NOTIFICATION:-off}
       # News (docs/news-workflow.md).
       NEWS_WORKFLOW: ${NEWS_WORKFLOW:-off}

@@ -123,7 +123,11 @@ GET /v1/users/me/work
                                  "reviewedBy": null, "reviewedAt": null, "createdAt": "…", "updatedAt": "…",
                                  "canSubmit": true}}],
        "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "2026-12-08T18:00:00Z", "voted": false,
-                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}]}
+                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}],
+       "notices": [{"id": "…", "teamId": "7d1c…", "body": "Bu hafta toplantı **Zoom**'da.", "pinnedUntil": null, "pinned": false,
+                    "scope": [], "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Kaya"},
+                    "createdAt": "…", "updatedAt": "…", "can": {"edit": false},
+                    "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}]}
 ```
 
 - `meetings`: scheduled and open meetings of today (Istanbul) and the next
@@ -148,6 +152,9 @@ GET /v1/users/me/work
   answer (`task_not_open`, `assignment_excused`, `assignment_accepted`,
   `submission_closed`, `not_in_scope`). `submitRefusal` is absent when
   `canSubmit` is `true`.
+- `notices`: the Team notices they read that are pinned now or two weeks old
+  at most, the pinned ones first, ten at most; `[]` while core has them off
+  ([team-workspace.md](team-workspace.md#notices)). Text (`body`) is Markdown.
 - `polls`: the open polls they may vote in, the first to close first;
   `voted`: they have a vote in it ([Polls](#polls)).
 

@@ -67,9 +67,18 @@ type workspaceEnv struct {
 	media      media.Service
 	// audit is the Team audit record.
 	audit *teamaudit.Memory
+	// notices is TEAM_NOTICES.
+	notices string
 }
 
+// newWorkspaceEnv is a workspace with its notices on.
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
+	t.Helper()
+	return newWorkspaceEnvNotices(t, mode, "on")
+}
+
+// newWorkspaceEnvNotices is a workspace with TEAM_NOTICES notices.
+func newWorkspaceEnvNotices(t *testing.T, mode, notices string) *workspaceEnv {
 	t.Helper()
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -80,7 +89,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		VALUES ('00000000-0000-0000-0000-00000000005e', '2026-2027', '2026-09-01', '2027-06-30', true)`); err != nil {
 		t.Fatal(err)
 	}
-	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool, audit: teamaudit.NewMemory()}
+	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool, notices: notices, audit: teamaudit.NewMemory()}
 	for _, g := range workspaceGroups {
 		g.ID = uuid.NewString()
 		e.ids[g.Path] = g.ID
@@ -169,6 +178,8 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 			return mode
 		case workspace.PilotTeamsEnv:
 			return pilot
+		case workspace.NoticesEnv:
+			return e.notices
 		}
 		return ""
 	})

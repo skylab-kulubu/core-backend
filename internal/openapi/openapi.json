@@ -942,6 +942,10 @@
                     "attendanceWelcomeMail": {
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing. AttendanceSummaryMail is whether the day's\nsummary is planned once the day's last Session is over.",
                         "type": "boolean"
+                    },
+                    "teamNotices": {
+                        "description": "TeamNotices is whether the workspaces have notices\n(TEAM_NOTICES is on and TEAM_WORKSPACE not off): the panel offers\n\"Ekip notu\" only then.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -4854,6 +4858,30 @@
                     },
                     "title": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "WorkspaceTeamNoticeBody": {
+                "properties": {
+                    "archived": {
+                        "description": "Archived Yalnız PATCH: true arşivler, false arşivden çıkarır.",
+                        "type": "boolean"
+                    },
+                    "body": {
+                        "description": "Body Ekibin göreceği kısa metin (1–1 000 karakter, Markdown). Sağlık bilgisi yazma.",
+                        "type": "string"
+                    },
+                    "pinnedUntil": {
+                        "description": "PinnedUntil Notun üstte kalacağı an; ileride, en çok bir yıl sonra. null sabitlemeyi kaldırır.",
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -16034,6 +16062,56 @@
                 },
                 "type": "object"
             },
+            "workspace.NoticeView": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "author": {
+                        "$ref": "#/components/schemas/workspace.StatusAuthor",
+                        "description": "Author is who wrote it; null once their account is being erased or is\nerased (\"Silinmiş kullanıcı\")."
+                    },
+                    "body": {
+                        "description": "Body is the text, Markdown the client sanitizes.",
+                        "type": "string"
+                    },
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Can: edit (change, archive, take the archive back).",
+                        "type": "object"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "pinned": {
+                        "description": "Pinned: it is pinned now.",
+                        "type": "boolean"
+                    },
+                    "pinnedUntil": {
+                        "description": "PinnedUntil: the notice comes first until then; null when it is not\npinned. One in the past pins nothing.",
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teamId": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "workspace.OptionResult": {
                 "properties": {
                     "against": {
@@ -17608,6 +17686,14 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "notices": {
+                        "description": "Notices are the notices the caller reads, pinned now or written\nin the last two weeks: the pinned ones first, then the newest, at\nmost ten. Empty while the Teams have no notices (TEAM_NOTICES off).",
+                        "items": {
+                            "$ref": "#/components/schemas/workspace.WorkNotice"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "polls": {
                         "description": "Polls are the open polls the caller may vote in, the first to close\nfirst.",
                         "items": {
@@ -17725,6 +17811,59 @@
                         "type": "string"
                     },
                     "title": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "workspace.WorkNotice": {
+                "properties": {
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "author": {
+                        "$ref": "#/components/schemas/workspace.StatusAuthor",
+                        "description": "Author is who wrote it; null once their account is being erased or is\nerased (\"Silinmiş kullanıcı\")."
+                    },
+                    "body": {
+                        "description": "Body is the text, Markdown the client sanitizes.",
+                        "type": "string"
+                    },
+                    "can": {
+                        "additionalProperties": {
+                            "type": "boolean"
+                        },
+                        "description": "Can: edit (change, archive, take the archive back).",
+                        "type": "object"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "pinned": {
+                        "description": "Pinned: it is pinned now.",
+                        "type": "boolean"
+                    },
+                    "pinnedUntil": {
+                        "description": "PinnedUntil: the notice comes first until then; null when it is not\npinned. One in the past pins nothing.",
+                        "type": "string"
+                    },
+                    "scope": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "team": {
+                        "$ref": "#/components/schemas/workspace.TeamRef"
+                    },
+                    "teamId": {
                         "type": "string"
                     },
                     "updatedAt": {
@@ -57000,7 +57139,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {
@@ -57958,7 +58097,7 @@
         },
         "/users/me/work": {
             "get": {
-                "description": "Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "description": "Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team) ve okuduğu ekip notları (notices: şimdi sabitli ya da son 14 günde yazılmış, en çok 10, sabitlenenler önce, sonra yeniden eskiye, ekibi team; TEAM_NOTICES off iken boş). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
                 "operationId": "getMyWork",
                 "responses": {
                     "200": {
@@ -64062,6 +64201,442 @@
                     }
                 ],
                 "summary": "Modülü tamamladım de",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/notices": {
+            "get": {
+                "description": "Çağıranın okuduğu ekip notları, en çok 100: önce sabitlenenler (pinned; pinnedUntil sabitlemenin sonu), sonra yeniden eskiye. body Markdown metnidir; HTML ayıklanmaz, istemci onu Markdown olarak ayıklayıp gösterir. author yazan (hesabı silinen ya da silinmekte olan kişide null: Silinmiş kullanıcı), scope notun alt ekipleri (boş bütün ekip), can.edit değiştirebilir mi. Not yalnız çalışma alanında görünür, onay beklemez. archived=true yalnız arşivdekiler, son arşivlenen önce (yalnız onları yönetene ve Privileged okuyucuya). Yetki: çalışma alanını okuyan kişi; her not kendi kapsamını okuyana. Öteki kişiler ve servis hesabı 403 workspace_forbidden. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota TEAM_WORKSPACE off iken yok, TEAM_NOTICES off iken 404 workspace_not_found (features.teamNotices false); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "listWorkspaceNotices",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız arşivdekiler",
+                        "in": "query",
+                        "name": "archived",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/workspace.NoticeView"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu değeri geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çalışma alanını okuyamıyor ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil, ekip notları kapalı (workspace_not_found; TEAM_WORKSPACE, pilot, TEAM_NOTICES)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip notlarını listele",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "post": {
+                "description": "Kapsamdakilerin çalışma alanında göreceği kısa bir not yazar; onay beklemez, dışarıda görünmez. body zorunlu (1–1 000 karakter, Markdown). Sağlık bilgisi yazma: metin kişinin sağlığını anlatmamalı. pinnedUntil notu o ana dek üstte tutar (ileride, en çok bir yıl sonra; null ya da yok: sabitlenmez). scope ekibin alt ekipleri (en çok 20; boş bütün ekip; geçersiz 400 scope_invalid). Bir ekibin arşivde olmayan en çok 500 notu olur (409 too_many_notices). Yetki: kapsamı yöneten Lider (alt ekip Lideri yalnız kendi alt ekibine) ve Privileged (ADMIN, YK: workspace:manage); üye, Privileged okuyucu (DK), ekipte olmayan ve servis hesabı 403 workspace_forbidden. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota TEAM_WORKSPACE off iken yok, TEAM_NOTICES off iken 404 workspace_not_found (features.teamNotices false); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "createWorkspaceNotice",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceTeamNoticeBody",
+                                "description": "Not"
+                            }
+                        }
+                    },
+                    "description": "Not",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.NoticeView"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da bilinmeyen alan (invalid_body); alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max); kapsam geçersiz (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapsamı yönetmiyor ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grup üst ekip değil ya da çalışma alanı yok, açık değil, ekip notları kapalı (workspace_not_found; TEAM_WORKSPACE, pilot, TEAM_NOTICES)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekibin 500 notu var (too_many_notices, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip notu yaz",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            }
+        },
+        "/workspaces/{groupId}/notices/{noticeId}": {
+            "delete": {
+                "description": "Notu listeden kaldırır; silmez, PATCH archived false geri getirir. Arşivlenen not bir yıl sonra silinir. Zaten arşivdeyse de 204. Yetki: notun kapsamını yöneten Lider ve Privileged (ADMIN, YK: workspace:manage); okuyup yönetmeyene 403 workspace_forbidden, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota TEAM_WORKSPACE off iken yok, TEAM_NOTICES off iken 404 workspace_not_found (features.teamNotices false); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "archiveWorkspaceNotice",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Not kimliği",
+                        "in": "path",
+                        "name": "noticeId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Yapıldı; gövde yok"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Notu yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Not yok, kimlik geçersiz ya da çağıran okuyamıyor; çalışma alanı yok, açık değil ya da ekip notları kapalı (workspace_not_found; TEAM_WORKSPACE, pilot, TEAM_NOTICES)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip notunu arşivle",
+                "tags": [
+                    "Çalışma alanı"
+                ]
+            },
+            "patch": {
+                "description": "Gönderilen alanları yazar, gönderilmeyen kalır: body (Sağlık bilgisi yazma), pinnedUntil (null sabitlemeyi kaldırır), scope, archived. Arşivdeki not yalnız archived false ile değişir (409 notice_archived). Yetki: notun kapsamını yöneten Lider ve Privileged (ADMIN, YK: workspace:manage); yeni kapsamı da yönetmeli. Okuyup yönetmeyene 403 workspace_forbidden, okuyamayana 404. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404 workspace_not_found. Rota TEAM_WORKSPACE off iken yok, TEAM_NOTICES off iken 404 workspace_not_found (features.teamNotices false); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.",
+                "operationId": "updateWorkspaceNotice",
+                "parameters": [
+                    {
+                        "description": "Üst ekibin Keycloak grup kimliği",
+                        "in": "path",
+                        "name": "groupId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Not kimliği",
+                        "in": "path",
+                        "name": "noticeId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WorkspaceTeamNoticeBody",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/workspace.NoticeView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı ya da bilinmeyen alan (invalid_body); alan eksik (field_required), geçersiz (field_invalid) ya da uzun (field_too_long, max); kapsam geçersiz (scope_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Notu yönetmiyor, çalışma alanını okuyamıyor ya da servis hesabı (workspace_forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Not yok, kimlik geçersiz ya da çağıran okuyamıyor; çalışma alanı yok, açık değil ya da ekip notları kapalı (workspace_not_found; TEAM_WORKSPACE, pilot, TEAM_NOTICES)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Not arşivde (notice_archived) ya da ekibin 500 notu var (too_many_notices, max)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Ekip notunu değiştir ya da arşivden çıkar",
                 "tags": [
                     "Çalışma alanı"
                 ]

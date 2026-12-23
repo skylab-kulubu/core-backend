@@ -354,6 +354,45 @@ func TestOpenAPISampleWorkspaceClub(t *testing.T) {
 	}
 }
 
+// A Team's notices.
+func TestOpenAPISampleWorkspaceNotices(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const listPath, onePath = "/workspaces/{groupId}/notices", "/workspaces/{groupId}/notices/{noticeId}"
+	list := e.ws(airlab) + "/notices"
+	one := list + "/" + workspaceSampleField(t, workspaceSample(t, e, "leader", fiber.MethodPost, list, listPath,
+		`{"body":"Bu hafta toplantı Zoom'da","pinnedUntil":"2026-12-08T09:00:00Z","scope":["`+e.ids[airlab+"/CV"]+`"]}`, fiber.StatusCreated), "id")
+	large := `{"body":"` + strings.Repeat("x", 17<<10) + `"}`
+	for _, c := range []struct {
+		as, method, target, path, body string
+		want                           int
+	}{
+		{"leader", fiber.MethodPost, list, listPath, `{"body":""}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPost, list, listPath, `{"body":"x"}`, fiber.StatusUnauthorized},
+		{"member", fiber.MethodPost, list, listPath, `{"body":"x"}`, fiber.StatusForbidden},
+		{"admin", fiber.MethodPost, e.ws(weblab) + "/notices", listPath, `{"body":"x"}`, fiber.StatusNotFound},
+		{"leader", fiber.MethodPost, list, listPath, large, fiber.StatusRequestEntityTooLarge},
+		{"cvMember", fiber.MethodGet, list, listPath, "", fiber.StatusOK},
+		{"cvMember", fiber.MethodGet, list + "?archived=x", listPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, list, listPath, "", fiber.StatusUnauthorized},
+		{"outsider", fiber.MethodGet, list, listPath, "", fiber.StatusForbidden},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"pinnedUntil":null}`, fiber.StatusOK},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"pinnedUntil":"2020-01-01T00:00:00Z"}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusUnauthorized},
+		{"cvMember", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusForbidden},
+		{"nlpMember", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusNotFound},
+		{"cvLeader", fiber.MethodPatch, one, onePath, large, fiber.StatusRequestEntityTooLarge},
+		{"cvMember", fiber.MethodGet, "/v1/users/me/work", "/users/me/work", "", fiber.StatusOK},
+		{"", fiber.MethodDelete, one, onePath, "", fiber.StatusUnauthorized},
+		{"cvMember", fiber.MethodDelete, one, onePath, "", fiber.StatusForbidden},
+		{"nlpMember", fiber.MethodDelete, one, onePath, "", fiber.StatusNotFound},
+		{"cvLeader", fiber.MethodDelete, one, onePath, "", fiber.StatusNoContent},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusConflict},
+		{"cvLeader", fiber.MethodGet, list + "?archived=true", listPath, "", fiber.StatusOK},
+	} {
+		workspaceSample(t, e, c.as, c.method, c.target, c.path, c.body, c.want)
+	}
+}
+
 // A Team's report, a person's card and the downloads.
 func TestOpenAPISampleWorkspaceReport(t *testing.T) {
 	e := newWorkspaceEnv(t, "pilot")

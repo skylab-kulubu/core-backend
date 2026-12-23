@@ -3227,6 +3227,12 @@ $guard$)
 		  ) = 3`,
 	// How the Teams stand (docs/team-workspace.md "Team status").
 	20261223220000: `SELECT 1 WHERE to_regclass('public.team_status_updates_team_idx') IS NOT NULL`,
+	// The Teams' notices (docs/team-workspace.md "Notices").
+	20261224010000: `
+		SELECT 1
+		WHERE to_regclass('public.team_notices_team_idx') IS NOT NULL
+		  AND to_regclass('public.team_notices_archived_idx') IS NOT NULL
+		  AND to_regclass('public.team_notice_scope') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -11,8 +11,9 @@ import (
 
 // clearTeamTexts applies the free text rule of account erasure
 // (docs/account-erasure-command.md §8) to the team meetings' minutes, the
-// team polls and the courses and resources of the Teams: a field that holds one of the person's addresses or their full
-// name is deleted whole; the case and the Turkish letters do not matter, and
+// team polls, the courses and resources of the Teams and their notices: a
+// field that holds one of the person's addresses or their full name is deleted
+// whole; the case and the Turkish letters do not matter, and
 // a name of one word is not looked for. It runs before the person's row loses
 // their names.
 func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string, at time.Time) error {
@@ -38,7 +39,17 @@ func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []st
 	if err := clearTeamPolls(ctx, tx, needles); err != nil {
 		return err
 	}
+	if err := clearTeamNotices(ctx, tx, needles); err != nil {
+		return err
+	}
 	return clearTeamLearning(ctx, tx, needles)
+}
+
+// clearTeamNotices clears the notices, archived ones too, that hold a needle.
+func clearTeamNotices(ctx context.Context, tx pgx.Tx, needles []string) error {
+	_, err := tx.Exec(ctx, `UPDATE team_notices SET body = $2
+		WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) n WHERE strpos(core_name_fold(body), n) > 0)`, needles, erasedText)
+	return err
 }
 
 // clearTeamMinutes clears the notes and the decisions that hold a needle. The
