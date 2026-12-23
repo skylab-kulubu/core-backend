@@ -409,7 +409,9 @@ Whoever reads the News reads them, as its `surfaceRequests`. A version waiting
 for its Leader has asked nobody yet and an approved one is decided: neither has
 the field. It only adds to the News: when the sites' Teams cannot be read from
 Keycloak within three seconds (a request's, a whole list together), the answer
-comes without it and `surfaceRequests` as ever, and core logs it. YK's approval
+comes without it and `surfaceRequests` as ever, and core logs it. The read goes
+on without the request, one for all who wait, a minute at most, and the
+requests after it have the field. YK's approval
 does not guess: it is `503` then.
 
 An acceptance is the version's: a later one asks again, and until YK approves
@@ -1147,12 +1149,14 @@ order the publisher holds them in:
 - **After a code rollback, before core is upgraded again**, run once:
 
   ```sql
-  UPDATE news_versions SET others_wrote = NULL WHERE state = 'draft' AND others_wrote IS FALSE;
+  UPDATE news_versions SET others_wrote = NULL WHERE others_wrote IS FALSE;
   ```
 
   The release before does not say it when it copies another's version over a
-  draft its maker wrote, so a `false` from before is not certain any more:
-  those drafts become not known, and stay without the person.
+  draft its maker wrote, so a `false` from before is not certain any more. The
+  draft may have been sent since, and a draft made from a version that came
+  back takes that version's `false`: every version is meant, not drafts alone.
+  They become not known, and such drafts stay without the person.
 - Everything sent stays, and what readers see does not change. The person's
   columns become `NULL`: `news` `created_by`, `trashed_by`, `unpublished_by`,
   `archived_by`; `news_versions` `created_by`, `updated_by`, `submitted_by`,

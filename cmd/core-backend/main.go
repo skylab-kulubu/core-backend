@@ -1631,6 +1631,7 @@ func main() {
 	var delegation *identity.TeamDelegation
 	if reads, ok := dir.(identity.TeamReads); ok {
 		teamDelegationOptions.Logf = log.Printf
+		teamDelegationOptions.Base = workers
 		delegation = identity.NewTeamDelegation(authzPolicy, dir, reads, teamDelegationOptions)
 	}
 	// The client roles nobody has classified that protection reads found,

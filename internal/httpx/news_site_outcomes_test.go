@@ -342,12 +342,17 @@ func TestNewsOutcomesReads(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 	dir := &siteReads{Directory: e.delegation}
-	svc, err := news.NewService(news.Options{Mode: news.ModeOn, Store: news.NewPostgresStore(pool), Dir: dir,
-		Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool),
-		Surfaces: surfaces, Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
-	if err != nil {
-		t.Fatal(err)
+	service := func(dir news.Directory) *news.Service {
+		t.Helper()
+		svc, err := news.NewService(news.Options{Mode: news.ModeOn, Store: news.NewPostgresStore(pool), Dir: dir,
+			Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool),
+			Surfaces: surfaces, Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc
 	}
+	svc := service(dir)
 	ctx, leader := context.Background(), authz.Principal{ID: e.people["webLeader"].String()}
 	yk := authz.Principal{ID: e.people["yk"].String(), Groups: []string{"/UYELER/YK"}}
 	list := func(p authz.Principal, view string, items, outcomes int) (sites int32, sql int64) {
@@ -412,5 +417,45 @@ func TestNewsOutcomesReads(t *testing.T) {
 	}
 	if waited := time.Since(start); waited > 20*time.Second {
 		t.Errorf("a list waits %s for Keycloak", waited)
+	}
+
+	// The realm's Groups answer after the first request gave up: it is
+	// without the outcomes, the next one has them from the same read.
+	slow := &slowGroups{Memory: e.dir, answer: make(chan struct{})}
+	svc = service(identity.NewTeamDelegation(policy, slow, slow, identity.TeamDelegationOptions{}))
+	pending := func() []news.SurfaceOutcome {
+		t.Helper()
+		view, err := svc.Get(ctx, yk, uuid.MustParse(id))
+		if err != nil || view.Pending == nil {
+			t.Fatalf("%v, %+v", err, view.Pending)
+		}
+		return view.Pending.SurfaceOutcomes
+	}
+	if got := pending(); got != nil {
+		t.Errorf("before Keycloak answered: %+v", got)
+	}
+	close(slow.answer)
+	if got := pending(); len(got) != 3 {
+		t.Errorf("after it: %+v", got)
+	}
+	if n := slow.n.Load(); n != 1 {
+		t.Errorf("%d reads of the realm's Groups", n)
+	}
+}
+
+// slowGroups lists the realm's Groups once answer is closed.
+type slowGroups struct {
+	*identity.Memory
+	n      atomic.Int32
+	answer chan struct{}
+}
+
+func (d *slowGroups) ListGroups(ctx context.Context) ([]identity.Group, error) {
+	d.n.Add(1)
+	select {
+	case <-d.answer:
+		return d.Memory.ListGroups(ctx)
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
