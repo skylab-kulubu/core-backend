@@ -246,4 +246,9 @@ func TestNoticeNewsReadsTheRecordAsItIs(t *testing.T) {
 	if got := read(); got[1].Waiting != "" || !got[1].Live {
 		t.Fatalf("decided, still waiting: %+v", got[1])
 	}
+	// Narrowed before the notice goes: it went out all the same.
+	e.mustAction("yk", id.String(), "restrict", `{"expiresAt":"`+e.now().Add(48*time.Hour).UTC().Format(time.RFC3339)+`"}`)
+	if got := read(); !got[1].Live {
+		t.Fatalf("narrowed since: %+v", got[1])
+	}
 }

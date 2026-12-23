@@ -351,7 +351,7 @@ type NoticeNews struct {
 	// Waiting is the version's state while it is the one waiting for a decision,
 	// else empty.
 	Waiting string
-	// Live: it is the version the readers see.
+	// Live: the version went out, replaced or taken off since or not.
 	Live        bool
 	SubmittedBy *uuid.UUID
 }
@@ -368,10 +368,10 @@ func (s *PostgresStore) NoticeNews(ctx context.Context, items []NoticeItem) ([]*
 		}
 	}
 	rows, err := s.pool.Query(ctx, `SELECT i.at, v.title, n.kind, n.owner_team_group_id,
-			CASE WHEN n.pending_version_id = v.id AND n.trashed_at IS NULL AND n.archived_at IS NULL THEN v.state ELSE '' END, n.live_version_id IS NOT DISTINCT FROM v.id, v.submitted_by
+			CASE WHEN n.pending_version_id = v.id AND n.trashed_at IS NULL AND n.archived_at IS NULL THEN v.state ELSE '' END, v.published_at IS NOT NULL, v.submitted_by
 		FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS i(news_id, version_id, at)
 		JOIN news n ON n.id = i.news_id::uuid
-		JOIN LATERAL (SELECT id, title, state, submitted_by FROM news_versions
+		JOIN LATERAL (SELECT id, title, state, submitted_by, published_at FROM news_versions
 			WHERE news_id = n.id AND (i.version_id = '' OR id = NULLIF(i.version_id, '')::uuid)
 			ORDER BY (id = n.live_version_id) IS TRUE DESC, number DESC LIMIT 1) v ON true`, news, versions)
 	if err != nil {

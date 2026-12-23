@@ -764,7 +764,7 @@ The variables of all nine types:
 | `Title`, `NewsKind`, `TeamName` | the first one's |
 | `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
 | `Late` | `yes` when the version's time had passed (`news.decided`), else empty |
-| `Live` | `yes` when the version is on the site already (`news.decided`), else empty |
+| `Live` | `yes` when the version has gone out by the time the notice goes, a narrowing since or not (`news.decided`), else empty |
 | `Audience` | `leaders`, `approvers` or `person` |
 | `Url` | the panel's page: the one News, else the queue, the list or the publisher's health; empty without `PANEL_URL` |
 
