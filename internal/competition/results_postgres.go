@@ -95,6 +95,9 @@ func queryLedger(ctx context.Context, q querier, competitionID uuid.UUID) (l sta
 	if l.adjustments, err = queryAdjustments(ctx, q, competitionID); err != nil {
 		return stageLedger{}, err
 	}
+	if l.awards, err = queryAwards(ctx, q, competitionID); err != nil {
+		return stageLedger{}, err
+	}
 	return l, nil
 }
 
@@ -164,10 +167,14 @@ func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d 
 		if err != nil {
 			return err
 		}
+		awards, err := json.Marshal(row.Awards)
+		if err != nil {
+			return err
+		}
 		batch.Queue(`
-			INSERT INTO competition_result_rows (result_id, position, rank, entrant_id, display_name, name_state, team_name, score, tie_keys, breakdown)
-			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10)`,
-			id, row.Position, row.Rank, row.EntrantID, name, row.NameState, row.TeamName, int64(row.Score), keys, breakdown)
+			INSERT INTO competition_result_rows (result_id, position, rank, entrant_id, display_name, name_state, team_name, score, tie_keys, breakdown, awards)
+			VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11)`,
+			id, row.Position, row.Rank, row.EntrantID, name, row.NameState, row.TeamName, int64(row.Score), keys, breakdown, awards)
 	}
 	return tx.SendBatch(ctx, batch).Close()
 }
@@ -228,7 +235,7 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	rows, err := s.pool.Query(ctx, `
 		SELECT w.position, w.rank, w.entrant_id, COALESCE(w.display_name, ''),
 			`+nameStateSQL+`,
-			COALESCE(w.team_name, ''), w.score, w.breakdown
+			COALESCE(w.team_name, ''), w.score, w.breakdown, w.awards
 		FROM competition_result_rows w WHERE w.result_id = $1 ORDER BY w.position`, resultID)
 	if err != nil {
 		return nil, err
@@ -237,12 +244,15 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 		var r ResultRow
 		var name string
 		var score int64
-		var breakdown []byte
-		if err := row.Scan(&r.Position, &r.Rank, &r.EntrantID, &name, &r.NameState, &r.TeamName, &score, &breakdown); err != nil {
+		var breakdown, awards []byte
+		if err := row.Scan(&r.Position, &r.Rank, &r.EntrantID, &name, &r.NameState, &r.TeamName, &score, &breakdown, &awards); err != nil {
 			return r, err
 		}
 		r.Score = scoring.Points(score)
 		r.showName(name)
+		if err := json.Unmarshal(awards, &r.Awards); err != nil {
+			return r, err
+		}
 		return r, json.Unmarshal(breakdown, &r.ScoreBreakdown)
 	})
 }

@@ -26,7 +26,7 @@ const (
 	// AggregateRankPoints adds RankPoints' points of the person's places; a
 	// place past the table gives none.
 	AggregateRankPoints = "rank_points"
-	// AggregateCountAwards counts the awards won. None exist yet: 0.
+	// AggregateCountAwards counts the awards won.
 	AggregateCountAwards = "count_awards"
 )
 
@@ -324,6 +324,8 @@ type roundRow struct {
 	displayName string
 	nameState   string
 	score       scoring.Points
+	// awards is how many the row got.
+	awards int
 	// person is who the row is of, the same in every round; "" matches no
 	// other row. It holds a guest's e-mail, so it never leaves the
 	// computation: not in an answer, a log or an error.
@@ -347,7 +349,7 @@ func personKey(kind, nameState string, owner *uuid.UUID, guestEmail string) stri
 }
 
 func newRoundRow(r ResultRow, person string) roundRow {
-	return roundRow{entrant: r.EntrantID, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, score: r.Score, person: person}
+	return roundRow{entrant: r.EntrantID, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, score: r.Score, awards: len(r.Awards), person: person}
 }
 
 func sameSeries(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
@@ -452,7 +454,7 @@ func (sr Series) points(row roundRow) scoring.Points {
 		}
 		return sr.RankPoints[row.rank-1]
 	case AggregateCountAwards:
-		return 0
+		return scoring.Points(row.awards) * scoring.Scale
 	default:
 		return row.score
 	}

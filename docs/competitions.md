@@ -50,7 +50,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores, awards or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -176,6 +176,13 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
+| `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
+| `PATCH /v1/competitions/{id}/awards/{awardId}` | any of `title`, `rankFrom`, `rankTo`, `position` | `200` the Award |
+| `DELETE /v1/competitions/{id}/awards/{awardId}` | | `204`; in a published result: `409 award_published` |
+| `POST /v1/competitions/{id}/awards/{awardId}/archive`, `/restore` | | `200` the Award |
+| `POST /v1/competitions/{id}/awards/{awardId}/recipients` | `{entrantId}` | `200` the Award, given to that Entrant |
+| `DELETE /v1/competitions/{id}/awards/{awardId}/recipients/{entrantId}` | | `200` the Award, taken back |
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
@@ -307,6 +314,8 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 | `published` | a version of the result was published | `version`; `reason` when it has one |
 | `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason` |
+| `award_created`, `award_updated`, `award_deleted`, `award_archived`, `award_restored` | an Award was | `awardId`, `award`: its title after the change, a deleted one's last; `fields` of `award_updated` |
+| `award_given`, `award_taken` | a manual Award was given to an Entrant, or taken back | `awardId`, `award`, `entrantId` |
 | `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
@@ -386,9 +395,43 @@ it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
 `competition_invalid` with `adjustment_kind_invalid`,
 `adjustment_points_invalid`, `tiebreak_points` or `ahead_of_not_tiebreak`.
 
+### Awards
+
+An Award is a title an Entrant gets with the published result. A
+Competition's list has two kinds:
+
+| `kind` | Who gets it |
+|---|---|
+| `rank_range` | every place from `rankFrom` to `rankTo` (both included, 1 to 10000; `rankTo` is `rankFrom` when a new one leaves it out). Entrants who share a place all get its Award: with two firsts both are "Birincilik", and second place's goes to nobody |
+| `manual` | the Entrants it is given to (`recipients`), one or several; `rankFrom` and `rankTo` are `null` |
+
+- An Entrant gets every Award it falls under, in the list's order, so ranges
+  may overlap. A team's Award is the team's, as its score is.
+- `title` is 1–200 characters, `position` the place in the list from 1 on: a
+  write that gives it moves the Award there and the others make room. The
+  `kind` does not change. A Competition has at most 100, archived ones
+  included.
+- They are written in every status that takes a score, after the publication
+  too. A published version keeps the Awards it gave with their titles of that
+  moment; a change shows in `unpublishedChanges` and is published as a new
+  version.
+- An Award a published version names (`published`) is not deleted
+  (`409 award_published`) but archived: it counts in no version to come and
+  stays in the old ones. An archived one is only restored, or deleted if it
+  was never published: any other write answers `404 award_not_found`.
+- Only an active Entrant is given one (`400 unknown_entrant`), and nobody
+  gives or takes one for an Entrant they are in (`403 own_entrant`). Giving
+  twice, or taking what was not given, changes nothing.
+- A manual Award counts only on an Entrant in the result: without a score
+  there is no row to carry it.
+- Awards are not copied with the Competition.
+
+The Event's `prizeInfo` text is another thing and stays as it is.
+
 ### Result publication
 
-A published result is a snapshot: the places, scores and names of the moment.
+A published result is a snapshot: the places, scores, awards and names of the
+moment.
 Nothing later changes it; a correction is a new version with its reason, and
 the old ones stay readable.
 
@@ -398,25 +441,33 @@ warnings}`. It works in every status. The rows are the active Entrants with a
 score, in the leaderboard's order (the same computation, with penalties,
 bonuses and tiebreaks). Warnings stop nothing: `unscored_entrants` are active
 Entrants left out for want of a score, `shared_ranks` those that share a
-rank; each names its `entrantIds`.
+rank; each names its `entrantIds`. The others come only with an Award
+(**Awards**) and a ranked Entrant:
+
+| `code` | `entrantIds` |
+|---|---|
+| `ranks_without_award` | the Entrants on a place no range covers, before the last one a range does |
+| `awards_without_entrant` | none; `awardIds` are the Awards nobody in the result gets |
+| `recipients_not_in_result` | the Entrants given a manual Award who are not in the result |
+| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who scored, adjusted or changed anything in it, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
 and adjustment (tiebreaks too) and whether it is live, every Entrant and its
-status, and the last published version. `POST …/results` sends it back, and
-core computes it again in the transaction that writes, holding the
-Competition's row. So an organizer publishes what they saw or nothing, and of
+status, the Awards and who they are given to, and the last published version.
+`POST …/results` sends it back, and core computes it again in the transaction
+that writes, holding the Competition's row. So an organizer publishes what they saw or nothing, and of
 two publications at once one is written. In this order:
 
 | Answer | When |
 |---|---|
 | `409 competition_status` | the Competition is not `running` or `closed`, or is archived |
 | `409 result_changed` | `basedOn` is not the present one: show the new preview |
-| `409 nothing_to_publish` | the places, scores and names are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
+| `409 nothing_to_publish` | the places, scores, awards and names are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
 | `400 reason_required` | a second or later version without `reason` (at most 1000 characters; optional in the first) |
 
 - Publishing a `running` Competition closes it in the same transaction, with
   a `status` row of its own in the history.
-- What counts as a change is a place, a score or a name. So a corrected name
+- What counts as a change is a place, a score, an award or a name. So a corrected name
   is published as a new version. An erased or hidden name is no change, and
   neither are a penalty and a bonus that cancel out. `basedOn` does not cover
   names: a version takes them as they are when it is written.
@@ -426,8 +477,8 @@ two publications at once one is written. In this order:
 - A later version may be empty: it takes back a result whose Entrants are all
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
-  Each row has `rank`, `score`, `rawScore`, `adjustments`, `displayName` and
-  `nameState`.
+  Each row has `rank`, `score`, `rawScore`, `adjustments`, `displayName`,
+  `nameState` and `awards` (`[{id, title}]`, empty without one).
 
 A name goes from every version at once and for good; the place and score stay:
 
@@ -494,7 +545,7 @@ A copy of an Event or a Competition is in no Series.
 | `sum` (default) | all their scores |
 | `best_n` | their `bestN` (1–100) best scores |
 | `rank_points` | the points of their places, `rankPoints` in the order of the places (at most 100); a place past the list gives 0 |
-| `count_awards` | the awards they won. There are none yet, so 0 |
+| `count_awards` | the awards they won, every one counting 1 |
 
 Equal totals share the rank with `tieRule` `shared` (1, 1, 3; the default);
 `more_rounds` puts who took part in more rounds first, and only then shares.
@@ -596,3 +647,11 @@ keeps periods apart; the database keeps their slugs and order. Its constraints
 on the older tables come `NOT VALID`;
 `20261224000100_competition_series_validate` validates them. The down
 migration refuses while a Series exists.
+
+Migration `20261224200000_competition_awards` adds `competition_awards`,
+`competition_award_recipients` and `competition_result_rows.awards` (`[]` on
+older rows, and on those the release before writes), which no write changes
+later, and the Awards' kinds to the lifecycle record. Its checks on the older
+tables come `NOT VALID`; `20261224200100_competition_awards_validate`
+validates them. The down migration refuses while an Award, a published row's
+or an Award's row in the lifecycle record exists.

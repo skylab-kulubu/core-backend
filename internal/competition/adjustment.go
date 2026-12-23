@@ -81,6 +81,7 @@ type stageLedger struct {
 	entrants    []Entrant
 	entries     []Entry
 	adjustments []Adjustment
+	awards      []Award
 }
 
 // rank computes the Stage's live ranking: the active Entrants with a score,

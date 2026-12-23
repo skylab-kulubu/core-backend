@@ -72,6 +72,23 @@ type Service interface {
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
 
+	// Awards are the Competition's Awards, archived ones included. The
+	// writes below take a Competition that takes a score; a published
+	// version keeps the Awards it gave.
+	Awards(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Award, error)
+	CreateAward(ctx context.Context, p authz.Principal, id uuid.UUID, kind string, in AwardInput) (Award, error)
+	UpdateAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID, in AwardInput) (Award, error)
+	// DeleteAward deletes one no published version names (ErrAwardPublished).
+	DeleteAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) error
+	// ArchiveAward leaves the Award out of the versions to come,
+	// RestoreAward takes it back in, with its recipients.
+	ArchiveAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) (Award, error)
+	RestoreAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) (Award, error)
+	// GiveAward gives a manual Award to an active Entrant, TakeAward takes
+	// it back. Nobody does it for an Entrant they are in.
+	GiveAward(ctx context.Context, p authz.Principal, id, awardID, entrantID uuid.UUID) (Award, error)
+	TakeAward(ctx context.Context, p authz.Principal, id, awardID, entrantID uuid.UUID) (Award, error)
+
 	// PreviewResult is what publishing the result now would write, and the
 	// digest PublishResult names.
 	PreviewResult(ctx context.Context, p authz.Principal, id uuid.UUID) (ResultPreview, error)

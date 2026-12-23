@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,7 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 		t.Fatalf("before a publication: %d %s", resp.StatusCode, body)
 	}
 	post(one+"/start", "", fiber.StatusOK)
+	award := sendJSON(t, app, yk, fiber.MethodPost, one+"/awards", `{"title":"Birincilik","kind":"rank_range","rankFrom":1}`)
 	preview := sendJSON(t, app, yk, fiber.MethodGet, one+"/results/preview", "")
 	post(one+"/results", `{"basedOn":"`+preview.body["basedOn"].(string)+`","reason":"Gizli gerekçe"}`, fiber.StatusCreated)
 
@@ -113,10 +115,11 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 			t.Errorf("%s has %q, want %q", what, got, tc.want)
 		}
 	}
-	if row := result.Rows[0]; row["displayName"] != "Ada Lovelace" || row["score"] != 50.5 || row["rank"] != 1.0 {
+	if row := result.Rows[0]; row["displayName"] != "Ada Lovelace" || row["score"] != 50.5 || row["rank"] != 1.0 ||
+		!reflect.DeepEqual(row["awards"], []any{"Birincilik"}) {
 		t.Errorf("row %v", row)
 	}
-	for _, private := range []string{entrantID, ticketID, created["id"].(string), eventID, "ada@example.com", "gerekçe"} {
+	for _, private := range []string{award.body["id"].(string), entrantID, ticketID, created["id"].(string), eventID, "ada@example.com", "gerekçe"} {
 		if strings.Contains(body, private) {
 			t.Errorf("the public result tells %q: %s", private, body)
 		}

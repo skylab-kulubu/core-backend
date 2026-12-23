@@ -195,7 +195,7 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id`, `entrantId`, `entryId`, `adjustmentId` or `version`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId`, `adjustmentId`, `awardId` or `version`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name. The routes that read a body return `invalid_body`
@@ -212,15 +212,17 @@ one that is not a UUID or comes with a `period`.
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
-| 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
+| 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status, an Award or the published version changed. Nothing is written; show the new preview and ask again. |
 | 409 | `slug_taken` | | Another Competition, or another Series, has the `slug`. |
 | 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
 | 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
+| 404 | `award_not_found` | | The Competition has no such Award, or it is archived and the write needs a live one. |
+| 409 | `award_published` | | The Award is in a published result, so it is not deleted. Archive it. |
 | 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
-| 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
+| 409 | `nothing_to_publish` | | The places, scores, awards and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
@@ -264,6 +266,13 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `period_dates_invalid` | periods | A day is missing or not a date, or the last is before the first. |
 | `period_overlap` | periods | The period shares a day with another. |
 | `period_slug_taken` | periods | Two periods have the same `slug`. |
+| `award_title_required` | Awards | `title` is empty. |
+| `award_title_too_long` | Awards | `title` is longer than 200 characters. |
+| `award_kind_invalid` | create an Award | `kind` is not `rank_range` or `manual`. |
+| `award_ranks_invalid` | Awards | A `rank_range` Award without `rankFrom`, outside 1–10000 or with `rankTo` before `rankFrom`; or a `manual` one with either. |
+| `award_position_invalid` | Awards | `position` is not a place in the list. |
+| `award_not_manual` | an Award's recipients | The Award goes by its range, not by hand. |
+| `too_many_awards` | create an Award | The Competition has 100 already, archived ones included. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 
 Character limits count characters, not bytes. The existing

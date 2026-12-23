@@ -49,6 +49,13 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrTooManyScores:         fmt.Sprintf("Tek seferde en fazla %d puan gönderin.", competition.MaxScoresPerRequest),
 	competition.ErrAttendanceScope:       "Kimlerin ekleneceğini seçin: giriş yapanlar ya da bütün biletler.",
 	competition.ErrSlugInvalid:           fmt.Sprintf("Adres yalnız küçük harf (a-z), rakam ve kısa çizgi içerir, en fazla %d karakterdir.", competition.MaxSlugLength),
+	competition.ErrAwardTitleRequired:    "Ödülün adını girin.",
+	competition.ErrAwardTitleTooLong:     fmt.Sprintf("Ödül adını en fazla %d karakter olacak şekilde kısaltın.", competition.MaxAwardTitleRunes),
+	competition.ErrAwardKind:             "Ödül türü geçersiz. Derece aralığı ya da elle verilen ödül seçin.",
+	competition.ErrAwardRanks:            fmt.Sprintf("Derece aralığını 1 ile %d arasında, küçükten büyüğe girin. Elle verilen ödülde derece girilmez.", competition.MaxAwardRank),
+	competition.ErrAwardPosition:         "Ödülün listedeki sırası geçersiz. Listeyi yenileyin.",
+	competition.ErrAwardNotManual:        "Bu ödül derece aralığına bağlı, elle verilmez.",
+	competition.ErrTooManyAwards:         fmt.Sprintf("Bir yarışmada arşivdekiler dahil en fazla %d ödül olur.", competition.MaxAwards),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -66,6 +73,10 @@ func competitionError(c fiber.Ctx, err error) error {
 		return directoryUnavailable(c)
 	case errors.Is(err, competition.ErrSeriesNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seri bulunamadı ya da arşivde.", "series_not_found")
+	case errors.Is(err, competition.ErrAwardNotFound):
+		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Ödül bulunamadı ya da arşivde.", "award_not_found")
+	case errors.Is(err, competition.ErrAwardPublished):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Ödül ilan edilmiş bir sonuçta yer alıyor, silinemez. Ödülü arşivleyin.", "award_published")
 	case errors.Is(err, competition.ErrPeriodNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seride böyle bir dönem yok.", "period_not_found")
 	case errors.Is(err, competition.ErrSeriesChanged):
@@ -1216,8 +1227,8 @@ type competitionDoc struct {
 	PublicResults bool `json:"publicResults"`
 	// LatestResult is the last published version, null until one is.
 	LatestResult *competition.LatestResult `json:"latestResult"`
-	// UnpublishedChanges is whether places, scores or names changed since that
-	// version; false without one.
+	// UnpublishedChanges is whether places, scores, awards or names changed
+	// since that version; false without one.
 	UnpublishedChanges bool `json:"unpublishedChanges"`
 	// Can is what the caller may do, whatever the status.
 	Can        competition.Can `json:"can"`
