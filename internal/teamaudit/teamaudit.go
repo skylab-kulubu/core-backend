@@ -138,9 +138,11 @@ const (
 	ActionUserLockoutClear     Action = "user.lockout.clear"
 	ActionUserProfile          Action = "user.profile"
 	// ActionUserRoles is a role mapped to, or unmapped from, a person
-	// directly (not through a Group) in Keycloak's console
-	// (docs/console-audit.md): the groups-only model has none, so each
-	// one is worth a row.
+	// directly (not through a Group), through core
+	// (POST and DELETE /v1/users/{id}/client-roles) or in Keycloak's
+	// console (docs/console-audit.md): the groups-only model has none, so
+	// each one is worth a row. After carries the roles given, before the
+	// roles taken (State.Roles).
 	ActionUserRoles Action = "user.roles"
 )
 

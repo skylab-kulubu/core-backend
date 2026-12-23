@@ -1,7 +1,7 @@
 # Team audit record
 
-Every change core makes to a Keycloak Group through its routes is written to
-`team_audit_records` (migration `20261012121000`, package
+Every change core makes to a Keycloak Group, or to a person's direct client
+roles, through its routes is written to `team_audit_records` (migration `20261012121000`, package
 `internal/teamaudit`, [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): who changed which Group, when, and how.
 Keycloak's own admin events show every such change as made by
 `service-account-core`; this record names the person.
@@ -24,6 +24,8 @@ Keycloak's own admin events show every such change as made by
 | `PUT /v1/groups/:groupId/client-roles` | `group.roles` | the Group | the role mappings before and after, as `client:role` |
 | `POST /v1/apps/:clientId/assignments` ([app-assignments.md](app-assignments.md)) | `app.assign` | the Group, or none for a person (`target_user_id`, empty `group_path`) | after: the Group's id and path, `client`, `role` |
 | `DELETE /v1/apps/:clientId/assignments` | `app.unassign` | as `app.assign` | as `app.assign` |
+| `POST /v1/users/:id/client-roles` | `user.roles` | none (empty `group_path`); `target_user_id` is the person or service account | after: `roles`, the role given, as `client:role`; no before. A role rule's refusal (`direct_role_not_allowed`, `keycloak_admin_role`) is a `denied` row; a role already held directly writes none |
+| `DELETE /v1/users/:id/client-roles` | `user.roles` | as above | before: `roles`, the role taken; no after. A role not held directly writes none |
 | `POST /v1/management-memberships/:termId/extend` ([management-membership-terms.md](management-membership-terms.md)) | `membership.term.extend` | the term's Group | before and after: `endsAt`; `target_user_id` is the holder |
 | `POST /v1/management-memberships/:termId/handover` | `membership.term.handover` | the term's Group | before: the holder's `endsAt`; after: the successor's `endsAt`, `successorId` and `handover` (`immediate` or `at_term_end`); `target_user_id` is the holder. The add and the removal it makes write their own `member.add` and `member.remove` rows |
 | the daily term job | `membership.term.expired` | the term's Group | after: `endsAt`; `target_user_id` is the holder; actor `system` (below) |
@@ -67,7 +69,7 @@ another way carries it (migration `20261123200000`):
 | `invitation` | the `member.add` of an accepted Invitation | the person who sent the Invitation |
 | `access_request` | the `member.add` of an approved Access request | the person who approved it |
 | `access_review` | a removal an Access review decided (`member.remove`, `app.unassign`) | the person who decided it |
-| `console` | a change made in Keycloak's console, outside core ([console-audit.md](console-audit.md)); the row also carries the Keycloak admin event's id (`keycloak_event_id`, once each) and the actions `user.roles`, `keycloak.client` and `keycloak.role` come only this way | whoever Keycloak names (basis `console`; `client` `keycloak:reconcile`, `keycloak:master` or `keycloak:realm`) |
+| `console` | a change made in Keycloak's console, outside core ([console-audit.md](console-audit.md)); the row also carries the Keycloak admin event's id (`keycloak_event_id`, once each) and the actions `keycloak.client` and `keycloak.role` come only this way (a `user.roles` row without a `via` was made through core) | whoever Keycloak names (basis `console`; `client` `keycloak:reconcile`, `keycloak:master` or `keycloak:realm`) |
 
 The actor and the basis are always those of the person who made or decided
 the change, as for a direct one; `via` only says how it came. Every row
@@ -199,6 +201,9 @@ delegation off (the route is Privileged's as before), a Group id Keycloak
 does not know, a person who is no active account (404) and a write over
 the minute's budget (429), which reads nothing. A denied row that cannot
 be written is logged and the request is still refused.
+
+A rule that refuses an app assignment or a direct role to a Privileged caller
+writes a `denied` row too, on the `privileged` basis, with the rule's code.
 
 ## Who sees it
 
