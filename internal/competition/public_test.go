@@ -125,6 +125,53 @@ func TestPostgresPublicQuestions(t *testing.T) {
 	runPublicQuestions(t, f)
 }
 
+func TestServicePublicQuestionsWithoutAName(t *testing.T) {
+	t.Parallel()
+	runPublicQuestionsWithoutAName(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublicQuestionsWithoutAName(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runPublicQuestionsWithoutAName(t, f)
+}
+
+// Whoever alone solved a question is known by it: a row whose name is hidden
+// or erased does not say which ones were solved, the panel's does.
+func runPublicQuestionsWithoutAName(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	pr := f.problems(t, 2)
+	ada := f.registered(t, "Ada", "Lovelace")
+	added, err := f.svc.AddEntrants(ctx, agcLeader, pr.id, []uuid.UUID{ada.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr.entrants = append(pr.entrants, added[0].ID)
+	if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"atcoder"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 10)
+	pr.verdict(t, 1, pr.b, scoring.Accepted, 20)
+	pr.verdict(t, 2, pr.a, scoring.Accepted, 30)
+	if err := f.svc.HideName(ctx, agcLeader, pr.id, pr.entrants[1], "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	if _, err := f.users.RequestDeletion(ctx, *ada.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantPublicRows(t, f, f.get(t, pr.id).Slug,
+		`{"rank":1,"displayName":"Gizli yarışmacı","score":200,"awards":[],"solved":1,"penaltySeconds":1200}`,
+		`{"rank":2,"displayName":"Yarışmacı A","score":100,"awards":[],"solved":1,"penaltySeconds":600,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`,
+		`{"rank":3,"displayName":"Silinmiş kullanıcı","score":100,"awards":[],"solved":1,"penaltySeconds":1800}`)
+	for _, row := range f.result(t, pr.id, 1).Rows {
+		if len(row.Items) != 2 {
+			t.Errorf("the panel's row %+v", row)
+		}
+	}
+}
+
 // The whole of each row anyone reads, so a field more is seen too.
 func wantPublicRows(t *testing.T, f fixture, slug string, want ...string) {
 	t.Helper()
@@ -195,14 +242,14 @@ func runPublicQuestions(t *testing.T, f fixture) {
 		`{"rank":1,"displayName":"Yarışmacı A","score":2,"awards":[],"solved":2,"penaltyTime":105,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
 		`{"rank":2,"displayName":"Yarışmacı B","score":1,"awards":[],"solved":1,"penaltyTime":40,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
 
-	// Seconds by the AtCoder rules; a hidden name leaves the rest.
+	// Seconds by the AtCoder rules; a hidden name takes the questions along.
 	configure("atcoder", `{"points":100}`, `{"points":200}`)
 	f.publish(t, pr.id, "Kural")
 	if err := f.svc.HideName(t.Context(), agcLeader, pr.id, pr.entrants[0], "İtiraz"); err != nil {
 		t.Fatal(err)
 	}
 	wantPublicRows(t, f, slug,
-		`{"rank":1,"displayName":"Gizli yarışmacı","score":300,"awards":[],"solved":2,"penaltySeconds":3600,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
+		`{"rank":1,"displayName":"Gizli yarışmacı","score":300,"awards":[],"solved":2,"penaltySeconds":3600}`,
 		`{"rank":2,"displayName":"Yarışmacı B","score":100,"awards":[],"solved":1,"penaltySeconds":2400,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
 
 	// By the IOI rules a part of a question is in the score alone.
@@ -214,7 +261,7 @@ func runPublicQuestions(t *testing.T, f fixture) {
 	}
 	f.publish(t, pr.id, "Kural")
 	wantPublicRows(t, f, slug,
-		`{"rank":1,"displayName":"Gizli yarışmacı","score":200,"awards":[],"solved":2,"items":[{"key":"A","solved":true},{"key":"B","solved":true}]}`,
+		`{"rank":1,"displayName":"Gizli yarışmacı","score":200,"awards":[],"solved":2}`,
 		`{"rank":2,"displayName":"Yarışmacı B","score":160,"awards":[],"solved":1,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`)
 
 	// Scored by hand again: as every result was before.

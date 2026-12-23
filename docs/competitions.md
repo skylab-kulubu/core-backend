@@ -518,7 +518,8 @@ up to the row's. By the AtCoder rules the penalty is no sum over the questions,
 so they have none. A new `startsAt` that changes `minute` is an unpublished
 change, though nobody moves. A published version keeps the `items` it was
 published with: one from before `penaltyTime` has none. The public pages show
-only which of them were solved, and the row's penalty time
+the row's penalty time and only which questions were solved, that not on a row
+whose name is gone
 ([public-competitions.md](public-competitions.md)).
 
 #### Changing how a Stage is scored
@@ -704,7 +705,8 @@ two publications at once one is written. In this order:
   Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`,
   `penaltyTime`, `penaltySeconds`, `displayName` and `nameState`.
 
-A name goes from every version at once and for good; the place and score stay:
+A name goes from every version at once and for good, and with it which
+questions the Entrant solved from the public page; the place and score stay:
 
 | `nameState` | `displayName` | When |
 |---|---|---|
