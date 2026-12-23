@@ -106,11 +106,16 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 		} else {
 			value = int64(*a.Points)
 		}
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		out, err = scanAdjustment(tx.QueryRow(ctx, `
-			INSERT INTO competition_adjustments (id, competition_id, stage_id, entrant_id, kind, value, ahead_of, reason, recorded_by, actor_basis, request_hash)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, ''))
+			INSERT INTO competition_adjustments (id, competition_id, stage_id, entrant_id, kind, value, ahead_of, reason, recorded_by, actor_basis, request_hash,
+				occurred_at, recorded_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, ''), $12, $12)
 			RETURNING `+adjustmentCols,
-			uuid.New(), a.CompetitionID, a.StageID, a.EntrantID, a.Kind, value, a.AheadOf, a.Reason, a.RecordedBy, a.Basis, a.RequestHash))
+			uuid.New(), a.CompetitionID, a.StageID, a.EntrantID, a.Kind, value, a.AheadOf, a.Reason, a.RecordedBy, a.Basis, a.RequestHash, at))
 		return err
 	})
 	if err != nil {
@@ -137,11 +142,15 @@ func (s *PostgresStore) RevokeAdjustment(ctx context.Context, competitionID, adj
 		if revoked {
 			return ErrConflict
 		}
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		out, err = scanAdjustment(tx.QueryRow(ctx, `
-			UPDATE competition_adjustments SET revoked_at = now(), revoked_by = $2, revoke_reason = $3,
+			UPDATE competition_adjustments SET revoked_at = $5, revoked_by = $2, revoke_reason = $3,
 				revoked_basis = NULLIF($4, '')
 			WHERE id = $1
-			RETURNING `+adjustmentCols, adjustmentID, actor, reason, basis))
+			RETURNING `+adjustmentCols, adjustmentID, actor, reason, basis, at))
 		return err
 	})
 	if err != nil {

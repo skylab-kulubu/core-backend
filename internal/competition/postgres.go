@@ -550,6 +550,16 @@ func insertIndividuals(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, 
 	return ids, tx.SendBatch(ctx, batch).Close()
 }
 
+// writtenAt is the moment a ledger write within tx has: what it adds is
+// recorded then and what it takes back is revoked then. It is read once the
+// Competition's row is held, in a statement of its own: now() is when the
+// transaction began, which is before the wait for that row, and would put the
+// write before a freeze or a closing that it came after (Past.at).
+func writtenAt(ctx context.Context, tx pgx.Tx) (at time.Time, err error) {
+	err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&at)
+	return at, err
+}
+
 // querier is the pool, or a transaction that reads what it is about to
 // change.
 type querier interface {
@@ -810,22 +820,29 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		if err := checkLive(in, hasLive, func() *Entry { return &live }); err != nil {
 			return err
 		}
+		// Only now: whoever writes a score holds the Competition's row shared,
+		// so the live one may have been written while this waited for it, or
+		// just before. An earlier moment would have two scores live at once.
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var replaces *uuid.UUID
 		if hasLive {
 			if _, err := tx.Exec(ctx, `
-				UPDATE competition_submissions SET revoked_at = now(), revoked_by = $2, revoke_reason = $3,
+				UPDATE competition_submissions SET revoked_at = $5, revoked_by = $2, revoke_reason = $3,
 					revoked_basis = NULLIF($4, '')
-				WHERE id = $1`, live.ID, in.Actor, in.Reason, in.Basis); err != nil {
+				WHERE id = $1`, live.ID, in.Actor, in.Reason, in.Basis, at); err != nil {
 				return err
 			}
 			replaces = &live.ID
 		}
 		out, err = scanEntry(tx.QueryRow(ctx, `
 			INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis,
-				restores_id, restore_reason, external_rank)
-			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), $9::uuid, CASE WHEN $9::uuid IS NULL THEN NULL ELSE $10 END, $11)
+				restores_id, restore_reason, external_rank, occurred_at, recorded_at)
+			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), $9::uuid, CASE WHEN $9::uuid IS NULL THEN NULL ELSE $10 END, $11, $12, $12)
 			RETURNING `+entryCols,
-			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis, in.RestoresID, in.Reason, in.ExternalRank))
+			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis, in.RestoresID, in.Reason, in.ExternalRank, at))
 		return err
 	})
 	if isLiveScoreRace(err) {
@@ -862,12 +879,15 @@ func (s *PostgresStore) Revoke(ctx context.Context, competitionID, entryID uuid.
 		if err := lockToWrite(ctx, tx, competitionID, scoreStatuses, nil); err != nil {
 			return err
 		}
-		var err error
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		out, err = scanEntry(tx.QueryRow(ctx, `
-			UPDATE competition_submissions SET revoked_at = now(), revoked_by = $3, revoke_reason = $4,
+			UPDATE competition_submissions SET revoked_at = $6, revoked_by = $3, revoke_reason = $4,
 				revoked_basis = NULLIF($5, '')
 			WHERE id = $2 AND competition_id = $1 AND revoked_at IS NULL
-			RETURNING `+entryCols, competitionID, entryID, actor, reason, basis))
+			RETURNING `+entryCols, competitionID, entryID, actor, reason, basis, at))
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

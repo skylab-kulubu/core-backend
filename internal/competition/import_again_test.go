@@ -34,6 +34,16 @@ func TestPostgresImportSameMinute(t *testing.T) {
 	runImportSameMinute(t, f)
 }
 
+func TestServiceImportWithoutSubtasks(t *testing.T) {
+	t.Parallel()
+	runImportWithoutSubtasks(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresImportWithoutSubtasks(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runImportWithoutSubtasks(t, f)
+}
+
 func TestServiceImportTotalsAgain(t *testing.T) {
 	t.Parallel()
 	runImportTotalsAgain(t, newFixture(t, memoryStore))
@@ -262,6 +272,64 @@ func runImportSameMinute(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	expect(minutes, 4, "submissions_same_minute:1")
+}
+
+// A file has no subtasks, so a rejected submission gives nothing by the IOI
+// rules: the preview and the import say how many would be written, but the
+// ones to a question the Entrant solved, and write them. By other rules there
+// is nothing to say.
+func runImportWithoutSubtasks(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	pr := f.problems(t, 2)
+	in := competition.ImportInput{Format: competition.ImportCSV, File: []byte(strings.Join([]string{
+		"ad;soru;sonuç;zaman",
+		"Yarışmacı A;A;ret;2026-12-01T10:20:00Z",
+		"Yarışmacı A;A;kabul;2026-12-01T10:21:00Z",
+		"Yarışmacı B;B;ret;2026-12-01T10:22:00Z",
+		"Yarışmacı B;B;derleme hatası;2026-12-01T10:23:00Z",
+		"Yarışmacı B;C;ret;2026-12-01T10:24:00Z",
+	}, "\n"))}
+	expect := func(written int, warnings string) competition.ImportPreview {
+		t.Helper()
+		p := f.previewImport(t, pr.id, in)
+		if p.Written != written || importWarnings(p) != warnings || refusals(p) != "6 unknown_item x1 C" {
+			t.Fatalf("written %d, warnings %q, refused %q; want %d, %q", p.Written, importWarnings(p), refusals(p), written, warnings)
+		}
+		return p
+	}
+	fixed := expect(4, "")
+	if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"ioi"}`), ClearItemConfigs: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody saw the warning of the preview made before.
+	in.SkipRefused, in.BasedOn = true, fixed.BasedOn
+	if _, err := f.svc.ImportResults(ctx, agcLeader, pr.id, in); !errors.Is(err, competition.ErrImportChanged) {
+		t.Fatalf("import of the silent preview: %v", err)
+	}
+	in.BasedOn = expect(4, "rejected_without_subtasks:1").BasedOn
+	// So does an accepted one in the ledger, as long as it is live.
+	accepted, err := f.svc.AddVerdict(ctx, agcLeader, pr.id, pr.stage, competition.VerdictInput{EntrantID: pr.entrants[1], ItemID: pr.b.ID, Verdict: scoring.Accepted, OccurredAt: minute(40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	solved := in
+	solved.BasedOn = expect(4, "").BasedOn
+	f.revoke(t, pr.id, accepted.ID)
+	if _, err := f.svc.ImportResults(ctx, agcLeader, pr.id, solved); !errors.Is(err, competition.ErrImportChanged) {
+		t.Fatalf("import of the preview with the accepted one: %v", err)
+	}
+	expect(4, "rejected_without_subtasks:1")
+	made, err := f.svc.ImportResults(ctx, agcLeader, pr.id, in)
+	if err != nil || made.Written != 4 || warningCounts(made.Warnings) != "rejected_without_subtasks:1" {
+		t.Fatalf("import %+v %v", made, err)
+	}
+	board, err := f.svc.Leaderboard(ctx, agcLeader, pr.id)
+	if err != nil || len(board.Rows) != 2 || *board.Rows[0].Score != pts(100) || *board.Rows[1].Score != 0 {
+		t.Fatalf("board %+v %v", board.Rows, err)
+	}
+	// What the ledger has is not written again.
+	expect(0, "file_imported:0")
 }
 
 // The same of totals: one somebody revoked does not come back with the file

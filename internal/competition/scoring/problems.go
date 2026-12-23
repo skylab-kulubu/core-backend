@@ -140,6 +140,12 @@ func (Problems) ValidSubtasks(config, item json.RawMessage, v Verdict, scores []
 	return !solved
 }
 
+// TakesSubtasks: only ioi does.
+func (Problems) TakesSubtasks(config json.RawMessage) bool {
+	c, err := readProblems(config)
+	return err == nil && c.key == PresetIOI
+}
+
 // verdicts are the verdicts that count, by Entrant and Item: on an Item of
 // the Stage, of an active Entrant, up to AsOf.
 func (in Input) verdicts() map[uuid.UUID]map[uuid.UUID][]Entry {

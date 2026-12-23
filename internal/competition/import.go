@@ -164,15 +164,20 @@ const (
 	// which the file does not have: a contest that came once with seconds and
 	// once without counts twice.
 	WarnSameMinute = "submissions_same_minute"
+	// WarnNoSubtasks are rejected submissions that would be written to a Stage
+	// that scores by subtask, of an Entrant without an accepted one to the
+	// question: a file has no subtasks, so each gets nothing.
+	WarnNoSubtasks = "rejected_without_subtasks"
 )
 
 // ImportWarning is something to look at before the import; none stops it.
 type ImportWarning struct {
-	Code string `json:"code" enums:"file_imported,submissions_same_minute,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
+	Code string `json:"code" enums:"file_imported,submissions_same_minute,rejected_without_subtasks,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
 	// ImportID and ImportedAt are the earlier import (file_imported).
 	ImportID   *uuid.UUID `json:"importId,omitempty"`
 	ImportedAt *time.Time `json:"importedAt,omitempty"`
-	// Count is of how many Entrants, or submissions (submissions_same_minute).
+	// Count is of how many Entrants, or submissions (submissions_same_minute,
+	// rejected_without_subtasks).
 	Count int `json:"count,omitempty" example:"3"`
 }
 
@@ -607,12 +612,40 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		// agree to them.
 		fmt.Fprintf(digest, "same minute %d\n", sameMinute)
 	}
+	noSubtasks := 0
+	if items && strategy.TakesSubtasks(s.Stage.Config) {
+		noSubtasks = withoutSubtasks(s, rows)
+	}
+	if noSubtasks > 0 {
+		// As above: somebody may have revoked the accepted one meanwhile.
+		fmt.Fprintf(digest, "no subtasks %d\n", noSubtasks)
+	}
 	out.BasedOn = hex.EncodeToString(digest.Sum(nil))
-	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute)
+	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute, noSubtasks)
 	return out, rows, nil
 }
 
 func sameRank(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// withoutSubtasks counts the rejected ones of rows whose Entrant has no
+// accepted submission to the question, in rows or live in the ledger: with one
+// it has every point, and the subtasks of the others have no say.
+func withoutSubtasks(s ImportState, rows []Entry) int {
+	type answer struct{ entrant, item uuid.UUID }
+	solved := map[answer]bool{}
+	for _, row := range slices.Concat(s.Ledger, rows) {
+		if row.StageID == s.Stage.ID && row.RevokedAt == nil && row.ItemID != nil && row.Verdict == scoring.Accepted {
+			solved[answer{row.EntrantID, *row.ItemID}] = true
+		}
+	}
+	n := 0
+	for _, row := range rows {
+		if row.Verdict == scoring.Rejected && !solved[answer{row.EntrantID, *row.ItemID}] {
+			n++
+		}
+	}
+	return n
+}
 
 // recordedEntrants are the Entrants with a live row in the Stage.
 func recordedEntrants(s ImportState) map[uuid.UUID]bool {
@@ -626,7 +659,7 @@ func recordedEntrants(s ImportState) map[uuid.UUID]bool {
 }
 
 // warnings are what the preview draws attention to.
-func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool, sameMinute int) []ImportWarning {
+func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool, sameMinute, noSubtasks int) []ImportWarning {
 	warnings := []ImportWarning{}
 	for _, made := range s.Imports {
 		if made.FileSHA256 == r.sha && made.RevertedAt == nil {
@@ -636,6 +669,9 @@ func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.
 	}
 	if sameMinute > 0 {
 		warnings = append(warnings, ImportWarning{Code: WarnSameMinute, Count: sameMinute})
+	}
+	if noSubtasks > 0 {
+		warnings = append(warnings, ImportWarning{Code: WarnNoSubtasks, Count: noSubtasks})
 	}
 	type total struct {
 		points scoring.Points

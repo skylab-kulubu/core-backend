@@ -46,6 +46,10 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		if err := w.checkAll(active, w.live(ledger)); err != nil {
 			return err
 		}
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
+			return err
+		}
 		var replaced []uuid.UUID
 		for _, item := range w.Items {
 			if item.ReplacesID != nil {
@@ -54,9 +58,9 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		}
 		if len(replaced) > 0 {
 			if _, err := tx.Exec(ctx, `
-				UPDATE competition_submissions SET revoked_at = now(), revoked_by = $2, revoke_reason = $3,
+				UPDATE competition_submissions SET revoked_at = $5, revoked_by = $2, revoke_reason = $3,
 					revoked_basis = NULLIF($4, '')
-				WHERE id = ANY($1)`, replaced, w.Actor, w.Reason, w.Basis); err != nil {
+				WHERE id = ANY($1)`, replaced, w.Actor, w.Reason, w.Basis, at); err != nil {
 				return err
 			}
 		}
@@ -64,10 +68,11 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		out = make([]Entry, len(w.Items))
 		for i, item := range w.Items {
 			batch.Queue(`
-				INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis, request_hash)
-				VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''))
+				INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis, request_hash,
+					occurred_at, recorded_at)
+				VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), NULLIF($9, ''), $10, $10)
 				RETURNING `+entryCols,
-				uuid.New(), w.CompetitionID, w.StageID, item.EntrantID, int64(item.Points), w.Actor, item.ReplacesID, w.Basis, w.RequestHash,
+				uuid.New(), w.CompetitionID, w.StageID, item.EntrantID, int64(item.Points), w.Actor, item.ReplacesID, w.Basis, w.RequestHash, at,
 			).QueryRow(func(row pgx.Row) error {
 				var err error
 				out[i], err = scanEntry(row)
