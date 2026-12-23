@@ -6,6 +6,7 @@ records:
 | Notification type | Told when | Where |
 | --- | --- | --- |
 | `core.guest-items-linked` | the user sync linked guest Tickets or certificates to their account ([guest-account-links.md](guest-account-links.md)) | inbox |
+| `club.app-role` | somebody gave them an app role directly, or took it back ([app-assignments.md](app-assignments.md)) | inbox and e-mail |
 
 Unset or `off`: nobody is told and nothing is queued; any other value stops
 startup.
@@ -17,6 +18,7 @@ startup.
   address is stored: what the notice says is read when it is sent.
 - **Two minutes later.** What one pass links is one notice, however many
   records it was.
+- **Not their own doing.** A person's change to their own record is not told.
 - **Nothing of what is past.** What happened while the setting was off is not
   told later.
 - A person whose account is being erased or is erased is told nothing.
@@ -28,10 +30,26 @@ account since the notice was queued, those since taken back left out. A Ticket
 written linked is not counted (its own mail tells of it), and the one-time
 command `guest-account-link -apply` queues nothing.
 
+## App roles
+
+`AppName`, `RoleName`, `Action` (`added` or `removed`), `EffectiveAt`
+(`22.12.2026`, Istanbul) and `ActorName` (empty when the account that made the
+change is not active) always go. A role given and taken back within the two
+minutes, or taken and given back, is told as neither.
+
+`RoleName` is the role's label in `config/app-assignments.json` (`roleLabels`),
+never its code. A test refuses a role without a label; should one get through,
+core says so at startup and that role's changes are not told.
+
+A role given to a Group is not told here: its members are told of their
+membership, and ADMIN of the Group's roles
+([privilege-change-mail.md](privilege-change-mail.md)). A role changed in
+Keycloak's console is not told either.
+
 ## Turning it on
 
-1. SkyNotify has the type (`core.guest-items-linked`): skynotify-frontend's
-   seed writes it. Without it a notice is tried for 24 hours, then given up.
+1. SkyNotify has the types of the table above: skynotify-frontend's seed writes
+   them. Without its type a notice is tried for 24 hours, then given up.
 2. The inbox opens an item without a link (account-center #207):
    `core.guest-items-linked` has none.
 3. `RECORD_NOTIFICATION=on`.
