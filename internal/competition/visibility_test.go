@@ -848,6 +848,21 @@ func runTableAheadOfPublic(t *testing.T, f fixture) {
 		}
 	}
 	ahead("the same as the live table", nil, false)
+
+	// Taken back while nobody saw the table: only an earlier moment tells it.
+	stage := r.competition.Stages[0].ID
+	items, err := r.svc.Items(ctx, agcLeader, id, stage)
+	do(err)
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
+	wrong, err := r.svc.AddVerdict(ctx, agcLeader, id, stage, competition.VerdictInput{EntrantID: r.linus.ID, ItemID: items[0].ID, Verdict: scoring.Accepted, OccurredAt: minute(6)})
+	do(err)
+	before := pause()
+	_, err = r.svc.Revoke(ctx, agcLeader, id, wrong.ID, "Yanlış")
+	do(err)
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	ahead("a score taken back before the table was open", nil, false)
+	ahead("the moment before it was taken back", &before, true)
+
 	for i, who := range []string{"a member", "a person"} {
 		do(r.svc.HideSeriesName(ctx, agcLeader, r.series, r.alone[i].ID, nil))
 		ahead(who+" hidden in the Series", nil, true)
@@ -863,9 +878,20 @@ func runTableAheadOfPublic(t *testing.T, f fixture) {
 	do(err)
 	ahead("that one gone", nil, false)
 
+	pause()
+	_, err = r.svc.Close(ctx, agcLeader, id)
+	do(err)
+	closed, err := r.svc.Leaderboard(ctx, agcLeader, id)
+	do(err)
+	ahead("the moment of the closing", closed.Public.AsOf, false)
+	ahead("a moment before the closing", &before, true)
+	_, err = r.svc.Reopen(ctx, agcLeader, id)
+	do(err)
+
 	at := pause()
 	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)})
 	ahead("the frozen table", &at, false)
+	ahead("a moment before the freeze", &before, true)
 	do(r.svc.HideName(ctx, agcLeader, id, r.linus.ID, "İtiraz"))
 	ahead("the frozen table, a name hidden", &at, true)
 	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityLive)})
@@ -976,12 +1002,29 @@ func runTableAddress(t *testing.T, f fixture) {
 		t.Errorf("an address of their own: %q %v", got.Slug, err)
 	}
 
-	// A copy is opened by the setting it came with.
+	// Nobody chose a copy's table for it: its address follows its name until
+	// they do, or until it starts with the one it came with.
 	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
-	c = f.copyOf(t, c.ID, f.publishedEvent(t, "AGC", nil))
-	slug = c.Slug
-	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
-	rename("a copy that was open", "Beşinci", true)
+	source := c.ID
+	for _, started := range []bool{false, true} {
+		c = f.copyOf(t, source, f.publishedEvent(t, "AGC", nil))
+		if c.Stages[0].Visibility != competition.VisibilityLive {
+			t.Fatalf("the copy's table: %+v", c.Stages[0])
+		}
+		slug = c.Slug
+		rename("a copy with an open table", "Beşinci", false)
+		if started {
+			f.run(t, c)
+			rename("one that started so", "Altıncı", true)
+			f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
+			rename("one that started so, hidden since", "Yedinci", true)
+			continue
+		}
+		f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
+		rename("one hidden before it started", "Altıncı", false)
+		f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+		rename("one opened by the organizers", "Yedinci", true)
+	}
 }
 
 // brokenTickets fails to name whoever has a Ticket once broken is set.

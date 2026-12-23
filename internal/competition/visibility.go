@@ -121,15 +121,17 @@ func (v TableView) to(asks string) bool {
 }
 
 // behind reports whether an organizer's table of asOf, nil for now, may have
-// records the one v shows has not.
+// records the one v shows has not. That of an earlier moment may have what was
+// taken back before anyone could see the table, so it is the public one only at
+// the very moment v stands still at.
 func (v TableView) behind(asOf *time.Time) bool {
 	switch {
 	case v.Audience != AudienceEveryone:
 		return true
 	case v.State == TableLive:
-		return false
+		return asOf != nil
 	}
-	return v.AsOf == nil || asOf == nil || asOf.After(*v.AsOf)
+	return v.AsOf == nil || asOf == nil || !asOf.Equal(momentOf(*v.AsOf))
 }
 
 // keptBack reports whether rows, the organizers' table of l, have what a table

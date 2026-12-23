@@ -64,12 +64,17 @@ func queryPast(ctx context.Context, q querier, competitionID uuid.UUID) (Past, e
 	return out, err
 }
 
-// tableOpenedSQL is whether anyone may, or once could, open the table of the
-// Competition $1: by its Stage's setting, or by one the history says it had.
-const tableOpenedSQL = `(EXISTS (SELECT 1 FROM competition_stages WHERE competition_id = $1 AND visibility IN ('live', 'frozen'))
-	OR EXISTS (SELECT 1 FROM competition_audit_events WHERE competition_id = $1 AND kind = 'updated' AND (
-		data->'changes' @> '[{"field": "visibility", "from": "live"}]'
-		OR data->'changes' @> '[{"field": "visibility", "from": "frozen"}]')))`
+// tableOpenedSQL is whether the organizers ever chose a table for everyone for
+// the Competition $1, or it started with one it was copied with: a copy's own
+// setting says nothing before that.
+const tableOpenedSQL = `(EXISTS (SELECT 1 FROM competition_audit_events WHERE competition_id = $1 AND kind = 'updated' AND (
+		data->'changes' @> '[{"field": "visibility", "to": "live"}]'
+		OR data->'changes' @> '[{"field": "visibility", "to": "frozen"}]'))
+	OR EXISTS (SELECT 1 FROM competition_audit_events WHERE competition_id = $1 AND kind = 'status' AND data->>'to' = 'running')
+	AND (EXISTS (SELECT 1 FROM competition_stages WHERE competition_id = $1 AND visibility IN ('live', 'frozen'))
+		OR EXISTS (SELECT 1 FROM competition_audit_events WHERE competition_id = $1 AND kind = 'updated' AND (
+			data->'changes' @> '[{"field": "visibility", "from": "live"}]'
+			OR data->'changes' @> '[{"field": "visibility", "from": "frozen"}]'))))`
 
 // tableForEveryoneSQL is what a Competition c has to be for anyone to see its
 // table: tableView decides, this keeps the ones it would refuse from costing

@@ -29,16 +29,21 @@ func (s *MemoryStore) pastOf(competitionID uuid.UUID) Past {
 	return out
 }
 
-// tableOpened reports whether anyone may, or once could, open c's table; the
-// caller holds mu.
+// tableOpened is tableOpenedSQL; the caller holds mu.
 func (s *MemoryStore) tableOpened(c Competition) bool {
 	everyone := []any{VisibilityLive, VisibilityFrozen}
-	return slices.ContainsFunc(c.Stages, func(st Stage) bool { return slices.Contains(everyone, any(st.Visibility)) }) ||
-		slices.ContainsFunc(s.history[c.ID], func(e HistoryEvent) bool {
-			return slices.ContainsFunc(e.Data.Changes, func(change audit.Change) bool {
-				return change.Field == "visibility" && slices.Contains(everyone, change.From)
-			})
-		})
+	had := slices.ContainsFunc(c.Stages, func(st Stage) bool { return slices.Contains(everyone, any(st.Visibility)) })
+	chosen, started := false, false
+	for _, e := range s.history[c.ID] {
+		started = started || e.Kind == audit.Status && e.Data.To == string(StatusRunning)
+		for _, change := range e.Data.Changes {
+			if change.Field == "visibility" {
+				had = had || slices.Contains(everyone, change.From)
+				chosen = chosen || slices.Contains(everyone, change.To)
+			}
+		}
+	}
+	return chosen || started && had
 }
 
 func (s *MemoryStore) visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error) {

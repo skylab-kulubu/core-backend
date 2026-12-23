@@ -297,11 +297,13 @@ core makes it with the Competition: the name in plain letters and six random
 characters. A new name makes a new slug until the organizers first choose a
 table for everyone (`live` or `frozen`), hidden again later or not: from then on
 a link or a QR code that was shared keeps working whatever the Competition is
-called. Until the first publication an organizer may still give a slug of their
-own (`PATCH /v1/competitions/{id}` with `slug`;
-[competitions.md](competitions.md)), which a new name keeps as well; the old
-address then answers `404`. After the publication the slug never changes:
-`409 slug_fixed`.
+called. A copy ([competitions.md](competitions.md)) comes with its source's
+choice, which counts for it once it starts; before that its address follows its
+name until the organizers choose such a table for it themselves. Until the
+first publication an organizer may still give a slug of their own (`PATCH
+/v1/competitions/{id}` with `slug`; [competitions.md](competitions.md)), which
+a new name keeps as well; the old address then answers `404`. After the
+publication the slug never changes: `409 slug_fixed`.
 
 ## Cache
 

@@ -747,7 +747,9 @@ It is a new computation over the same ledger:
 - `basedOn`, optional, is the Stage's `updatedAt` the change was made on,
   checked the same way. It sees a change of `visibility` and `freezeAt` too,
   which make no new `configVersion`: send it with those, or two people who
-  change who sees the table at once write over each other unseen.
+  change who sees the table at once write over each other unseen. Send the text
+  of `updatedAt` as it was read: cut to milliseconds, as a JavaScript `Date`
+  does, it is another moment and `409`.
 - A setting the strategy does not take is `400 competition_invalid` with
   `reason` `stage_config_invalid` and the settings at fault in `fields`
   (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out
@@ -834,8 +836,14 @@ and the new value.
   person's or a team member's, hidden in the Competition or in its Series).
   **Never put such a table on a screen others see**: project the public page
   instead. A client shows it with a clear mark.
+- `false` says only that there is no such record, row or name. The attempts, the
+  subtasks' points, the accepted minutes and the adjustments in the organizers'
+  rows are for them alone all the same: do not project your own table, project
+  the public page.
 - `?asOf=` (RFC 3339) answers the table of that moment by the rule above; the
-  public read ignores it.
+  public read ignores it. `aheadOfPublic` is then `true` but at the very moment
+  of the freeze or of the closing, `public.asOf`: a score taken back before the
+  table was open is in the earlier ones, and nobody else ever saw it.
 
 ### History
 
