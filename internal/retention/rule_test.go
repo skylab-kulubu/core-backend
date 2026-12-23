@@ -190,6 +190,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		"event_messages_age":                 {365 * day, ActionDelete, "event_messages", "", 1},
 		"team_invitations_age":               {90 * day, ActionDelete, "team_invitations", "", 1},
 		"team_invitation_address_counts_age": {30 * day, ActionDelete, "team_invitation_address_counts", "", 1},
+		"access_requests_age":                {365 * day, ActionDelete, "access_requests", "", 1},
 	}
 	sweeps := 0
 	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
@@ -202,7 +203,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 21 {
+	if sweeps != len(want) || RuleSetVersion != 22 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }
@@ -362,7 +363,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 38 || names[30] != "team_invitations_age" || names[31] != "team_invitation_address_counts_age" || names[28] != "problem_reports_age" || names[29] != "event_messages_age" || names[23] != "team_task_files" || names[27] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
+	if len(names) != 39 || names[32] != "access_requests_age" || names[30] != "team_invitations_age" || names[31] != "team_invitation_address_counts_age" || names[28] != "problem_reports_age" || names[29] != "event_messages_age" || names[23] != "team_task_files" || names[27] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
 		t.Fatalf("names %v", names)
 	}
 }

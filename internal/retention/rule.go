@@ -7,7 +7,7 @@ import (
 
 // RuleSetVersion changes whenever a rule is added, removed or changes its
 // version. A run records it.
-const RuleSetVersion = 21
+const RuleSetVersion = 22
 
 // Kind is what a rule does.
 type Kind string

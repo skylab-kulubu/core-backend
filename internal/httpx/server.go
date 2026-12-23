@@ -12,6 +12,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -153,6 +154,10 @@ type Deps struct {
 	// TeamInvitations serves the team invitations while TEAM_INVITATIONS is
 	// on (docs/team-invitations.md).
 	TeamInvitations *teaminvite.Service
+	// AccessRequests serves the requests to join a Team, and the
+	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
+	// (docs/access-requests.md).
+	AccessRequests *accessrequest.Service
 
 	// TeamDelegationMetrics count the client roles nobody has classified
 	// that team delegation's protection reads found
@@ -525,7 +530,7 @@ func New(deps Deps) *fiber.App {
 		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
-		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
+		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AccessRequests.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it or from another host (middlewares.InternalOnly).
@@ -577,6 +582,7 @@ func New(deps Deps) *fiber.App {
 				text += deps.ManagementTerms.Prometheus()
 			}
 			text += deps.TeamInvitations.Prometheus()
+			text += deps.AccessRequests.Prometheus()
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
 			}
@@ -873,6 +879,9 @@ func New(deps Deps) *fiber.App {
 		if deps.ManagementTerms != nil {
 			capabilities.WithExpiredMemberships(deps.ManagementTerms)
 		}
+		if deps.AccessRequests.Enabled() {
+			capabilities.WithAccessRequests(deps.AccessRequests)
+		}
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
@@ -1025,14 +1034,14 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/groups/:groupId/client-roles", ident.GroupClientRoles)
 	app.Put("/v1/groups/:groupId/client-roles", body16K, ident.SetGroupClientRoles)
 
+	noStore := func(c fiber.Ctx) error {
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		return c.Next()
+	}
 	// Team invitations (docs/team-invitations.md): served only while they
 	// are on (TEAM_INVITATIONS).
 	if deps.TeamInvitations.Enabled() {
 		invitations := handlers.NewTeamInvitationsHandler(deps.TeamInvitations)
-		noStore := func(c fiber.Ctx) error {
-			c.Set(fiber.HeaderCacheControl, "no-store")
-			return c.Next()
-		}
 		app.Post("/v1/groups/:groupId/invitations", noStore, body16K, invitations.Create)
 		app.Get("/v1/groups/:groupId/invitations", noStore, invitations.List)
 		app.Post("/v1/invitations/:id/resend", noStore, body16K, invitations.Resend)
@@ -1040,6 +1049,19 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/users/me/invitations", noStore, invitations.Mine)
 		app.Post("/v1/users/me/invitations/:id/accept", noStore, body16K, invitations.Accept)
 		app.Post("/v1/users/me/invitations/:id/decline", noStore, body16K, invitations.Decline)
+	}
+
+	// Access requests (docs/access-requests.md): served only while they are
+	// on (ACCESS_REQUESTS).
+	if deps.AccessRequests.Enabled() {
+		requests := handlers.NewAccessRequestsHandler(deps.AccessRequests)
+		app.Get("/v1/access-requests/targets", noStore, requests.Targets)
+		app.Post("/v1/users/me/access-requests", noStore, body16K, requests.Create)
+		app.Get("/v1/users/me/access-requests", noStore, requests.Mine)
+		app.Delete("/v1/users/me/access-requests/:id", noStore, body16K, requests.Cancel)
+		app.Get("/v1/access-requests", noStore, requests.List)
+		app.Post("/v1/access-requests/:id/approve", noStore, body16K, requests.Approve)
+		app.Post("/v1/access-requests/:id/deny", noStore, body16K, requests.Deny)
 	}
 
 	// Management membership terms (docs/management-membership-terms.md):

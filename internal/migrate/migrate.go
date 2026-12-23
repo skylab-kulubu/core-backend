@@ -2953,6 +2953,16 @@ $guard$)
 			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.team_invitations')
 			  AND tgname IN ('team_invitations_inviter', 'team_invitations_accepted')
 		  ) = 2`,
+	// Access requests (docs/access-requests.md): the table and its two
+	// account guards.
+	20261223200000: `
+		SELECT 1
+		WHERE to_regclass('public.access_requests_open_idx') IS NOT NULL
+		  AND to_regclass('public.access_requests_decided_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.access_requests')
+			  AND tgname IN ('access_requests_requester', 'access_requests_decided')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

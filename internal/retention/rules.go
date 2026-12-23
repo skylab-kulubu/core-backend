@@ -115,6 +115,11 @@ const (
 	// day (team_invitation_address_counts, its SHA-256), 30 days after it:
 	// the limit looks no further back.
 	TeamInvitationCountPeriod = 30 * day
+	// AccessRequestPeriod: a request to join a Team (access_requests,
+	// docs/access-requests.md), a year after it was approved, denied,
+	// cancelled, voided or its last day passed. Its justification went with
+	// that ending.
+	AccessRequestPeriod = 365 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -149,6 +154,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	rules = append(rules, teamInvitationRules()...)
+	rules = append(rules, accessRequestRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -601,6 +607,15 @@ func teamInvitationRules() []Rule {
 		Name: "team_invitation_address_counts_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_invitation_address_counts", alias: "tc", key: "ctid", Period: TeamInvitationCountPeriod,
 		where: `tc.day < ($1::timestamptz AT TIME ZONE 'Europe/Istanbul')::date`,
+	}}
+}
+
+// Finished access requests, whatever ACCESS_REQUESTS says.
+func accessRequestRules() []Rule {
+	return []Rule{{
+		Name: "access_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "access_requests", alias: "ar", key: "id", Period: AccessRequestPeriod,
+		where: `ar.finished_at < $1`,
 	}}
 }
 

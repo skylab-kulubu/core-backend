@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/attendancemail"
@@ -1716,6 +1717,17 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	// Access requests (docs/access-requests.md): a person asks to join a
+	// Team, whoever may change its membership decides. A delegation that is
+	// nil stays a nil interface: on, the requests then stop core.
+	accessRequestsConfig := accessrequest.Config{Store: accessrequest.NewPostgresStore(pool), Memberships: identityService, Groups: dir, Accounts: users, Logf: log.Printf}
+	if delegation != nil {
+		accessRequestsConfig.Teams = delegation
+	}
+	accessRequests, err := startAccessRequests(workers, os.Getenv, accessRequestsConfig, worker)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1817,6 +1829,7 @@ func main() {
 		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		AccessRequests:         accessRequests,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},
