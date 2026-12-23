@@ -342,7 +342,8 @@ type Item struct {
 	DecidedAt *time.Time
 	GoneAt    *time.Time
 	// Outcome is empty while the answer was not carried out; Attempts
-	// counts the job's tries, AppliedAt is the last one.
+	// counts the job's tries, AppliedAt is the last one, an early apply's
+	// included.
 	Outcome   Outcome
 	Attempts  int
 	AppliedAt *time.Time

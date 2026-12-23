@@ -129,7 +129,7 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 		t.Fatalf("capabilities %s", body)
 	}
 	if body := string(call(other, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"accessReview":null`) ||
-		!strings.Contains(body, `"accessReviews":true`) {
+		!strings.Contains(body, `"accessReviews":true,"accessReviewsTrial":true`) {
 		t.Fatalf("a member's capabilities %s", body)
 	}
 
@@ -185,6 +185,10 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 			call(yk, fiber.MethodPut, id+"/decisions", decisions, answer(item.ID, "remove"), fiber.StatusOK)
 		}
 	}
+	if body := string(call(yk, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"trial":false}`) ||
+		!strings.Contains(body, `"accessReviews":true,"accessReviewsTrial":false`) {
+		t.Fatalf("no trial: %s", body)
+	}
 	call("", fiber.MethodPost, id+"/apply", applying, "", fiber.StatusUnauthorized)
 	call(yk, fiber.MethodPost, list+"/"+uuid.NewString()+"/apply", applying, "", fiber.StatusNotFound)
 	if body := string(call(yk, fiber.MethodPost, id+"/apply", applying, "", fiber.StatusOK)); !strings.Contains(body, `"removed":1`) || !strings.Contains(body, `"notApplied":[]`) {
@@ -204,7 +208,7 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 	}
 	app = off
 	if body := string(call(yk, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"accessReview":null`) ||
-		!strings.Contains(body, `"accessReviews":false`) {
+		!strings.Contains(body, `"accessReviews":false,"accessReviewsTrial":false`) {
 		t.Fatalf("off: %s", body)
 	}
 }

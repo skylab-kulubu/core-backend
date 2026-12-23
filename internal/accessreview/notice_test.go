@@ -1,10 +1,18 @@
 package accessreview
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/teammail"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func at(day, clock string) time.Time {
@@ -64,6 +72,22 @@ func TestPanelPage(t *testing.T) {
 	for _, origin := range []string{"http://panel.example", "https://panel.example/x", "https://a@panel.example", "https://panel.example?x=1", "panel.example"} {
 		if got, err := panelPage(origin); err == nil {
 			t.Errorf("%q = %q", origin, got)
+		}
+	}
+}
+
+// In apply without SkyNotify people are taken out that no reviewer was
+// mailed about: core says so as it starts.
+func TestWarnsWithoutSkyNotify(t *testing.T) {
+	t.Parallel()
+	for mode, want := range map[Mode]bool{ModeOff: false, ModeDryRun: false, ModeApply: true} {
+		var logged strings.Builder
+		_, err := NewService(Config{Mode: mode, Store: NewPostgresStore(nil), Directory: identity.NewMemory(), Seasons: season.NewMemoryStore(),
+			Accounts: user.NewMemoryStore(), Teams: (*identity.TeamDelegation)(nil), Rosters: teammail.DirectoryRosters{},
+			Authz: authz.NewAuthorizer(authz.DefaultPolicy()), Mail: (*mail.SkyNotify)(nil),
+			Logf: func(format string, args ...any) { fmt.Fprintf(&logged, format, args...) }})
+		if err != nil || strings.Contains(logged.String(), "WARN SkyNotify") != want {
+			t.Errorf("%s: %v %q", mode, err, logged.String())
 		}
 	}
 }
