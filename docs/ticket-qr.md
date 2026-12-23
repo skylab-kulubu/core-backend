@@ -73,19 +73,19 @@ The order, as for SkyPass:
    `venue` writes the day's Venue entry alone (`kind: "entry"`, `id` is the
    entry's) and a second scan that day is `409 already_entered`.
 
-| Status | `code` | Meaning | What the scanner shows |
+| Status | `code` | Meaning | What the scanner should show |
 |---|---|---|---|
 | 201 | | checked in (`kind: "check_in"`) or, in the venue mode, entered today (`kind: "entry"`) | "Giriş alındı" and the name (from `/check-ins`) |
 | 409 | `already_checked_in`; `already_entered` in the venue mode | this Ticket is already in for this Session (venue: today) | "Zaten giriş yapmış" |
-| 409 | `ticket_cancelled` | the Ticket is cancelled | "Bilet iptal edilmiş" |
-| 409 | `ticket_waitlisted` | the Ticket is on the waiting list | "Bekleme listesinde" |
+| 409 | `ticket_cancelled` | the Ticket is cancelled | "Bilet iptal edilmiş"; sky-app shows "Zaten giriş yapmış" for every 409 today |
+| 409 | `ticket_waitlisted` | the Ticket is on the waiting list | "Bekleme listesinde"; sky-app shows "Zaten giriş yapmış" for every 409 today |
 | 404 | | another Event's Ticket, or none | "Bu etkinliğe kaydı yok" |
 | 401 | `ticket_qr_invalid`, `ticket_qr_expired` | not core's code, or past its Event | "Kodun süresi dolmuş" |
 | 410 | `ticket_qr_superseded` | the link was renewed; `detail`: "Bu bilet yenilenmiş; kişiden son postadaki bileti açmasını iste." | `detail`; sky-app shows its general error message today |
 | 403 | `session_closed` | draft or cancelled Event | as today |
 | 403 | | this scanner may not take check-ins here | as today |
 
-**Today's sky-app needs no change.** Its scanner sends a code only when
+**Today's sky-app already sends the code; the 409 texts need a change (see b).** Its scanner sends a code only when
 `DoorService.isSkyPassToken` says yes: three parts, `alg` ES256 and a
 non-empty `sub`. A Ticket QR is one (a Go test mirrors the rule).
 
