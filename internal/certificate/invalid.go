@@ -10,6 +10,25 @@ func (e *InvalidError) Is(target error) bool { return target == ErrInvalid }
 
 func invalid(code string) error { return &InvalidError{Code: code} }
 
+// ConflictError is an ErrConflict that says why, as the problem code the API
+// answers.
+type ConflictError struct{ Code string }
+
+func (e *ConflictError) Error() string { return "certificate: conflict: " + e.Code }
+
+func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
+
+func conflict(code string) error { return &ConflictError{Code: code} }
+
+// The Award certificates' refusals (docs/award-certificates.md): the version
+// asked for is not the last published one, the last one does not give the
+// Award to the certificate's Ticket, and the Competition is cancelled.
+const (
+	CodeResultOutdated    = "result_outdated"
+	CodeAwardNotGranted   = "award_not_granted"
+	CodeCompetitionStatus = "competition_status"
+)
+
 // Issuance, mail and template selection. These codes carry no information about
 // the owner or Event of a Ticket or template.
 const (
@@ -20,6 +39,7 @@ const (
 	CodeBindingScopeInvalid    = "binding_scope_invalid"
 	CodeBindingScopeKeyInvalid = "binding_scope_key_invalid"
 	CodeTemplateBindingInvalid = "template_binding_invalid"
+	CodeTemplateAwardMissing   = "template_award_title_missing"
 	CodeResendScopeInvalid     = "resend_scope_invalid"
 )
 

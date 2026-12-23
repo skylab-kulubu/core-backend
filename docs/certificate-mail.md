@@ -4,6 +4,8 @@ The mail that follows an issued certificate (`core.certificate`) goes through co
 
 The send time does not change: an automatically closed attendance (an hour after the last live Session, [certificate-rule.md](certificate-rule.md)) issues the certificates, and each issued certificate queues its mail.
 
+An Award certificate's mail waits in the same queue, with a switch and a template of its own ([award-certificates.md](award-certificates.md#the-mail)).
+
 ## Queue
 
 - **Issued.** The issuance job writes one `issued` row for the certificate before it completes the job. A job claimed again after a crash finds its certificate and writes the row again, which the unique index `certificate_mails_issued_key` turns into nothing: one issued mail per certificate.

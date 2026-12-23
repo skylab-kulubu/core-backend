@@ -33,7 +33,9 @@ const (
 
 	kindWelcome     = "welcome"
 	kindCertificate = "certificate"
-	kindToken       = "token"
+	// kindAwardCertificate is an Award certificate's.
+	kindAwardCertificate = "award_certificate"
+	kindToken            = "token"
 
 	reasonTemplateMissing = "template_missing"
 	reasonUpstreamError   = "upstream_error"
@@ -127,6 +129,9 @@ type SkyNotify struct {
 	TemplateKey            string
 	CertificateTemplateID  uuid.UUID
 	CertificateTemplateKey string
+	// AwardCertificateTemplateKey addresses an Award certificate's mail
+	// (certificate.go, docs/award-certificates.md); empty turns it off.
+	AwardCertificateTemplateKey string
 	// TeamMembershipTemplateKey, RoleMembershipTemplateKey and
 	// GroupMembershipTemplateKey address the membership mails
 	// (team_membership.go): a team's, a Privileged Group's and any other

@@ -562,6 +562,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [walk-in](docs/walk-in.md)
 
 **Certificates**
+[award-certificates](docs/award-certificates.md) ·
 [certificate-event-templates](docs/certificate-event-templates.md) ·
 [certificate-fonts](docs/certificate-fonts.md) ·
 [certificate-mail](docs/certificate-mail.md) ·

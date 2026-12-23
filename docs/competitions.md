@@ -341,6 +341,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/awards/{awardId}/archive`, `/restore` | | `200` the Award |
 | `POST /v1/competitions/{id}/awards/{awardId}/recipients` | `{entrantId}` | `200` the Award, given to that Entrant |
 | `DELETE /v1/competitions/{id}/awards/{awardId}/recipients/{entrantId}` | | `200` the Award, taken back |
+| `POST /v1/competitions/{id}/results/{version}/certificates`, `GET /v1/competitions/{id}/certificates`, `GET /v1/competitions/{id}/awards/{awardId}/certificate-preview` | | the Awards' certificates, [award-certificates.md](award-certificates.md) |
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
@@ -748,6 +749,8 @@ Competition's list has two kinds:
 - A manual Award counts only on an Entrant in the result: without a score
   there is no row to carry it.
 - Awards are not copied with the Competition.
+- A published version's Awards may be issued as certificates
+  ([award-certificates.md](award-certificates.md)).
 
 The Event's `prizeInfo` text is another thing and stays as it is.
 
@@ -773,7 +776,7 @@ members than `teamMin` or more than `teamMax`; each names its `entrantIds`. The 
 | `ranks_without_award` | the Entrants on a place no range covers, before the last one a range does |
 | `awards_without_entrant` | none; `awardIds` are the Awards nobody in the result gets |
 | `recipients_not_in_result` | the Entrants given a manual Award who are not in the result |
-| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who scored, adjusted or changed anything in it, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
+| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
 and adjustment (tiebreaks too) and whether it is live, every Entrant, its
@@ -1067,3 +1070,6 @@ erasing an account deletes the person's own rows and clears the actor
 columns of the others. The rows go 90 days after the Event
 ([retention-sweep.md](retention-sweep.md)). The down migration drops the
 table; the lifecycle record keeps its rows.
+
+Migration `20261224700000_certificate_awards` adds the Awards' certificates:
+[award-certificates.md](award-certificates.md#migration-and-rollback).

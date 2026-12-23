@@ -1079,6 +1079,7 @@ func main() {
 		sky.EventChannels = communicationPreferences.NotificationChannels
 		sky.TemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_WELCOME_TEMPLATE_KEY", mail.DefaultWelcomeTemplateKey)
 		sky.CertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY", mail.DefaultCertificateTemplateKey)
+		sky.AwardCertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY", mail.DefaultAwardCertificateTemplateKey)
 		// The publisher's mail when an Event's attendance closes by itself
 		// (docs/certificate-rule.md); an empty key turns it off.
 		sky.CertificateAutoFinalizedTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY", mail.DefaultCertificateAutoFinalizedTemplateKey)
@@ -1331,6 +1332,16 @@ func main() {
 	if certificateNotification {
 		log.Printf("certificate mail: an account's goes as a Notification")
 	}
+	// An Award certificate's mail (docs/award-certificates.md).
+	awardCertificateNotification, err := awardCertificateNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if awardCertificateNotification {
+		log.Printf("award certificate mail: on")
+	} else {
+		log.Printf("award certificate mail: off, it waits in the queue (AWARD_CERTIFICATE_NOTIFICATION is not on)")
+	}
 	// pdf-tools (PDF_TOOLS_URL, pdf-tools/README.md): places a PDF
 	// background with a placement and reads and previews PDF assets. Unset,
 	// those answer 503 pdf_tools_unavailable and the rest works as before.
@@ -1382,6 +1393,7 @@ func main() {
 		Media:            media.NewLinker(mediaStore),
 		MailPDF:          certificatePDFAttachment,
 		MailNotification: certificateNotification,
+		AwardMail:        awardCertificateNotification,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
 		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
@@ -1394,6 +1406,11 @@ func main() {
 	// backoff while it is unreachable.
 	worker("certificate mail", certificate.MaintainMails(workers, certSvc, 5*time.Second, certificate.MailBatch, func(err error) {
 		log.Printf("certificate mail worker: %v", err)
+	}))
+	// The Award certificates of a Competition follow its last published
+	// result (docs/award-certificates.md).
+	worker("award certificates", certificate.MaintainAwards(workers, certSvc, 15*time.Second, func(err error) {
+		log.Printf("award certificates: %v", err)
 	}))
 	// Automatic attendance finalization (docs/certificate-rule.md): every
 	// minute, the Events whose last live Session ended an hour ago close

@@ -140,6 +140,8 @@ type Entrant struct {
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// addedBy is who added it, for the organizers' Awards (ranOwn).
+	addedBy *uuid.UUID
 }
 
 // Member is a Ticket of the Event in an Entrant.

@@ -51,7 +51,7 @@ func (s *MemoryStore) teamNamed(competitionID, except uuid.UUID, name string) bo
 	})
 }
 
-func (s *MemoryStore) AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, _ *uuid.UUID) ([]uuid.UUID, error) {
+func (s *MemoryStore) AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, actor *uuid.UUID) ([]uuid.UUID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
@@ -74,7 +74,7 @@ func (s *MemoryStore) AddTeams(ctx context.Context, competitionID uuid.UUID, tea
 		s.entrants[competitionID] = append(s.entrants[competitionID], memoryEntrant{
 			Entrant: Entrant{
 				ID: ids[i], CompetitionID: competitionID, Kind: KindTeam, TeamName: team.Name,
-				Status: EntrantActive, CreatedAt: time.Now().UTC(),
+				Status: EntrantActive, CreatedAt: time.Now().UTC(), addedBy: actor,
 			},
 			ticketIDs: slices.Clone(team.TicketIDs), hidden: s.hidden[competitionID],
 		})

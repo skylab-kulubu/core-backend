@@ -96,3 +96,29 @@ func TestTextFieldsLeaveOldLayoutsAlone(t *testing.T) {
 		t.Fatalf("italic style %q", style)
 	}
 }
+
+func TestLayoutPrintsTheAward(t *testing.T) {
+	layout := Layout{Width: 1123, Height: 794, Orientation: "landscape", Elements: []Element{
+		{ID: "name", Kind: "recipientName", Width: 100, Height: 40},
+		{ID: "serial", Kind: "serial", Width: 100, Height: 40},
+		{ID: "award", Kind: "awardTitle", Width: 100, Height: 40},
+		{ID: "competition", Kind: "competitionName", Width: 100, Height: 40},
+		{ID: "rank", Kind: "rank", Width: 100, Height: 40},
+		{ID: "team", Kind: "teamName", Width: 100, Height: 40},
+	}}
+	page, err := LayoutHTML(context.Background(), layout, PreviewData{
+		RecipientName: "Ada", AwardTitle: "En iyi <çözüm>", CompetitionName: "AGC Hafta 5", Rank: 2, TeamName: "Takım 42",
+	}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{">En iyi &lt;çözüm&gt;<", ">AGC Hafta 5<", ">2.<", ">Takım 42<"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("no %q in the page", want)
+		}
+	}
+	// A participation certificate has no place.
+	if page, err = LayoutHTML(context.Background(), layout, PreviewData{RecipientName: "Ada"}, "", nil); err != nil || strings.Contains(page, ">0.<") {
+		t.Errorf("without an award: %v", err)
+	}
+}

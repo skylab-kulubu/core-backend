@@ -307,7 +307,7 @@ func (s *MemoryStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef
 	return out, nil
 }
 
-func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
+func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error) {
 	usable := 0
 	for _, tid := range ticketIDs {
 		t, err := s.tickets.Get(ctx, tid)
@@ -341,7 +341,7 @@ func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUI
 			return nil, ErrTicketTaken
 		}
 	}
-	return s.addIndividuals(competitionID, ticketIDs), nil
+	return s.addIndividuals(competitionID, ticketIDs, actor), nil
 }
 
 // taken reports whether the Ticket is in an Entrant of the Competition; the
@@ -350,7 +350,7 @@ func (s *MemoryStore) taken(competitionID, ticketID uuid.UUID) bool {
 	return slices.ContainsFunc(s.entrants[competitionID], func(e memoryEntrant) bool { return slices.Contains(e.ticketIDs, ticketID) })
 }
 
-func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, _ *uuid.UUID) ([]uuid.UUID, int, error) {
+func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, actor *uuid.UUID) ([]uuid.UUID, int, error) {
 	tickets, err := s.tickets.ListByEvent(ctx, eventID)
 	if err != nil {
 		return nil, 0, err
@@ -382,7 +382,7 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 			ids = append(ids, t.ID)
 		}
 	}
-	return s.addIndividuals(competitionID, ids), skipped, nil
+	return s.addIndividuals(competitionID, ids, actor), skipped, nil
 }
 
 // holdersGone is holderGone for each Ticket.
@@ -444,7 +444,7 @@ func (s *MemoryStore) came(ctx context.Context, eventID uuid.UUID) (func(ticket.
 
 // addIndividuals writes an individual Entrant per Ticket; the caller holds
 // mu.
-func (s *MemoryStore) addIndividuals(competitionID uuid.UUID, ticketIDs []uuid.UUID) []uuid.UUID {
+func (s *MemoryStore) addIndividuals(competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) []uuid.UUID {
 	now := time.Now().UTC()
 	out := make([]uuid.UUID, 0, len(ticketIDs))
 	for i, tid := range ticketIDs {
@@ -452,7 +452,7 @@ func (s *MemoryStore) addIndividuals(competitionID uuid.UUID, ticketIDs []uuid.U
 			Entrant: Entrant{
 				ID: uuid.New(), CompetitionID: competitionID, Kind: KindIndividual, Status: EntrantActive,
 				// Keeps the Tickets' order among Entrants written at once.
-				CreatedAt: now.Add(time.Duration(i) * time.Microsecond),
+				CreatedAt: now.Add(time.Duration(i) * time.Microsecond), addedBy: actor,
 			},
 			ticketIDs: []uuid.UUID{tid},
 		}

@@ -389,6 +389,34 @@ func runOrganizerAwards(t *testing.T, f fixture) {
 	if want := []uuid.UUID{entrants[0].ID, entrants[2].ID}; len(got) != 2 || !slices.Contains(got, want[0]) || !slices.Contains(got, want[1]) {
 		t.Errorf("organizers' awards: %v, want %v", got, want)
 	}
+
+	// Who only added the Entrants ran it too; another person wrote the score.
+	added := f.create(t)
+	own, err := f.svc.AddEntrants(ctx, ykMember, added.ID, []uuid.UUID{f.owned(t, ykMember).ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, agcLeader, added.ID, competition.ScoreInput{EntrantID: own[0].ID, Points: pts(5)}); err != nil {
+		t.Fatal(err)
+	}
+	f.ranged(t, added.ID, "Birincilik", 1, 1)
+	if got := warned(f.preview(t, added.ID), competition.WarningOrganizerAwards); len(got) != 1 || got[0] != own[0].ID {
+		t.Errorf("the award of who added the Entrants: %v, want %v", got, own[0].ID)
+	}
+
+	// So did who only added a team they are in.
+	teams := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
+	squad, err := f.svc.AddTeam(ctx, ykMember, teams.ID, "Kediler", memberTickets(own[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, agcLeader, teams.ID, competition.ScoreInput{EntrantID: squad.ID, Points: pts(5)}); err != nil {
+		t.Fatal(err)
+	}
+	f.ranged(t, teams.ID, "Birincilik", 1, 1)
+	if got := warned(f.preview(t, teams.ID), competition.WarningOrganizerAwards); len(got) != 1 || got[0] != squad.ID {
+		t.Errorf("the award of who added the team: %v, want %v", got, squad.ID)
+	}
 }
 
 func TestServiceSeriesCountsAwards(t *testing.T) {

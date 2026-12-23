@@ -64,6 +64,9 @@ services:
       CERTIFICATE_PDF_ATTACHMENT: ${CERTIFICATE_PDF_ATTACHMENT:-off}
       # An account's certificate mail as a Notification (inbox and e-mail).
       CERTIFICATE_NOTIFICATION: ${CERTIFICATE_NOTIFICATION:-off}
+      # An Award certificate's mail (docs/award-certificates.md).
+      AWARD_CERTIFICATE_NOTIFICATION: ${AWARD_CERTIFICATE_NOTIFICATION:-off}
+      SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY: ${SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY-core.award-certificate}
       # The Co-organizer writes (docs/co-organizers.md).
       EVENT_CO_ORGANIZERS_WRITE: ${EVENT_CO_ORGANIZERS_WRITE:-off}
       # The user sync (docs/user-sync.md); unset takes the defaults.

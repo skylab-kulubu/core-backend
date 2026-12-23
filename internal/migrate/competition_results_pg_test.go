@@ -29,6 +29,7 @@ func TestCompetitionResultsMigration(t *testing.T) {
 		_, err := pool.Exec(ctx, sql, args...)
 		return err
 	}
+	undoCertificateAwards(t, pool)
 	// The teams' members in a result came later: they go first.
 	if err := exec(readDown(t, competitionTeamsDown)); err != nil {
 		t.Fatal(err)

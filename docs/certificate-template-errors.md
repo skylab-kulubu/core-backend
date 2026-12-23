@@ -42,6 +42,7 @@ A layout needs the recipient's name (`recipientName`) and at least one of the ve
 | `render_failed` | The renderer refused the page (4xx) or answered no PDF. |
 | `template_event_scoped` | An Event template bound to a team, the club or another Event (`PUT /v1/certificate-template-bindings`); it serves its own Event only ([certificate-event-templates.md](certificate-event-templates.md)). |
 | `template_event_exists` | `409`: the Event has an Event template already (`POST /v1/events/{eventId}/certificate-template`). The answer's `templateId` is the current one, which the panel opens instead. |
+| `template_award_title_missing` | A template without an `awardTitle` layer bound to an Award or a Competition ([award-certificates.md](award-certificates.md#the-template)). |
 | `font_unreadable` | A certificate font that is not a TrueType, OpenType or WOFF2 font, did not pass pdf-tools' check (OTS), has no family name, or took pdf-tools over 10 s ([certificate-fonts.md](certificate-fonts.md)). |
 | `font_too_large` | A certificate font over 10 MiB (the upload, or the WOFF2 pdf-tools wrote). |
 | `font_unsupported` | A variable font (`fvar`) or a font collection (TTC): one static face per file. |

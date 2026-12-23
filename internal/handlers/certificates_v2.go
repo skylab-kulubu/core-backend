@@ -331,7 +331,7 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 // Ticket is queued for a new one.
 //
 //	@Summary		Sertifikayı yeniden ver
-//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404.
+//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404. Derece sertifikası, ilan edilmiş son sonuçtaki ödülüyle yeniden verilir; ödülü kalmadıysa 409.
 //	@ID				reissueCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -341,6 +341,7 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Sertifikayı yeniden veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+//	@Failure		409	{object}	openapi.Problem	"Yalnız derece sertifikası: son sonuç bu ödülü vermiyor (award_not_granted), yarışma iptal edilmiş (competition_status), etkinlik yayında değil (event_not_published, event_cancelled) ya da yenisi zaten kuyrukta (kodsuz)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificates/{serial}/reissue [post]
 func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
@@ -591,7 +592,7 @@ func (h *CertificateHandler) PublishTemplate(c fiber.Ctx) error {
 // PreviewTemplate is POST /v1/certificate-templates/{id}/preview.
 //
 //	@Summary		Sertifika şablonunun önizlemesini al
-//	@Description	Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.
+//	@Description	Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün; derece katmanları awardTitle Birincilik, competitionName SKY LAB Yarışması, rank 1, teamName Örnek Takım). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.
 //	@ID				previewCertificateTemplate
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -629,7 +630,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 // SetBinding is PUT /v1/certificate-template-bindings.
 //
 //	@Summary		Sertifika şablonu bağla
-//	@Description	Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu) ya da event (scopeKey etkinlik id'si). Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu), event (scopeKey etkinlik id'si), derece sertifikaları için competition (scopeKey yarışma id'si) ya da award (scopeKey ödül id'si). Son ikisinin şablonu ödülün adını (awardTitle) basmalı; kuralları yarışmanın etkinliğininkilerdir. Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				setCertificateTemplateBinding
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -637,7 +638,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.Binding	true	"scope, scopeKey ve templateId"
 //	@Success		200	{object}	certificate.Binding
-//	@Failure		400	{object}	openapi.Problem	"Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); yarışmaya ya da ödüle bağlanan şablonda ödülün adı yok (template_award_title_missing); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsama bağlama yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
