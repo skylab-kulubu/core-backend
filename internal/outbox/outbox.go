@@ -37,6 +37,7 @@ const (
 	// queue is columns of the invitation's row.
 	TeamInvitations          = "team_invitations"
 	AccessRequestMails       = "access_request_mails"
+	AccessReviewMails        = "access_review_mails"
 	EventStatusMails         = "event_status_mails"
 	TicketNotifications      = "ticket_notifications"
 	EventUpdateNotifications = "event_update_notifications"
@@ -81,6 +82,7 @@ var (
 		{ManagementTermMails, expiredOrRefused},
 		{TeamInvitations, expiredOrRefused},
 		{AccessRequestMails, expiredOrRefused},
+		{AccessReviewMails, expiredOrRefused},
 		{EventStatusMails, expiredOrRefused},
 		{TicketNotifications, expiredOrRefused},
 		{EventUpdateNotifications, expiredOrRefused},

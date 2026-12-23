@@ -772,6 +772,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`SELECT id FROM access_review_items WHERE user_id = $1 OR decided_by = $1 ORDER BY id FOR UPDATE`,
 		`DELETE FROM access_review_items WHERE user_id = $1`,
 		`UPDATE access_review_items SET decided_by = NULL WHERE decided_by = $1`,
+		`DELETE FROM access_review_mails WHERE recipient_id = $1`,
 		// Management membership terms (docs/management-membership-terms.md):
 		// the person's terms and the mails that go to them or name them go;
 		// a term they granted forgets who granted it.

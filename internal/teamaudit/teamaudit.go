@@ -291,6 +291,12 @@ const SystemTermExpiry = "system:term-expiry"
 // 30 days after the term's end (ADR-0078 karar 3, 2026-11-24).
 const SystemTermRemoval = "system:term-removal"
 
+// SystemAccessReview is the Client of the member.remove and app.unassign
+// rows an access review writes when it closes (docs/access-reviews.md): no
+// token was used, but the actor is the person who gave the answer, on their
+// own basis.
+const SystemAccessReview = "system:access-review"
+
 // Actor is who makes the change, as the request carries them.
 type Actor struct {
 	// ID is the caller's subject (the token's sub).

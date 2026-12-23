@@ -16,16 +16,19 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// Directory reads Keycloak's Groups, their direct members and the people an
-// app role is given to (identity.Directory).
+// Directory reads Keycloak's Groups, their direct members, a person's Groups
+// and the people an app role is given to (identity.Directory).
 type Directory interface {
 	ListGroups(ctx context.Context) ([]identity.Group, error)
+	GetGroup(ctx context.Context, idOrPath string) (identity.Group, error)
 	Members(ctx context.Context, groupID string) ([]identity.Person, error)
+	GroupsForUser(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	ClientRoleMappings(ctx context.Context, clientID, role string) ([]identity.Group, []identity.Person, error)
 }
 
@@ -39,15 +42,28 @@ type Accounts interface {
 	Accounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]user.Account, error)
 }
 
-// Memberships decide who may change a Group's membership, as the member
-// routes do (identity.Service).
+// Memberships decide who may change a Group's membership and change it, and
+// take an app role off a person, as the routes do (identity.Service): their
+// writes are authorized, recorded and mailed there. PrincipalFor is a
+// person's rights now.
 type Memberships interface {
 	MembershipWriteDecision(ctx context.Context, p authz.Principal, groupRef string) (identity.MembershipDecision, error)
+	PrincipalFor(ctx context.Context, userID uuid.UUID) (authz.Principal, error)
+	RemoveDirectMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
+	UnassignApp(ctx context.Context, p authz.Principal, clientID string, in identity.AppAssignmentInput) error
+}
+
+// Mailer sends the reviews' mails (mail.SkyNotify).
+type Mailer interface {
+	AccessReviewConfigured() bool
+	AccessReview(ctx context.Context, key string, m mail.AccessReview) error
 }
 
 // Teams are the Teams a Leader manages (identity.TeamDelegation), kept for a
 // moment: what a list and a count show. An answer is decided by Memberships.
 type Teams interface {
+	// On reports whether Leaders manage their Teams at all.
+	On() bool
 	Tree(ctx context.Context, userID uuid.UUID, privileged bool) ([]identity.ManagedNode, error)
 }
 
@@ -76,8 +92,12 @@ type Config struct {
 	Rosters   Rosters
 	History   History
 	Authz     authz.Authorizer
-	Now       func() time.Time
-	Logf      func(string, ...any)
+	// Mail is nil when core sends none; PanelURL is the panel's origin the
+	// mails link to, empty for no link.
+	Mail     Mailer
+	PanelURL string
+	Now      func() time.Time
+	Logf     func(string, ...any)
 	// RetryAfter is how soon the job looks again after a look that failed
 	// or found another replica at work; RetryAfter (the constant) when 0.
 	RetryAfter time.Duration
@@ -90,10 +110,14 @@ type Service struct {
 	now         func() time.Time
 	logf        func(string, ...any)
 	wake        chan struct{}
+	// page is the panel's page of the reviews, empty for none.
+	page string
 
 	mu       sync.Mutex
 	gauges   gauges
 	failures int64
+	outcomes map[Outcome]int64
+	mails    map[mailResult]int64
 	admins   adminsEntry
 	// pendingOff is until when PendingFor does not try, after it failed.
 	pendingOff time.Time
@@ -119,11 +143,19 @@ func NewService(config Config) (*Service, error) {
 	if config.RetryAfter <= 0 {
 		config.RetryAfter = RetryAfter
 	}
-	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1), warned: map[string]string{}}, nil
+	page := ""
+	if config.Mode != ModeOff {
+		var err error
+		if page, err = panelPage(config.PanelURL); err != nil {
+			return nil, err
+		}
+	}
+	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1), page: page,
+		outcomes: map[Outcome]int64{}, mails: map[mailResult]int64{}, warned: map[string]string{}}, nil
 }
 
-// UseMemberships gives the service the identity service's decisions, before
-// it serves a route: identity is built after it.
+// UseMemberships gives the service the identity service, before it serves a
+// route or runs the job: identity is built after it.
 func (s *Service) UseMemberships(m Memberships) { s.memberships = m }
 
 // Mode is the configured mode.
@@ -286,7 +318,7 @@ func (s *Service) adminPeople(ctx context.Context, fresh bool) ([]uuid.UUID, err
 
 func (s *Service) readAdmins(ctx context.Context) ([]uuid.UUID, error) {
 	var people []uuid.UUID
-	for _, root := range s.config.Rules.adminRoots() {
+	for _, root := range s.config.Rules.roots(adminLabel) {
 		ids, err := s.config.Rosters.MemberIDs(ctx, root)
 		if err != nil {
 			return nil, directoryError(ctx, err)
@@ -357,8 +389,9 @@ type ReviewView struct {
 	// items are deleted.
 	Targets []ReviewTarget `json:"targets"`
 	// MissingApps are the apps left out of the review: Keycloak had no
-	// client of them when it opened, so nobody had a role to review. Empty
-	// for someone who reads no app's items.
+	// client of them when it opened, so nobody had a role to review, or had
+	// it no more later, and their items are gone. Empty for someone who
+	// reads no app's items.
 	MissingApps []MissingApp `json:"missingApps"`
 	// Summary is what stays of a closed review once its items are deleted,
 	// for a reader of Groups. Null before: its counts beside Counts, which
@@ -491,9 +524,13 @@ type ItemView struct {
 	Decision  *Decision  `json:"decision" enums:"keep,remove"`
 	DecidedBy *Decider   `json:"decidedBy"`
 	DecidedAt *time.Time `json:"decidedAt"`
-	// Gone: the membership or the assignment ended meanwhile; there is
-	// nothing left to answer.
+	// Gone: the membership or the assignment ended, by itself or by the
+	// review; there is nothing left to answer.
 	Gone bool `json:"gone"`
+	// Outcome is what became of a remove answer once core acted on it: null
+	// before, in a trial and on the caller's own item. While the review is
+	// closing a failed one may be tried once more.
+	Outcome *Outcome `json:"outcome" enums:"removed,gone,skipped_reviewer_lost_right,skipped_now_management,skipped_added_again,skipped_last_admin,failed"`
 	// Self: the caller's own, which someone else answers. Filters and counts
 	// take it as undecided whatever was answered.
 	Self bool `json:"self"`
@@ -548,7 +585,7 @@ func (s *Service) Items(ctx context.Context, p authz.Principal, id uuid.UUID, f 
 	open := review.StatusAt(s.now()) == StatusOpen
 	var known map[uuid.UUID]identity.Person
 	if open {
-		if known, err = s.refresh(ctx, items); err != nil {
+		if known, err = s.refresh(ctx, id, items); err != nil {
 			return ItemPage{}, err
 		}
 	}
@@ -577,10 +614,13 @@ func parseCursor(token string) (*itemKey, error) {
 // too) and answers the people it read, for the names of those core has no
 // row of. A Group or a role that is not there now is left as it was: only
 // the job, which reads every Group, calls it gone.
-func (s *Service) refresh(ctx context.Context, items []Item) (map[uuid.UUID]identity.Person, error) {
+func (s *Service) refresh(ctx context.Context, review uuid.UUID, items []Item) (map[uuid.UUID]identity.Person, error) {
 	present, err := s.read(ctx, items)
 	if err != nil {
 		return nil, directoryError(ctx, err)
+	}
+	if err := s.config.Store.AddMissing(ctx, review, present.absent); err != nil {
+		return nil, err
 	}
 	now := s.now()
 	var gone []uuid.UUID
@@ -647,6 +687,9 @@ func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uu
 					view.DecidedBy.Name = strings.TrimSpace(by.User.FirstName + " " + by.User.LastName)
 				}
 			}
+		}
+		if item.Outcome != "" && !view.Self {
+			view.Outcome = &item.Outcome
 		}
 		view.CanDecide = open && !view.Gone && !view.Self && r.answers(item.Target, adminNow.only(item.UserID))
 		out = append(out, view)
@@ -938,7 +981,8 @@ func (s *Service) writer(p authz.Principal) (reach, error) {
 
 // Close closes the review before its last day, for a Privileged writer: no
 // more answers are taken and the job does the rest. One that has no items
-// yet ends at once; a yearly one starts anew at the job's next hourly look.
+// yet ends at once; a yearly one starts anew when the job looks next, within
+// the hour. Only ACCESS_REVIEWS_MODE=off keeps it from coming back.
 func (s *Service) Close(ctx context.Context, p authz.Principal, id uuid.UUID) (ReviewView, error) {
 	r, err := s.writer(p)
 	if err != nil {
@@ -952,7 +996,7 @@ func (s *Service) Close(ctx context.Context, p authz.Principal, id uuid.UUID) (R
 	done := false
 	switch review.StatusAt(now) {
 	case StatusOpening:
-		done, err = s.config.Store.Close(ctx, id, StatusOpening, nil, now)
+		done, err = s.config.Store.Close(ctx, id, StatusOpening, nil, nil, now)
 	case StatusOpen:
 		if done, err = s.config.Store.StopAnswers(ctx, id, now); done {
 			s.Wake()

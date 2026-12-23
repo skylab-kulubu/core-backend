@@ -85,10 +85,11 @@ func (s *Service) count(update func()) {
 }
 
 // Run does what is due, once: starts the season's review, opens the one
-// whose first day has come, compares an open one with Keycloak, stops its
-// answers after its last moment and closes a trial. Every step is written
-// whole or not at all and looks at the row again as it writes, so a run
-// that failed or was cut short is taken up by the next.
+// whose first day has come, compares an open one with Keycloak, queues a
+// notice whose day it is, stops the answers after the last moment, carries
+// them out and closes the review. Every step is written whole or not at all
+// and looks at the row again as it writes, so a run that failed or was cut
+// short is taken up by the next.
 func (s *Service) Run(ctx context.Context) error {
 	if !s.On() {
 		return nil
@@ -118,7 +119,7 @@ func (s *Service) Run(ctx context.Context) error {
 		if now.After(review.ClosesAt) {
 			// Keycloak could not be read in all that time, or core was down.
 			s.logf("access reviews: WARN review=%s closes without ever having opened", review.ID)
-			_, err := s.config.Store.Close(ctx, review.ID, StatusOpening, nil, now)
+			_, err := s.config.Store.Close(ctx, review.ID, StatusOpening, nil, nil, now)
 			return err
 		}
 		if now.Before(review.OpensAt) {
@@ -129,8 +130,17 @@ func (s *Service) Run(ctx context.Context) error {
 	if review.StatusAt(now) == StatusClosing {
 		return s.close(ctx, review)
 	}
-	if review.CheckedAt == nil || now.Sub(*review.CheckedAt) >= compareEvery {
-		return s.compare(ctx, review)
+	var notice Notice
+	if s.tells(review) {
+		notice = review.noticeAt(now)
+	}
+	if notice != "" || review.CheckedAt == nil || now.Sub(*review.CheckedAt) >= compareEvery {
+		if err := s.compare(ctx, review); err != nil {
+			return err
+		}
+	}
+	if notice != "" {
+		return s.notify(ctx, review, notice)
 	}
 	return nil
 }
@@ -249,6 +259,8 @@ func (s *Service) open(ctx context.Context, review Review) error {
 	}
 	written, opened, err := s.config.Store.Open(ctx, review.ID, items, missing, s.now())
 	if err == nil && opened {
+		// Its first notice may be due already.
+		s.Wake()
 		s.logf("access reviews: review=%s opened items=%d groups=%d missing_apps=%d dry_run=%t", review.ID, written, len(groups), len(missing), review.DryRun)
 	}
 	return err
@@ -300,6 +312,8 @@ type presence struct {
 	groups map[uuid.UUID]map[uuid.UUID]bool
 	roles  map[identity.ClientRole]map[uuid.UUID]bool
 	people map[uuid.UUID]identity.Person
+	// absent are the clients Keycloak has no more.
+	absent []string
 }
 
 // lacks reports whether item's Group or role was read without its person.
@@ -355,7 +369,9 @@ func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
 		if errors.Is(err, identity.ErrIncompleteRoles) {
 			continue
 		}
-		if err != nil && !errors.Is(err, identity.ErrNoClient) {
+		if errors.Is(err, identity.ErrNoClient) {
+			p.absent = append(p.absent, client)
+		} else if err != nil {
 			return presence{}, err
 		}
 		for _, role := range roles {
@@ -401,6 +417,9 @@ func (s *Service) compare(ctx context.Context, review Review) error {
 			gone = append(gone, item.ID)
 		}
 	}
+	if err := s.config.Store.AddMissing(ctx, review.ID, present.absent); err != nil {
+		return err
+	}
 	if err := s.config.Store.Checked(ctx, review.ID, gone, moved, s.now()); err != nil {
 		return err
 	}
@@ -408,9 +427,10 @@ func (s *Service) compare(ctx context.Context, review Review) error {
 	return nil
 }
 
-// close stops the answers of a review past its last moment and ends a
-// trial, with its counts. A review whose answers are for acting on stays in
-// closing: core does not act on them yet.
+// close stops the answers of a review past its last moment, carries out the
+// remove ones and ends it with its counts. A trial, and any review that ends
+// while the mode is dry-run, takes nobody out. One with a removal left to
+// try again stays in closing until then.
 func (s *Service) close(ctx context.Context, review Review) error {
 	if review.Status == StatusOpen {
 		if stopped, err := s.config.Store.StopAnswers(ctx, review.ID, s.now()); err != nil || !stopped {
@@ -418,27 +438,52 @@ func (s *Service) close(ctx context.Context, review Review) error {
 		}
 		s.logf("access reviews: review=%s takes no more answers", review.ID)
 	}
-	if !review.DryRun {
-		s.warnOnce("apply", fmt.Sprintf("review=%s is not a trial and waits in closing: this version takes nobody out", review.ID))
-		return nil
+	if s.config.Mode == ModeApply && !review.DryRun {
+		if done, err := s.carryOut(ctx, review); err != nil || !done {
+			return err
+		}
+	}
+	before, err := s.before(ctx, review)
+	if err != nil {
+		return err
 	}
 	counts, err := s.config.Store.Progress(ctx, review.ID, uuid.Nil, nil)
 	if err != nil {
 		return err
 	}
-	summary := &Summary{Targets: make([]TargetCounts, 0, len(counts))}
-	for _, c := range counts {
-		summary.Targets = append(summary.Targets, c.TargetCounts)
+	summary := summarize(counts, before)
+	var mails []Mail
+	if s.tells(review) {
+		if mails, err = s.summaryMails(ctx, review, before); err != nil {
+			return err
+		}
 	}
-	closed, err := s.config.Store.Close(ctx, review.ID, StatusClosing, summary, s.now())
+	closed, err := s.config.Store.Close(ctx, review.ID, StatusClosing, &summary, mails, s.now())
 	if err == nil && closed {
-		s.logf("access reviews: review=%s closed dry_run=true", review.ID)
+		total := Counts{}
+		for _, t := range summary.Targets {
+			total.add(t.Counts)
+		}
+		s.logf("access reviews: review=%s closed dry_run=%t kept=%d removed=%d unanswered=%d gone=%d skipped=%d failed=%d not_acted_on=%d", review.ID,
+			review.DryRun, total.Keep, total.Removed, total.Undecided, total.Gone, total.Skipped, total.Failed, total.Remove)
 	}
 	return err
 }
 
 func errorCode(err error) string {
+	var rule *identity.RoleRuleError
+	var refused *identity.DelegationError
 	switch {
+	case err == nil:
+		return "none"
+	case errors.As(err, &rule):
+		return rule.Code
+	case errors.As(err, &refused):
+		return refused.Code
+	case errors.Is(err, errPaced):
+		return "rate_limited"
+	case errors.Is(err, identity.ErrPrincipalUnavailable):
+		return "reviewer_unread"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, context.Canceled):

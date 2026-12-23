@@ -574,6 +574,8 @@ are none, more than 200, one item twice or an unknown `decision`. With
 | 409 | `review_not_open` | | The review has no items yet: its first day has not come, or Keycloak could not be read whole |
 | 409 | `review_closed` | | The review takes no more answers, or is already closed or closing |
 | 409 | `review_running` | | Another review has not closed yet; one runs at a time |
+| 409 | `review_trial` | | The review is a trial, or core runs in `dry-run`: its answers take nobody out |
+| 409 | `review_busy` | | Core's own job is at work on the reviews. Nothing was changed; try again in a moment |
 | 503 | `directory_unavailable` | | Keycloak could not be read, so core could not tell who may answer or what still exists. Nothing was written. Retry-After gives 30 seconds |
 
 ## Tickets and door

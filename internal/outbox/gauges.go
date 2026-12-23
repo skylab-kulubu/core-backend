@@ -37,7 +37,8 @@ var sources = map[string]source{
 	// An approver's mail waits until 24 hours after their last one.
 	AccessRequestMails: {due: `CASE WHEN recipient_id IS NULL OR notice NOT IN ('new', 'reminder') THEN occurred_at
 		ELSE GREATEST(occurred_at, (SELECT quiet_until FROM access_request_approvers a WHERE a.recipient_id = access_request_mails.recipient_id)) END`},
-	EventStatusMails: {where: "done_at IS NULL", due: "created_at"},
+	AccessReviewMails: {due: "due_at"},
+	EventStatusMails:  {where: "done_at IS NULL", due: "created_at"},
 	// A Ticket's new Notification (a resend, a change of kind) writes
 	// created_at again.
 	TicketNotifications:      {due: "created_at"},

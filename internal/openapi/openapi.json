@@ -100,7 +100,7 @@
                         "$ref": "#/components/schemas/accessreview.Kind"
                     },
                     "missingApps": {
-                        "description": "MissingApps are the apps left out of the review: Keycloak had no\nclient of them when it opened, so nobody had a role to review. Empty\nfor someone who reads no app's items.",
+                        "description": "MissingApps are the apps left out of the review: Keycloak had no\nclient of them when it opened, so nobody had a role to review, or had\nit no more later, and their items are gone. Empty for someone who\nreads no app's items.",
                         "items": {
                             "$ref": "#/components/schemas/AccessReviewMissingApp"
                         },
@@ -162,15 +162,51 @@
                 ],
                 "type": "object"
             },
-            "AccessReviewCounts": {
+            "AccessReviewApplyReceipt": {
                 "properties": {
                     "gone": {
+                        "description": "Gone is how many had ended already.",
+                        "type": "integer"
+                    },
+                    "notApplied": {
+                        "description": "NotApplied are left as they were; core tries them again when the\nreview closes.",
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewNotApplied"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "remaining": {
+                        "description": "Remaining is how many the request did not come to: send it again.",
+                        "type": "integer"
+                    },
+                    "removed": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewCounts": {
+                "properties": {
+                    "failed": {
+                        "type": "integer"
+                    },
+                    "gone": {
+                        "description": "Gone are the memberships and assignments that ended by themselves,\nRemoved those the review ended.",
                         "type": "integer"
                     },
                     "keep": {
                         "type": "integer"
                     },
                     "remove": {
+                        "description": "Remove are the remove answers not carried out: not yet, or never in a\ntrial.",
+                        "type": "integer"
+                    },
+                    "removed": {
+                        "type": "integer"
+                    },
+                    "skipped": {
+                        "description": "Skipped are the remove answers core did not carry out on purpose,\nFailed those Keycloak failed or refused.",
                         "type": "integer"
                     },
                     "undecided": {
@@ -255,7 +291,7 @@
                         "type": "string"
                     },
                     "gone": {
-                        "description": "Gone: the membership or the assignment ended meanwhile; there is\nnothing left to answer.",
+                        "description": "Gone: the membership or the assignment ended, by itself or by the\nreview; there is nothing left to answer.",
                         "type": "boolean"
                     },
                     "groupId": {
@@ -270,6 +306,10 @@
                     },
                     "lastName": {
                         "type": "string"
+                    },
+                    "outcome": {
+                        "$ref": "#/components/schemas/accessreview.Outcome",
+                        "description": "Outcome is what became of a remove answer once core acted on it: null\nbefore, in a trial and on the caller's own item. While the review is\nclosing a failed one may be tried once more."
                     },
                     "role": {
                         "type": "string"
@@ -322,6 +362,24 @@
                 },
                 "type": "object"
             },
+            "AccessReviewNotApplied": {
+                "properties": {
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "outcome": {
+                        "$ref": "#/components/schemas/accessreview.Outcome",
+                        "enum": [
+                            "skipped_reviewer_lost_right",
+                            "skipped_now_management",
+                            "skipped_added_again",
+                            "skipped_last_admin",
+                            "failed"
+                        ]
+                    }
+                },
+                "type": "object"
+            },
             "AccessReviewPending": {
                 "properties": {
                     "closesAt": {
@@ -367,7 +425,7 @@
                 "properties": {
                     "targets": {
                         "items": {
-                            "$ref": "#/components/schemas/AccessReviewTargetCounts"
+                            "$ref": "#/components/schemas/AccessReviewSummaryTarget"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -375,12 +433,16 @@
                 },
                 "type": "object"
             },
-            "AccessReviewTargetCounts": {
+            "AccessReviewSummaryTarget": {
                 "properties": {
                     "clientId": {
                         "type": "string"
                     },
+                    "failed": {
+                        "type": "integer"
+                    },
                     "gone": {
+                        "description": "Gone are the memberships and assignments that ended by themselves,\nRemoved those the review ended.",
                         "type": "integer"
                     },
                     "groupId": {
@@ -394,13 +456,25 @@
                         "type": "integer"
                     },
                     "remove": {
+                        "description": "Remove are the remove answers not carried out: not yet, or never in a\ntrial.",
+                        "type": "integer"
+                    },
+                    "removed": {
                         "type": "integer"
                     },
                     "scope": {
                         "$ref": "#/components/schemas/accessreview.Scope"
                     },
+                    "skipped": {
+                        "description": "Skipped are the remove answers core did not carry out on purpose,\nFailed those Keycloak failed or refused.",
+                        "type": "integer"
+                    },
                     "undecided": {
                         "type": "integer"
+                    },
+                    "undecidedTwice": {
+                        "description": "UndecidedTwice: it had unanswered items in the review before too.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -414,7 +488,11 @@
                     "clientId": {
                         "type": "string"
                     },
+                    "failed": {
+                        "type": "integer"
+                    },
                     "gone": {
+                        "description": "Gone are the memberships and assignments that ended by themselves,\nRemoved those the review ended.",
                         "type": "integer"
                     },
                     "groupId": {
@@ -432,10 +510,18 @@
                         "type": "integer"
                     },
                     "remove": {
+                        "description": "Remove are the remove answers not carried out: not yet, or never in a\ntrial.",
+                        "type": "integer"
+                    },
+                    "removed": {
                         "type": "integer"
                     },
                     "scope": {
                         "$ref": "#/components/schemas/accessreview.Scope"
+                    },
+                    "skipped": {
+                        "description": "Skipped are the remove answers core did not carry out on purpose,\nFailed those Keycloak failed or refused.",
+                        "type": "integer"
                     },
                     "undecided": {
                         "type": "integer"
@@ -843,6 +929,10 @@
             },
             "CapabilityFeatures": {
                 "properties": {
+                    "accessReviews": {
+                        "description": "AccessReviews is whether core serves the access reviews' routes\n(ACCESS_REVIEWS_MODE is not off), a review open or not.",
+                        "type": "boolean"
+                    },
                     "attendanceRecordedMail": {
                         "type": "boolean"
                     },
@@ -3058,7 +3148,7 @@
                     },
                     "features": {
                         "$ref": "#/components/schemas/CapabilityFeatures",
-                        "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures)."
+                        "description": "Features are what is on for every caller (capabilityFeatures)."
                     },
                     "managedTeams": {
                         "description": "ManagedTeams are the Teams the caller is a Leader of, read from\nKeycloak's current membership with core's service account\n(docs/team-delegation.md), in path order. A hint for the admin\npanel's \"Ekiplerim\" menu: core decides every request. Empty with\nteam delegation off, and when Keycloak cannot be read.",
@@ -4857,6 +4947,27 @@
                 "x-enum-varnames": [
                     "KindYearly",
                     "KindManual"
+                ]
+            },
+            "accessreview.Outcome": {
+                "enum": [
+                    "removed",
+                    "gone",
+                    "skipped_reviewer_lost_right",
+                    "skipped_now_management",
+                    "skipped_added_again",
+                    "skipped_last_admin",
+                    "failed"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "OutcomeRemoved",
+                    "OutcomeGone",
+                    "OutcomeLostRight",
+                    "OutcomeNowManagement",
+                    "OutcomeAddedAgain",
+                    "OutcomeLastAdmin",
+                    "OutcomeFailed"
                 ]
             },
             "accessreview.Scope": {
@@ -18153,7 +18264,7 @@
         },
         "/access-reviews": {
             "get": {
-                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, açılışta Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.",
+                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Kapanınca remove kararları uygulanır; removed, skipped ve failed sayıları sonucu söyler. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run ya da apply iken vardır.",
                 "operationId": "listAccessReviews",
                 "responses": {
                     "200": {
@@ -18318,9 +18429,108 @@
                 ]
             }
         },
+        "/access-reviews/{reviewId}/apply": {
+            "post": {
+                "description": "Çağıranın bu gözden geçirmede verdiği \"çıkar\" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.",
+                "operationId": "applyAccessReview",
+                "parameters": [
+                    {
+                        "description": "Gözden geçirme kimliği",
+                        "in": "path",
+                        "name": "reviewId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccessReviewApplyReceipt"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme yok ya da sunulmuyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Henüz açılmadı (review_not_open), kapandı (review_closed), deneme (review_trial) ya da core'un işi sürüyor, az sonra yeniden denenir (review_busy)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi çıkarma kararlarını şimdi uygula",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            }
+        },
         "/access-reviews/{reviewId}/close": {
             "post": {
-                "description": "Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan doğrudan closed olur. Geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.",
+                "description": "Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan (opening) doğrudan closed olur; o yıllık gözden geçirmeyse sezonunki sayılmaz ve en geç bir saat içinde yenisi başlar. Yıllık olanın hiç başlamaması için ACCESS_REVIEWS_MODE=off gerekir. Kapanan geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.",
                 "operationId": "closeAccessReview",
                 "parameters": [
                     {
@@ -18540,7 +18750,7 @@
         },
         "/access-reviews/{reviewId}/items": {
             "get": {
-                "description": "Kapsam, sonra grup yolu ya da uygulama sırasıyla kalemler: bir kişinin bir gruptaki doğrudan üyeliği ya da kendisine verilmiş bir uygulama rolü. Grupları okuyabilen hepsini, ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerin kalemlerini görür. Açık gözden geçirmede sayfadaki üyelikler Keycloak'tan yeniden okunur; bu arada bitmiş olan gone olur ve öyle kalır. since, core'un kaydındaki son eklemedir; bilinmiyorsa null. E-posta maskelidir. Hesabı kapatılmakta olan kişinin adı ve e-postası boş gelir.",
+                "description": "Kapsam, sonra grup yolu ya da uygulama sırasıyla kalemler: bir kişinin bir gruptaki doğrudan üyeliği ya da kendisine verilmiş bir uygulama rolü. Grupları okuyabilen hepsini, ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerin kalemlerini görür. Açık gözden geçirmede sayfadaki üyelikler Keycloak'tan yeniden okunur; bu arada bitmiş olan gone olur ve öyle kalır. outcome, remove kararının sonucudur; karar uygulanmadıysa ve kişinin kendi kaleminde null. since, core'un kaydındaki son eklemedir; bilinmiyorsa null. E-posta maskelidir. Hesabı kapatılmakta olan kişinin adı ve e-postası boş gelir.",
                 "operationId": "listAccessReviewItems",
                 "parameters": [
                     {
@@ -56790,7 +57000,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {
