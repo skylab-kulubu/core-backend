@@ -141,7 +141,9 @@ They are found when the request or its reminder is queued, and looked at again
 when the mail goes. One who may not decide the request any more, or who cannot
 be written to, has no mail about it: the approvers of that moment are found,
 and those who had no mail of their own about it have one. This never starts the
-72 hours below again, and happens to a mail once a pass for the same person.
+72 hours below again, and goes on at once only the first time in a pass for the
+same person. One row at most looks for the approvers of a request's notice,
+however many of its mails move.
 
 The queue is `access_request_mails`: first one row for the request, then one
 for each approver, so a failure repeats one mail only. `access_request_approvers`
