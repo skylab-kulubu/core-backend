@@ -50,7 +50,9 @@ func (p *Postgres) LastRemovals(ctx context.Context, people []uuid.UUID, since t
 
 // LastMemberAdds are the last adds the record holds of people to groups
 // (docs/access-reviews.md, "since"). One whose latest row is a removal is
-// left out: whoever put the person back did it outside core.
+// left out: whoever put the person back did it outside core. Of an add and a
+// removal at the same moment the add is the latest: an Access review then
+// leaves the person where they are.
 func (p *Postgres) LastMemberAdds(ctx context.Context, groups, people []uuid.UUID) ([]MemberAdd, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
@@ -59,7 +61,7 @@ func (p *Postgres) LastMemberAdds(ctx context.Context, groups, people []uuid.UUI
 			SELECT DISTINCT ON (group_id, target_user_id) group_id, target_user_id, occurred_at, action
 			FROM team_audit_records
 			WHERE target_user_id = ANY($2) AND group_id = ANY($1) AND outcome = 'ok' AND action IN ('member.add', 'member.remove')
-			ORDER BY group_id, target_user_id, occurred_at DESC, id DESC
+			ORDER BY group_id, target_user_id, occurred_at DESC, (action = 'member.add') DESC, id DESC
 		) latest WHERE action = 'member.add'`, groups, people)
 	if err != nil {
 		return nil, errors.New("teamaudit: read: " + dbErrorCode(err))

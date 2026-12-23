@@ -232,8 +232,11 @@ func TestAnswersOvertakenByAChange(t *testing.T) {
 	f.setNow(f.clock().Add(time.Hour))
 	yekta := f.as(t, "yekta")
 	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["yekta"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	if err := f.members.RemoveMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]); err != nil {
+		t.Fatal(err)
+	}
+	f.setNow(f.clock().Add(time.Minute))
 	if err := errors.Join(
-		f.members.RemoveMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]),
 		f.members.AddMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]),
 		f.members.AddMember(ctx, yekta, f.groups["/UYELER/YK"].String(), f.people["can"]),
 	); err != nil {

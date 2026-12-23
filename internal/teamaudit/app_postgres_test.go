@@ -114,3 +114,45 @@ func TestPostgresAppRows(t *testing.T) {
 		}
 	}
 }
+
+// Of an add and a removal at the same moment the add is the latest, for a
+// Group and for an app role: whoever asks then leaves the person be.
+func TestPostgresAddWinsATie(t *testing.T) {
+	w := teamaudit.NewPostgres(migrated(t))
+	ctx := context.Background()
+	now := time.Now()
+	w.SetClock(func() time.Time { return now })
+	actor := teamaudit.Actor{ID: uuid.New(), Basis: teamaudit.BasisPrivileged, Client: "admin"}
+	group, role := uuid.New(), &teamaudit.State{Client: "forms", Role: "skyforms:access"}
+	people := make([]uuid.UUID, 8)
+	for i := range people {
+		people[i] = uuid.New()
+		for _, r := range []teamaudit.Record{
+			{Action: teamaudit.ActionMemberAdd, GroupID: group.String(), GroupPath: "/UYELER/ARGE/WEBLAB"},
+			{Action: teamaudit.ActionMemberRemove, GroupID: group.String(), GroupPath: "/UYELER/ARGE/WEBLAB"},
+			{Action: teamaudit.ActionAppAssign, After: role},
+			{Action: teamaudit.ActionAppUnassign, After: role},
+		} {
+			r.Actor, r.TargetUserID = actor, people[i]
+			id, err := w.Begin(ctx, r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Finish(ctx, id, teamaudit.OutcomeOK, "", nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if adds, err := w.LastMemberAdds(ctx, []uuid.UUID{group}, people); err != nil || len(adds) != len(people) {
+		t.Errorf("%d adds, %v", len(adds), err)
+	}
+	rows, err := w.LatestAppRows(ctx, "forms")
+	if err != nil || len(rows) != len(people) {
+		t.Fatalf("%d app rows, %v", len(rows), err)
+	}
+	for _, r := range rows {
+		if r.Action != teamaudit.ActionAppAssign {
+			t.Errorf("the latest is %s", r.Action)
+		}
+	}
+}
