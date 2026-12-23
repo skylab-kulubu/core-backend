@@ -1346,7 +1346,11 @@ type competitionDoc struct {
 	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`
 	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
-	EntrantMode string `json:"entrantMode" example:"individual"`
+	EntrantMode string `json:"entrantMode" enums:"individual,team,both" example:"individual"`
+	// TeamMin and TeamMax are how many members a team should have, null
+	// without a limit. They only warn (competition.ResultPreview).
+	TeamMin *int `json:"teamMin" example:"2"`
+	TeamMax *int `json:"teamMax" example:"4"`
 	// Status is draft, open, running, closed or cancelled.
 	Status       string                `json:"status" example:"draft"`
 	CancelReason string                `json:"cancelReason,omitempty"`
@@ -1451,6 +1455,7 @@ type competitionLeaderboardDoc struct {
 type competitionLeaderboardRowDoc struct {
 	Rank        *int                 `json:"rank" example:"1"`
 	EntrantID   uuid.UUID            `json:"entrantId"`
+	Kind        string               `json:"kind" enums:"individual,team" example:"individual"`
 	DisplayName string               `json:"displayName" example:"Ayşe Işık"`
 	Members     []competition.Member `json:"members"`
 	// Score has the penalties and bonuses in it.

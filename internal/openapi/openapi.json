@@ -392,6 +392,11 @@
                         "type": "string"
                     },
                     "entrantMode": {
+                        "enum": [
+                            "individual",
+                            "team",
+                            "both"
+                        ],
                         "example": "individual",
                         "type": "string"
                     },
@@ -451,6 +456,29 @@
                         "description": "Status is draft, open, running, closed or cancelled.",
                         "example": "draft",
                         "type": "string"
+                    },
+                    "teamMax": {
+                        "anyOf": [
+                            {
+                                "example": 4,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "teamMin": {
+                        "anyOf": [
+                            {
+                                "example": 2,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "TeamMin and TeamMax are how many members a team should have, null\nwithout a limit. They only warn (competition.ResultPreview)."
                     },
                     "unpublishedChanges": {
                         "description": "UnpublishedChanges is whether places, scores or names changed since that\nversion; false without one.",
@@ -788,6 +816,14 @@
                     },
                     "entryId": {
                         "description": "EntryID is the Entrant's live manual score in the Stage.",
+                        "type": "string"
+                    },
+                    "kind": {
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "example": "individual",
                         "type": "string"
                     },
                     "members": {

@@ -797,7 +797,14 @@ func TestPostgresSeriesMovedMeanwhile(t *testing.T) {
 func runSeriesMovedMeanwhile(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()
-	plain := f.withTeams()
+	// AGC's member setting is off: with it on, AGCGENC's people manage AGC's
+	// Series too, as its Sub-team's members.
+	leadersOnly := func(f fixture) fixture {
+		f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()),
+			competition.WithOwnerTeams(ownerteam.New(agcTree{}, authz.DefaultPolicy())))
+		return f
+	}
+	plain := leadersOnly(f)
 	genc := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/AGCGENC/LIDERLER"}}
 	if _, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(genc.ID), Email: genc.ID + "@example.test", FirstName: "Org"}); err != nil {
 		t.Fatal(err)
@@ -828,7 +835,7 @@ func runSeriesMovedMeanwhile(t *testing.T, f fixture) {
 	moving := func(move func()) competition.Service {
 		m := f
 		m.store = movingStore{f.store, move}
-		return m.withTeams().svc
+		return leadersOnly(m).svc
 	}
 
 	// Into a Series the caller has no right on: the right on the one it left
@@ -836,8 +843,11 @@ func runSeriesMovedMeanwhile(t *testing.T, f fixture) {
 	if _, err := moving(func() { put(&above.ID) }).SetSeries(ctx, genc, c.ID, nil); !errors.Is(err, competition.ErrForbidden) {
 		t.Errorf("moved out of reach: %v", err)
 	}
-	if got := plain.get(t, c.ID); got.SeriesID == nil || *got.SeriesID != above.ID {
-		t.Errorf("taken out all the same: %v", got.SeriesID)
+	if got, err := plain.svc.Get(ctx, ykMember, c.ID); err != nil || got.SeriesID == nil || *got.SeriesID != above.ID {
+		t.Errorf("taken out all the same: %+v %v", got.SeriesID, err)
+	}
+	if _, err := plain.svc.SetSeries(ctx, genc, c.ID, nil); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("out of a series out of reach: %v", err)
 	}
 	// Into another of the caller's own: taken out of that.
 	put(&own.ID)
