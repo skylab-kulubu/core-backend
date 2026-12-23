@@ -414,6 +414,9 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 		return Leaderboard{}, err
 	}
 	if asOf != nil {
+		// As fine as a freeze is kept: the table asked for at its moment is
+		// the frozen one.
+		asOf = new(momentOf(*asOf))
 		past, err := s.store.Past(ctx, c.ID)
 		if err != nil {
 			return Leaderboard{}, err
