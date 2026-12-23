@@ -141,6 +141,116 @@ func TestWatchdogGaugesCountOpenOverdueAndManualRequests(t *testing.T) {
 	}
 }
 
+// sharedLock is a lock of which one replica at a time is the holder.
+type sharedLock struct{ holder *replicaLock }
+
+type replicaLock struct {
+	shared *sharedLock
+	err    error
+}
+
+func (l *replicaLock) Hold(context.Context) (bool, error) {
+	if l.err != nil {
+		return false, l.err
+	}
+	if l.shared.holder == nil {
+		l.shared.holder = l
+	}
+	return l.shared.holder == l, nil
+}
+
+func (l *replicaLock) Release() {
+	if l.shared.holder == l {
+		l.shared.holder = nil
+	}
+}
+
+type watchdogReplica struct {
+	*account.Watchdog
+	lock   *replicaLock
+	gauges *account.ErasureGauges
+	events *attentionLog
+}
+
+func newWatchdogReplica(store account.WatchdogStore, shared *sharedLock, now time.Time) watchdogReplica {
+	r := watchdogReplica{lock: &replicaLock{shared: shared}, gauges: account.NewErasureGauges(), events: &attentionLog{}}
+	r.Watchdog = account.NewWatchdog(store, r.gauges, account.WatchdogConfig{
+		AlertAfter: 480 * time.Hour, Now: func() time.Time { return now }, Attention: r.events.record, AttentionLock: r.lock,
+	})
+	return r
+}
+
+func (r watchdogReplica) count(t *testing.T, wantEvents int) {
+	t.Helper()
+	if err := r.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.events.take(); len(got) != wantEvents {
+		t.Fatalf("attention events = %+v, want %d", got, wantEvents)
+	}
+}
+
+// Every replica counts for its own gauges; one announces. When it stops, the
+// next to count announces what still lasts.
+func TestWatchdogOneReplicaAnnouncesAndEveryReplicaCounts(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	manual := openRequest(user.DeletionRequestManualIntervention, 2*24*time.Hour, now, "erase_forms_rejected_403")
+	overdue := openRequest(user.DeletionRequestProcessing, 21*24*time.Hour, now, "erase_cms_failed")
+	store := &openRequests{requests: []user.DeletionRequest{manual}}
+	shared := &sharedLock{}
+	first, second := newWatchdogReplica(store, shared, now), newWatchdogReplica(store, shared, now)
+
+	first.count(t, 1)
+	second.count(t, 0)
+	if got, want := second.gauges.Prometheus(), first.gauges.Prometheus(); got != want ||
+		!strings.Contains(got, "skylab_account_erasure_manual_intervention_requests 1\n") {
+		t.Fatalf("gauges of the silent replica =\n%s\nwant\n%s", got, want)
+	}
+
+	// The silent replica sees a new state first: it is the holder's to tell.
+	store.requests = []user.DeletionRequest{manual, overdue}
+	second.count(t, 0)
+	first.count(t, 1)
+	first.count(t, 0)
+
+	first.lock.Release() // the holder stops
+	second.count(t, 2)
+	second.count(t, 0)
+
+	// Nothing needs attention: the lock is free for whoever sees it next.
+	store.requests = nil
+	second.count(t, 0)
+	third := newWatchdogReplica(store, shared, now)
+	store.requests = []user.DeletionRequest{manual}
+	third.count(t, 1)
+	second.count(t, 0)
+}
+
+// A lock that cannot be asked for costs no line and no count.
+func TestWatchdogAnnouncesWhenTheLockFails(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	store := &openRequests{requests: []user.DeletionRequest{
+		openRequest(user.DeletionRequestManualIntervention, time.Hour, now, "erase_forms_rejected_403"),
+	}}
+	replica := newWatchdogReplica(store, &sharedLock{}, now)
+	replica.lock.err = errors.New("too many connections")
+	for run, want := range []int{1, 0} {
+		if err := replica.RunOnce(context.Background()); !errors.Is(err, replica.lock.err) {
+			t.Fatalf("run %d: err = %v", run, err)
+		}
+		if got := replica.events.take(); len(got) != want {
+			t.Fatalf("run %d: attention events = %+v, want %d", run, got, want)
+		}
+	}
+	if got := replica.gauges.Prometheus(); !strings.Contains(got, "skylab_account_erasure_manual_intervention_requests 1\n") {
+		t.Fatalf("gauges = %q", got)
+	}
+}
+
 func TestWatchdogKeepsTheLastCountWhenTheStoreFails(t *testing.T) {
 	t.Parallel()
 
