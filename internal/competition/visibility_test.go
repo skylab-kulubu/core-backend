@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
@@ -477,6 +479,434 @@ func runTableNames(t *testing.T, f fixture) {
 	if raw = f.open(t, c.Slug); strings.Contains(raw, "Grace") || !strings.Contains(raw, user.DeletedDisplayName) || !strings.HasPrefix(shownTable(t, raw), "frozen: 1 İkili 50, 2 ") {
 		t.Errorf("a member whose account is being deleted: %s", raw)
 	}
+}
+
+// seriesRound is a running round of a Series, its table live: the team Kediler
+// of Ada and Grace, 50 points, and Linus alone, 40. alone are the Entrants of
+// Ada and of Linus in a round before it, by which the Series hides them.
+type seriesRound struct {
+	fixture
+	public      *competition.Public
+	series      uuid.UUID
+	competition competition.Competition
+	alone       []competition.Entrant
+	team, linus competition.Entrant
+	ada, grace  ticket.Ticket
+}
+
+func (f fixture) seriesRound(t *testing.T) seriesRound {
+	t.Helper()
+	ctx := t.Context()
+	public := f.public()
+	f.store = public.Watch(f.store)
+	f = f.withTeams()
+	out := seriesRound{fixture: f, public: public, series: f.series(t).ID}
+	ada, grace, linus := f.person(t, "Ada", "Lovelace"), f.person(t, "Grace", "Hopper"), f.person(t, "Linus", "Torvalds")
+	_, out.alone = f.week(t, out.series, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5}, weekScore{linus, 4})
+	ev := f.publishedEvent(t, "AGC", istanbulTime(t, "2026-10-08T18:00:00"))
+	c, err := f.svc.CreateInSeries(ctx, ykMember, out.series, ev.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, ykMember, c.ID, competition.UpdateInput{EntrantMode: new(competition.ModeBoth)}); err != nil {
+		t.Fatal(err)
+	}
+	enters := func(p player) ticket.Ticket {
+		t.Helper()
+		tk, err := f.tickets.Create(ctx, ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: p.owner})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tk
+	}
+	out.competition, out.ada, out.grace = c, enters(ada), enters(grace)
+	out.team = f.team(t, c.ID, "Kediler", out.ada.ID, out.grace.ID)
+	added, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{enters(linus).ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.linus = added[0]
+	for id, points := range map[uuid.UUID]float64{out.team.ID: 50, out.linus.ID: 40} {
+		if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: id, Points: pts(points)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.run(t, c)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	return out
+}
+
+func TestServiceTableHiddenNames(t *testing.T) {
+	t.Parallel()
+	for name, inSeries := range map[string]bool{"in the Competition": false, "in the Series": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runTableHiddenNames(t, newFixture(t, memoryStore), inSeries)
+		})
+	}
+}
+
+func TestPostgresTableHiddenNames(t *testing.T) {
+	for name, inSeries := range map[string]bool{"in the Competition": false, "in the Series": true} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := postgresFixture(t)
+			runTableHiddenNames(t, f, inSeries)
+		})
+	}
+}
+
+// A name hidden in the Competition, or in its Series alone, is in no table
+// outside the organizers' screens, a person's own and a team member's alike,
+// whatever the table is and whoever reads it, from the moment it is hidden.
+func runTableHiddenNames(t *testing.T, f fixture, inSeries bool) {
+	t.Helper()
+	ctx := t.Context()
+	r := f.seriesRound(t)
+	const shown, hidden = "Kediler [Ada Lovelace Grace Hopper], Linus Torvalds []", "Kediler [Gizli yarışmacı Grace Hopper], Gizli yarışmacı []"
+	want := func(state, everyone, participants string) {
+		t.Helper()
+		for who, read := range map[string]struct {
+			want string
+			read func() (competition.PublicLeaderboard, error)
+		}{
+			"anyone": {everyone, func() (competition.PublicLeaderboard, error) { return r.public.Leaderboard(ctx, r.competition.Slug) }},
+			"a participant": {participants, func() (competition.PublicLeaderboard, error) {
+				return r.public.MyLeaderboard(ctx, authz.Principal{ID: r.grace.OwnerID.String()}, r.competition.ID)
+			}},
+		} {
+			board, err := read.read()
+			if read.want == "" {
+				if !errors.Is(err, competition.ErrNotFound) {
+					t.Errorf("%s, %s: %+v %v", state, who, board, err)
+				}
+				continue
+			}
+			var rows []string
+			for _, row := range board.Rows {
+				rows = append(rows, fmt.Sprintf("%s %v", row.DisplayName, slices.Sorted(slices.Values(row.Members))))
+			}
+			if got := strings.Join(rows, ", "); err != nil || board.State != state || got != read.want {
+				t.Errorf("%s, %s: %s %q %v, want %q", state, who, board.State, got, err, read.want)
+			}
+		}
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	hide := func() {
+		t.Helper()
+		if !inSeries {
+			must(r.svc.HideName(ctx, agcLeader, r.competition.ID, r.linus.ID, "İtiraz"))
+			must(r.svc.HideMemberName(ctx, agcLeader, r.competition.ID, r.team.ID, r.ada.ID, "İtiraz"))
+			return
+		}
+		for _, e := range r.alone {
+			must(r.svc.HideSeriesName(ctx, agcLeader, r.series, e.ID))
+		}
+	}
+	want(competition.TableLive, shown, shown)
+	hide()
+	want(competition.TableLive, hidden, hidden)
+	at := pause()
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)})
+	want(competition.TableFrozen, hidden, hidden)
+	if inSeries {
+		for _, e := range r.alone {
+			must(r.svc.ShowSeriesName(ctx, agcLeader, r.series, e.ID))
+		}
+		want(competition.TableFrozen, shown, shown)
+		hide()
+		want(competition.TableFrozen, hidden, hidden)
+	}
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityParticipants)})
+	want(competition.TableLive, "", hidden)
+	_, err := r.svc.Close(ctx, agcLeader, r.competition.ID)
+	must(err)
+	want(competition.TableEnded, "", hidden)
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	want(competition.TableEnded, hidden, hidden)
+	r.publish(t, r.competition.ID, "")
+	want(competition.TablePublished, hidden, hidden)
+}
+
+func TestServiceTableAheadOfPublic(t *testing.T) {
+	t.Parallel()
+	runTableAheadOfPublic(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresTableAheadOfPublic(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runTableAheadOfPublic(t, f)
+}
+
+// The organizers' table may be projected only while everything on it is on the
+// public one: every name, and every row.
+func runTableAheadOfPublic(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	r := f.seriesRound(t)
+	id := r.competition.ID
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ahead := func(what string, asOf *time.Time, want bool) {
+		t.Helper()
+		board, err := r.svc.LeaderboardAt(ctx, agcLeader, id, asOf)
+		if err != nil || board.AheadOfPublic != want {
+			t.Errorf("%s: ahead %t, want %t (%v)", what, board.AheadOfPublic, want, err)
+		}
+	}
+	ahead("the same as the live table", nil, false)
+	for i, who := range []string{"a member", "a person"} {
+		do(r.svc.HideSeriesName(ctx, agcLeader, r.series, r.alone[i].ID))
+		ahead(who+" hidden in the Series", nil, true)
+		do(r.svc.ShowSeriesName(ctx, agcLeader, r.series, r.alone[i].ID))
+		ahead(who+" shown again", nil, false)
+	}
+	late, err := r.tickets.Create(ctx, ticket.Ticket{EventID: r.competition.EventID, TicketType: ticket.Guest, GuestFirstName: "Puansız", GuestLastName: "Yarışmacı"})
+	do(err)
+	added, err := r.svc.AddEntrants(ctx, agcLeader, id, []uuid.UUID{late.ID})
+	do(err)
+	ahead("a row without a score", nil, true)
+	_, err = r.svc.Withdraw(ctx, agcLeader, id, added[0].ID, "Ayrıldı")
+	do(err)
+	ahead("that one gone", nil, false)
+
+	at := pause()
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)})
+	ahead("the frozen table", &at, false)
+	do(r.svc.HideName(ctx, agcLeader, id, r.linus.ID, "İtiraz"))
+	ahead("the frozen table, a name hidden", &at, true)
+	r.show(t, r.competition, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	ahead("a name hidden", nil, true)
+	_, err = r.svc.Withdraw(ctx, agcLeader, id, r.linus.ID, "Ayrıldı")
+	do(err)
+	ahead("the hidden one gone", nil, false)
+	do(r.svc.HideMemberName(ctx, agcLeader, id, r.team.ID, r.grace.ID, "İtiraz"))
+	ahead("a member's name hidden", nil, true)
+}
+
+func TestServiceTableWithoutPublicPages(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, memoryStore)
+	c, _, _, _ := f.scored(t)
+	f.run(t, c)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	if view := f.leaderboardView(t, c.ID); view.State != competition.TableLive || view.Audience != competition.AudienceEveryone {
+		t.Errorf("with the public pages: %+v", view)
+	}
+	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithPublic(nil))
+	board, err := f.svc.Leaderboard(t.Context(), agcLeader, c.ID)
+	if err != nil || board.Public.State != competition.TableHidden || board.Public.Audience != competition.AudienceNobody || !board.AheadOfPublic {
+		t.Errorf("without them nobody sees one: %+v %v", board, err)
+	}
+}
+
+func TestServiceLiveTableWaitsForWhatIsAhead(t *testing.T) {
+	t.Parallel()
+	runTableOfTheFuture(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresLiveTableWaitsForWhatIsAhead(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runTableOfTheFuture(t, f)
+}
+
+// A submission may be typed in with a time a little ahead of ours. It is in
+// no table until that time comes, so the end takes nothing back that was seen.
+func runTableOfTheFuture(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	pr := f.problems(t, 1)
+	c := f.get(t, pr.id)
+	f.run(t, c)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	pr.verdict(t, 0, pr.b, scoring.Accepted, 5)
+	if board, err := f.svc.Leaderboard(ctx, agcLeader, c.ID); err != nil || board.AheadOfPublic {
+		t.Errorf("nothing is ahead: %+v %v", board, err)
+	}
+	soon := time.Now().Add(3 * time.Minute)
+	if _, err := f.svc.AddVerdict(ctx, agcLeader, c.ID, pr.stage, competition.VerdictInput{EntrantID: pr.entrants[0], ItemID: pr.a.ID, Verdict: scoring.Accepted, OccurredAt: &soon}); err != nil {
+		t.Fatal(err)
+	}
+	wantSeen(t, "live", f.seen(t, c.Slug), "live: 1 Yarışmacı A 200")
+	if board, err := f.svc.Leaderboard(ctx, agcLeader, c.ID); err != nil || *board.Rows[0].Score != pts(300) || !board.AheadOfPublic {
+		t.Errorf("the organizers' table %+v %v", board, err)
+	}
+	later := time.Now().Add(time.Hour)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&later)})
+	wantSeen(t, "live until a freeze to come", f.seen(t, c.Slug), "live: 1 Yarışmacı A 200")
+	if _, err := f.svc.Close(ctx, agcLeader, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantSeen(t, "ended", f.seen(t, c.Slug), "ended: 1 Yarışmacı A 200")
+}
+
+func TestServiceTableKeepsItsAddress(t *testing.T) {
+	t.Parallel()
+	runTableAddress(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresTableKeepsItsAddress(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runTableAddress(t, f)
+}
+
+// The address of a table that anyone could open is printed and shared: a new
+// name of the Competition leaves it, also once the table is hidden again.
+func runTableAddress(t *testing.T, f fixture) {
+	t.Helper()
+	c := f.create(t)
+	slug := c.Slug
+	rename := func(what, name string, kept bool) {
+		t.Helper()
+		got, err := f.svc.Update(t.Context(), agcLeader, c.ID, competition.UpdateInput{Name: &name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Slug == slug) != kept {
+			t.Errorf("%s: %q was %q", what, got.Slug, slug)
+		}
+		slug = got.Slug
+	}
+	rename("a hidden table", "Birinci", false)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityParticipants)})
+	rename("a table by the Competition, not by its address", "İkinci", false)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	rename("a live table", "Üçüncü", true)
+	if _, err := f.svc.Update(t.Context(), agcLeader, c.ID, competition.UpdateInput{Name: new("İkinci")}); err != nil {
+		t.Fatal(err)
+	}
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
+	rename("a table hidden again", "Dördüncü", true)
+	// An organizer may still choose another one.
+	got, err := f.svc.Update(t.Context(), agcLeader, c.ID, competition.UpdateInput{Slug: new("guz-finali")})
+	if err != nil || got.Slug != "guz-finali" {
+		t.Errorf("an address of their own: %q %v", got.Slug, err)
+	}
+
+	// A copy is opened by the setting it came with.
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
+	c = f.copyOf(t, c.ID, f.publishedEvent(t, "AGC", nil))
+	slug = c.Slug
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityHidden)})
+	rename("a copy that was open", "Beşinci", true)
+}
+
+// brokenTickets fails to name whoever has a Ticket once broken is set.
+type brokenTickets struct {
+	ticket.Store
+	broken *atomic.Bool
+}
+
+func (s brokenTickets) Get(ctx context.Context, id uuid.UUID) (ticket.Ticket, error) {
+	if s.broken.Load() {
+		return ticket.Ticket{}, errors.New("no names now")
+	}
+	return s.Store.Get(ctx, id)
+}
+
+func TestServiceTableNotForEveryoneIsNotRead(t *testing.T) {
+	t.Parallel()
+	broken := new(atomic.Bool)
+	f := newFixtureWith(t, event.NewMemoryStore(), brokenTickets{ticket.NewMemoryStore(), broken}, user.NewMemoryStore(), memoryStore)
+	runTableNotForEveryone(t, f, func() { broken.Store(true) })
+}
+
+func TestPostgresTableNotForEveryoneIsNotRead(t *testing.T) {
+	f, pool := postgresFixture(t)
+	slug := runTableNotForEveryone(t, f, func() {
+		if _, err := pool.Exec(t.Context(), `UPDATE competition_stages SET strategy = 'bozuk'`); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// It costs what a slug nobody has costs, the first time and the next.
+	reads := new(countedReads)
+	config := pool.Config()
+	config.ConnConfig.Tracer = reads
+	counted, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer counted.Close()
+	public := competition.NewPublic(competition.NewPostgresStore(counted), time.Hour)
+	count := func(slug string) int64 {
+		t.Helper()
+		before := reads.Load()
+		if _, err := public.Leaderboard(t.Context(), slug); !errors.Is(err, competition.ErrNotFound) {
+			t.Fatal(err)
+		}
+		return reads.Load() - before
+	}
+	none := count("agc-hafta-3-000000")
+	for _, state := range []struct {
+		what   string
+		change []string
+	}{
+		{"for the participants", nil},
+		{"hidden", []string{`UPDATE competition_stages SET visibility = 'hidden'`}},
+		{"publicResults off", []string{`UPDATE competition_stages SET visibility = 'live'`, `UPDATE competitions SET public_results = false`}},
+		{"closed at no known moment", []string{`UPDATE competitions SET public_results = true, status = 'closed', closed_at = NULL`}},
+		{"not started", []string{`UPDATE competitions SET status = 'open'`}},
+		{"a draft Event", []string{`UPDATE competitions SET status = 'running'`, `UPDATE events SET status = 'draft'`}},
+	} {
+		for _, sql := range state.change {
+			if _, err := pool.Exec(t.Context(), sql); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if first, again := count(slug), count(slug); none == 0 || first != none || again != none {
+			t.Errorf("%s: %d and %d reads, %d for a slug nobody has", state.what, first, again, none)
+		}
+	}
+}
+
+// countedReads counts what is sent to the database.
+type countedReads struct{ atomic.Int64 }
+
+func (r *countedReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	r.Add(1)
+	return ctx
+}
+
+func (r *countedReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// A table that anyone may not see is not computed for the public address, so
+// that a failure of it, or the time it takes, does not tell that it is there.
+func runTableNotForEveryone(t *testing.T, f fixture, breaks func()) string {
+	t.Helper()
+	ctx := t.Context()
+	in := f.registered(t, "Ada", "Lovelace")
+	c := f.create(t)
+	added, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{in.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: added[0].ID, Points: pts(50)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, c)
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityParticipants)})
+	public := f.public()
+	if _, err := public.Leaderboard(ctx, c.Slug); !errors.Is(err, competition.ErrNotFound) {
+		t.Errorf("a participants' table, for anyone: %v", err)
+	}
+	board, err := public.MyLeaderboard(ctx, authz.Principal{ID: in.OwnerID.String()}, c.ID)
+	if err != nil || len(board.Rows) != 1 {
+		t.Errorf("for a participant, after it was asked for by anyone: %+v %v", board, err)
+	}
+	breaks()
+	if _, err := f.public().Leaderboard(ctx, c.Slug); !errors.Is(err, competition.ErrNotFound) {
+		t.Errorf("a participants' table that cannot be computed, for anyone: %v", err)
+	}
+	return c.Slug
 }
 
 func TestServiceVisibilitySetting(t *testing.T) {

@@ -173,6 +173,12 @@ func TestPublicLeaderboardRoutes(t *testing.T) {
 		t.Errorf("the list after the table's reads: %d", status)
 	}
 
+	// A closed one has the live table's header: its result is awaited.
+	sample(yk, post, "/competitions/{id}/close", one+"/close", "", fiber.StatusOK)
+	if ended, _ := want(fiber.StatusOK, live); !strings.Contains(ended, `"state":"ended"`) {
+		t.Errorf("closed: %s", ended)
+	}
+
 	deps.PublicCompetitions = nil
 	app = httpx.New(deps)
 	want(fiber.StatusNotFound, "")
