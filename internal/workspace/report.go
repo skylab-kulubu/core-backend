@@ -61,16 +61,19 @@ type AttendanceTally struct {
 	Rate    *float64 `json:"rate"`
 }
 
-func (t *AttendanceTally) add(st AttendanceStatus) {
+func (t *AttendanceTally) add(st AttendanceStatus) { t.addN(st, 1) }
+
+// addN counts n rows of st.
+func (t *AttendanceTally) addN(st AttendanceStatus, n int) {
 	switch st {
 	case AttendancePresent:
-		t.Present++
+		t.Present += n
 	case AttendanceLate:
-		t.Late++
+		t.Late += n
 	case AttendanceExcused:
-		t.Excused++
+		t.Excused += n
 	case AttendanceAbsent:
-		t.Absent++
+		t.Absent += n
 	}
 	t.Rate = rateOf(t.Present, t.Late, t.Absent)
 }
@@ -85,15 +88,18 @@ type AttendanceTrend struct {
 	Change   *float64        `json:"change"`
 }
 
-func (t *AttendanceTrend) addAt(st AttendanceStatus, at, asOf time.Time) {
-	t.add(st)
+func (t *AttendanceTrend) addAt(st AttendanceStatus, at, asOf time.Time) { t.addNAt(st, 1, at, asOf) }
+
+// addNAt counts n rows of st of a meeting that started at at.
+func (t *AttendanceTrend) addNAt(st AttendanceStatus, n int, at, asOf time.Time) {
+	t.addN(st, n)
 	recent, previous := asOf.Add(-ReportWindowLength), asOf.Add(-2*ReportWindowLength)
 	switch {
 	case !at.Before(asOf):
 	case !at.Before(recent):
-		t.Recent.add(st)
+		t.Recent.addN(st, n)
 	case !at.Before(previous):
-		t.Previous.add(st)
+		t.Previous.addN(st, n)
 	}
 	t.Change = nil
 	if t.Recent.Rate != nil && t.Previous.Rate != nil {
@@ -118,21 +124,28 @@ type TaskTally struct {
 }
 
 // add counts a filled assignment (Assignment.fill).
-func (t *TaskTally) add(a Assignment) {
+func (t *TaskTally) add(a Assignment) { t.addN(a, 1) }
+
+// addN counts n assignments like a.
+func (t *TaskTally) addN(a Assignment, n int) {
 	switch {
 	case a.OutOfScope:
-		t.OutOfScope++
+		t.OutOfScope += n
 	case a.State == StateExcused:
-		t.Excused++
+		t.Excused += n
 	case a.State == StateMissing:
-		t.Missing++
+		t.Missing += n
 	case a.State == StateAssigned:
-		t.Pending++
+		t.Pending += n
 	case a.Late:
-		t.Late++
+		t.Late += n
 	default:
-		t.OnTime++
+		t.OnTime += n
 	}
+	t.rate()
+}
+
+func (t *TaskTally) rate() {
 	t.Rate = nil
 	if total := t.OnTime + t.Late + t.Missing; total > 0 {
 		rate := float64(t.OnTime) / float64(total)
@@ -156,6 +169,9 @@ type Report struct {
 	// People are the members now, then the former ones, each by name: the
 	// matrix's rows.
 	People []ReportPerson `json:"people"`
+	// Alerts are the whole Team's, as of now whatever the period (alerts.go);
+	// null in a Sub-team's report.
+	Alerts []Alert `json:"alerts"`
 }
 
 // ReportMembers are the scope's people now. Active are those who came to a
@@ -422,7 +438,15 @@ func (s *Service) Report(ctx context.Context, p authz.Principal, groupID string,
 	if err != nil {
 		return Report{}, err
 	}
-	return d.report(), nil
+	out := d.report()
+	if scope == nil {
+		facts, err := s.teamFacts(ctx, []identity.WorkspaceGroup{team}, nil)
+		if err != nil {
+			return Report{}, err
+		}
+		out.Alerts = facts[team.ID].alerts(s.now().UTC())
+	}
+	return out, nil
 }
 
 // reportScope is the caller, the Team and the Sub-team of a report the
@@ -837,11 +861,16 @@ func (d *reportData) absentRun(mine map[uuid.UUID]AttendanceStatus) int {
 	return run
 }
 
+// mondayOf is the Monday of at's week in Istanbul.
+func mondayOf(at time.Time) time.Time {
+	day := dayOf(at)
+	return day.AddDate(0, 0, 1-isoWeekday(day))
+}
+
 // weekOf is the last of weeks when at falls in it, else a new one after it,
 // with the weeks between them: meetings come by start.
 func weekOf(weeks *[]ReportWeek, at time.Time) *ReportWeek {
-	day := dayOf(at)
-	monday := day.AddDate(0, 0, 1-isoWeekday(day)).Format(time.DateOnly)
+	monday := mondayOf(at).Format(time.DateOnly)
 	for n := len(*weeks); n == 0 || (*weeks)[n-1].Week < monday; n = len(*weeks) {
 		next := monday
 		if n > 0 {

@@ -221,11 +221,12 @@ type TeamDelegation struct {
 	writes  map[uuid.UUID]writeWindow
 	finds   map[uuid.UUID]writeWindow
 	running map[uuid.UUID]bool
-	// The team workspace's reads (workspace.go): Groups by id and people's
-	// direct Groups.
+	// The team workspace's reads (workspace.go): Groups by id, people's
+	// direct Groups, each scope's people, the club's Teams.
 	workspaceGroups      map[string]workspaceGroupEntry
 	workspaceMemberships map[uuid.UUID]workspaceMembershipEntry
 	workspaceScopes      map[string]workspaceScopeEntry
+	workspaceClub        workspaceClubEntry
 	// canaryUntil is when the last canary that passed stops counting.
 	canaryUntil time.Time
 	// generation counts Forget and ForgetAll: a read keeps its answer only
@@ -399,6 +400,7 @@ func (d *TeamDelegation) ForgetAll() {
 	clear(d.workspaceGroups)
 	clear(d.workspaceMemberships)
 	clear(d.workspaceScopes)
+	d.workspaceClub = workspaceClubEntry{}
 	d.names = namesEntry{}
 	d.generation++
 }

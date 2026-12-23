@@ -29,6 +29,8 @@ type ExportData struct {
 	People   []ReportPerson
 	// Tasks are the task table's rows: each task's people by name.
 	Tasks []ExportTaskRow
+	// Club is the club's overview (ExportClub), and then the only data.
+	Club *ClubOverview
 
 	audit uuid.UUID
 }
@@ -80,14 +82,18 @@ func (s *Service) BeginExport(ctx context.Context, p authz.Principal, groupID, r
 			return nil, err
 		}
 	}
-	out.audit, err = s.audit.Begin(ctx, teamaudit.Record{
-		Actor: actor, Action: teamaudit.ActionWorkspaceExport, GroupID: group.ID, GroupPath: group.Path,
-		After: &teamaudit.State{Export: &teamaudit.ExportInfo{Report: report, Format: format}},
-	})
-	if err != nil {
+	if out.audit, err = s.beginExport(ctx, actor, out); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// beginExport opens d's workspace.export row, on d's Group.
+func (s *Service) beginExport(ctx context.Context, actor teamaudit.Actor, d *ExportData) (uuid.UUID, error) {
+	return s.audit.Begin(ctx, teamaudit.Record{
+		Actor: actor, Action: teamaudit.ActionWorkspaceExport, GroupID: d.Group.ID, GroupPath: d.Group.Path,
+		After: &teamaudit.State{Export: &teamaudit.ExportInfo{Report: d.Report, Format: d.Format}},
+	})
 }
 
 // leaderBasis names the Team whose Leader group lets the caller manage

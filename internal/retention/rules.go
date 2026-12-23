@@ -124,6 +124,9 @@ const (
 	// after it have ended; the cutoff is a day past the second's last day,
 	// as for the attendance.
 	TeamModuleProgressSlack = day
+	// TeamStatusUpdatePeriod: how a Team stood, as its Leader wrote it
+	// (team_status_updates), three years after it.
+	TeamStatusUpdatePeriod = 3 * 365 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -180,6 +183,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamTaskRules()...)
 	rules = append(rules, teamPollRules()...)
 	rules = append(rules, teamLearningRules()...)
+	rules = append(rules, teamStatusRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	rules = append(rules, teamInvitationRules()...)
@@ -665,6 +669,17 @@ func teamLearningRules() []Rule {
 			  AND ls.start_date > mp.completed_at
 		) >= 2`,
 		set: `user_id = NULL`,
+	}}
+}
+
+// teamStatusRules are the team status updates'
+// (docs/team-workspace.md "Team status"): an update goes three years after
+// it was written, note and writer with it.
+func teamStatusRules() []Rule {
+	return []Rule{{
+		Name: "team_status_updates_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_status_updates", alias: "su", key: "id", Period: TeamStatusUpdatePeriod,
+		where: `su.written_at < $1`,
 	}}
 }
 

@@ -23,6 +23,8 @@ type Directory interface {
 	WorkspaceScopeMembers(ctx context.Context, g identity.WorkspaceGroup, leaders, fresh bool) ([]identity.Person, error)
 	// ForgetAll drops every answer kept, so the next read asks Keycloak.
 	ForgetAll()
+	WorkspaceTeamsPeople(ctx context.Context, teams []identity.WorkspaceGroup) (map[string]identity.WorkspacePeople, error)
+	WorkspaceClub(ctx context.Context) (identity.WorkspaceClub, error)
 }
 
 // The caller's role in a workspace (GET /v1/workspaces/{groupId}, the
