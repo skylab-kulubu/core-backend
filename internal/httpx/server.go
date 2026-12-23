@@ -1284,6 +1284,10 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/events/:id/ticket-image", ticketImages.Get)
 		app.Put("/v1/events/:id/ticket-image", body16K, ticketImages.Put)
 	}
+	if deps.TicketPage != nil {
+		// The Event's PDF ticket with a sample holder (docs/ticket-page.md).
+		app.Post("/v1/events/:id/ticket-preview", body16K, handlers.TicketPreviewLimit(), handlers.NewTicketPageHandler(deps.TicketPage).Preview)
+	}
 	app.Get("/v1/events/:eventId/days", schedule.ListDays)
 	app.Post("/v1/events/:eventId/applications/me", body16K, tickets.Apply)
 	app.Post("/v1/events/:eventId/applications/users/:userId", body16K, tickets.ApplyForOther)
