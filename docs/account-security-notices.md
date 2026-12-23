@@ -91,7 +91,8 @@ Admin REST API. core's own writes are left out there, by their author.
   restart or a second core that reads it again tells nothing.
 - Nothing from before the notices were turned on is told, nor from while they were
   off, however long the console audit has been on
-  (`console_audit_cursor.accounts_since`).
+  (`console_audit_cursor.accounts_since`). `KEYCLOAK_CONSOLE_AUDIT` off alone does
+  not count as off: on again, it tells what the 24 hours before brought.
 - core reads the event's path, author and that type. The new password is not in
   the event; neither the key's name nor the person's data in it is read, and no log
   line or record names the person.
