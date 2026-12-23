@@ -118,7 +118,8 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
 	// Create writes the Competition with its first Stage; by.ID is its
-	// creator.
+	// creator. ErrNotFound when its Event is archived, event.ErrCancelled
+	// when it is cancelled.
 	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
 	// Copy writes w.SourceID's copy as CopyOne says, its stage dates moved
 	// by the distance between the two Events' starts, and left out when
@@ -137,6 +138,9 @@ type Store interface {
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
 	Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error
+	// Restore changes nothing when the Competition is not archived;
+	// event.ErrCancelled when it is and its Event is cancelled, unless the
+	// Competition is cancelled too.
 	Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// History is the Competition's lifecycle record, latest first.
 	History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)
@@ -144,7 +148,9 @@ type Store interface {
 	// Tickets are the Tickets of ids that exist.
 	Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error)
 	// AddIndividuals writes one individual Entrant per Ticket, all or none:
-	// ErrTicketTaken when one already is in an Entrant. It returns the new
+	// ErrTicketTaken when one already is in an Entrant, ErrTicketInvalid
+	// when one is not active or nobody is left behind it (holderGone). It
+	// returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
 	// AddFromAttendance writes one individual Entrant per active Ticket of
@@ -217,7 +223,9 @@ type Store interface {
 	// the Competition. A second time writes nothing.
 	HideName(ctx context.Context, in NameHiding) error
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
-	// says, the Competition's Entrants marked.
+	// says, the Competition's Entrants marked. A Ticket whose account is
+	// deleted, or being deleted, or whose guest's name was erased is not one
+	// (holderGone).
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
 
 	// ListByTicketOwner are the Competitions an active Ticket of owner is an

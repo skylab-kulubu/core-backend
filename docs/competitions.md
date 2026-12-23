@@ -89,7 +89,10 @@ Copying the Event with `includeCompetitions` copies its current Competitions
 and their stages as drafts, stage dates moved, `publicResults` kept, without Entrants, scores or
 results (`competition.CopyForEvent`, [event-copy.md](event-copy.md)).
 
-Adding Entrants no longer depends on the Event being active. A wrong status is
+No Competition is created in, or copied into, a cancelled Event, nor is an
+archived one of it restored (`409 event_cancelled`); once the cancellation is
+undone, all three work again. An archived Competition that is cancelled itself
+is restored all the same: it comes back cancelled. Adding Entrants no longer depends on the Event being active. A wrong status is
 `409` with `code: competition_status`. An archived Event hides its
 Competitions (`404`).
 
@@ -153,18 +156,18 @@ cancelled Ticket and one on the waiting list are neither.
 | Route | Body | Answer |
 |---|---|---|
 | `GET /v1/events/{eventId}/competitions[?lifecycle=current\|inactive\|all]` | | `200` list (oldest first) |
-| `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
+| `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event, `409 event_cancelled` in a cancelled one |
 | `POST /v1/events/{eventId}/competitions/copy` | `{id, sourceCompetitionId, name?}` | `201` the new Competition; the same request again `200`. See **Copying a Competition** below |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
 | `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
-| `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
+| `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event that is not cancelled itself: `409 event_cancelled` |
 | `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
-| `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
-| `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
+| `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
+| `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |
 | `POST /v1/competitions/{id}/entrants/from-attendance` | `{scope: "checked_in"\|"all"}` | `200` `{added, skipped}`. See **Adding who came** above |
 | `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |

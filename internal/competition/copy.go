@@ -190,14 +190,14 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	if err != nil {
 		return Competition{}, err
 	}
-	target, err := s.copyEvent(ctx, w.EventID)
+	target, err := s.liveEvent(ctx, w.EventID)
 	if err != nil {
 		return Competition{}, err
 	}
 	if target.Status == event.StatusCancelled {
 		return Competition{}, event.ErrCancelled
 	}
-	from, err := s.copyEvent(ctx, source.EventID)
+	from, err := s.liveEvent(ctx, source.EventID)
 	if err != nil {
 		return Competition{}, err
 	}
@@ -226,8 +226,8 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	return cloneCompetition(copied), nil
 }
 
-// copyEvent is an Event a copy reads: ErrNotFound when it is archived.
-func (s *MemoryStore) copyEvent(ctx context.Context, id uuid.UUID) (event.Event, error) {
+// liveEvent is an Event a write reads: ErrNotFound when it is archived.
+func (s *MemoryStore) liveEvent(ctx context.Context, id uuid.UUID) (event.Event, error) {
 	ev, err := s.events.Get(ctx, id)
 	if errors.Is(err, event.ErrNotFound) {
 		return event.Event{}, ErrNotFound
