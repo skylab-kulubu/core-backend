@@ -815,10 +815,13 @@ gone all the same: a try got no answer. It is not asked about again.
 - `can.withdrawEmail`: the caller may restrict the News, one of its e-mails can
   be taken back and none is `sending`.
 - `emailTeams` names the Teams of every audience in the answer, by id (`{id,
-  code, path, displayName}`), for whoever reads the News. A Team Keycloak no
-  longer has, or could not be read just now, is not in it. Every write's and
-  transition's answer has it too; `emailSends` and `can.withdrawEmail` are
-  `GET`'s alone.
+  code, path, displayName}`), for whoever reads the News. A Team is not in it
+  when Keycloak no longer has it or does not answer in 3 s (for all of them
+  together), or when it is hidden
+  ([communication-preferences.md](communication-preferences.md)) and the
+  caller neither is in it nor may read `GET /v1/owner-teams`: the audience
+  still says its id. Every write's and transition's answer has it too;
+  `emailSends` and `can.withdrawEmail` are `GET`'s alone.
 
 | Route | What |
 |---|---|

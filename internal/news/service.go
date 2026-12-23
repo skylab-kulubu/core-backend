@@ -50,6 +50,8 @@ type Options struct {
 	// Names reads the names of the people an answer names (its people):
 	// AccountNames over core's accounts; nil names no one ({}).
 	Names Names
+	// PrivilegedRoots are the policy's; none is the default ones.
+	PrivilegedRoots []string
 	// Logf writes the scheduler's lines; nil is log.Printf.
 	Logf func(string, ...any)
 	Now  func() time.Time
@@ -72,9 +74,11 @@ type Service struct {
 	revalidate map[string]RevalidateHook
 	notifier   Notifier
 	names      Names
-	logf       func(string, ...any)
-	metrics    *metrics
-	now        func() time.Time
+	// privilegedRoots: for who sees a hidden Team (seesTeam).
+	privilegedRoots []string
+	logf            func(string, ...any)
+	metrics         *metrics
+	now             func() time.Time
 	// nightSeen is the last night (its date) whose consistency check this
 	// core ran or found taken.
 	nightSeen atomic.Value
@@ -106,7 +110,7 @@ func NewService(o Options) (*Service, error) {
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
 		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, revalidate: o.Revalidate, notifier: o.Notifier,
-		names: o.Names, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
+		names: o.Names, privilegedRoots: o.PrivilegedRoots, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.

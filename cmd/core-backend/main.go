@@ -1699,6 +1699,8 @@ func main() {
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},
+			// Who is shown the name of a hidden Team, as GET /v1/owner-teams.
+			PrivilegedRoots: privilegedRoots,
 		})
 		if err != nil {
 			obslog.Fatal(err)

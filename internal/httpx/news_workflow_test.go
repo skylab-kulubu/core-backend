@@ -649,7 +649,7 @@ func (e *newsEnv) serviceIn(mode news.Mode, notifier news.Notifier) *news.Servic
 		logf = e.logf
 	}
 	svc, err := news.NewService(news.Options{Mode: mode, Store: store,
-		Dir: newsDirectory{e.delegation, &e.down}, Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(e.pool),
+		Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(e.pool),
 		Seasons: season.NewPostgresStore(e.pool), Surfaces: surfaces, Outbox: &e.outbox, Notifier: notifier, Logf: logf, Now: e.now,
 		Media:     news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
 		Inscribed: e.inscribed, Revalidate: e.hooks})

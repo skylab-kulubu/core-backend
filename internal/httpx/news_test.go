@@ -81,6 +81,8 @@ type newsEnv struct {
 	outbox newsOutbox
 	// down makes the News decisions' Keycloak reads fail.
 	down atomic.Bool
+	// hangs: Keycloak does not answer a read of a Team.
+	hangs atomic.Bool
 	// mediaStore, r2 and scans are core's Media on the env's database, a
 	// fake S3 and a fake clamd: News images and files.
 	mediaStore *media.PostgresStore
@@ -103,10 +105,11 @@ type newsEnv struct {
 // newsCDN is the env's public Media base.
 const newsCDN = "https://cdn.example.test"
 
-// newsDirectory is the delegation's reads, failing while down.
+// newsDirectory is the delegation's reads, failing while down and, a Team's,
+// waiting for the caller to give up while hangs.
 type newsDirectory struct {
 	*identity.TeamDelegation
-	down *atomic.Bool
+	down, hangs *atomic.Bool
 }
 
 var errKeycloakDown = errors.New("keycloak: connection refused")
@@ -114,6 +117,14 @@ var errKeycloakDown = errors.New("keycloak: connection refused")
 func (d newsDirectory) WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error) {
 	if d.down.Load() {
 		return identity.WorkspaceGroup{}, errKeycloakDown
+	}
+	if d.hangs.Load() {
+		select {
+		case <-ctx.Done():
+			return identity.WorkspaceGroup{}, ctx.Err()
+		case <-time.After(time.Minute):
+			return identity.WorkspaceGroup{}, errKeycloakDown
+		}
 	}
 	return d.TeamDelegation.WorkspaceGroup(ctx, id)
 }
@@ -216,7 +227,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		t.Fatal(err)
 	}
 	store := news.NewPostgresStore(pool)
-	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
+	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
 		Outbox: &e.outbox, Inscribed: inscribed, Names: news.AccountNames{Accounts: users}, Logf: t.Logf, Now: e.now})

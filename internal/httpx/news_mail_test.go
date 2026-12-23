@@ -724,6 +724,62 @@ func TestNewsEmailAudienceIsNamed(t *testing.T) {
 	}
 }
 
+// A Keycloak that does not answer holds neither the News nor a write of it up:
+// they are answered without the names.
+func TestNewsEmailTeamsDoNotHoldTheAnswerUp(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asks("", newsAirlab, newsWeblab)+`}`)
+	etag := e.send("yk", fiber.MethodGet, "/v1/news/"+id, "").etag
+	e.hangs.Store(true)
+	for name, ask := range map[string]func() newsResponse{
+		"read":  func() newsResponse { return e.send("yk", fiber.MethodGet, "/v1/news/"+id, "") },
+		"write": func() newsResponse { return e.patch("yk", id, etag, `{"title":"Yeni başlık"}`) },
+	} {
+		began := time.Now()
+		r := ask()
+		if took := time.Since(began); r.status != 200 || newsDoc(t, r)["emailTeams"] != nil || took > 15*time.Second {
+			t.Errorf("%s: %d after %s: %s", name, r.status, took, r.body)
+		}
+	}
+	if d := e.doc(id)["draft"].(map[string]any); d["title"] != "Yeni başlık" {
+		t.Errorf("written %v", d["title"])
+	}
+}
+
+// A hidden Team the Leader passed a member's News on to is named to whoever
+// may read every Team, not to the member who wrote it.
+func TestNewsEmailHiddenTeamIsNotNamedToItsAuthor(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	for path, listing := range map[string]string{newsAirlab: "true", newsCV: "false"} {
+		g, err := e.dir.GetGroup(context.Background(), e.ids[path])
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Attributes = map[string]string{"public_listing": listing}
+		e.dir.PutGroup(g)
+	}
+	if r := e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`); r.status != 200 {
+		t.Fatalf("setting: %d %s", r.status, r.body)
+	}
+	id, _ := e.mustCreate("member", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,"email":{"requested":true,"audience":{},"commercialContentAbsent":true}}`)
+	e.mustAction("member", id, "submit", "")
+	wantStatus(t, "forwarded", e.action("leader", id, "review/forward", `{"versionId":"`+e.pending(id)+`","email":{"audience":{"teamIds":["`+
+		e.ids[newsAirlab]+`","`+e.ids[newsCV]+`"]}}}`).rawResponse, 200, "")
+	for as, sees := range map[string]bool{"member": false, "leader": true, "yk": true, "dkOnly": true, "admin": true} {
+		d := newsDoc(t, e.send(as, fiber.MethodGet, "/v1/news/"+id, ""))
+		teams, _ := d["emailTeams"].(map[string]any)
+		if _, named := teams[e.ids[newsCV]]; named != sees || teams[e.ids[newsAirlab]] == nil {
+			t.Errorf("%s: %v", as, teams)
+		}
+		audience := d["pending"].(map[string]any)["leaderEmail"].(map[string]any)["audience"].(map[string]any)
+		if ids := audience["teamIds"].([]any); !slices.Contains(ids, any(e.ids[newsCV])) {
+			t.Errorf("%s: the audience %v", as, ids)
+		}
+	}
+}
+
 // The count and the test: whoever writes, reviews or approves asks; the test
 // goes to nobody but them.
 func TestNewsEmailCountAndTest(t *testing.T) {

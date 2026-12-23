@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 )
@@ -318,9 +319,14 @@ func takeable(mails []EmailSend) (waits, sending bool) {
 	return waits, sending
 }
 
+// teamNamesTimeout is how long an answer waits for the names of its e-mails'
+// Teams, all together.
+const teamNamesTimeout = 3 * time.Second
+
 // emailTeams names the Teams of every e-mail audience in v, for whoever reads
-// it. One Keycloak no longer has, or cannot be read now, is left out: the
-// News is answered all the same.
+// it. One Keycloak no longer has, one it does not name in teamNamesTimeout and
+// a hidden one the caller may not see (seesTeam) are left out: the News is
+// answered all the same.
 func (s *Service) emailTeams(ctx context.Context, c *caller, v View) map[uuid.UUID]*TeamRef {
 	var ids []uuid.UUID
 	for _, version := range []*Version{v.Draft, v.Pending, v.Live, v.LastDecided} {
@@ -336,6 +342,8 @@ func (s *Service) emailTeams(ctx context.Context, c *caller, v View) map[uuid.UU
 	for _, m := range v.EmailSends {
 		ids = append(ids, m.Audience.TeamIDs...)
 	}
+	ctx, cancel := context.WithTimeout(ctx, teamNamesTimeout)
+	defer cancel()
 	out := map[uuid.UUID]*TeamRef{}
 	for _, id := range ids {
 		g, found, err := c.team(ctx, id)
@@ -343,11 +351,19 @@ func (s *Service) emailTeams(ctx context.Context, c *caller, v View) map[uuid.UU
 			s.logf("news: the e-mail's Teams of %s are not named: %v", v.ID, err)
 			break
 		}
-		if found {
+		if found && s.seesTeam(c, g) {
 			out[id] = refOf(g)
 		}
 	}
 	return out
+}
+
+// seesTeam reports whether c may be shown the Team g: a listed one is
+// everyone's, a hidden one theirs who are in it (or in a Team below it) and
+// theirs who read every Team (GET /v1/owner-teams). From the token alone.
+func (s *Service) seesTeam(c *caller, g identity.WorkspaceGroup) bool {
+	return g.Listed || slices.ContainsFunc(c.p.Groups, g.Contains) ||
+		identity.ReadsOwnerTeams(s.az, c.p, s.privilegedRoots)
 }
 
 // withdrawMail takes back a mail that has not gone (withdrawEmail) and reports
