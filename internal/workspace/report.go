@@ -172,7 +172,8 @@ type Report struct {
 	// null in a Sub-team's report.
 	Alerts []Alert `json:"alerts"`
 	// ClubAverage is what the whole Team is compared with over a whole
-	// Season; null in a Sub-team's report and with From or To.
+	// Season; null in a Sub-team's report, with From or To and when it
+	// could not be read.
 	ClubAverage *ClubAverage `json:"clubAverage"`
 }
 
@@ -346,7 +347,18 @@ func (s *Service) Report(ctx context.Context, p authz.Principal, groupID string,
 		}
 		out.Alerts = facts[team.ID].alerts(s.now().UTC())
 		if out.ClubAverage, err = s.clubAverage(ctx, d.period); err != nil {
-			return Report{}, err
+			// The Team's own numbers do not wait for the other Teams'; only a
+			// request that is over ends here. The error may name a Group, so
+			// the line says where it came from alone.
+			if ctx.Err() != nil {
+				return Report{}, err
+			}
+			source := "database"
+			if errors.Is(err, ErrUnavailable) {
+				source = "directory"
+			}
+			s.logf("team workspace: report without the club's average: %s not read", source)
+			out.ClubAverage = nil
 		}
 	}
 	return out, nil
@@ -399,9 +411,8 @@ func (s *Service) reportPeriod(ctx context.Context, q ReportQuery) (ReportPeriod
 			return ReportPeriod{}, err
 		}
 		if item.EndDate != nil {
-			// The end date is the Season's last day; the period closes at
-			// Istanbul's midnight after it, within that day's week.
-			end := dayOf(*item.EndDate).AddDate(0, 0, 1)
+			// Within the last day's week.
+			end := seasonCloses(*item.EndDate)
 			ends = append(ends, &end)
 		}
 	}

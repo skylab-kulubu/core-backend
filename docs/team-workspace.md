@@ -137,7 +137,8 @@ A meeting of a series, or one on its own (`POST …/meetings`). Fields:
 `title` (1–120), `startsAt`, `endsAt` or `durationMinutes` (5–720 minutes),
 `location`, `onlineUrl`, `agenda` (Markdown text the panel renders without
 HTML, ≤ 10 000), `leadersIncluded`, `scope`. Its **Season** is the one its
-start falls in (its last day included), else the one active Season, else
+start falls in (from Istanbul's midnight its first day begins to the one
+its last day ends), else the one active Season, else
 none. `status` is `scheduled`, `open`, `closed` ([attendance](#attendance)) or
 `cancelled`.
 
@@ -623,7 +624,7 @@ nobody of another Sub-team shows in it.
 | `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
 | `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
 | `alerts` | the Team's [alerts](#alerts) of now, whatever period is asked for; `null` in a Sub-team's report |
-| `clubAverage` | what the whole Team is compared with: `attendance` and `onTime`, the club's rates of the Season over every open Team ([club overview](#club-overview)), in whole percents (0.71). It names no Team and does not say how many it counts. A rate is `null` unless at least five Teams have a record for it: a Leader knows their own Team's numbers, and from few Teams would work out another's. The whole field is `null` without either rate, in a Sub-team's report, and with `from` or `to`: the difference of two narrow averages would tell of the few Teams that met in between |
+| `clubAverage` | what the whole Team is compared with: `attendance` and `onTime`, the club's rates of the Season over every open Team ([club overview](#club-overview)), in whole percents (0.71). It names no Team and does not say how many it counts. A rate is `null` unless at least five Teams have a record for it: a Leader knows their own Team's numbers, and from few Teams would work out another's. The whole field is `null` without either rate, in a Sub-team's report, when the other Teams could not be read (the report itself does not fail for them), and with `from` or `to`: the difference of two narrow averages would tell of the few Teams that met in between |
 | `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
 
 ```

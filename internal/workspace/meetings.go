@@ -337,6 +337,13 @@ func (s *Service) setCancelled(ctx context.Context, p authz.Principal, groupID s
 	return viewOf(updated, a), nil
 }
 
+// seasonOpens and seasonCloses are when a Season's first and last day begin
+// and end by Istanbul's clock: its dates are kept as UTC midnights, three
+// hours into the day. One Season closes the moment the next day's opens.
+func seasonOpens(first time.Time) time.Time { return dayOf(first) }
+
+func seasonCloses(last time.Time) time.Time { return dayOf(last).AddDate(0, 0, 1) }
+
 // seasonFor is the Season at falls in (from its start to the end of its
 // last day), else the one active Season, else none.
 func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
@@ -345,7 +352,7 @@ func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
 		if item.ArchivedAt != nil {
 			continue
 		}
-		if item.StartDate != nil && !at.Before(*item.StartDate) && (item.EndDate == nil || at.Before(item.EndDate.Add(24*time.Hour))) {
+		if item.StartDate != nil && !at.Before(seasonOpens(*item.StartDate)) && (item.EndDate == nil || at.Before(seasonCloses(*item.EndDate))) {
 			id := item.ID
 			return &id
 		}
@@ -365,7 +372,7 @@ func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
 func activeSeasonEnd(seasons []season.Season, now time.Time) *time.Time {
 	var found []season.Season
 	for _, item := range seasons {
-		if item.Active && item.ArchivedAt == nil && item.EndDate != nil && !item.EndDate.Add(24*time.Hour).Before(now) {
+		if item.Active && item.ArchivedAt == nil && item.EndDate != nil && now.Before(seasonCloses(*item.EndDate)) {
 			found = append(found, item)
 		}
 	}

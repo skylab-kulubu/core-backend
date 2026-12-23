@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
@@ -347,6 +349,51 @@ func TestReportClubAverage(t *testing.T) {
 		if strings.Contains(body, e.ids[path]) || strings.Contains(body, path) {
 			t.Errorf("a Leader's report names %s", path)
 		}
+	}
+}
+
+// clubUnread is a directory whose club cannot be read; before runs first.
+type clubUnread struct {
+	workspace.Directory
+	before func()
+}
+
+func (d clubUnread) WorkspaceClub(context.Context) (identity.WorkspaceClub, error) {
+	d.before()
+	return identity.WorkspaceClub{}, errors.New("GET /UYELER/ARGE/WEBLAB: refused")
+}
+
+// The Team's own numbers do not fail with the other Teams'; the log says so
+// without what was read. A request that is over is still an error.
+func TestReportWithoutClubAverage(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	seedReport(t, e)
+	dk := authz.Principal{ID: e.people["dk"].String(), Groups: []string{"/UYELER/DK"}}
+	report := func(ctx context.Context, before func()) (workspace.Report, []string, error) {
+		t.Helper()
+		var lines []string
+		svc, err := workspace.NewService(workspace.Options{
+			Config: e.svc.Config(), Store: e.store, Dir: clubUnread{Directory: e.delegation, before: before}, Authz: e.az,
+			Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
+			Logf: func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := svc.Report(ctx, dk, e.ids[airlab], workspace.ReportQuery{})
+		return out, lines, err
+	}
+	got, lines, err := report(context.Background(), func() {})
+	if err != nil || got.ClubAverage != nil || len(got.Meetings) == 0 || got.Alerts == nil {
+		t.Errorf("the club unread: %v %+v", err, got)
+	}
+	wantEqual(t, "the log", strings.Join(lines, "\n"), "team workspace: report without the club's average: directory not read")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, _, err := report(ctx, cancel); err == nil {
+		t.Error("a caller gone has a report")
 	}
 }
 

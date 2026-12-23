@@ -13910,7 +13910,7 @@
                     },
                     "clubAverage": {
                         "$ref": "#/components/schemas/workspace.ClubAverage",
-                        "description": "ClubAverage is what the whole Team is compared with over a whole\nSeason; null in a Sub-team's report and with From or To."
+                        "description": "ClubAverage is what the whole Team is compared with over a whole\nSeason; null in a Sub-team's report, with From or To and when it\ncould not be read."
                     },
                     "meetings": {
                         "description": "Meetings are the closed meetings counted, by start: the matrix's\ncolumns.",
