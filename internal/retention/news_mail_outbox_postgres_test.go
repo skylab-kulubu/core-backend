@@ -21,9 +21,14 @@ func TestNewsMailOutboxAgeDeletesMailsEndedThreeYearsAgo(t *testing.T) {
 	created := testNow.Add(-2 * period)
 	newsID, versionID := uuid.New(), uuid.New()
 	exec(t, pool, `INSERT INTO news (id, kind, source, created_at, updated_at) VALUES ($1, 'haber', 'panel', $2, $2)`, newsID, created)
-	exec(t, pool, `INSERT INTO news_versions (id, news_id, number, state, title, approval, decided_at, published_at, created_at, updated_at)
-		VALUES ($1, $2, 1, 'live', 'Bir', 'approved', $3, $3, $3, $3)`,
+	// Published as the workflow does it: a draft, submitted, approved, live.
+	exec(t, pool, `INSERT INTO news_versions (id, news_id, number, state, title, created_at, updated_at) VALUES ($1, $2, 1, 'draft', 'Bir', $3, $3)`,
 		versionID, newsID, created)
+	exec(t, pool, `UPDATE news_versions SET state = 'in_review', submitted_at = $2 WHERE id = $1`, versionID, created)
+	exec(t, pool, `UPDATE news_versions SET state = 'approved', approval = 'approved', decided_at = $2 WHERE id = $1`, versionID, created)
+	// The record points at its live version by the commit.
+	exec(t, pool, `WITH live AS (UPDATE news_versions SET state = 'live', published_at = $3 WHERE id = $1)
+		UPDATE news SET live_version_id = $1 WHERE id = $2`, versionID, newsID, created)
 	// Every row was written six years ago: only its end may count.
 	mail := func(state string, ended *time.Time, attempts int, claimed *time.Time) uuid.UUID {
 		t.Helper()
@@ -88,7 +93,7 @@ func TestNewsMailOutboxAgeDeletesMailsEndedThreeYearsAgo(t *testing.T) {
 			t.Errorf("%s: deleted", name)
 		}
 	}
-	if got := scalar[int](t, pool, `SELECT count(*) FROM news n JOIN news_versions v ON v.news_id = n.id WHERE n.id = $1 AND v.id = $2`, newsID, versionID); got != 1 {
+	if got := scalar[int](t, pool, `SELECT count(*) FROM news n JOIN news_versions v ON v.id = n.live_version_id WHERE n.id = $1 AND v.id = $2 AND v.state = 'live'`, newsID, versionID); got != 1 {
 		t.Fatal("the News or its version was deleted")
 	}
 	if r := only(retention.ModeApply); r.Matched != 0 || r.Changed != 0 {
