@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
@@ -44,6 +45,52 @@ type realm struct {
 	absent   string
 	noGroup  string
 	hangs    string
+	// removing, when set, is asked before a member is taken out.
+	removing func(person uuid.UUID) error
+}
+
+func (r *realm) RemoveMember(ctx context.Context, groupID string, person uuid.UUID) error {
+	r.mu.Lock()
+	removing := r.removing
+	r.mu.Unlock()
+	if removing != nil {
+		if err := removing(person); err != nil {
+			return err
+		}
+	}
+	return r.Memory.RemoveMember(ctx, groupID, person)
+}
+
+// postbox is a SkyNotify that keeps what it is sent, by key, and hears of
+// the membership changes core tells people of. down makes it take no mail.
+type postbox struct {
+	mu      sync.Mutex
+	sent    map[string]mail.AccessReview
+	down    error
+	changes []identity.MembershipChange
+}
+
+func (p *postbox) AccessReviewConfigured() bool { return true }
+
+func (p *postbox) AccessReview(_ context.Context, key string, m mail.AccessReview) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.down != nil {
+		return p.down
+	}
+	if _, again := p.sent[key]; again {
+		return errors.New("the same mail again")
+	}
+	p.sent[key] = m
+	return nil
+}
+
+func (p *postbox) Notifies(identity.Group) bool { return true }
+func (p *postbox) PrecheckFailed()              {}
+func (p *postbox) MembershipChanged(_ context.Context, change identity.MembershipChange) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.changes = append(p.changes, change)
 }
 
 func (r *realm) fail(update func()) {
@@ -127,6 +174,7 @@ type fixture struct {
 	config  accessreview.Config
 	members identity.Service
 	svc     *accessreview.Service
+	post    *postbox
 	groups  map[string]uuid.UUID
 	people  map[string]uuid.UUID
 	mu      sync.Mutex
@@ -162,7 +210,7 @@ func newFixture(t *testing.T, mode accessreview.Mode) *fixture {
 	}
 	f := &fixture{pool: pool, dir: &realm{Memory: identity.NewMemory()}, seasons: season.NewMemoryStore(), season: uuid.New(),
 		audit: teamaudit.NewPostgres(pool), users: user.NewPostgresStore(pool), groups: map[string]uuid.UUID{}, people: map[string]uuid.UUID{},
-		now: firstDay.Add(9 * time.Hour)}
+		post: &postbox{sent: map[string]mail.AccessReview{}}, now: firstDay.Add(9 * time.Hour)}
 	f.audit.SetClock(f.clock)
 	for _, path := range []string{"/ADMIN", "/ROLLER", "/ROLLER/HABER", "/UYELER", "/UYELER/YK", "/UYELER/DK", "/UYELER/ARGE",
 		"/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/LIDERLER", "/UYELER/ARGE/WEBLAB/AI", "/UYELER/ARGE/WEBLAB/AI/LIDERLER",
@@ -179,7 +227,7 @@ func newFixture(t *testing.T, mode accessreview.Mode) *fixture {
 		f.addPerson(t, name, paths...)
 	}
 	robot := uuid.New()
-	f.dir.PutUser(identity.Person{ID: robot, Username: "service-account-news"})
+	f.dir.PutUser(identity.Person{ID: robot, Username: "service-account-news", Enabled: true})
 	f.join(t, robot, "/ROLLER/HABER")
 	access := identity.ClientRole{ClientID: "forms", Role: "skyforms:access"}
 	f.dir.PutClientRole(access)
@@ -189,21 +237,26 @@ func newFixture(t *testing.T, mode accessreview.Mode) *fixture {
 	if err := f.dir.AddGroupClientRole(t.Context(), f.groups["/UYELER/ARGE/WEBLAB"].String(), access); err != nil {
 		t.Fatal(err)
 	}
+	// Delegated writes wait until YK holds core's groups:manage.
+	if err := f.dir.SetGroupClientRoles(t.Context(), f.groups["/UYELER/YK"].String(), []identity.ClientRole{{ClientID: "core", Role: authz.RoleGroupsManage}}); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	if _, err := f.seasons.Create(t.Context(), season.Season{ID: f.season, Name: "2026-2027", StartDate: &start, EndDate: &seasonEnd, Active: true}); err != nil {
 		t.Fatal(err)
 	}
 	policy := authz.DefaultPolicy()
-	policy.TeamDelegation = true
+	policy.TeamDelegation, policy.AppAssignments = true, true
 	az := authz.NewAuthorizer(policy)
 	// The clock never moves the delegation's caches on: they are kept for no
 	// longer than this.
 	delegation := identity.NewTeamDelegation(policy, f.dir, f.dir.Memory, identity.TeamDelegationOptions{TTL: time.Nanosecond})
+	apps := []authz.App{{Client: "forms", Name: "SkyForms", Roles: []string{"skyforms:access", "skyforms:form:manage"}}}
 	f.members = identity.NewServiceWithOptions(identity.AuditedDirectory(f.dir, f.audit, t.Logf), f.users, az,
-		identity.Options{Delegation: delegation, TeamAudit: f.audit})
+		identity.Options{Delegation: delegation, TeamAudit: f.audit, Membership: f.post, Apps: apps, PrivilegedRoots: policy.PrivilegedRoots})
 	f.config = accessreview.Config{
 		Mode: mode, Rules: accessreview.Rules{PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups},
-		Apps:  []authz.App{{Client: "forms", Name: "SkyForms", Roles: []string{"skyforms:access", "skyforms:form:manage"}}},
+		Apps: apps, Mail: f.post, PanelURL: "https://panel.example.test",
 		Store: accessreview.NewPostgresStore(pool), Directory: f.dir, Seasons: f.seasons, Accounts: f.users, Teams: delegation,
 		Rosters: teammail.DirectoryRosters{Directory: f.dir}, History: f.audit, Authz: az, Now: f.clock, Logf: t.Logf,
 	}
@@ -228,7 +281,7 @@ func (f *fixture) addPerson(t *testing.T, name string, paths ...string) {
 	t.Helper()
 	id := uuid.New()
 	f.people[name] = id
-	f.dir.PutUser(identity.Person{ID: id, Username: name, Email: name + "@example.test", FirstName: name, LastName: "Test"})
+	f.dir.PutUser(identity.Person{ID: id, Enabled: true, Username: name, Email: name + "@example.test", FirstName: name, LastName: "Test"})
 	if _, _, err := f.users.Upsert(t.Context(), user.User{ID: id, Email: name + "@example.test", FirstName: name, LastName: "Test"}); err != nil {
 		t.Fatal(err)
 	}

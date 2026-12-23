@@ -6,8 +6,10 @@
 //
 // A review's items are what Keycloak held when it opened, written only when
 // all of it could be read. An answer is keep or remove, the last one counts,
-// and an item without one changes nothing. Taking people out is not this
-// package's yet: every review is a trial (ACCESS_REVIEWS_MODE=dry-run).
+// and an item without one changes nothing. The remove answers are carried out
+// when the review closes, one by one, in the name and with the rights of
+// whoever gave them (apply.go); the reviewers are told by mail when answers
+// are due (notice.go).
 package accessreview
 
 import (
@@ -29,30 +31,27 @@ const (
 	// ModeOff (or unset, the default): no review opens, nothing is read or
 	// written, and the routes are not served.
 	ModeOff Mode = "off"
-	// ModeDryRun: reviews open and take answers; none of them ever takes
-	// anyone out.
+	// ModeDryRun: reviews open and take answers; nobody is taken out and no
+	// mail goes, whatever mode the review was started in.
 	ModeDryRun Mode = "dry-run"
-	// ModeApply: the answers of a review opened in this mode are for
-	// acting on. ModeFromEnv refuses it until core can: such a review would
-	// wait in closing and keep every other from starting.
+	// ModeApply: a review started in this mode mails its reviewers and has
+	// its remove answers carried out.
 	ModeApply Mode = "apply"
 )
 
 // ModeEnv names the mode.
 const ModeEnv = "ACCESS_REVIEWS_MODE"
 
-// ModeFromEnv reads ModeEnv; any other value than off or dry-run is an error
-// that names the variable.
+// ModeFromEnv reads ModeEnv; any other value is an error that names the
+// variable.
 func ModeFromEnv(getenv func(string) string) (Mode, error) {
 	switch raw := strings.TrimSpace(getenv(ModeEnv)); raw {
 	case "", string(ModeOff):
 		return ModeOff, nil
-	case string(ModeDryRun):
-		return ModeDryRun, nil
-	case string(ModeApply):
-		return "", fmt.Errorf("%s=apply: this version takes nobody out; use dry-run", ModeEnv)
+	case string(ModeDryRun), string(ModeApply):
+		return Mode(raw), nil
 	default:
-		return "", fmt.Errorf("%s must be off or dry-run, not %q", ModeEnv, raw)
+		return "", fmt.Errorf("%s must be off, dry-run or apply, not %q", ModeEnv, raw)
 	}
 }
 
@@ -92,7 +91,8 @@ const (
 	// read whole yet. It has no items.
 	StatusOpening Status = "opening"
 	StatusOpen    Status = "open"
-	// StatusClosing: it takes no more answers; the ones given wait.
+	// StatusClosing: it takes no more answers; the ones given are carried
+	// out.
 	StatusClosing Status = "closing"
 	StatusClosed  Status = "closed"
 )
@@ -134,6 +134,32 @@ const (
 	Remove Decision = "remove"
 )
 
+// Outcome is what became of a remove answer when it was carried out.
+type Outcome string
+
+const (
+	OutcomeRemoved Outcome = "removed"
+	// OutcomeGone: the membership or the assignment had ended already.
+	OutcomeGone Outcome = "gone"
+	// OutcomeLostRight: whoever gave the answer may not give it now, or has
+	// no active account.
+	OutcomeLostRight Outcome = "skipped_reviewer_lost_right"
+	// OutcomeNowManagement: since the review opened the person was given a
+	// management membership.
+	OutcomeNowManagement Outcome = "skipped_now_management"
+	// OutcomeAddedAgain: someone added the person again after the answer.
+	OutcomeAddedAgain Outcome = "skipped_added_again"
+	// OutcomeLastAdmin: ADMIN would have nobody left.
+	OutcomeLastAdmin Outcome = "skipped_last_admin"
+	// OutcomeFailed: Keycloak failed, or refused. Tried once more a day
+	// later. It is written before each try, so one that core did not see
+	// the end of is a failed one.
+	OutcomeFailed Outcome = "failed"
+)
+
+// Outcomes are every outcome.
+var Outcomes = []Outcome{OutcomeRemoved, OutcomeGone, OutcomeLostRight, OutcomeNowManagement, OutcomeAddedAgain, OutcomeLastAdmin, OutcomeFailed}
+
 // State is an item as a list filters it.
 type State string
 
@@ -157,6 +183,8 @@ const (
 	CodeNotOpen    = "review_not_open"
 	CodeRunning    = "review_running"
 	CodePeriod     = "review_period"
+	CodeTrial      = "review_trial"
+	CodeBusy       = "review_busy"
 )
 
 var (
@@ -189,6 +217,8 @@ var (
 	errNotOpen = &RefusalError{Status: http.StatusConflict, Code: CodeNotOpen}
 	errRunning = &RefusalError{Status: http.StatusConflict, Code: CodeRunning}
 	errPeriod  = &RefusalError{Status: http.StatusBadRequest, Code: CodePeriod}
+	errTrial   = &RefusalError{Status: http.StatusConflict, Code: CodeTrial}
+	errBusy    = &RefusalError{Status: http.StatusConflict, Code: CodeBusy}
 )
 
 // Review is one row of access_reviews.
@@ -211,12 +241,15 @@ type Review struct {
 	// never opened.
 	OpenedAt *time.Time
 	// MissingApps are the clients of the catalogue's apps Keycloak had none
-	// of when the review opened.
+	// of when the review opened, or has no more.
 	MissingApps []string
 	// CheckedAt is when the items were last compared with Keycloak.
 	CheckedAt *time.Time
 	ClosedAt  *time.Time
 	Summary   *Summary
+	// LastNotice is the mail its reviewers were told by last; empty while
+	// they were not.
+	LastNotice Notice
 }
 
 // StatusAt is the review's state at now: one past its last moment takes no
@@ -248,13 +281,21 @@ type Target struct {
 	ClientID  string     `json:"clientId,omitempty"`
 } //	@name	AccessReviewTarget
 
-// Counts are how a set of items stands; each item is in exactly one of the
-// four.
+// Counts are how a set of items stands; each item is in exactly one of them.
 type Counts struct {
-	Keep      int `json:"keep"`
+	Keep int `json:"keep"`
+	// Remove are the remove answers not carried out: not yet, or never in a
+	// trial.
 	Remove    int `json:"remove"`
 	Undecided int `json:"undecided"`
-	Gone      int `json:"gone"`
+	// Gone are the memberships and assignments that ended by themselves,
+	// Removed those the review ended.
+	Gone    int `json:"gone"`
+	Removed int `json:"removed"`
+	// Skipped are the remove answers core did not carry out on purpose,
+	// Failed those Keycloak failed or refused.
+	Skipped int `json:"skipped"`
+	Failed  int `json:"failed"`
 } //	@name	AccessReviewCounts
 
 func (c *Counts) add(o Counts) {
@@ -262,7 +303,13 @@ func (c *Counts) add(o Counts) {
 	c.Remove += o.Remove
 	c.Undecided += o.Undecided
 	c.Gone += o.Gone
+	c.Removed += o.Removed
+	c.Skipped += o.Skipped
+	c.Failed += o.Failed
 }
+
+// notApplied is how many remove answers a closed review leaves undone.
+func (c Counts) notApplied() int { return c.Remove + c.Skipped + c.Failed }
 
 // TargetCounts are a target's counts.
 type TargetCounts struct {
@@ -270,10 +317,17 @@ type TargetCounts struct {
 	Counts
 } //	@name	AccessReviewTargetCounts
 
+// SummaryTarget is a target in a closed review's summary.
+type SummaryTarget struct {
+	TargetCounts
+	// UndecidedTwice: it had unanswered items in the review before too.
+	UndecidedTwice bool `json:"undecidedTwice"`
+} //	@name	AccessReviewSummaryTarget
+
 // Summary is what stays of a review once its items are deleted: counts,
 // nobody named.
 type Summary struct {
-	Targets []TargetCounts `json:"targets"`
+	Targets []SummaryTarget `json:"targets"`
 } //	@name	AccessReviewSummary
 
 // Item is one row of access_review_items.
@@ -287,6 +341,11 @@ type Item struct {
 	DecidedBy *uuid.UUID
 	DecidedAt *time.Time
 	GoneAt    *time.Time
+	// Outcome is empty while the answer was not carried out; Attempts
+	// counts the job's tries, AppliedAt is the last one.
+	Outcome   Outcome
+	Attempts  int
+	AppliedAt *time.Time
 }
 
 // Rules say which Groups' members are reviewed.
@@ -314,11 +373,36 @@ func (r Rules) ScopeOf(path string) (Scope, bool) {
 
 const adminLabel = "ADMIN"
 
-// adminRoots are the Privileged roots named ADMIN.
-func (r Rules) adminRoots() []string {
+// boardLabel is YK's: whoever reviews what no Leader does.
+const boardLabel = "YK"
+
+// management reports whether the Group at path makes its members managers:
+// YK, DK or a Group under them, or a Team's Leader group.
+func (r Rules) management(path string) bool {
+	if root := authz.PrivilegedRoot(r.PrivilegedRoots, path); root != "" {
+		return authz.RootLabel(root) != adminLabel
+	}
+	_, role, ok := authz.TeamOf(path, r.PrivilegedRoots, r.LeaderSubgroups)
+	return ok && role != ""
+}
+
+// teamsAbove are the Team at path and the Teams above it, nearest first.
+func (r Rules) teamsAbove(path string) []string {
+	var out []string
+	for {
+		if _, role, ok := authz.TeamOf(path, r.PrivilegedRoots, r.LeaderSubgroups); !ok || role != "" {
+			return out
+		}
+		out = append(out, path)
+		path = path[:strings.LastIndex(path, "/")]
+	}
+}
+
+// roots are the Privileged roots named label.
+func (r Rules) roots(label string) []string {
 	var out []string
 	for _, root := range r.PrivilegedRoots {
-		if authz.RootLabel(root) == adminLabel {
+		if authz.RootLabel(root) == label {
 			out = append(out, root)
 		}
 	}

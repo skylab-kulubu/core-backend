@@ -1157,6 +1157,7 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 	for _, name := range []string{
 		"migrations/20261223201000_access_request_mails.down.sql",
 		"migrations/20261223200000_access_requests.down.sql",
+		"migrations/20261223181000_access_review_mails.down.sql",
 		"migrations/20261223180000_access_reviews.down.sql",
 		"migrations/20261223130000_team_invitations.down.sql",
 		"migrations/20261222140000_record_notices.down.sql",

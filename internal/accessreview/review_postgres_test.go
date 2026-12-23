@@ -611,7 +611,7 @@ func TestClosing(t *testing.T) {
 		t.Fatalf("without its items %+v %v", views, err)
 	}
 	kept := views[0].Summary.Targets
-	i := slices.IndexFunc(kept, func(t accessreview.TargetCounts) bool { return t.GroupPath == weblab })
+	i := slices.IndexFunc(kept, func(t accessreview.SummaryTarget) bool { return t.GroupPath == weblab })
 	if i < 0 || kept[i].Counts != (accessreview.Counts{Keep: 1, Remove: 1, Undecided: 1}) {
 		t.Fatalf("summary %+v", kept)
 	}
@@ -623,29 +623,39 @@ func TestClosing(t *testing.T) {
 	}
 }
 
-// A review started in apply waits in closing, and one started in dry-run
-// is a trial whatever the mode becomes.
+// A review started in dry-run is a trial whatever the mode becomes, and one
+// started in apply takes nobody out while the mode is dry-run.
 func TestDryRunIsFixedWhenAReviewStarts(t *testing.T) {
 	f := newFixture(t, accessreview.ModeApply)
 	r := f.opened(t)
 	if r.DryRun {
 		t.Fatal("apply started a trial")
 	}
+	remove := func(r accessreview.Review) {
+		t.Helper()
+		if _, err := f.svc.Decide(t.Context(), f.as(t, "leyla"), r.ID, answer(accessreview.Remove, f.items(t, "leyla", r.ID, accessreview.ItemFilter{})[weblab+" mert"])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove(r)
+	f.svc = f.replica(t, accessreview.ModeDryRun)
 	f.setNow(lastMoment.Add(time.Hour))
 	f.run(t)
-	f.run(t)
-	if r := f.running(t); r.Status != accessreview.StatusClosing {
-		t.Fatalf("%+v", r)
+	if n := f.scalar(t, `SELECT count(*) FROM access_reviews WHERE id = $1 AND status = 'closed' AND NOT dry_run`, r.ID); n != 1 {
+		t.Fatal("it did not close")
 	}
 	if _, err := f.pool.Exec(t.Context(), `TRUNCATE access_reviews CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	f.setNow(firstDay)
-	f.svc = f.replica(t, accessreview.ModeDryRun)
 	trial := f.opened(t)
+	remove(trial)
 	f.svc = f.replica(t, accessreview.ModeApply)
 	f.setNow(lastMoment.Add(time.Hour))
 	f.run(t)
+	if !f.isIn(t, "mert", weblab) || len(f.post.sent) != 0 || f.scalar(t, `SELECT count(*) FROM access_review_mails`) != 0 {
+		t.Fatal("a trial, or a mode of dry-run, took someone out or mailed")
+	}
 	if n := f.scalar(t, `SELECT count(*) FROM access_reviews WHERE id = $1 AND status = 'closed' AND dry_run`, trial.ID); n != 1 {
 		t.Fatal("the trial did not close")
 	}
@@ -834,7 +844,7 @@ func TestMetrics(t *testing.T) {
 	f.svc.Refresh(t.Context())
 	text := f.svc.Prometheus()
 	for _, want := range []string{`skylab_access_reviews_mode{mode="dry-run"} 1`, `skylab_access_review_status{status="open"} 1`,
-		"skylab_access_review_undecided_items 9\n", "skylab_access_review_missing_apps 0\n", "skylab_access_review_late_seconds 0\n", "skylab_access_review_run_failures_total 0\n"} {
+		"skylab_access_review_undecided_items 9\n", `skylab_access_review_missing_app{app="forms"} 0` + "\n", "skylab_access_review_late_seconds 0\n", "skylab_access_review_run_failures_total 0\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}

@@ -314,7 +314,8 @@ func (s *service) CheckLeaderAdd(ctx context.Context, groupID string, userID uui
 // groupRef for a Leader who manages it: from the Group the person sits in
 // (the Source group), which they must manage too, strictly when it is a
 // Leader group (leader_group_needs_parent). Each refusal is a denied row.
-func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+// direct is removeMember's.
+func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID, direct bool) error {
 	return s.delegatedWrite(ctx, p, teamaudit.ActionMemberRemove, groupRef, userID, authz.Policy.Manages, func(ctx context.Context, m authz.TeamManager, target authz.ManagedGroup, g Group) error {
 		d := s.delegation.policy.Manages(m, target)
 		if !d.Allowed {
@@ -324,6 +325,9 @@ func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, 
 		hits, err := s.memberHits(ctx, g)
 		if err != nil {
 			return err
+		}
+		if direct && !onRosterOf(hits, g, userID) {
+			return ErrNotFound
 		}
 		source, sourceTarget := g, target
 		for _, h := range hits {

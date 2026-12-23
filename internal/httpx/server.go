@@ -1154,6 +1154,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/access-reviews/:reviewId/items", reviews.Items)
 		app.Put("/v1/access-reviews/:reviewId/decisions", body256K, reviews.Decide)
 		app.Post("/v1/access-reviews/:reviewId/close", body16K, reviews.Close)
+		app.Post("/v1/access-reviews/:reviewId/apply", body16K, reviews.Apply)
 	}
 
 	if deps.AppAssignments {

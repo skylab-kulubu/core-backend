@@ -15,15 +15,15 @@ func TestAccessReviewsMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	const version = "20261223180000"
-	down := readDown(t, version+"_access_reviews.down.sql")
+	const version, mails = "20261223180000", "20261223181000"
+	down := readDown(t, mails+"_access_review_mails.down.sql") + readDown(t, version+"_access_reviews.down.sql")
 	rerun := func(want int) {
 		t.Helper()
-		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version=`+version); err != nil {
+		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+version+`, `+mails+`)`); err != nil {
 			t.Fatal(err)
 		}
 		r, err := migrate.ApplyReport(ctx, pool)
-		if err != nil || len(r.Applied) != want || !recorded(t, pool, version) {
+		if err != nil || len(r.Applied) != want || !recorded(t, pool, version) || !recorded(t, pool, mails) {
 			t.Fatalf("wanted %d applications: %+v, %v", want, r, err)
 		}
 	}
@@ -110,6 +110,18 @@ func TestAccessReviewsMigration(t *testing.T) {
 		t.Fatalf("%d items, %v", items, err)
 	}
 
+	mail := func(notice string, content string) error {
+		_, err := pool.Exec(ctx, `INSERT INTO access_review_mails (id, review_id, notice, recipient_id, content, due_at, next_attempt_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, now(), now())`, open, notice, member, content)
+		return err
+	}
+	if err := mail("opened", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if mail("opened", `{}`) == nil || mail("board", `{}`) == nil || mail("closing", `[]`) == nil {
+		t.Fatal("the same mail twice, an unknown notice or no content was stored")
+	}
+
 	if _, err := pool.Exec(ctx, down); err == nil {
 		t.Fatal("down dropped a running review")
 	}
@@ -119,6 +131,6 @@ func TestAccessReviewsMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, down); err != nil {
 		t.Fatal(err)
 	}
-	rerun(1)
+	rerun(2)
 	rerun(0)
 }
