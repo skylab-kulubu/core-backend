@@ -25,8 +25,8 @@ func copyAt(t *testing.T, s string) *time.Time {
 	return &at
 }
 
-// published is a published Event of team.
-func (f fixture) published(t *testing.T, team string, start *time.Time) event.Event {
+// publishedEvent is a published Event of team.
+func (f fixture) publishedEvent(t *testing.T, team string, start *time.Time) event.Event {
 	t.Helper()
 	ev, err := f.events.Create(t.Context(), event.Event{Name: "Hedef", Location: "YTÜ", OwnerTeam: team, StartDate: start, Active: true})
 	if err != nil {
@@ -78,7 +78,7 @@ func runCopy(t *testing.T, f fixture) {
 	if _, err := f.svc.Cancel(ctx, agcLeader, source.ID, "Salon yok"); err != nil {
 		t.Fatal(err)
 	}
-	target := f.published(t, "AGC", nil)
+	target := f.publishedEvent(t, "AGC", nil)
 
 	in := competition.CopyInput{ID: uuid.New(), SourceID: source.ID}
 	got, fresh, err := f.svc.Copy(ctx, agcLeader, target.ID, in)
@@ -89,6 +89,9 @@ func runCopy(t *testing.T, f fixture) {
 		got.EntrantMode != source.EntrantMode || got.Status != competition.StatusDraft || got.CancelReason != "" || got.PublicResults ||
 		got.LatestResult != nil || !got.Can.Publish || got.CreatedBy == nil || got.CreatedBy.String() != agcLeader.ID {
 		t.Fatalf("copy %+v", got)
+	}
+	if got.Slug == "" || got.Slug == source.Slug {
+		t.Fatalf("copy's slug %q, the source's %q", got.Slug, source.Slug)
 	}
 	if len(got.Stages) != 1 || got.Stages[0].ID == source.Stages[0].ID || got.Stages[0].CompetitionID != got.ID || got.Stages[0].Strategy != "manual" {
 		t.Fatalf("stages %+v", got.Stages)
@@ -147,8 +150,8 @@ func runCopyRefusals(t *testing.T, f fixture) {
 	if err := f.svc.Archive(ctx, agcLeader, archived.ID); err != nil {
 		t.Fatal(err)
 	}
-	target, elsewhere := f.published(t, "AGC", nil), f.published(t, "AGC", nil)
-	cancelled, gone := f.published(t, "AGC", nil), f.published(t, "AGC", nil)
+	target, elsewhere := f.publishedEvent(t, "AGC", nil), f.publishedEvent(t, "AGC", nil)
+	cancelled, gone := f.publishedEvent(t, "AGC", nil), f.publishedEvent(t, "AGC", nil)
 	if ok, err := f.events.Cancel(ctx, cancelled.ID, nil, "", false); err != nil || !ok {
 		t.Fatalf("cancel: %v %v", ok, err)
 	}
@@ -220,7 +223,7 @@ func TestServiceCopyAuthorization(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, memoryStore)
 	source := f.create(t) // AGC's
-	inAGC, inWEBLAB := f.published(t, "AGC", nil), f.published(t, "WEBLAB", nil)
+	inAGC, inWEBLAB := f.publishedEvent(t, "AGC", nil), f.publishedEvent(t, "WEBLAB", nil)
 	draft, err := f.events.Create(t.Context(), event.Event{Name: "Taslak", Location: "YTÜ", OwnerTeam: "AGC", Status: event.StatusDraft})
 	if err != nil {
 		t.Fatal(err)
@@ -301,13 +304,13 @@ func TestPostgresCopyMovesStageDates(t *testing.T) {
 		{"neither", nil, nil, "2026-11-04T18:30:00+03:00", "2026-11-04T20:00:00+03:00", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			from := f.published(t, "AGC", tc.source)
+			from := f.publishedEvent(t, "AGC", tc.source)
 			source, err := f.svc.Create(t.Context(), agcLeader, from.ID, competition.CreateInput{Name: tc.name})
 			if err != nil {
 				t.Fatal(err)
 			}
 			stage(t, pool, source.ID, copyAt(t, tc.stageStart), copyAt(t, tc.stageEnd))
-			got := f.copyOf(t, source.ID, f.published(t, "AGC", tc.target))
+			got := f.copyOf(t, source.ID, f.publishedEvent(t, "AGC", tc.target))
 			if len(got.Stages) != 2 || got.Stages[0].Name != "Ön eleme" || got.Stages[0].ConfigVersion != 2 ||
 				string(got.Stages[0].Config) != `{"tieChain": ["shared"]}` || got.Stages[1].Name != "Final" || got.Stages[1].Position != 2 {
 				t.Fatalf("stages %+v", got.Stages)
@@ -353,7 +356,7 @@ func TestPostgresCopyLeavesPeopleAndResults(t *testing.T) {
 	if _, err := f.svc.PublishResult(ctx, agcLeader, source.ID, competition.PublishInput{BasedOn: preview.BasedOn}); err != nil {
 		t.Fatal(err)
 	}
-	copied := f.copyOf(t, source.ID, f.published(t, "AGC", nil))
+	copied := f.copyOf(t, source.ID, f.publishedEvent(t, "AGC", nil))
 	for table, want := range map[string][2]int{
 		"competition_stages":          {1, 1},
 		"competition_entrants":        {1, 0},
@@ -379,7 +382,7 @@ func TestPostgresCopyLeavesPeopleAndResults(t *testing.T) {
 func TestPostgresConcurrentCopies(t *testing.T) {
 	f, _ := postgresFixture(t)
 	source, other := f.create(t), f.create(t)
-	target := f.published(t, "AGC", nil)
+	target := f.publishedEvent(t, "AGC", nil)
 	type answer struct {
 		fresh bool
 		err   error
@@ -420,7 +423,7 @@ func TestPostgresCopyWaitsForTheEventsCancellation(t *testing.T) {
 	f, pool := postgresFixture(t)
 	ctx := t.Context()
 	source := f.create(t)
-	target := f.published(t, "AGC", nil)
+	target := f.publishedEvent(t, "AGC", nil)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

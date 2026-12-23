@@ -113,7 +113,7 @@ func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by a
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	c.ID = uuid.New()
+	c.ID, c.Slug = uuid.New(), newSlug(c.Name)
 	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
 	c.PublicResults = true
 	first.ID = uuid.New()
@@ -165,7 +165,20 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if err != nil {
 		return Competition{}, err
 	}
+	if old.LatestResult == nil && in.outdatesSlug(old) {
+		in.Slug = new(newSlug(*in.Name))
+	}
 	edited, fields := in.apply(old)
+	if edited.Slug != old.Slug {
+		if old.LatestResult != nil {
+			return Competition{}, ErrSlugFixed
+		}
+		for _, c := range s.competitions {
+			if c.Slug == edited.Slug {
+				return Competition{}, ErrSlugTaken
+			}
+		}
+	}
 	if len(fields) > 0 {
 		s.record(id, audit.Updated, by, audit.Data{Fields: fields})
 	}

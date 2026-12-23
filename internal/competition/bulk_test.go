@@ -793,7 +793,7 @@ func TestPostgresAddsWhoComesOnce(t *testing.T) {
 		go func() { done <- add(late) }()
 		deadline := time.Now().Add(20 * time.Second)
 		for waiting := false; !waiting; {
-			if err := cancel.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+			if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_stat_activity a USING (pid)
 				WHERE NOT l.granted AND a.datname = current_database())`).Scan(&waiting); err != nil {
 				t.Fatal(err)
 			}

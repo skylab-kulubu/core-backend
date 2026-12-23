@@ -52,7 +52,10 @@ type Competition struct {
 	ID      uuid.UUID `json:"id"`
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's; the Competition does not store it.
-	OwnerTeam    string  `json:"ownerTeam"`
+	OwnerTeam string `json:"ownerTeam"`
+	// Slug is the address of its public result (Public); it is fixed with
+	// the first publication.
+	Slug         string  `json:"slug" example:"agc-hafta-1-1f9c2e"`
 	Name         string  `json:"name"`
 	Description  string  `json:"description"`
 	EntrantMode  string  `json:"entrantMode"`
@@ -243,6 +246,9 @@ type UpdateInput struct {
 	Name          *string
 	Description   *string
 	PublicResults *bool
+	// Slug changes only until the first publication (ErrSlugFixed). Until
+	// then a new Name alone also changes a slug core made of the old one.
+	Slug *string
 }
 
 // apply is c with what is given changed, and the names, as the API spells
@@ -257,6 +263,9 @@ func (in UpdateInput) apply(c Competition) (Competition, []string) {
 	}
 	if in.PublicResults != nil && *in.PublicResults != c.PublicResults {
 		c.PublicResults, fields = *in.PublicResults, append(fields, "publicResults")
+	}
+	if in.Slug != nil && *in.Slug != c.Slug {
+		c.Slug, fields = *in.Slug, append(fields, "slug")
 	}
 	return c, fields
 }
