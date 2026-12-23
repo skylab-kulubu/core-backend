@@ -40,6 +40,10 @@ func (m *fakeNoticeMail) PrivilegeNotice(_ context.Context, recipient, _ string,
 	return nil
 }
 
+func (m *fakeNoticeMail) PrivilegeNoticeNotification(ctx context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	return m.PrivilegeNotice(ctx, to.Email, to.FullName, vars)
+}
+
 // fakeRosters are the people in each Group's tree, by the Group's path.
 type fakeRosters struct {
 	trees map[string][]uuid.UUID

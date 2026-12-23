@@ -54,6 +54,10 @@ func (m refusingMail) ManagementTerm(context.Context, string, string, map[string
 	return m.err
 }
 
+func (m refusingMail) ManagementTermNotification(context.Context, uuid.UUID, mail.MembershipRecipient, map[string]string) error {
+	return m.err
+}
+
 // A warning SkyNotify refuses and the mails dropped past 72 hours are
 // given up on the shared outbox counter (docs/outbox-metrics.md). Not
 // parallel: the counter is the process's.
