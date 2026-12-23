@@ -51511,7 +51511,7 @@
         },
         "/news/{id}/review/forward": {
             "post": {
-                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). Sürümün istediği başka ekip sitelerinin Liderlerine de o anda sorulur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "forwardNewsReview",
                 "parameters": [
                     {
@@ -51642,7 +51642,7 @@
                                 }
                             }
                         },
-                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field); istenen başka ekip sitesinin ekibi yok (news_surface_not_allowed, field)"
                     },
                     "428": {
                         "content": {

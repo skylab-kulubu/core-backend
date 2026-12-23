@@ -166,7 +166,7 @@ func (h *NewsHandler) Withdraw(c fiber.Ctx) error {
 // Forward answers POST /v1/news/{id}/review/forward.
 //
 //	@Summary		Üye sürümünü YK'ya ilet
-//	@Description	Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@Description	Liderin kararı: Lider önündeki (leader_review) üye sürümünü YK'ya iletir (in_review); gönderene ve YK'ya bildirim gider. versionId bekleyen sürüm değilse 409 news_version_changed (haberi yeniden okuyun). Karar verebilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündekiler de), news:manage ve news:approve (ADMIN, YK). If-Match karşılaştırılmaz. Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). Sürümün istediği başka ekip sitelerinin Liderlerine de o anda sorulur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
 //	@ID				forwardNewsReview
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -184,7 +184,7 @@ func (h *NewsHandler) Withdraw(c fiber.Ctx) error {
 //	@Failure		409	{object}	openapi.Problem	"Çöpte (news_trashed), Lider önünde sürüm yok (news_not_pending) ya da bekleyen başka sürüm (news_version_changed)"
 //	@Failure		412	{object}	openapi.Problem	"If-Match tırnaklı ama bir sürüm değil (news_version_conflict)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
-//	@Failure		422	{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+//	@Failure		422	{object}	openapi.Problem	"note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field); istenen başka ekip sitesinin ekibi yok (news_surface_not_allowed, field)"
 //	@Failure		428	{object}	openapi.Problem	"If-Match zayıf etiket ya da * (news_if_match_required)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
 //	@Router			/news/{id}/review/forward [post]
