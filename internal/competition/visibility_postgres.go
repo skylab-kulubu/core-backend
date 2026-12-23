@@ -64,12 +64,32 @@ func queryPast(ctx context.Context, q querier, competitionID uuid.UUID) (Past, e
 	return out, err
 }
 
-func (s *PostgresStore) visibleTable(ctx context.Context, slug string, now time.Time) (visibleTable, error) {
-	var out visibleTable
+// tableOpenedSQL is whether anyone may, or once could, open the table of the
+// Competition $1: by its Stage's setting, or by one the history says it had.
+const tableOpenedSQL = `(EXISTS (SELECT 1 FROM competition_stages WHERE competition_id = $1 AND visibility IN ('live', 'frozen'))
+	OR EXISTS (SELECT 1 FROM competition_audit_events WHERE competition_id = $1 AND kind = 'updated' AND (
+		data->'changes' @> '[{"field": "visibility", "from": "live"}]'
+		OR data->'changes' @> '[{"field": "visibility", "from": "frozen"}]')))`
+
+// tableForEveryoneSQL is what a Competition c has to be for anyone to see its
+// table: tableView decides, this keeps the ones it would refuse from costing
+// more than a slug nobody has.
+const tableForEveryoneSQL = ` AND c.public_results AND c.status IN ('running', 'closed')
+	AND EXISTS (SELECT 1 FROM events e WHERE e.id = c.event_id AND e.status = 'published' AND e.archived_at IS NULL)
+	AND (EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = c.id)
+		OR (c.status = 'running' OR c.closed_at IS NOT NULL)
+			AND EXISTS (SELECT 1 FROM competition_stages st WHERE st.competition_id = c.id AND st.visibility IN ('live', 'frozen')))`
+
+func (s *PostgresStore) visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error) {
+	one := `SELECT ` + competitionCols + ` FROM competitions c WHERE slug = $1 AND archived_at IS NULL`
+	if asks == AudienceEveryone {
+		one += tableForEveryoneSQL
+	}
+	var out PublicLeaderboard
 	// One snapshot: a freeze that is set, or a name that is hidden, meanwhile
 	// is all there or not at all.
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		c, err := scanCompetition(tx.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions WHERE slug = $1 AND archived_at IS NULL`, slug))
+		c, err := scanCompetition(tx.QueryRow(ctx, one, slug))
 		if err != nil {
 			return err
 		}
@@ -84,7 +104,7 @@ func (s *PostgresStore) visibleTable(ctx context.Context, slug string, now time.
 			return err
 		}
 		c = list[0]
-		out, err = newVisibleTable(c, ev, ownerTeam, now, func() ([]ResultRow, error) {
+		out, err = newVisibleTable(c, ev, ownerTeam, asks, now, func() ([]ResultRow, error) {
 			var result uuid.UUID
 			if err := tx.QueryRow(ctx, `SELECT id FROM competition_results WHERE competition_id = $1 AND version = $2`,
 				c.ID, c.LatestResult.Version).Scan(&result); err != nil {

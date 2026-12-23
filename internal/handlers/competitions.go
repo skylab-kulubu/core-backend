@@ -1393,7 +1393,7 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir: başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1556,8 +1556,9 @@ type competitionLeaderboardDoc struct {
 	AsOf *time.Time `json:"asOf,omitempty"`
 	// Public is the table outside the organizers' screens now.
 	Public competition.TableView `json:"public"`
-	// AheadOfPublic is whether the rows may hold what not everyone sees: a
-	// screen that others see must not show them.
+	// AheadOfPublic is whether the rows may hold what not everyone sees, a
+	// later record, a row or a name: a screen that others see must not show
+	// them.
 	AheadOfPublic bool                           `json:"aheadOfPublic" example:"true"`
 	Rows          []competitionLeaderboardRowDoc `json:"rows"`
 } //	@name	CompetitionLeaderboard

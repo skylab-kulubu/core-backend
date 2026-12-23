@@ -1,7 +1,6 @@
 package competition
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -68,7 +67,7 @@ type TableView struct {
 }
 
 // tableView is the one rule of who sees c's table and up to when; shown is
-// whether its Event is published and not archived.
+// whether the public pages show what is on its Event.
 func tableView(c Competition, shown bool, now time.Time) TableView {
 	hidden := TableView{State: TableHidden, Audience: AudienceNobody}
 	if !shown || c.ArchivedAt != nil || c.Status != StatusRunning && c.Status != StatusClosed || len(c.Stages) == 0 {
@@ -115,6 +114,12 @@ func tableView(c Competition, shown bool, now time.Time) TableView {
 // one is not read at all.
 func shownEvent(ev event.Event) bool { return ev.Status == event.StatusPublished }
 
+// to reports whether v is shown to who asks: AudienceEveryone for anyone,
+// AudienceParticipants for a person who is in the Competition.
+func (v TableView) to(asks string) bool {
+	return v.Audience == AudienceEveryone || v.Audience == AudienceParticipants && asks == AudienceParticipants
+}
+
 // behind reports whether an organizer's table of asOf, nil for now, may have
 // records the one v shows has not.
 func (v TableView) behind(asOf *time.Time) bool {
@@ -125,6 +130,30 @@ func (v TableView) behind(asOf *time.Time) bool {
 		return false
 	}
 	return v.AsOf == nil || asOf == nil || asOf.After(*v.AsOf)
+}
+
+// keptBack reports whether rows, the organizers' table of l, have what a table
+// outside their screens never has at now: an Entrant without a score, a name
+// not everyone sees, or a submission typed in ahead of its time.
+func (l stageLedger) keptBack(rows []LeaderboardRow, now time.Time) bool {
+	hidden := map[uuid.UUID]bool{}
+	for _, e := range l.entrants {
+		hidden[e.ID] = e.NameHidden || e.NameHiddenInSeries ||
+			slices.ContainsFunc(e.Members, func(m Member) bool { return m.NameHidden || m.hiddenInSeries })
+	}
+	if slices.ContainsFunc(rows, func(r LeaderboardRow) bool { return r.Rank == nil || hidden[r.EntrantID] }) {
+		return true
+	}
+	occurred := l.occurredBy(now)
+	return len(occurred.entries) < len(l.entries) || len(occurred.adjustments) < len(l.adjustments)
+}
+
+// occurredBy is l without what occurs after now: an organizer may type a
+// submission in a little ahead of its time (verdictClockSkew).
+func (l stageLedger) occurredBy(now time.Time) stageLedger {
+	l.entries = slices.DeleteFunc(slices.Clone(l.entries), func(row Entry) bool { return row.OccurredAt.After(now) })
+	l.adjustments = slices.DeleteFunc(slices.Clone(l.adjustments), func(a Adjustment) bool { return a.OccurredAt.After(now) })
+	return l
 }
 
 // showTo changes who sees the Stage's table. A visibility that does not
@@ -282,21 +311,15 @@ type PublicLeaderboard struct {
 	Rows []PublicRow `json:"rows"`
 }
 
-// visibleTable is a Competition's table with who may read it; the board is
-// empty when nobody may.
-type visibleTable struct {
-	audience string
-	board    PublicLeaderboard
-}
-
-// newVisibleTable is c's table at now. published reads its last version's
-// rows, ledger everything its standings are computed from: one of them at
-// most, as the table needs.
-func newVisibleTable(c Competition, ev PublicEvent, ownerTeam string, now time.Time,
-	published func() ([]ResultRow, error), ledger func() (stageLedger, Past, error)) (visibleTable, error) {
+// newVisibleTable is c's table at now for who asks (TableView.to), ErrNotFound
+// for one that is not shown to them. published reads its last version's rows,
+// ledger everything its standings are computed from: one of them at most, as
+// the table needs, and neither for ErrNotFound.
+func newVisibleTable(c Competition, ev PublicEvent, ownerTeam, asks string, now time.Time,
+	published func() ([]ResultRow, error), ledger func() (stageLedger, Past, error)) (PublicLeaderboard, error) {
 	view := tableView(c, true, now)
-	if view.Audience == AudienceNobody {
-		return visibleTable{audience: view.Audience}, nil
+	if !view.to(asks) {
+		return PublicLeaderboard{}, ErrNotFound
 	}
 	board := PublicLeaderboard{Slug: c.Slug, Name: c.Name, Event: ev, OwnerTeam: publicTeam(ownerTeam), State: view.State}
 	var rows []ResultRow
@@ -306,21 +329,22 @@ func newVisibleTable(c Competition, ev PublicEvent, ownerTeam string, now time.T
 		rows, err = published()
 	} else {
 		board.FreezeAt = inUTC(c.Stages[0].FreezeAt)
-		rows, err = standingRows(c, view.until, ledger)
+		rows, err = standingRows(c, view.until, now, ledger)
 	}
 	if err != nil {
-		return visibleTable{}, err
+		return PublicLeaderboard{}, err
 	}
 	board.Rows = make([]PublicRow, len(rows))
 	for i, r := range rows {
 		board.Rows[i] = publicRow(r)
 	}
-	return visibleTable{audience: view.Audience, board: board}, nil
+	return board, nil
 }
 
 // standingRows are the rows a publication would have written at until, zero
-// for now, without Awards: they are the publication's.
-func standingRows(c Competition, until time.Time, ledger func() (stageLedger, Past, error)) ([]ResultRow, error) {
+// for now, without Awards: they are the publication's. What occurs after now
+// is not in them either: the table at the end would take it back.
+func standingRows(c Competition, until, now time.Time, ledger func() (stageLedger, Past, error)) ([]ResultRow, error) {
 	l, past, err := ledger()
 	if err != nil {
 		return nil, err
@@ -329,6 +353,7 @@ func standingRows(c Competition, until time.Time, ledger func() (stageLedger, Pa
 	if !until.IsZero() {
 		stage, l = past.at(stage, l, until)
 	}
+	l = l.occurredBy(now)
 	l.awards = nil
 	d, err := l.draft(Competition{ID: c.ID, Stages: []Stage{stage}})
 	return d.rows, err
@@ -338,8 +363,10 @@ func standingRows(c Competition, until time.Time, ledger func() (stageLedger, Pa
 // lets out, published or not.
 type PublicTableStore interface {
 	// visibleTable is the table of the one with that slug at now, read as it
-	// is at one moment; ErrNotFound without one.
-	visibleTable(ctx context.Context, slug string, now time.Time) (visibleTable, error)
+	// is at one moment; ErrNotFound without one that is shown to who asks
+	// (TableView.to). Then nothing of the table is read, and for
+	// AudienceEveryone a table that is there costs what none costs.
+	visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error)
 	// entrantSlug is the slug of the Competition when an active Ticket of
 	// owner is in an active Entrant of it, ErrNotFound otherwise.
 	entrantSlug(ctx context.Context, competitionID, owner uuid.UUID) (string, error)
@@ -352,11 +379,7 @@ const tableReadLimit = 10 * time.Second
 // Leaderboard is the table anyone may see of the Competition with that slug,
 // ErrNotFound for one that may not be shown and for none alike.
 func (p *Public) Leaderboard(ctx context.Context, slug string) (PublicLeaderboard, error) {
-	t, err := p.table(ctx, slug)
-	if err != nil || t.audience != AudienceEveryone {
-		return PublicLeaderboard{}, cmp.Or(err, ErrNotFound)
-	}
-	return t.board, nil
+	return p.table(ctx, slug, AudienceEveryone)
 }
 
 // MyLeaderboard is the table a person who is in the Competition may see: the
@@ -370,29 +393,27 @@ func (p *Public) MyLeaderboard(ctx context.Context, caller authz.Principal, id u
 	if err != nil {
 		return PublicLeaderboard{}, err
 	}
-	t, err := p.table(ctx, slug)
-	if err != nil || t.audience == AudienceNobody {
-		return PublicLeaderboard{}, cmp.Or(err, ErrNotFound)
-	}
-	return t.board, nil
+	return p.table(ctx, slug, AudienceParticipants)
 }
 
-func (p *Public) table(ctx context.Context, slug string) (visibleTable, error) {
+// table is the one with that slug for who asks, kept apart from the others':
+// how fast anyone is told there is none does not tell that a participant was
+// just shown one.
+func (p *Public) table(ctx context.Context, slug, asks string) (PublicLeaderboard, error) {
 	if !validSlug(slug) {
-		return visibleTable{}, ErrNotFound
+		return PublicLeaderboard{}, ErrNotFound
 	}
-	return cachedFor(p.tables, slug, func() (visibleTable, error) {
+	return cachedFor(p.tables, asks+" "+slug, func() (PublicLeaderboard, error) {
 		// Others wait for this reading too: it does not stop with whoever
 		// asked first.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tableReadLimit)
 		defer cancel()
-		return p.store.visibleTable(ctx, slug, time.Now())
-	}, func(t visibleTable) time.Duration {
-		switch t.board.State {
-		case TableFrozen, TableEnded, TablePublished:
-			return p.cache.ttl
+		return p.store.visibleTable(ctx, slug, asks, time.Now())
+	}, func(board PublicLeaderboard) time.Duration {
+		if board.State == TableLive {
+			return p.tables.ttl
 		}
-		return p.tables.ttl
+		return p.cache.ttl
 	})
 }
 
@@ -427,10 +448,12 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return Leaderboard{}, err
 	}
-	view := tableView(c, shownEvent(ev), time.Now())
+	now := time.Now()
+	view := tableView(c, !s.publicOff && shownEvent(ev), now)
+	rows := l.table(stage, standings)
 	out := Leaderboard{
 		CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, AsOf: asOf,
-		Public: view, AheadOfPublic: view.behind(asOf), Rows: l.table(stage, standings),
+		Public: view, AheadOfPublic: view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
 	}
 	if asOf != nil {
 		for i := range out.Rows {

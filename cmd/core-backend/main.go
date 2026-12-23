@@ -1915,7 +1915,7 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers)),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults)),
 		PublicCompetitions:     publicResults,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,

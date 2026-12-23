@@ -192,6 +192,8 @@ type service struct {
 	authz  authz.Authorizer
 	teams  *ownerteam.Rule
 	people StaffPeople
+	// publicOff is whether the public pages are off (WithPublic).
+	publicOff bool
 }
 
 // Option configures the Service.
@@ -201,6 +203,12 @@ type Option func(*service)
 // Without it a code is kept as given and no team has Sub-teams.
 func WithOwnerTeams(rule *ownerteam.Rule) Option {
 	return func(s *service) { s.teams = rule }
+}
+
+// WithPublic tells whether the public pages are on: with p nil nobody but the
+// organizers sees a table. Without it they are.
+func WithPublic(p *Public) Option {
+	return func(s *service) { s.publicOff = p == nil }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {

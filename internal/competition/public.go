@@ -156,10 +156,10 @@ type PublicStore interface {
 type Public struct {
 	store PublicStore
 	cache *publicCache
-	// tables are the Competitions' tables (visibleTable), a live one for its
-	// own, shorter time. A write to the ledger does not drop them: they are
-	// computed once in that time however many scores come in, and how fast a
-	// frozen one is answered does not tell that something was written.
+	// tables are the Competitions' tables (visibleTable), by who asks, a live
+	// one for its own, shorter time. A write to the ledger does not drop them:
+	// they are computed once in that time however many scores come in, and how
+	// fast a frozen one is answered does not tell that something was written.
 	tables *publicCache
 }
 

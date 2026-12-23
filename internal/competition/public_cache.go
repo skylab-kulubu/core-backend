@@ -14,8 +14,7 @@ import (
 const publicCacheSize = 256
 
 // tableCacheSize bounds the kept tables, which are larger: a row per Entrant
-// and a mark per question. A Competition nobody may see is kept too, as that
-// alone; a slug nobody has is not.
+// and a mark per question. That there is none to show is not kept.
 const tableCacheSize = 64
 
 // publicCache keeps answers in this process's memory for ttl. core runs as

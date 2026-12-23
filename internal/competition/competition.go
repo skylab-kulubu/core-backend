@@ -214,7 +214,8 @@ type Leaderboard struct {
 	// Public is the table outside the organizers' screens.
 	Public TableView `json:"public"`
 	// AheadOfPublic is whether the rows may hold what Public does not show
-	// everyone: a screen that others see must not show them.
+	// everyone, a later record, a row or a name: a screen that others see must
+	// not show them.
 	AheadOfPublic bool             `json:"aheadOfPublic"`
 	Rows          []LeaderboardRow `json:"rows"`
 }

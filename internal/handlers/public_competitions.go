@@ -111,7 +111,9 @@ func publicCompetitionAnswer(c fiber.Ctx, body any, err error) error {
 }
 
 // LiveTableCacheControl is the Cache-Control of a live table: a copy is as old
-// as core's own at most, twice that while a cache reads the next one.
+// as core's own at most, twice that while a cache reads the next one. An ended
+// one has it too: the result that takes its place is awaited, and reopening
+// makes it live again.
 const LiveTableCacheControl = "public, max-age=10, stale-while-revalidate=10"
 
 // PublicTablesPerClientMinute is the leaderboard's budget a minute per client
@@ -122,7 +124,7 @@ const PublicTablesPerClientMinute = 1200
 // Leaderboard is GET /v1/public/competitions/{slug}/leaderboard.
 //
 //	@Summary		Yarışmanın puan tablosunu herkese açık al
-//	@Description	Sonuç ilan edilene kadar düzenleyicinin seçtiği tablo, ilandan sonra yalnız ilan edilen son sürüm (GET /public/competitions/{slug} ile aynı satırlar). state: live canlı tablo; frozen dondurulmuş tablo, freezeAt'ten sonra yazılan hiçbir kayıt, düzeltme, geri alma ya da durum değişikliği yanıtta yoktur; ended yarışma bitti, sonuç ilan edilmedi, tablo son görünen hâlindedir; published ilan edilmiş sonuç. Dondurma anını sunucu bilir, istekteki hiçbir parametre tabloyu değiştirmez. Tabloda yalnız puanı olanlar vardır; gösterim adı ilana kadar kişinin bugünkü adıdır, hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Tablo gizliyse ya da yalnız yarışmacılara açıksa 404. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 1200 istek; ETag ve Cache-Control (canlı tabloda public, max-age=10, stale-while-revalidate=10; ötekilerde max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
+//	@Description	Sonuç ilan edilene kadar düzenleyicinin seçtiği tablo, ilandan sonra yalnız ilan edilen son sürüm (GET /public/competitions/{slug} ile aynı satırlar). state: live canlı tablo; frozen dondurulmuş tablo, freezeAt'ten sonra yazılan hiçbir kayıt, düzeltme, geri alma ya da durum değişikliği yanıtta yoktur; ended yarışma bitti, sonuç ilan edilmedi, tablo son görünen hâlindedir; published ilan edilmiş sonuç. Dondurma anını sunucu bilir, istekteki hiçbir parametre tabloyu değiştirmez. Tabloda yalnız puanı olanlar vardır; gösterim adı ilana kadar kişinin bugünkü adıdır, hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Tablo gizliyse ya da yalnız yarışmacılara açıksa 404. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 1200 istek; ETag ve Cache-Control (live ve ended tabloda public, max-age=10, stale-while-revalidate=10; ötekilerde max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
 //	@ID				getPublicCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security
@@ -140,7 +142,7 @@ func (h *PublicCompetitionHandler) Leaderboard(c fiber.Ctx) error {
 		return competitionError(c, competition.ErrNotFound)
 	}
 	table, err := h.public.Leaderboard(c.Context(), c.Params("slug"))
-	if err != nil || table.State != competition.TableLive {
+	if err != nil || table.State != competition.TableLive && table.State != competition.TableEnded {
 		return publicCompetitionAnswer(c, table, err)
 	}
 	c.Set(fiber.HeaderCacheControl, LiveTableCacheControl)

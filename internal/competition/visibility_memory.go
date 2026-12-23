@@ -29,7 +29,19 @@ func (s *MemoryStore) pastOf(competitionID uuid.UUID) Past {
 	return out
 }
 
-func (s *MemoryStore) visibleTable(ctx context.Context, slug string, now time.Time) (visibleTable, error) {
+// tableOpened reports whether anyone may, or once could, open c's table; the
+// caller holds mu.
+func (s *MemoryStore) tableOpened(c Competition) bool {
+	everyone := []any{VisibilityLive, VisibilityFrozen}
+	return slices.ContainsFunc(c.Stages, func(st Stage) bool { return slices.Contains(everyone, any(st.Visibility)) }) ||
+		slices.ContainsFunc(s.history[c.ID], func(e HistoryEvent) bool {
+			return slices.ContainsFunc(e.Data.Changes, func(change audit.Change) bool {
+				return change.Field == "visibility" && slices.Contains(everyone, change.From)
+			})
+		})
+}
+
+func (s *MemoryStore) visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error) {
 	s.mu.Lock()
 	var c Competition
 	for _, one := range s.competitions {
@@ -39,16 +51,16 @@ func (s *MemoryStore) visibleTable(ctx context.Context, slug string, now time.Ti
 	}
 	s.mu.Unlock()
 	if c.ID == uuid.Nil {
-		return visibleTable{}, ErrNotFound
+		return PublicLeaderboard{}, ErrNotFound
 	}
 	ev, err := s.events.Get(ctx, c.EventID)
 	if errors.Is(err, event.ErrNotFound) || err == nil && !shownEvent(ev) {
-		return visibleTable{}, ErrNotFound
+		return PublicLeaderboard{}, ErrNotFound
 	}
 	if err != nil {
-		return visibleTable{}, err
+		return PublicLeaderboard{}, err
 	}
-	return newVisibleTable(c, PublicEvent{Name: ev.Name, StartsAt: ev.StartDate}, ev.OwnerTeam, now, func() ([]ResultRow, error) {
+	return newVisibleTable(c, PublicEvent{Name: ev.Name, StartsAt: ev.StartDate}, ev.OwnerTeam, asks, now, func() ([]ResultRow, error) {
 		result, err := s.Result(ctx, c.ID, c.LatestResult.Version)
 		return result.Rows, err
 	}, func() (stageLedger, Past, error) {
