@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 // The minutes' store (migration 20261222180000).
@@ -134,6 +135,9 @@ func (s *PostgresStore) PublishMinutes(ctx context.Context, meetingID uuid.UUID,
 		return problem(http.StatusConflict, CodeMinutesEmpty, "the minutes hold no notes and no decisions")
 	}
 	if _, err := tx.Exec(ctx, `UPDATE team_meeting_minutes SET published_at = $2, published_by = $3, version = version + 1 WHERE meeting_id = $1`, meetingID, now, by); err != nil {
+		return err
+	}
+	if err := queueWork(ctx, tx, s.notify().Minutes, mailoutbox.KindTeamMinutesPublished, meetingID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

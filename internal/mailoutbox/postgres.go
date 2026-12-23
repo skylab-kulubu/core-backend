@@ -94,7 +94,7 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 			claim_token = NULL
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NULL
 		  AND (kind <> 'problem_answered' OR claimed_until > clock_timestamp())`,
-		id, token, string(outcome), code, retryIn.Seconds(), noAnswer)
+		id, token, string(outcome), code, retryIn.Seconds(), NoAnswer)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 			outcome = CASE WHEN $3 = 'sent' THEN $3 ELSE outcome END,
 			error_code = CASE WHEN $3 = 'sent' THEN NULLIF($4, '') ELSE error_code END
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NOT NULL AND claimed_until > clock_timestamp()`,
-		id, token, string(outcome), code, noAnswer)
+		id, token, string(outcome), code, NoAnswer)
 	if err != nil {
 		return err
 	}

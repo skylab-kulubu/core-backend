@@ -114,6 +114,13 @@ assigned to a person, their submission returned, or accepted. They are
 optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
+`team.task.due_soon`, `team.task.changed`, `team.meeting.reminder`,
+`team.meeting.minutes_published`, `team.poll.opened`, `team.poll.closing`,
+`team.notice.posted`, `team.leader.weekly_digest` and `team.status.reminder`
+go the same way, each off until its stream's setting is on. A request with a
+variable missing would lose its inbox item, so every variable of a type
+always goes. See [team-workspace.md](team-workspace.md#work-notifications).
+
 `core.guest-items-linked` goes to the inbox alone, off until
 `RECORD_NOTIFICATION=on`: guest Tickets and certificates linked to a person's
 account. `club.app-role` goes by the same setting to the person an app role was

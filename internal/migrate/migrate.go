@@ -3285,6 +3285,22 @@ $guard$)
 		WHERE to_regclass('public.team_notices_team_idx') IS NOT NULL
 		  AND to_regclass('public.team_notices_archived_idx') IS NOT NULL
 		  AND to_regclass('public.team_notice_scope') IS NOT NULL`,
+	// The notices of a Team's work and their mail_outbox kinds
+	// (docs/team-workspace.md "Work notifications").
+	20261224011000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'
+		  AND to_regclass('public.team_work_notices_once_idx') IS NOT NULL
+		  AND to_regclass('public.team_work_notices_ref_idx') IS NOT NULL
+		  AND to_regclass('public.team_work_notices_created_idx') IS NOT NULL`,
+	// The kind check 20261224011000 widened NOT VALID, validated.
+	20261224012000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

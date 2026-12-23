@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 // The polls' store (migration 20261222190000). team_poll_votes is read here
@@ -75,6 +76,9 @@ func (s *PostgresStore) CreatePoll(ctx context.Context, p Poll, options []PollOp
 		if err := insertOption(ctx, tx, p.ID, o, i, by, p.CreatedAt); err != nil {
 			return err
 		}
+	}
+	if err := queueWork(ctx, tx, s.notify().Polls, mailoutbox.KindTeamPollOpened, p.ID); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

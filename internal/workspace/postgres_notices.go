@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 const noticeColumns = `n.id, n.team_group_id, n.body, n.pinned_until,
@@ -55,6 +56,9 @@ func (s *PostgresStore) CreateNotice(ctx context.Context, n TeamNotice) error {
 		return err
 	}
 	if err := writeScope(ctx, tx, "team_notice_scope", "notice_id", n.ID, n.Scope); err != nil {
+		return err
+	}
+	if err := queueWork(ctx, tx, s.notify().Notices, mailoutbox.KindTeamNoticePosted, n.ID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

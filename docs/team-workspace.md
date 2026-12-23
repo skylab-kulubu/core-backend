@@ -1121,6 +1121,89 @@ has 15 seconds; past them, in the middle of a Keycloak read too, it is
 `503 club_overview_timeout` with `Retry-After: 30`, and a Team that cannot
 be read fails it (`503 directory_unavailable`) rather than going missing.
 
+## Work notifications
+
+What the rest of the workspace tells its people, through SkyNotify
+(`POST /v1/notifications`, inbox and e-mail) beside the
+[tasks' own notices](#task-notifications). Each stream has its own setting,
+`off` when unset; any other value stops startup, and one that is on takes
+effect only while `TEAM_WORKSPACE` is on or pilot.
+
+| Setting | Type | Who | When |
+|---|---|---|---|
+| `TEAM_MEETING_NOTIFICATION` | `team.meeting.reminder` | the people the meeting expects, except who gave an [absence notice](#attendance) | an hour before it starts |
+| `TEAM_MINUTES_NOTIFICATION` | `team.meeting.minutes_published` | the people the meeting expected, except who published | the minutes are published; a correction tells nobody |
+| `TEAM_TASK_DUE_NOTIFICATION` | `team.task.due_soon` | whoever still owes the task (`assigned` or `returned`, in its scope) | 24 hours before their own due |
+| | `team.task.changed` | whoever still owes the task and whose own due moved | the task's due, their own or the bulk extension changed it |
+| `TEAM_POLL_NOTIFICATION` | `team.poll.opened` | who may vote, except who opened it | the poll is opened |
+| | `team.poll.closing` | everybody who may vote | 24 hours before it closes |
+| `TEAM_NOTICE_NOTIFICATION` | `team.notice.posted` | the notice's scope, except who wrote it (needs `TEAM_NOTICES=on`) | a notice is written; an edit tells nobody |
+| `TEAM_DIGEST_NOTIFICATION` | `team.leader.weekly_digest` | the top Team's Leaders | Monday at 09:00 in Istanbul, of the week that ended; not when every number is 0 and there is no alert |
+| `TEAM_STATUS_NOTIFICATION` | `team.status.reminder` | the top Team's Leaders | the last [status update](#team-status) is 14 days old, or there is none; at most once in 14 days, from 10:00 to 18:00 in Istanbul |
+
+- **Once.** A notice of something written is queued in its transaction, two
+  minutes ahead. One due at a time is a row of `team_work_notices`, one for
+  a thing and its time (the meeting's start, the poll's close, the person's
+  due, the week, the day), written with its [`mail_outbox`](mail-outbox.md)
+  row by a job that runs every minute: a job run twice, on two cores or
+  after a stop, tells nobody twice. A start, close or due that moves is
+  another time, told again at its own hour.
+- **While core is replaced.** The core with a switch just turned on, or a
+  Team just added to the pilot, runs beside the one it replaces, which does
+  not tell it and still works the outbox. The Leaders' two go two minutes
+  after they are queued, and a core that does not tell a notice due at a time
+  leaves it to the other until it is ten minutes old: longer than an update
+  takes ([health-and-shutdown.md](health-and-shutdown.md)). Then it settles
+  it `skipped` and forgets it, so that week or day does not count as told.
+- **Only what is still ahead.** The job queues a notice up to six hours
+  before its time. A meeting made within the hour before it starts, a poll
+  shorter than a day, and a due that was pulled in, assigned or returned
+  within its last 24 hours have no reminder: the notice of the change itself
+  names the time. A core away for less than six hours misses none.
+- **As it stands when it goes.** Who it goes to and everything it says are
+  read when it is sent, in the Team wherever it was moved: a meeting called
+  off, archived or begun, a poll closed or archived, a notice archived, a
+  task handed in, excused or archived is told to nobody. An account being
+  erased is told nothing. Keycloak or SkyNotify not answering is tried again
+  under the same key.
+- **One notice a change.** While the notice that a task was assigned, or
+  returned, to the person still waits, a moved due has none of its own: that
+  one names the new due. A due moved twice is told once, one put back not at
+  all; a return with a new due is told by `team.task.returned` alone.
+- **Nobody learns who has not voted.** `team.poll.closing` goes to those who
+  voted too: the list of who a mail went to is kept, and would be the list of
+  who did not vote.
+- **What goes.** `TeamName`, `TeamId` and the type's own, every one of them
+  always (`""` when unknown): `MeetingTitle`, `MeetingId`, `StartsAt`, and
+  in the reminder `Venue` and `Online` (whether there is an address);
+  `TaskTitle`, `TeamTaskId`, `DueAt`; `PollTitle`, `PollId`, `ClosesAt`;
+  nothing of a notice. The digest's `WeekStart`, `WeekEnd`, `MeetingCount`,
+  `AttendanceRate` (whole percent as text, `""` without one),
+  `MissingCount`, `AttentionCount` and `Alerts` (`[{"Code": …}]`) are the
+  [report's](#report): the closed meetings that started in the week and
+  their attendance, the assignments due in it and missing, the members who
+  need attention and the [alerts](#alerts) as of now. The status reminder's
+  is `LastStatusAt`. Times are Istanbul's (`31.12.2026 23:59`, a day
+  `31.12.2026`). `source` is `team_meeting`, `team_task`, `team_poll`,
+  `team_notice` or `team` with its id; the inbox item goes at the meeting's
+  end, the due or the poll's close. No person's name, no address of a
+  meeting, no text of a notice, minutes, a poll or a status update.
+- **E-mail** follows the person's choice for the Team, as the
+  [tasks' notices](#task-notifications) do.
+- `/v1/metrics`: `skylab_team_work_notices_on{type}` (which types are on),
+  `skylab_team_work_notices_last_success_timestamp_seconds` and
+  `skylab_team_work_notices_last_run_failed` (the job's runs, every minute)
+  and `skylab_team_work_notices_overdue` (notices more than 15 minutes late).
+
+**Seed the types first, then turn the stream on**, once the panel page they
+link to is out too. SkyNotify answers a type it does not know with `422
+notification.type_unknown`, which is not a refusal for good: the notice waits
+and is tried again for a day. Seeded within that day, everything that piled
+up goes at once; later, it is given up. What was written before the switch is
+not told; `TEAM_STATUS_NOTIFICATION` reminds every Team without a fresh
+update the same day. Off again, nothing is queued and what still waits is
+settled `skipped`.
+
 ## Routes
 
 Every route needs a person's token; all answers are `no-store` JSON, errors
@@ -1355,6 +1438,12 @@ Migration `20261224010000_workspace_notices`: `team_notices` and
 `team_notice_scope`; who wrote, changed and archived one is an account id.
 The down refuses while a notice is kept; a code rollback needs no down.
 
+Migration `20261224011000_team_work_notices`: `team_work_notices`, the
+[work notifications](#work-notifications) due at a time and the dues that
+moved (what it is about and a time, no person), and the nine kinds of
+`mail_outbox`; `20261224012000` validates its check. The down refuses while
+such a notice waits; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -1432,6 +1521,9 @@ Notices (rule set v30): `team_notices_archived` deletes a notice a year
 after its archive; one nobody archives stays. Account erasure: the notices
 the person wrote, changed or archived stay without them, being the Team's;
 one whose text holds their address or full name becomes `[silindi]`.
+
+`team_work_notices` holds ids and times alone; the workspace job deletes a
+row 60 days after it was made, the switch aside.
 
 The rule is not applied to the texts of the series, the meetings (title,
 place, agenda) and the tasks (title, description): one that names a person

@@ -19,6 +19,9 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `app_role_changed` | somebody gives a person an app role directly, or takes it back, while record notices are on | the change's `team_audit_records` row, due two minutes later | the transaction that writes the row's outcome | `recordnotice.Notices` |
 | `certificate_revoked` | somebody but its owner revokes a certificate while record notices are on | the certificate, due ten minutes later | the revocation's transaction | `recordnotice.Notices` |
 | `competition_entry_added`, `competition_entry_removed` | somebody enters a person in a competition, moves an entry to them or brings it back; somebody takes it out, while record notices are on | the competitor, due two minutes later; undoing the other kind's untried row settles that one instead | the change's transaction | `recordnotice.Notices` |
+| `team_minutes_published`, `team_poll_opened`, `team_notice_posted` | a meeting's minutes are published, a poll is opened, a Team's notice is written while the stream is on ([team-workspace.md](team-workspace.md#work-notifications)) | the `team_meetings`, `team_polls` or `team_notices` row, due two minutes later | the write's transaction | `workspace.WorkNotices` |
+| `team_task_changed` | the due of a person who still owes a team workspace's task moves | a `team_work_notices` row with the due before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
+| `team_meeting_reminder`, `team_task_due_soon`, `team_poll_closing`, `team_weekly_digest`, `team_status_reminder` | their time comes within six hours; a Monday at 09:00; a status update 14 days old | a `team_work_notices` row, one for a thing and its time, due at the notice's time (the last two, two minutes after they are queued) | the notice job's transaction (every minute) | `workspace.WorkNotices` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
@@ -78,6 +81,16 @@ Migration `20261222140000` adds the kinds of a person's own records at once:
 `skipped`. `guest_items_linked` is the only kind whose ref is a person:
 anonymizing the account deletes its rows. The down migration refuses pending
 rows of these kinds and removes the settled ones.
+
+## Team work notices
+
+Migration `20261224011000` adds the nine kinds of a team workspace's work at
+once, and `team_work_notices`, which makes one notice of each thing and time
+([team-workspace.md](team-workspace.md#work-notifications)). A stream that is
+off queues nothing and what still waits is settled `skipped`, one due at a
+time once it is ten minutes old: until then it may be the notice of the core
+that replaces this one. The down migration refuses pending rows of these kinds
+and removes the settled ones.
 
 ## Worker
 

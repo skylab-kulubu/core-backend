@@ -107,8 +107,8 @@ needs nothing. The down migration refuses while a person has such a choice.
 ## Team work
 
 `team:<groupId>:calisma` on `email`: what the Team's workspace tells its own
-people, today its tasks
-([team-workspace.md](team-workspace.md#task-notifications)). It is no News
+people: its [tasks](team-workspace.md#task-notifications) and
+[the rest of its work](team-workspace.md#work-notifications). It is no News
 kind, though it stands beside them on the Team's row.
 
 - **On until turned off**, on the top teams the person is in (a sub-team's

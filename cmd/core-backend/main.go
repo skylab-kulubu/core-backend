@@ -323,6 +323,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	workStreams, err := teamWorkNotificationsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	recordNotices, err := recordNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1638,6 +1642,7 @@ func main() {
 	log.Printf("team workspace: %s (%s), notices %s (%s)", workspaceConfig, workspace.ModeEnv, onOffWord(workspaceConfig.Notices), workspace.NoticesEnv)
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
+	var workNotices *workspace.NoticeJob
 	if delegation != nil {
 		workspaceSvc, err = workspace.NewService(workspace.Options{
 			Config: workspaceConfig, Store: workspaceStore, Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
@@ -1650,6 +1655,10 @@ func main() {
 		}
 		// Before the job, which opens assignments: they queue notices.
 		prepareTeamTaskNotices(taskNotices, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
+		workNotices = prepareTeamWorkNotices(workStreams, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
+		if workNotices != nil {
+			worker("team work notices", workNotices.Maintain(workers, workspace.NoticeJobInterval))
+		}
 		// Off too: it still closes the polls past their date.
 		worker("team workspace job", workspaceSvc.Maintain(workers, workspace.JobInterval))
 	}
@@ -1898,7 +1907,7 @@ func main() {
 		AccountAccessMetrics:   accessMetrics,
 		AccountErasureMetrics:  optionalErasureMetrics(erasureGauges),
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
-		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
+		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices, workNotices},
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,

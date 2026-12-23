@@ -16,6 +16,8 @@ type PostgresStore struct {
 	pool *pgxpool.Pool
 	// notifyTasks: new assignments and reviews queue their notices.
 	notifyTasks atomic.Bool
+	// streams are the other notices that are on (NotifyWork).
+	streams atomic.Pointer[NoticeStreams]
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }

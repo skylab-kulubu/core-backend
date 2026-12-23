@@ -14,9 +14,9 @@ import (
 // left open two hours past their end are closed (those still open a day
 // past it, with the rows they have), every published task whose due is
 // ahead opens the assignments of who joined its scope and marks who left,
-// the polls past their date are closed and their counts written (the one
-// thing a run does with the switch off too), and the wrong code records an
-// hour old go. A run inserts only the days
+// the polls past their date are closed and their counts written, the
+// notices told two months ago are forgotten (these two with the switch off
+// too), and the wrong code records an hour old go. A run inserts only the days
 // that have no meeting
 // yet and closes only what is still open: replicas running it at once
 // change nothing twice.
@@ -52,6 +52,9 @@ func (s *Service) RunOnce(ctx context.Context) {
 		s.logf("team workspace: poll job: %v", err)
 	} else if closed > 0 {
 		s.logf("team workspace: poll job closed %d polls at their date", closed)
+	}
+	if err := s.store.PruneWorkNotices(ctx, s.now().UTC()); err != nil {
+		s.logf("team workspace: work notice cleanup: %v", err)
 	}
 	if !s.config.Enabled() {
 		return
