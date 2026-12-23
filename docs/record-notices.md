@@ -8,6 +8,7 @@ records:
 | `core.guest-items-linked` | the user sync linked guest Tickets or certificates to their account ([guest-account-links.md](guest-account-links.md)) | inbox |
 | `club.app-role` | somebody gave them an app role directly, or took it back ([app-assignments.md](app-assignments.md)) | inbox and e-mail |
 | `core.certificate-revoked` | somebody revoked their certificate and issued no other | inbox and e-mail; a guest by e-mail alone |
+| `competition.entry-added`, `competition.entry-removed` | somebody entered them in a competition or brought their entry back; somebody took it out | inbox and e-mail |
 
 Unset or `off`: nobody is told and nothing is queued; any other value stops
 startup.
@@ -55,6 +56,19 @@ for the same Ticket before the notice is sent: its own mail tells of it.
 Whoever gets the certificate's mail gets this one: a member by a Notification,
 a guest Ticket's guest, linked to an account or not, at the address on the
 certificate.
+
+## Competition entries
+
+`EventId`, `EventName`, `EventDate` (`22.12.2026 18:00`, Istanbul, or empty),
+`Venue`, `OwnerTeam`, `Theme` and `EventBannerUrl` always go. Only the
+entries of a published Event that has not ended are told; one made afterwards,
+to enter a result, is not. An entry made and removed within the two minutes, or
+removed and brought back, tells nothing.
+
+An entry given to another person, or moved to another Event, is a new entry for
+the person it now names. Whoever it was taken from is not told. The entries are
+those of `/v1/competitors`, all accounts; those of a Competition's ledger
+([competitions.md](competitions.md)) are not told here.
 
 ## Turning it on
 

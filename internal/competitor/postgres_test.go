@@ -90,7 +90,7 @@ func TestPostgresDuplicateEntryIsCompetitorExists(t *testing.T) {
 	}
 	_, err = store.Create(ctx, competitor.Competitor{UserID: ada, EventID: ev.ID})
 	wantExists("create over a withdrawn entry", err)
-	if err := store.Reinstate(ctx, first.ID); err != nil {
+	if err := store.Reinstate(ctx, first.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 

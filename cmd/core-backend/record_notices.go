@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
@@ -22,12 +23,14 @@ type recordStores struct {
 	links        *guestlink.Postgres
 	audit        *teamaudit.Postgres
 	certificates *certificate.PostgresStore
+	competitors  *competitor.PostgresStore
 }
 
 func (s recordStores) notify(on bool) {
 	s.links.NotifyLinks(on)
 	s.audit.NotifyAppRoles(on)
 	s.certificates.NotifyRevocations(on)
+	s.competitors.NotifyEntries(on)
 }
 
 // prepareRecordNotices registers the senders of the record notices and lets
