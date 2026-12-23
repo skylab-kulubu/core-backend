@@ -121,7 +121,7 @@ func ticketError(c fiber.Ctx, err error) error {
 		errors.As(err, &refused)
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", refused.Code, fiber.Map(refused.Fields))
 	case errors.Is(err, ticket.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "ticket_request_invalid")
 	case errors.Is(err, ticket.ErrDoorQRRequired):
 		return problemCode(c, fiber.StatusForbidden, "Door QR Required", "door_qr_required")
 	case errors.Is(err, ticket.ErrDoorQRInvalid):
