@@ -32,6 +32,10 @@ const (
 	Published Kind = "published"
 	// NameHidden is an Entrant's name taken off the published results.
 	NameHidden Kind = "name_hidden"
+	// SeriesAttached and SeriesDetached are the Competition put into a Series
+	// and taken out of it.
+	SeriesAttached Kind = "series_attached"
+	SeriesDetached Kind = "series_detached"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -66,6 +70,8 @@ type Data struct {
 	// CompetitionID and EventID are the source of a copy (copied_from).
 	CompetitionID *uuid.UUID `json:"competitionId,omitempty"`
 	EventID       *uuid.UUID `json:"eventId,omitempty"`
+	// SeriesID is the Series (series_attached, series_detached).
+	SeriesID *uuid.UUID `json:"seriesId,omitempty"`
 }
 
 // Record adds a row for the Competition within tx, the change's own
@@ -73,13 +79,23 @@ type Data struct {
 // account is being deleted is refused by the database, as in every other
 // record (subjectlock.IsInactiveAccountReference).
 func Record(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, kind Kind, by Actor, data Data) error {
+	return record(ctx, tx, &competitionID, nil, kind, by, data)
+}
+
+// RecordSeries is Record for a Series' own settings: created, updated,
+// archived, restored.
+func RecordSeries(ctx context.Context, tx pgx.Tx, seriesID uuid.UUID, kind Kind, by Actor, data Data) error {
+	return record(ctx, tx, nil, &seriesID, kind, by, data)
+}
+
+func record(ctx context.Context, tx pgx.Tx, competitionID, seriesID *uuid.UUID, kind Kind, by Actor, data Data) error {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO competition_audit_events (id, competition_id, kind, actor_id, actor_basis, data)
-		VALUES ($1, $2, $3, (SELECT id FROM users WHERE id = $4), NULLIF($5, ''), $6)`,
-		uuid.New(), competitionID, string(kind), by.ID, by.Basis, raw)
+		INSERT INTO competition_audit_events (id, competition_id, series_id, kind, actor_id, actor_basis, data)
+		VALUES ($1, $2, $3, $4, (SELECT id FROM users WHERE id = $5), NULLIF($6, ''), $7)`,
+		uuid.New(), competitionID, seriesID, string(kind), by.ID, by.Basis, raw)
 	return err
 }

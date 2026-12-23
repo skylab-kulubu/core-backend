@@ -24,7 +24,15 @@ func (t tree) TeamPath(team string) (string, bool) {
 	return path, ok
 }
 
-func (tree) SubTeams(string) []string { return nil }
+func (t tree) SubTeams(path string) []string {
+	var out []string
+	for team, p := range t.paths {
+		if strings.HasPrefix(p, path+"/") {
+			out = append(out, team)
+		}
+	}
+	return out
+}
 
 func (t tree) Readable() bool { return !t.unread }
 
@@ -77,5 +85,35 @@ func TestCheckWithoutATree(t *testing.T) {
 	var none *ownerteam.Rule
 	if got, err := none.Check("BASKAN"); err != nil || got != "BASKAN" {
 		t.Fatalf("no rule: %q %v", got, err)
+	}
+}
+
+// A team is within itself and every Team above it, never the other way; a
+// tree that cannot be read cannot tell.
+func TestWithin(t *testing.T) {
+	t.Parallel()
+	paths := map[string]string{"BIZBIZE": "/UYELER/ORGANIZASYON/BIZBIZE", "GEZI": "/UYELER/ORGANIZASYON/BIZBIZE/GEZI", "ROTA": "/UYELER/ORGANIZASYON/BIZBIZE/GEZI/ROTA"}
+	rule := ownerteam.New(tree{paths: paths}, authz.DefaultPolicy())
+	for _, tt := range []struct {
+		code, above string
+		want        bool
+	}{
+		{"BIZBIZE", "BIZBIZE", true}, {"gezi", "GEZI", true}, {"GEZI", "BIZBIZE", true}, {"ROTA", "BIZBIZE", true},
+		{"BIZBIZE", "GEZI", false}, {"", "BIZBIZE", false}, {"", "", false}, {"GEZI", "NOPE", false}, {"NOPE", "GEZI", false},
+	} {
+		if got, err := rule.Within(tt.code, tt.above); err != nil || got != tt.want {
+			t.Errorf("%q within %q: %v %v", tt.code, tt.above, got, err)
+		}
+	}
+	unread := ownerteam.New(tree{unread: true}, authz.DefaultPolicy())
+	if _, err := unread.Within("GEZI", "BIZBIZE"); !errors.Is(err, ownerteam.ErrUnavailable) {
+		t.Errorf("unreadable: %v", err)
+	}
+	if got, err := unread.Within("GEZI", "GEZI"); err != nil || !got {
+		t.Errorf("itself needs no tree: %v %v", got, err)
+	}
+	var none *ownerteam.Rule
+	if got, err := none.Within("GEZI", "BIZBIZE"); err != nil || got {
+		t.Errorf("no rule: %v %v", got, err)
 	}
 }

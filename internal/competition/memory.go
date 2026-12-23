@@ -52,6 +52,7 @@ type MemoryStore struct {
 	requests map[adjustmentRequest]uuid.UUID
 	// results are the published versions, version n at n-1.
 	results map[uuid.UUID][]Result
+	series  map[uuid.UUID]Series
 }
 
 type memoryEntrant struct {
@@ -69,6 +70,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		adjustments:  map[uuid.UUID][]Adjustment{},
 		requests:     map[adjustmentRequest]uuid.UUID{},
 		results:      map[uuid.UUID][]Result{},
+		series:       map[uuid.UUID]Series{},
 	}
 }
 
@@ -112,6 +114,13 @@ func cloneCompetition(c Competition) Competition {
 func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	seriesID := c.SeriesID
+	if seriesID != nil {
+		if sr, ok := s.series[*seriesID]; !ok || sr.ArchivedAt != nil {
+			return Competition{}, ErrSeriesNotFound
+		}
+		c.SeriesID = nil
+	}
 	now := time.Now().UTC()
 	c.ID, c.Slug = uuid.New(), newSlug(c.Name)
 	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
@@ -122,7 +131,12 @@ func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by a
 	c.Stages = []Stage{first}
 	s.competitions[c.ID] = c
 	s.record(c.ID, audit.Created, by, audit.Data{})
-	return cloneCompetition(c), nil
+	if seriesID != nil {
+		if err := s.attach(c.ID, *seriesID, by); err != nil {
+			return Competition{}, err
+		}
+	}
+	return s.get(c.ID, false)
 }
 
 func (s *MemoryStore) get(id uuid.UUID, includeArchived bool) (Competition, error) {
@@ -130,7 +144,18 @@ func (s *MemoryStore) get(id uuid.UUID, includeArchived bool) (Competition, erro
 	if !ok || (!includeArchived && c.ArchivedAt != nil) {
 		return Competition{}, ErrNotFound
 	}
-	return cloneCompetition(c), nil
+	return s.withSeries(c), nil
+}
+
+// withSeries is c with what it has of its Series; the caller holds mu.
+func (s *MemoryStore) withSeries(c Competition) Competition {
+	c = cloneCompetition(c)
+	c.ScorePresets = []scoring.Points{}
+	if c.SeriesID != nil {
+		sr := cloneSeries(s.series[*c.SeriesID])
+		c.ScorePresets, c.seriesTeam = sr.ScorePresets, sr.OwnerTeam
+	}
+	return c
 }
 
 func (s *MemoryStore) Get(_ context.Context, id uuid.UUID) (Competition, error) {
@@ -151,7 +176,7 @@ func (s *MemoryStore) ListByEvent(_ context.Context, eventID uuid.UUID, visibili
 	out := []Competition{}
 	for _, c := range s.competitions {
 		if c.EventID == eventID && visibility.Matches(c.ArchivedAt != nil) {
-			out = append(out, cloneCompetition(c))
+			out = append(out, s.withSeries(c))
 		}
 	}
 	slices.SortFunc(out, func(a, b Competition) int { return a.CreatedAt.Compare(b.CreatedAt) })

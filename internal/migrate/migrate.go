@@ -3063,6 +3063,31 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competitions') AND tgname = 'competitions_set_slug'
 		  )`,
+	// The Series, the Competitions in them and their own audit rows.
+	20261224000000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_series') IS NOT NULL
+		  AND to_regclass('public.competition_series_periods') IS NOT NULL
+		  AND to_regclass('public.competition_series_owner_team_idx') IS NOT NULL
+		  AND to_regclass('public.competitions_series_idx') IS NOT NULL
+		  AND to_regclass('public.competition_audit_events_series_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'series_id'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_audit_events' AND column_name = 'competition_id' AND is_nullable = 'YES'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_subject_check'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_series')
+			  AND tgname IN ('competition_series_require_active_creator', 'competition_series_require_active_archiver')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

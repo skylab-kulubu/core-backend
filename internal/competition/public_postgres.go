@@ -35,8 +35,10 @@ func (s *PostgresStore) PublicCompetitions(ctx context.Context, f PublicFilter) 
 		  AND ($1 = '' OR e.owner_team = $1)
 		  AND ($2::uuid IS NULL OR e.id = $2)
 		  AND ($4 = '' OR (r.published_at, c.slug) < ($3::timestamptz, $4))
+		  AND ($6 = '' OR EXISTS (SELECT 1 FROM competition_series sr
+			WHERE sr.id = c.series_id AND sr.slug = $6 AND sr.public AND sr.archived_at IS NULL))
 		ORDER BY r.published_at DESC, c.slug DESC
-		LIMIT $5`, f.OwnerTeam, f.EventID, f.After.At, f.After.Slug, f.Limit)
+		LIMIT $5`, f.OwnerTeam, f.EventID, f.After.At, f.After.Slug, f.Limit, f.Series)
 	if err != nil {
 		return nil, err
 	}

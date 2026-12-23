@@ -53,6 +53,11 @@ type Competition struct {
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's; the Competition does not store it.
 	OwnerTeam string `json:"ownerTeam"`
+	// SeriesID is the Series its published results count in, null without.
+	SeriesID *uuid.UUID `json:"seriesId"`
+	// ScorePresets are the Series' scores to offer in a score form, empty
+	// without any.
+	ScorePresets []scoring.Points `json:"scorePresets"`
 	// Slug is the address of its public result (Public); it is fixed with
 	// the first publication.
 	Slug         string  `json:"slug" example:"agc-hafta-1-1f9c2e"`
@@ -77,6 +82,9 @@ type Competition struct {
 	ArchivedBy *uuid.UUID `json:"archivedBy,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	UpdatedAt  time.Time  `json:"updatedAt"`
+
+	// seriesTeam is the Series' Owner team, "" without one.
+	seriesTeam string
 }
 
 // Stage is a part of a Competition with one Scoring strategy. A new

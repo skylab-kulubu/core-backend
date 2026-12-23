@@ -47,6 +47,7 @@ var largerBodies = map[string]int{
 	"POST /v1/events/:eventId/mail-list":                    handlers.MediumBody,
 	"POST /v1/events/:eventId/competitions":                 handlers.MediumBody,
 	"PATCH /v1/competitions/:id":                            handlers.MediumBody,
+	"PUT /v1/series/:id/periods":                            handlers.MediumBody,
 	"POST /v1/competitions/:id/entrants":                    handlers.MediumBody,
 	"POST /v1/competitions/:id/scores/bulk":                 handlers.MediumBody,
 	"POST /v1/uploads/:id/complete":                         handlers.MediumBody,

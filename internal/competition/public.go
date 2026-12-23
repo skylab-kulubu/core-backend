@@ -28,7 +28,8 @@ const (
 type PublicFilter struct {
 	OwnerTeam string
 	EventID   *uuid.UUID
-	// Series is a Series' slug. No Series exists yet, so any matches none.
+	// Series is a public Series' slug; another's, or one archived, matches
+	// none.
 	Series string
 	// Limit is DefaultPublicLimit unless positive, MaxPublicLimit at most.
 	Limit int
@@ -152,8 +153,7 @@ func NewPublic(store PublicStore, ttl time.Duration) *Public {
 // List is a page of the public results.
 func (p *Public) List(ctx context.Context, f PublicFilter) (PublicPage, error) {
 	page := PublicPage{Items: []PublicCompetition{}}
-	// A code the database cannot read as text is no Team's.
-	if f.Series != "" || !utf8.ValidString(f.OwnerTeam) || strings.ContainsRune(f.OwnerTeam, 0) {
+	if !dbText(f.OwnerTeam) || f.Series != "" && !validSlug(f.Series) {
 		return page, nil
 	}
 	if f.Limit < 1 {
@@ -164,7 +164,7 @@ func (p *Public) List(ctx context.Context, f PublicFilter) (PublicPage, error) {
 	if f.EventID != nil {
 		eventID = *f.EventID
 	}
-	key := fmt.Sprintf("list %d %s %d %s %q", limit, eventID, f.After.At.UnixMicro(), f.After.Slug, f.OwnerTeam)
+	key := fmt.Sprintf("list %d %s %d %s %s %q", limit, eventID, f.After.At.UnixMicro(), f.After.Slug, f.Series, f.OwnerTeam)
 	return cached(p.cache, key, func() (PublicPage, error) {
 		f.Limit = limit + 1
 		items, err := p.store.PublicCompetitions(ctx, f)
@@ -245,6 +245,35 @@ func (s watchedStore) HideName(ctx context.Context, in NameHiding) error {
 	return s.Store.HideName(ctx, in)
 }
 
+func (s watchedStore) UpdateSeries(ctx context.Context, id uuid.UUID, in SeriesInput, by audit.Actor) (Series, error) {
+	defer s.public.Forget()
+	return s.Store.UpdateSeries(ctx, id, in, by)
+}
+
+func (s watchedStore) SetSeriesPeriods(ctx context.Context, id uuid.UUID, periods []SeriesPeriod, by audit.Actor) (Series, error) {
+	defer s.public.Forget()
+	return s.Store.SetSeriesPeriods(ctx, id, periods, by)
+}
+
+func (s watchedStore) ArchiveSeries(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	defer s.public.Forget()
+	return s.Store.ArchiveSeries(ctx, id, by)
+}
+
+func (s watchedStore) RestoreSeries(ctx context.Context, id uuid.UUID, by audit.Actor) error {
+	defer s.public.Forget()
+	return s.Store.RestoreSeries(ctx, id, by)
+}
+
+func (s watchedStore) SetSeries(ctx context.Context, competitionID uuid.UUID, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
+	defer s.public.Forget()
+	return s.Store.SetSeries(ctx, competitionID, seriesID, by)
+}
+
+// dbText reports whether the database can read raw as text: a code it cannot
+// is no Team's.
+func dbText(raw string) bool { return utf8.ValidString(raw) && !strings.ContainsRune(raw, 0) }
+
 // MaxSlugLength bounds a slug an organizer gives.
 const MaxSlugLength = 100
 
@@ -257,17 +286,24 @@ var plainLetters = strings.NewReplacer("ç", "c", "Ç", "c", "ğ", "g", "Ğ", "g
 
 // slugBase is what the database's competition_new_slug puts before the six
 // random characters.
-func slugBase(name string) string {
+func slugBase(name string) string { return plainSlug(name, "yarisma") }
+
+// plainSlug is name in a slug's letters, 48 at most; fallback when none is
+// left.
+func plainSlug(name, fallback string) string {
 	words := strings.FieldsFunc(strings.ToLower(plainLetters.Replace(name)), func(r rune) bool {
 		return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	base := strings.Join(words, "-")
 	base = strings.Trim(base[:min(len(base), 48)], "-")
 	if base == "" {
-		base = "yarisma"
+		base = fallback
 	}
 	return base
 }
+
+// randomSlug is base with six random characters.
+func randomSlug(base string) string { return base + "-" + uuid.NewString()[:6] }
 
 var slugEnd = regexp.MustCompile(`^-[0-9a-f]{6}$`)
 

@@ -5,8 +5,9 @@ append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
 (`manual`), with penalties, bonuses and tie decisions, individual Entrants from the Event's Tickets, guests included, and
-the organizers' live table, and publishes the result in versions. The public routes and
-Series come next. A person
+the organizers' live table, and publishes the result in versions
+([public-competitions.md](public-competitions.md) shows them to anyone). A
+**Series** adds the published results of a team's Competitions up. A person
 reads the Competitions they are in with `GET /v1/competitions/me` (**A
 person's own list** below). The old `/v1/competitors…` routes stay;
 since 2026-11-23 only who manages the Event's Competitions (this rule)
@@ -49,7 +50,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series, or `null`), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -179,6 +180,9 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
 | `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason}` | `204`; an Entrant of another Competition: `404` |
+| `PUT /v1/competitions/{id}/series` | `{seriesId}` (`null` takes it out) | `200` the Competition. See **Series** below |
+
+The `/v1/series…` routes are under **Series**.
 
 Errors are RFC 9457 problem details with a `code`
 ([problem-codes.md](problem-codes.md) "Competitions").
@@ -303,6 +307,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 | `published` | a version of the result was published | `version`; `reason` when it has one |
 | `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason` |
+| `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
@@ -313,8 +318,8 @@ read. Scores are not in it: `GET …/entries` is their record.
   same values, archiving twice) leaves no row.
 - The record starts with the release that added it; earlier changes are not
   in it.
-- The database takes the kinds staff and Series will write (`staff_granted`,
-  `staff_revoked`, `series_attached`, `series_detached`) already. Code that changes a Competition
+- The database takes the kinds staff will write (`staff_granted`,
+  `staff_revoked`) already. Code that changes a Competition
   calls `audit.Record` (`internal/competition/audit`) in its transaction. A
   client shows a kind it does not know without its detail.
 
@@ -441,6 +446,79 @@ history. Its `reason` stays in the history, account erasure included, and no
 public route answers it: nobody's name is written in it either. A team's name is not a person's and is not
 erased with a member's account.
 
+## Series
+
+A Series is a standing table over the published results of one team's
+Competitions, such as AGC's weekly event over a term. A **round** is one
+Competition of it. Nothing of the table is stored: it is computed when it is
+read, so a new version of a result changes the total at once.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /v1/series[?ownerTeam=&lifecycle=current\|inactive\|all]` | | `200` the Series the caller may read, by name; none is `[]` |
+| `POST /v1/series` | `{ownerTeam, name, slug?, aggregation?, bestN?, rankPoints?, tieRule?, scorePresets?, public?}` | `201`; `409 slug_taken` |
+| `GET /v1/series/{id}` | | `200`; an archived one is `404` |
+| `PATCH /v1/series/{id}` | the same without `ownerTeam`, each optional | `200` |
+| `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}]}`, the whole list | `200` the Series |
+| `POST /v1/series/{id}/archive`, `/restore` | | `204`, `200`; a Series is never deleted |
+| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored` |
+| `POST /v1/series/{id}/competitions` | `{eventId, name?}` | `201` a new draft Competition of the Event, in the Series; its name is the Event's without one |
+| `PUT /v1/competitions/{id}/series` | `{seriesId}` | `200` the Competition |
+| `GET /v1/series/{id}/leaderboard[?period=\|season=]` | | `200` the table, below |
+
+**Who.** The rule of **Who** above, on the Series' Owner team:
+
+- its settings, periods and archive are the organizers' own (`can.manage`;
+  `series.manage` in `GET /v1/users/me/capabilities`), as archiving a
+  Competition is: never a member's through the Team's setting;
+- opening a Competition in it, putting one in and taking one out needs the
+  right to create Competitions both on the Event and on the Series
+  (`can.attach`), which the Team's setting gives its members;
+- reading it and its table is reading the Owner team's Competitions.
+
+**Owner team.** Given once, it does not change. A Competition's Event is that
+team's or one of its Sub-teams'; another's, or an Event of no team, is
+`409 series_owner_mismatch`. This is checked when the Competition is put in:
+an Event whose Owner team changes later keeps its Competition in the Series.
+A cancelled Competition's Series does not change (`409 competition_status`).
+A copy of an Event or a Competition is in no Series.
+
+### The table
+
+| `aggregation` | A person's total |
+|---|---|
+| `sum` (default) | all their scores |
+| `best_n` | their `bestN` (1–100) best scores |
+| `rank_points` | the points of their places, `rankPoints` in the order of the places (at most 100); a place past the list gives 0 |
+| `count_awards` | the awards they won. There are none yet, so 0 |
+
+Equal totals share the rank with `tieRule` `shared` (1, 1, 3; the default);
+`more_rounds` puts who took part in more rounds first, and only then shares.
+
+**What counts:** the last published version of each Competition in the Series
+that is not archived nor cancelled, whose Event is published and not
+archived. Unpublished corrections do not. A Competition with `publicResults`
+off counts here, in the organizers' table; its round says so.
+
+**Who is who:** a registered Ticket's owner, or a guest by the Ticket's
+e-mail, case and blanks around it aside. The e-mail is compared in memory
+only: it is stored nowhere else and is in no answer, log or error. A name that is hidden,
+or gone with its account, matches nobody, so each of that person's rounds is
+a row of its own. The name shown is the one of the latest round; two Tickets
+of one person in a round count by the better place.
+
+**Periods** are ranges of days, both ends in, that do not overlap (at most
+100). A round is in the period its Event starts in, by the day in Istanbul;
+one without a start date is in none. `?period=` is a period's `slug`
+(`404 period_not_found`), `?season=` the id of the Event's Season; both is
+`400`. With neither it is the current period, or the last one that ended;
+all the rounds while no period has begun.
+
+The answer: `{seriesId, period, seasonId, aggregation, tieRule, rows: [{rank,
+displayName, nameState, total, rounds}], competitions: [{competitionId,
+eventId, name, startsAt, seasonId, version, publishedAt, publicResults}]}`,
+the rounds that count, the earliest first.
+
 ## Storage
 
 Migration `20261012140000_competitions` adds `competitions`,
@@ -502,3 +580,9 @@ Migration `20261223230000_competition_slug` adds `competitions.slug`, unique.
 A trigger makes it for a row written without one, so a copied Competition gets
 its own; the rows already there get theirs in the migration. The down
 migration refuses while a result is published: its address would be lost.
+
+Migration `20261224000000_competition_series` adds `competition_series`,
+`competition_series_periods` and `competitions.series_id`; an audit row is
+now a Competition's or a Series' (`competition_audit_events.series_id`). Core
+keeps periods apart; the database keeps their slugs and order. The down
+migration refuses while a Series exists.
