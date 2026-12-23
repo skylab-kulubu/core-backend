@@ -29,6 +29,10 @@ const (
 	CodeCompetitionStatus = "competition_status"
 )
 
+// CodeReplaced refuses a reissue that asked for it (ReissueInput) once a later
+// certificate took the place of the one it names (409).
+const CodeReplaced = "certificate_replaced"
+
 // Issuance, mail and template selection. These codes carry no information about
 // the owner or Event of a Ticket or template.
 const (

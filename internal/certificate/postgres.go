@@ -245,9 +245,52 @@ const RevocationNoticeDelay = 10 * time.Minute
 // somebody else revoked it (docs/record-notices.md).
 func (s *PostgresStore) NotifyRevocations(on bool) { s.tellRevoked = on }
 
+// lockReplacements locks the jobs waiting to take certificate serial's place:
+// its Award's for the same Ticket, or a participation certificate's reissue.
+// The Competition's certificates come first (SyncAwards' lock, so none is
+// queued meanwhile), and the jobs before the certificate, as a job that
+// issues takes them.
+func lockReplacements(ctx context.Context, tx pgx.Tx, serial string) ([]uuid.UUID, error) {
+	if _, err := tx.Exec(ctx, `
+		SELECT 1 FROM competition_certificates
+		WHERE competition_id = (SELECT competition_id FROM certificates WHERE serial = $1) FOR UPDATE`, serial); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT j.id FROM certificates c
+		JOIN certificate_jobs j ON j.event_id = c.event_id AND j.ticket_id = c.ticket_id AND j.status IN ('queued', 'running')
+		JOIN certificate_batches b ON b.id = j.batch_id AND b.award_id IS NOT DISTINCT FROM c.award_id
+		WHERE c.serial = $1 AND (b.award_id IS NOT NULL OR b.reason = 'reissue')
+		ORDER BY j.id FOR UPDATE OF j`, serial)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// cancelJobs cancels the jobs and counts their batches again.
+func cancelJobs(ctx context.Context, tx pgx.Tx, jobs []uuid.UUID) error {
+	for _, id := range jobs {
+		var batchID uuid.UUID
+		if err := tx.QueryRow(ctx, `
+			UPDATE certificate_jobs SET status = 'cancelled', lease_until = NULL, lease_token = NULL, completed_at = now()
+			WHERE id = $1 RETURNING batch_id`, id).Scan(&batchID); err != nil {
+			return err
+		}
+		if err := refreshBatch(ctx, tx, batchID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *PostgresStore) Revoke(ctx context.Context, serial string, by uuid.UUID) (Certificate, error) {
 	var row certScan
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		waiting, err := lockReplacements(ctx, tx, serial)
+		if err != nil {
+			return err
+		}
 		var now bool
 		if err := tx.QueryRow(ctx, `
 			WITH was AS (
@@ -259,10 +302,18 @@ func (s *PostgresStore) Revoke(ctx context.Context, serial string, by uuid.UUID)
 		).Scan(row.dest(&now)...); err != nil {
 			return err
 		}
-		if !s.tellRevoked || !now || row.c.OwnerID != nil && *row.c.OwnerID == by {
+		if !now {
 			return nil
 		}
-		_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindCertificateRevoked, []uuid.UUID{row.c.ID}, RevocationNoticeDelay)
+		// What waited to take its place does not come after the revocation; a
+		// reissue asked for later does.
+		if err := cancelJobs(ctx, tx, waiting); err != nil {
+			return err
+		}
+		if !s.tellRevoked || row.c.OwnerID != nil && *row.c.OwnerID == by {
+			return nil
+		}
+		_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindCertificateRevoked, []uuid.UUID{row.c.ID}, RevocationNoticeDelay)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

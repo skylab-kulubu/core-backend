@@ -89,7 +89,8 @@ type Store interface {
 	GetActive(ctx context.Context, eventID, ticketID uuid.UUID) (Certificate, error)
 	ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]Certificate, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID) ([]Certificate, error)
-	// Revoke revokes serial, by the person by (uuid.Nil for none).
+	// Revoke revokes serial, by the person by (uuid.Nil for none), and
+	// cancels the jobs waiting to take its place.
 	Revoke(ctx context.Context, serial string, by uuid.UUID) (Certificate, error)
 }
 
@@ -98,7 +99,7 @@ type Service interface {
 	RecomputeEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]Certificate, error)
 	Issue(ctx context.Context, p authz.Principal, eventID, ticketID uuid.UUID) (Certificate, error)
 	Revoke(ctx context.Context, p authz.Principal, serial string) error
-	Reissue(ctx context.Context, p authz.Principal, serial string) (Batch, error)
+	Reissue(ctx context.Context, p authz.Principal, serial string, in ReissueInput) (Batch, error)
 	Verify(ctx context.Context, serial string) (PublicCertificate, error)
 	PDF(ctx context.Context, serial string) ([]byte, error)
 	Mine(ctx context.Context, p authz.Principal) ([]MineCertificate, error)

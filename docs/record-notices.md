@@ -72,9 +72,12 @@ a Group change within the same instant can still be told, or missed, wrongly.
 
 ## Revoked certificates
 
-`FirstName`, `EventName`, `Serial`, `OwnerTeam`, `Theme` and `EventBannerUrl`
-always go, and never a reason. Nothing goes when another certificate was issued
-for the same Ticket before the notice is sent: its own mail tells of it.
+`FirstName`, `EventName`, `AwardName`, `Serial`, `OwnerTeam`, `Theme` and
+`EventBannerUrl` always go, and never a reason. `AwardName` is the Award's title
+as the certificate prints it, and empty for a participation certificate: a
+person may have one of each, and one for every Award. Nothing goes when another
+certificate of the same kind (and Award) was issued for the same Ticket before
+the notice is sent: its own mail tells of it.
 Whoever gets the certificate's mail gets this one: a member by a Notification,
 a guest Ticket's guest, linked to an account or not, at the address on the
 certificate.

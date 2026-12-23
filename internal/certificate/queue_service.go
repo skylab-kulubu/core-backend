@@ -238,7 +238,7 @@ func (s *service) QueueManual(ctx context.Context, p authz.Principal, eventID, t
 	return s.queueResolved(ctx, p, ev, []uuid.UUID{ticketID}, "manual", reason)
 }
 
-func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string) (Batch, error) {
+func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string, in ReissueInput) (Batch, error) {
 	cert, _, err := s.store.GetBySerial(ctx, serial)
 	if err != nil {
 		return Batch{}, err
@@ -252,13 +252,32 @@ func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string)
 	if err != nil {
 		return Batch{}, err
 	}
-	if cert.Award != nil {
-		return s.reissueAward(ctx, p, cert)
+	var replaces *uuid.UUID
+	if in.UnlessReplaced {
+		replaces = &cert.ID
 	}
-	return s.queueResolved(ctx, p, ev, []uuid.UUID{cert.TicketID}, "reissue", nil)
+	if cert.Award != nil {
+		return s.reissueAward(ctx, p, cert, replaces)
+	}
+	batch, err := s.resolvedBatch(ctx, p, ev, "reissue")
+	if err != nil {
+		return Batch{}, err
+	}
+	batch.Replaces = replaces
+	return s.jobs.CreateBatch(ctx, batch, []uuid.UUID{cert.TicketID})
 }
 
 func (s *service) queueResolved(ctx context.Context, p authz.Principal, ev event.Event, ticketIDs []uuid.UUID, reason string, justification *string) (Batch, error) {
+	batch, err := s.resolvedBatch(ctx, p, ev, reason)
+	if err != nil {
+		return Batch{}, err
+	}
+	batch.Justification = justification
+	return s.jobs.CreateBatch(ctx, batch, ticketIDs)
+}
+
+// resolvedBatch is a batch of the Event's template now, not written yet.
+func (s *service) resolvedBatch(ctx context.Context, p authz.Principal, ev event.Event, reason string) (Batch, error) {
 	if s.jobs == nil || s.templates == nil {
 		return Batch{}, ErrInvalid
 	}
@@ -266,8 +285,7 @@ func (s *service) queueResolved(ctx context.Context, p authz.Principal, ev event
 	if err != nil {
 		return Batch{}, err
 	}
-	batch := Batch{ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source, Reason: reason, Status: "queued", RequestedBy: principalUUIDPtr(p), Justification: justification}
-	return s.jobs.CreateBatch(ctx, batch, ticketIDs)
+	return Batch{ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source, Reason: reason, Status: "queued", RequestedBy: principalUUIDPtr(p)}, nil
 }
 
 func (s *service) GetBatch(ctx context.Context, p authz.Principal, id uuid.UUID) (Batch, error) {
@@ -384,6 +402,13 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 		replaceSerial = active.Serial
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
+	} else if batch.Reason == "reissue" {
+		// Revoked before the reissue was asked for, or since the job started.
+		// The revocation cancels the job with the certificate, so a job still
+		// held is the former.
+		if err := s.jobs.RenewJobLease(ctx, job.ID, job.LeaseToken, jobLease); err != nil {
+			return err
+		}
 	}
 	ev, item, version, ok, err := s.jobSubject(ctx, job, batch)
 	if err != nil || !ok {

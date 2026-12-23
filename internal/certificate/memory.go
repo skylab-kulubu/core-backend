@@ -175,6 +175,13 @@ func (s *MemoryStore) Revoke(_ context.Context, serial string, _ uuid.UUID) (Cer
 		now := time.Now().UTC()
 		rec.cert.RevokedAt = &now
 		s.byID[id] = rec
+		for jobID, job := range s.jobs {
+			if job.TicketID == rec.cert.TicketID && (job.Status == "queued" || job.Status == "running") && s.batches[job.BatchID].Reason == "reissue" {
+				job.Status, job.CompletedAt = "cancelled", &now
+				s.jobs[jobID] = job
+				s.refreshBatchLocked(job.BatchID)
+			}
+		}
 		return rec.cert, nil
 	}
 	return Certificate{}, ErrNotFound

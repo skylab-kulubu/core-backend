@@ -349,14 +349,14 @@ func TestAwardCertificatesFollowACorrectedResult(t *testing.T) {
 	if again := f.issue(t); again.RevokedByHand != 1 || again.Queued != 0 {
 		t.Fatalf("revoked by hand: %+v", again)
 	}
-	if _, err := f.svc.Reissue(ctx, f.leader, got[0]); !conflictWith(err, certificate.CodeAwardNotGranted) {
+	if _, err := f.svc.Reissue(ctx, f.leader, got[0], certificate.ReissueInput{}); !conflictWith(err, certificate.CodeAwardNotGranted) {
 		t.Fatalf("reissue without the Award: %v", err)
 	}
-	batch, err := f.svc.Reissue(ctx, f.leader, ada)
+	batch, err := f.svc.Reissue(ctx, f.leader, ada, certificate.ReissueInput{})
 	if err != nil || batch.Reason != "reissue" || batch.AwardID == nil || *batch.AwardID != f.first {
 		t.Fatalf("reissue: %+v %v", batch, err)
 	}
-	if _, err := f.svc.Reissue(ctx, f.leader, ada); !errors.Is(err, certificate.ErrConflict) {
+	if _, err := f.svc.Reissue(ctx, f.leader, ada, certificate.ReissueInput{}); !errors.Is(err, certificate.ErrConflict) {
 		t.Fatalf("reissue twice: %v", err)
 	}
 	f.work(t)
@@ -431,7 +431,7 @@ func TestAwardCertificateRevokedWhileItsReplacementWaits(t *testing.T) {
 	if again := f.issue(t); again.RevokedByHand != 1 || again.Queued != 0 {
 		t.Fatalf("asked again: %+v", again)
 	}
-	if _, err := f.svc.Reissue(ctx, f.leader, ada); err != nil {
+	if _, err := f.svc.Reissue(ctx, f.leader, ada, certificate.ReissueInput{}); err != nil {
 		t.Fatal(err)
 	}
 	f.work(t)
@@ -456,8 +456,8 @@ func TestAwardCertificateRevokedWhileItsReplacementWaits(t *testing.T) {
 	if err := store.IssueAward(ctx, jobs[0], certificate.Certificate{
 		ID: uuid.New(), EventID: f.eventID, TicketID: f.adaTicket, OwnerID: &f.ada, Serial: "GEC", RecipientName: "Ada Yılmaz", TemplateSource: "clubDefault",
 		Award: &certificate.CertificateAward{CompetitionID: f.competition, ResultID: result, AwardID: f.first, Title: "Birincilik", Rank: 1, CompetitionName: "AGC Hafta 5"},
-	}, nil, true); err != nil {
-		t.Fatal(err)
+	}, nil, true); !errors.Is(err, certificate.ErrLeaseLost) {
+		t.Fatalf("the job that printed writes: %v", err)
 	}
 	if n := f.count(t, `SELECT count(*) FROM certificates WHERE revoked_at IS NULL OR serial = 'GEC'`); n != 0 {
 		t.Fatalf("%d certificates after the revocation", n)
@@ -707,6 +707,39 @@ func TestAwardCertificateMails(t *testing.T) {
 	}
 	if again := f.issue(t); again.MailsQueued != 0 {
 		t.Fatalf("sent mails go again: %+v", again)
+	}
+}
+
+// A certificate whose mail failed and whose holder's result changed at the same
+// time brings one mail: its replacement's.
+func TestAwardCertificateReplacedWithAFailedMailMailsOnce(t *testing.T) {
+	ctx := context.Background()
+	f := newAwardFixture(t)
+	f.svc = f.core(true)
+	f.publish(t, f.adaFirst(), f.teamSecond())
+	f.issue(t)
+	f.work(t)
+	f.mail.err = &mail.SendError{Status: http.StatusBadRequest}
+	if _, err := f.svc.ProcessMails(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	f.mail.err = nil
+	f.mail.take()
+	changed := f.adaFirst()
+	changed.awards = map[uuid.UUID]string{f.first: "Haftanın birincisi"}
+	f.publish(t, changed, f.teamSecond())
+	if got := f.issue(t); got.Queued != 1 || got.MailsQueued != 2 {
+		t.Fatalf("queued %d, mails again %d; want Ada's replacement and the team's 2 mails", got.Queued, got.MailsQueued)
+	}
+	for range 2 {
+		if _, err := f.svc.ProcessMails(ctx, 10); err != nil {
+			t.Fatal(err)
+		}
+		f.work(t)
+	}
+	want := []string{"address bob@example.com İkincilik AGC Hafta 5", "inbox ada@example.com Haftanın birincisi AGC Hafta 5", "inbox can@example.com İkincilik AGC Hafta 5"}
+	if got := f.mail.take(); !slices.Equal(got, want) {
+		t.Fatalf("sent %q, want %q", got, want)
 	}
 }
 
