@@ -128,7 +128,8 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 		!strings.Contains(body, `"pendingItems":1`) {
 		t.Fatalf("capabilities %s", body)
 	}
-	if body := string(call(other, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"accessReview":null`) {
+	if body := string(call(other, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"accessReview":null`) ||
+		!strings.Contains(body, `"accessReviews":true`) {
 		t.Fatalf("a member's capabilities %s", body)
 	}
 
@@ -200,5 +201,10 @@ func TestOpenAPISampleAccessReviews(t *testing.T) {
 	off := httpx.New(deps)
 	if resp := sessionsSampleCall(t, off, yk, fiber.MethodGet, "/v1/access-reviews", ""); resp.StatusCode != fiber.StatusNotFound {
 		t.Fatalf("off: %d", resp.StatusCode)
+	}
+	app = off
+	if body := string(call(yk, fiber.MethodGet, "/users/me/capabilities", "/users/me/capabilities", "", fiber.StatusOK)); !strings.Contains(body, `"accessReview":null`) ||
+		!strings.Contains(body, `"accessReviews":false`) {
+		t.Fatalf("off: %s", body)
 	}
 }

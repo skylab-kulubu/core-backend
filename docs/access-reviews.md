@@ -250,7 +250,8 @@ fields; refusals are in [problem-codes.md](problem-codes.md#access-reviews).
   last moment and how many items wait for the caller; `null` when there is
   none, the caller answers nothing in it, or it could not be read within
   three seconds. After such a failure it is `null` for 15 seconds without
-  another try.
+  another try. `features.accessReviews` there says whether these routes are
+  served at all, for a menu that DK, or YK between two reviews, needs too.
 
 ## Data
 

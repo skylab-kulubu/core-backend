@@ -677,6 +677,10 @@
             },
             "CapabilityFeatures": {
                 "properties": {
+                    "accessReviews": {
+                        "description": "AccessReviews is whether core serves the access reviews' routes\n(ACCESS_REVIEWS_MODE is not off), a review open or not.",
+                        "type": "boolean"
+                    },
                     "attendanceRecordedMail": {
                         "type": "boolean"
                     },
@@ -2571,7 +2575,7 @@
                     },
                     "features": {
                         "$ref": "#/components/schemas/CapabilityFeatures",
-                        "description": "Features are what core sends now whatever an Event asks for\n(capabilityFeatures)."
+                        "description": "Features are what is on for every caller (capabilityFeatures)."
                     },
                     "managedTeams": {
                         "description": "ManagedTeams are the Teams the caller is a Leader of, read from\nKeycloak's current membership with core's service account\n(docs/team-delegation.md), in path order. A hint for the admin\npanel's \"Ekiplerim\" menu: core decides every request. Empty with\nteam delegation off, and when Keycloak cannot be read.",
@@ -50419,7 +50423,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {

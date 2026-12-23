@@ -59,8 +59,9 @@ type AccessReviewSource interface {
 	PendingFor(ctx context.Context, p authz.Principal) (*accessreview.Pending, error)
 }
 
-// WithAccessReviews answers accessReview from source; without it every
-// caller's is null.
+// WithAccessReviews answers accessReview from source and features'
+// accessReviews true; without it, while the reviews are off, every caller's
+// are null and false.
 func (h *CapabilitiesHandler) WithAccessReviews(source AccessReviewSource) *CapabilitiesHandler {
 	h.reviews = source
 	return h
@@ -101,7 +102,8 @@ func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *C
 }
 
 // capabilityFeatures says whether core sends what an Event's switches ask
-// for: the same for every caller, a hint for the panel that decides nothing.
+// for and whether it reviews access: the same for every caller, a hint for
+// the panel that decides nothing.
 type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
@@ -109,6 +111,9 @@ type capabilityFeatures struct {
 	// but sends nothing.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
+	// AccessReviews is whether core serves the access reviews' routes
+	// (ACCESS_REVIEWS_MODE is not off), a review open or not.
+	AccessReviews bool `json:"accessReviews"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -158,8 +163,7 @@ type capabilitiesAnswer struct {
 	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
-	// Features are what core sends now whatever an Event asks for
-	// (capabilityFeatures).
+	// Features are what is on for every caller (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
 	// Workspace is the team workspace's switch, the caller's workspaces
 	// with their role, and whether they see the club overview
@@ -182,7 +186,7 @@ type capabilitiesAnswer struct {
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
@@ -263,13 +267,13 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 	return got
 }
 
-// features reads the door's mails' state; without a source both are off.
+// features reads what is on; what has no source is off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	if h.attendance == nil {
-		return capabilityFeatures{}
+	out := capabilityFeatures{AccessReviews: h.reviews != nil}
+	if h.attendance != nil {
+		out.AttendanceWelcomeMail, out.AttendanceRecordedMail = h.attendance.AttendanceMailOn()
 	}
-	welcome, recorded := h.attendance.AttendanceMailOn()
-	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded}
+	return out
 }
 
 // expiredMemberships never fails the answer: a read that fails answers an
