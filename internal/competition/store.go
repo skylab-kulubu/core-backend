@@ -113,7 +113,8 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
 	// Create writes the Competition with its first Stage; by.ID is its
-	// creator.
+	// creator. ErrNotFound when its Event is archived, event.ErrCancelled
+	// when it is cancelled.
 	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
 	// Copy writes w.SourceID's copy as CopyOne says, its stage dates moved
 	// by the distance between the two Events' starts, and left out when
@@ -212,7 +213,9 @@ type Store interface {
 	// the Competition. A second time writes nothing.
 	HideName(ctx context.Context, in NameHiding) error
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
-	// says, the Competition's Entrants marked.
+	// says, the Competition's Entrants marked. A Ticket whose account is
+	// deleted, or being deleted, or whose guest's name was erased is not one
+	// (holderGone).
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
 
 	// ListByTicketOwner are the Competitions an active Ticket of owner is an

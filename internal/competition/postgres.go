@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -103,6 +104,20 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 	}
 	var out Competition
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The Event's cancellation locks the same row: no Competition is
+		// added after it.
+		var cancelled bool
+		err := tx.QueryRow(ctx, `SELECT status = 'cancelled' FROM events
+			WHERE id = $1 AND archived_at IS NULL FOR SHARE`, c.EventID).Scan(&cancelled)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if cancelled {
+			return event.ErrCancelled
+		}
 		created, err := scanCompetition(tx.QueryRow(ctx, `
 			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -567,7 +582,7 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 		FROM tickets t
 		JOIN events e ON e.id = t.event_id
 		LEFT JOIN users u ON u.id = t.owner_id
-		WHERE t.event_id = $1 AND t.status = 'active'
+		WHERE t.event_id = $1 AND t.status = 'active' AND NOT (`+holderGoneSQL+`)
 		ORDER BY t.created_at, t.id`, eventID, competitionID)
 	if err != nil {
 		return nil, err

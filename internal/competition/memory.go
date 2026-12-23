@@ -109,9 +109,16 @@ func cloneCompetition(c Competition) Competition {
 	return c
 }
 
-func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
+func (s *MemoryStore) Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ev, err := s.liveEvent(ctx, c.EventID)
+	if err != nil {
+		return Competition{}, err
+	}
+	if ev.Status == event.StatusCancelled {
+		return Competition{}, event.ErrCancelled
+	}
 	now := time.Now().UTC()
 	c.ID = uuid.New()
 	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
@@ -271,17 +278,9 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 	if err != nil {
 		return nil, 0, err
 	}
-	gone := map[uuid.UUID]bool{}
-	for _, t := range tickets {
-		var state user.AccountState
-		if t.OwnerID != nil {
-			u, err := s.users.Get(ctx, *t.OwnerID)
-			if err != nil && !errors.Is(err, user.ErrNotFound) {
-				return nil, 0, err
-			}
-			state = u.AccountState
-		}
-		gone[t.ID] = holderGone(t.TicketType, state, t.GuestFirstName, t.GuestLastName)
+	gone, err := s.holdersGone(ctx, tickets)
+	if err != nil {
+		return nil, 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,6 +299,23 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 		}
 	}
 	return s.addIndividuals(competitionID, ids), skipped, nil
+}
+
+// holdersGone is holderGone for each Ticket.
+func (s *MemoryStore) holdersGone(ctx context.Context, tickets []ticket.Ticket) (map[uuid.UUID]bool, error) {
+	gone := map[uuid.UUID]bool{}
+	for _, t := range tickets {
+		var state user.AccountState
+		if t.OwnerID != nil {
+			u, err := s.users.Get(ctx, *t.OwnerID)
+			if err != nil && !errors.Is(err, user.ErrNotFound) {
+				return nil, err
+			}
+			state = u.AccountState
+		}
+		gone[t.ID] = holderGone(t.TicketType, state, t.GuestFirstName, t.GuestLastName)
+	}
+	return gone, nil
 }
 
 // came is cameSQL for the Event's Tickets.
@@ -473,8 +489,15 @@ func (s *MemoryStore) Candidates(ctx context.Context, competitionID, eventID uui
 	if err != nil {
 		return nil, err
 	}
+	gone, err := s.holdersGone(ctx, tickets)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Candidate, 0, len(tickets))
 	for _, t := range tickets {
+		if gone[t.ID] {
+			continue
+		}
 		m, err := s.member(ctx, t.ID)
 		if err != nil {
 			return nil, err

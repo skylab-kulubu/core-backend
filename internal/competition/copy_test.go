@@ -415,9 +415,65 @@ func TestPostgresConcurrentCopies(t *testing.T) {
 	}
 }
 
-// A copy that races the target's cancellation waits for it, and is refused.
-func TestPostgresCopyWaitsForTheEventsCancellation(t *testing.T) {
+// A Competition is not created in a cancelled Event, whoever asks; those it
+// had stay readable.
+func TestServiceCreateInACancelledEvent(t *testing.T) {
+	t.Parallel()
+	runCreateInACancelledEvent(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresCreateInACancelledEvent(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runCreateInACancelledEvent(t, f)
+}
+
+func runCreateInACancelledEvent(t *testing.T, f fixture) {
+	ctx := t.Context()
+	f.create(t)
+	if ok, err := f.events.Cancel(ctx, f.event.ID, nil, "", false); err != nil || !ok {
+		t.Fatalf("cancel: %v %v", ok, err)
+	}
+	for name, tc := range map[string]struct {
+		p    authz.Principal
+		want error
+	}{
+		"the Leader": {agcLeader, event.ErrCancelled},
+		"Privileged": {ykMember, event.ErrCancelled},
+		"a member":   {agcMember, competition.ErrForbidden},
+	} {
+		if _, err := f.svc.Create(ctx, tc.p, f.event.ID, competition.CreateInput{Name: "x"}); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v, want %v", name, err, tc.want)
+		}
+	}
+	if list, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.All); err != nil || len(list) != 1 {
+		t.Errorf("competitions %+v %v", list, err)
+	}
+	// Undone, it takes them again.
+	if ok, err := f.events.Uncancel(ctx, f.event.ID, nil, false); err != nil || !ok {
+		t.Fatalf("uncancel: %v %v", ok, err)
+	}
+	f.create(t)
+}
+
+// A copy, or a new Competition, that races the Event's cancellation waits
+// for it, and is refused.
+func TestPostgresNewCompetitionWaitsForTheEventsCancellation(t *testing.T) {
 	f, pool := postgresFixture(t)
+	for name, write := range map[string]func(source, target uuid.UUID) error{
+		"copy": func(source, target uuid.UUID) error {
+			_, _, err := f.svc.Copy(t.Context(), agcLeader, target, competition.CopyInput{ID: uuid.New(), SourceID: source})
+			return err
+		},
+		"create": func(_, target uuid.UUID) error {
+			_, err := f.svc.Create(t.Context(), agcLeader, target, competition.CreateInput{Name: "x"})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) { runWaitsForCancellation(t, f, pool, write) })
+	}
+}
+
+func runWaitsForCancellation(t *testing.T, f fixture, pool *pgxpool.Pool, write func(source, target uuid.UUID) error) {
 	ctx := t.Context()
 	source := f.create(t)
 	target := f.published(t, "AGC", nil)
@@ -430,10 +486,7 @@ func TestPostgresCopyWaitsForTheEventsCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() {
-		_, _, err := f.svc.Copy(ctx, agcLeader, target.ID, competition.CopyInput{ID: uuid.New(), SourceID: source.ID})
-		done <- err
-	}()
+	go func() { done <- write(source.ID, target.ID) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for waiting := 0; waiting == 0; {
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
@@ -441,7 +494,7 @@ func TestPostgresCopyWaitsForTheEventsCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the copy did not wait for the cancellation")
+			t.Fatal("the write did not wait for the cancellation")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -449,6 +502,6 @@ func TestPostgresCopyWaitsForTheEventsCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := <-done; !errors.Is(err, event.ErrCancelled) {
-		t.Fatalf("copy after the cancellation: %v", err)
+		t.Fatalf("after the cancellation: %v", err)
 	}
 }

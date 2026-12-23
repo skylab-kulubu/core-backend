@@ -663,6 +663,9 @@ func TestCompetitionCopyHTTP(t *testing.T) {
 	if ok, err := env.events.Cancel(t.Context(), cancelled.ID, nil, "", false); err != nil || !ok {
 		t.Fatalf("cancel: %v %v", ok, err)
 	}
+	if got := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+cancelled.ID.String()+"/competitions", `{"name":"x"}`); got.status != fiber.StatusConflict || got.body["code"] != "event_cancelled" {
+		t.Errorf("create in a cancelled Event: %d %s", got.status, got.raw)
+	}
 	source := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+from.ID.String()+"/competitions", `{"name":"AGC"}`).body["id"].(string)
 	path := func(ev event.Event) string { return "/v1/events/" + ev.ID.String() + "/competitions/copy" }
 	body := func(id, source string) string { return `{"id":"` + id + `","sourceCompetitionId":"` + source + `"}` }

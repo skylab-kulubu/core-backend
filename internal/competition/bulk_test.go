@@ -219,6 +219,9 @@ func TestPostgresLeavesDeletedAccountsOut(t *testing.T) {
 	if err := users.AnonymizeAccount(ctx, *gone.OwnerID, time.Now().UTC(), nil); err != nil {
 		t.Fatal(err)
 	}
+	if got, err := f.svc.EntrantCandidates(ctx, agcLeader, f.create(t).ID, competition.CandidateFilter{}); err != nil || len(got) != 1 {
+		t.Errorf("anonymized, candidates: %+v %v", got, err)
+	}
 	got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, competition.AttendanceAll)
 	if err != nil || len(got.Added) != 1 || got.Skipped != 3 {
 		t.Errorf("anonymized: %+v %v", got, err)
@@ -239,6 +242,21 @@ func runDeletedAccounts(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	c := f.create(t)
+	// Nor are they candidates, by name, by check-in or without a filter.
+	yes := true
+	for name, tc := range map[string]struct {
+		filter competition.CandidateFilter
+		want   int
+	}{
+		"all":        {competition.CandidateFilter{}, 1},
+		"by name":    {competition.CandidateFilter{Query: "silinmiş"}, 0},
+		"checked in": {competition.CandidateFilter{CheckedIn: &yes}, 0},
+	} {
+		got, err := f.svc.EntrantCandidates(ctx, agcLeader, c.ID, tc.filter)
+		if err != nil || len(got) != tc.want || (tc.want == 1 && got[0].DisplayName != "Ada Lovelace") {
+			t.Errorf("candidates, %s: %+v %v", name, got, err)
+		}
+	}
 	for scope, want := range map[competition.AttendanceScope]int{competition.AttendanceCheckedIn: 0, competition.AttendanceAll: 1} {
 		got, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, f.create(t).ID, scope)
 		if err != nil || len(got.Added) != want || got.Skipped != 2 {
