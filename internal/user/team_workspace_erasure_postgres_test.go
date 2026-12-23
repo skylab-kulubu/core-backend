@@ -151,3 +151,46 @@ func TestAnonymizationEmptiesTheTeamTasks(t *testing.T) {
 		t.Fatalf("the other's assignment: %s %v", theirStatus, err)
 	}
 }
+
+// Account erasure in the Teams' status updates: an update stays without who
+// wrote it; a note that names the person, or holds an address of theirs, is
+// emptied whoever wrote it, and one that names somebody else stays.
+func TestAnonymizationEmptiesTheTeamStatusUpdates(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	users := user.NewPostgresStore(pool)
+	person, other := uuid.New(), uuid.New()
+	for id, profile := range map[uuid.UUID]user.Profile{
+		person: {Email: "kisi@example.test", FirstName: "Işıl", LastName: "Kaya"},
+		other:  {Email: "baska@example.test", FirstName: "Deniz", LastName: "Ak"},
+	} {
+		if _, _, err := user.NewService(users).Ensure(ctx, id, profile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for note, by := range map[string]uuid.UUID{
+		"Plan yolunda": person, "ISIL KAYA ayrıldı": other, "Yazışma: Kisi@Example.test": other, "Deniz Ak ile Işıl ders veriyor": other,
+	} {
+		if _, err := pool.Exec(ctx, `INSERT INTO team_status_updates (id, team_group_id, status, note, written_by, written_at)
+			VALUES (gen_random_uuid(), gen_random_uuid(), 'on_track', $1, $2, now())`, note, by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AnonymizeAccount(ctx, person, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(note || '|' || CASE WHEN written_by IS NULL THEN '-' ELSE 'other' END, ', ' ORDER BY note COLLATE "C", written_by)
+		FROM team_status_updates WHERE written_by IS DISTINCT FROM $1`, person).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "|other, |other, Deniz Ak ile Işıl ders veriyor|other, Plan yolunda|-"; got != want {
+		t.Fatalf("%s, want %s", got, want)
+	}
+}

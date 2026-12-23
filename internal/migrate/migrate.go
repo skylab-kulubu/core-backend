@@ -2952,6 +2952,8 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
+	// How the Teams stand (docs/team-workspace.md "Team status").
+	20261223220000: `SELECT 1 WHERE to_regclass('public.team_status_updates_team_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

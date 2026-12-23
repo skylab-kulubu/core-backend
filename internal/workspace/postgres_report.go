@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 )
 
 // RowsOf are the attendance rows of the meetings, by meeting; with person,
@@ -36,27 +35,37 @@ func (s *PostgresStore) RowsOf(ctx context.Context, meetings []uuid.UUID, person
 // Late) that starts at since or later, or sent a version of a task of it
 // since then. A vote is not read: the report must not say who voted.
 func (s *PostgresStore) ActiveSince(ctx context.Context, team uuid.UUID, since time.Time) (map[uuid.UUID]bool, error) {
+	active, err := s.ActiveByTeam(ctx, []uuid.UUID{team}, since)
+	if err != nil {
+		return nil, err
+	}
+	return active[team], nil
+}
+
+// ActiveByTeam is ActiveSince of each of teams, by Team, in one read.
+func (s *PostgresStore) ActiveByTeam(ctx context.Context, teams []uuid.UUID, since time.Time) (map[uuid.UUID]map[uuid.UUID]bool, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT a.user_id FROM team_meeting_attendance a JOIN team_meetings m ON m.id = a.meeting_id
-		WHERE m.team_group_id = $1 AND m.starts_at >= $2 AND m.status IN ('open', 'closed') AND m.archived_at IS NULL
+		SELECT m.team_group_id, a.user_id FROM team_meeting_attendance a JOIN team_meetings m ON m.id = a.meeting_id
+		WHERE m.team_group_id = ANY($1::uuid[]) AND m.starts_at >= $2 AND m.status IN ('open', 'closed') AND m.archived_at IS NULL
 		  AND a.status IN ('present', 'late') AND a.user_id IS NOT NULL
 		UNION
-		SELECT a.user_id FROM team_task_submissions s JOIN team_task_assignments a ON a.id = s.assignment_id
+		SELECT t.team_group_id, a.user_id FROM team_task_submissions s JOIN team_task_assignments a ON a.id = s.assignment_id
 			JOIN team_tasks t ON t.id = a.task_id
-		WHERE t.team_group_id = $1 AND s.submitted_at >= $2 AND a.user_id IS NOT NULL`, team, since)
+		WHERE t.team_group_id = ANY($1::uuid[]) AND s.submitted_at >= $2 AND a.user_id IS NOT NULL`, teams, since)
 	if err != nil {
 		return nil, err
 	}
-	people, err := collect(rows, func(row pgx.Row) (uuid.UUID, error) {
-		var id uuid.UUID
-		return id, row.Scan(&id)
-	})
-	if err != nil {
-		return nil, err
+	defer rows.Close()
+	out := map[uuid.UUID]map[uuid.UUID]bool{}
+	for rows.Next() {
+		var team, person uuid.UUID
+		if err := rows.Scan(&team, &person); err != nil {
+			return nil, err
+		}
+		if out[team] == nil {
+			out[team] = map[uuid.UUID]bool{}
+		}
+		out[team][person] = true
 	}
-	out := make(map[uuid.UUID]bool, len(people))
-	for _, id := range people {
-		out[id] = true
-	}
-	return out, nil
+	return out, rows.Err()
 }

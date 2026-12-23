@@ -102,6 +102,9 @@ const (
 	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
+	// TeamStatusUpdatePeriod: how a Team stood, as its Leader wrote it
+	// (team_status_updates), three years after it.
+	TeamStatusUpdatePeriod = 3 * 365 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -137,6 +140,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
+	rules = append(rules, teamStatusRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
 	return append(rules, auditRules(c)...)
@@ -529,6 +533,17 @@ func teamTaskRules() []Rule {
 		Name: "team_task_named_people", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_people", alias: "tp", key: "ctid", Period: TeamTaskPeopleSlack,
 		where: teamTaskSeasonsEnded("tp.task_id"),
+	}}
+}
+
+// teamStatusRules are the team status updates'
+// (docs/team-workspace.md "Team status"): an update goes three years after
+// it was written, note and writer with it.
+func teamStatusRules() []Rule {
+	return []Rule{{
+		Name: "team_status_updates_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_status_updates", alias: "su", key: "id", Period: TeamStatusUpdatePeriod,
+		where: `su.written_at < $1`,
 	}}
 }
 

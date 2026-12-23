@@ -2,7 +2,7 @@
 
 A Team's own working place in the panel ("Ekibim", "İşlerim"; e-skylab
 [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)): its meeting series and meetings with their attendance, its
-tasks with their submissions and reviews, its report and (next) polls. **A team meeting is no Event**: nothing here
+tasks with their submissions and reviews, its report and its status, the club's overview of every Team, and (next) polls. **A team meeting is no Event**: nothing here
 refers to the Event, Session, Ticket, Check-in, door or certificate tables,
 and no Event reader sees a team meeting. Its attendance is its own
 (`team_meeting_attendance`), not a Check-in. Code: `internal/workspace`, the
@@ -12,7 +12,8 @@ tests that fix it: [sky-app-team-workspace.md](sky-app-team-workspace.md).
 
 Contents: [switch](#switch-team_workspace) · [scopes](#a-workspace-and-its-scopes) ·
 [who](#who) · [Team settings](#team-settings) · [series](#meeting-series) ·
-[meetings](#meetings) · [attendance](#attendance) · [tasks](#tasks) · [report](#report) · [routes](#routes) ·
+[meetings](#meetings) · [attendance](#attendance) · [tasks](#tasks) · [report](#report) ·
+[Team status](#team-status) · [alerts](#alerts) · [club overview](#club-overview) · [routes](#routes) ·
 [capabilities](#capabilities) · [data](#data) ·
 [retention and erasure](#retention-and-erasure) · [industry practice](#industry-practice)
 
@@ -621,6 +622,7 @@ nobody of another Sub-team shows in it.
 | `tasks` | the assignments: `onTime` and `late` (submitted, by the last version), `missing` (none by the person's due), `pending` (none yet), `excused`, `outOfScope` (the person left the task's scope; counted nowhere else); `rate` = onTime / (onTime + late + missing); `open` the tasks still waiting (not archived, due ahead); `items` each task's |
 | `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
 | `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
+| `alerts` | the Team's [alerts](#alerts) of now, whatever period is asked for; `null` in a Sub-team's report |
 | `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
 
 ```
@@ -659,6 +661,88 @@ text. No e-mail address and no erased person is in them. Each download is a
 `workspace.export` row of the Team audit record
 ([team-audit.md](team-audit.md)); when it cannot be opened there is no file
 (`503 audit_unavailable`).
+
+## Team status
+
+What the Team's Leader says of the Team, every two weeks or so, beside what
+core counts: `status` `on_track` (Yolunda), `at_risk` (Riskli) or
+`off_track` (Yolunda değil) with a `note` of at most 2 000 characters.
+`internal/workspace/status.go`.
+
+`POST /v1/workspaces/{groupId}/status-updates` writes one in the Season of
+now, for the managers of the whole Team (its Leaders, ADMIN, YK). An update
+is never changed or deleted; a newer one follows it. `GET` answers them
+newest first, at most 100, to the same people and to Privileged readers. A
+Sub-team's Leader and a member reach neither: a note may speak of people.
+`author` is `null` once the writer's account is being erased or is erased
+(the panel shows "Silinmiş kullanıcı").
+
+```
+POST /v1/workspaces/7d1c…/status-updates {"status": "at_risk", "note": "Vize haftası; iki kişi ayrıldı"}
+→ 201 {"id": "…", "seasonId": "…", "status": "at_risk", "note": "Vize haftası; iki kişi ayrıldı",
+       "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Y"}, "writtenAt": "2026-12-01T09:00:00Z"}
+```
+
+## Alerts
+
+Six stated rules, no score and no weights, counted when they are read
+(`internal/workspace/alerts.go`; the thresholds are constants there). They
+speak of now, whatever period the report or the overview is of, and come in
+this order:
+
+| `code` | When | `value`, `threshold` | `since` |
+|---|---|---|---|
+| `no_recent_meeting` | the last meeting held (its attendance was opened; not cancelled, not archived) started 21 days ago or more, or there is none | whole days (`null` for none), 21 | that meeting's start |
+| `low_attendance` | the rate of the last four weeks, as the report counts it, is under 60 % | the rate, 0.6 | `null` |
+| `attendance_drop` | that rate is 15 points or more under the four weeks' before | how far it fell (0.2: twenty points), 0.15 | `null` |
+| `low_on_time` | under 50 % of the assignments whose due (the person's own) fell in the last four weeks were submitted on time | the rate, 0.5 | `null` |
+| `no_leader` | nobody is in the Team's own Leader groups, or the [management membership term](management-membership-terms.md) of each who is there is over; a person without a term serves | `null`, `null` | the latest end of those terms |
+| `no_status` | the last status update is 30 days old or more, or there is none | whole days (`null` for none), 30 | that update |
+
+A rate with nothing to divide by raises nothing: a Team without a closed
+meeting in four weeks has `no_recent_meeting`, not a low rate.
+
+## Club overview
+
+`GET /v1/club/workspaces?season=&weeks=&area=` puts every open Team side by
+side (`internal/workspace/club.go`). **Who.** Privileged and Privileged
+readers (ADMIN, YK, DK). A Leader is 403: another Team's numbers are not
+theirs.
+
+`season` is an id (none: the Season of now, with `period.noSeason` as in the
+report); `weeks` the length of the weekly series, 1 to 53, 12 unless given;
+`area` an area's Group id (`400 area_invalid` when it is none). In the pilot
+the overview has the pilot's Teams alone.
+
+| Field | Is |
+|---|---|
+| `teams[]` | a line per Team, the ones with the most alerts first, then by name: `area`; `members` (`total`, and `active` as the report counts it); the period's `meetings`, `attendance` (with `recent`, `previous`, `change`) and `tasks`, the same numbers as the Team's own report; `attendance.weeks` the same weeks for every Team, up to the one the period closes in, a week without a meeting with a `null` `rate`: the Team × week heat map; `lastMeetingAt`, `status` (the last update, `null` for none) and `alerts`. Members, the last meeting, the status and the alerts are now's in every period |
+| `club` | every open Team together, whatever `area` is: `teams` (`total`; `active`, that held a meeting in the last 21 days; `previouslyActive`, in the 21 before; `alerted`), `members` (a person of two Teams once), `meetings`, `attendance`, `tasks`. A rate is over all the rows, not the mean of the Teams' rates, so a Team of three does not weigh as one of thirty |
+| `areas` | the areas with an open Team, for the filter |
+
+```
+GET /v1/club/workspaces?weeks=12
+→ {"period": {"seasonId": "…", "asOf": "2026-12-01T09:00:00Z", "noSeason": false, …},
+   "areas": [{"id": "…", "code": "ARGE", …}],
+   "club": {"teams": {"total": 14, "active": 11, "previouslyActive": 12, "alerted": 4}, "members": {"total": 180, "active": 131},
+            "meetings": 96, "attendance": {…, "rate": 0.78, "weeks": […]}, "tasks": {…}},
+   "teams": [{"team": {"code": "AIRLAB", …}, "area": {"code": "ARGE", …}, "members": {"total": 12, "active": 9}, "meetings": 8,
+              "attendance": {…, "weeks": [{"week": "2026-11-23", "meetings": 1, "rate": 0.5, …}]}, "tasks": {…},
+              "lastMeetingAt": "2026-11-24T15:00:00Z", "status": {"status": "at_risk", …},
+              "alerts": [{"code": "low_attendance", "value": 0.55, "threshold": 0.6, "since": null}]}]}
+```
+
+`GET /v1/club/workspaces.csv`, with the same query, is the same lines and
+the club's as a file, without a person's name, written as the report's files
+are. Each download is a `workspace.export` row of the Team audit record on
+`/UYELER` (`503 audit_unavailable`: no file).
+
+**Cost.** The database is read in a number of statements that does not grow
+with the Teams (a test counts them). Keycloak gives a Team's people Group by
+Group: eight Teams at a time, each answer kept a minute. The whole answer
+has 15 seconds; past them it is `503 club_overview_timeout` with
+`Retry-After: 30`, and a Team that cannot be read fails it
+(`503 directory_unavailable`) rather than going missing.
 
 ## Routes
 
@@ -700,6 +784,9 @@ RFC 9457 problems (`code` where named). Keycloak that cannot be read is
 | `GET /v1/workspaces/{groupId}/report?season=&from=&to=&scope=` | managers of the scope, Privileged readers ([Report](#report)) |
 | `GET /v1/workspaces/{groupId}/members/{userId}/progress?season=&from=&to=` | the person, their Leaders, Privileged readers |
 | `GET /v1/workspaces/{groupId}/exports/{attendance\|tasks}.{csv\|xlsx}?season=&from=&to=&scope=` | as the report |
+| `GET /v1/workspaces/{groupId}/status-updates` | managers of the whole Team, Privileged readers ([Team status](#team-status)) |
+| `POST /v1/workspaces/{groupId}/status-updates` | managers of the whole Team |
+| `GET /v1/club/workspaces?season=&weeks=&area=`, `GET /v1/club/workspaces.csv?season=&weeks=&area=` | Privileged and Privileged readers ([Club overview](#club-overview)) |
 
 `from` and `to` are RFC 3339 times (a meeting ending after `from`, starting
 before `to`); `status` a comma-separated list; `scope` a Group id (the
@@ -832,6 +919,10 @@ Migration `20261222120000_team_task_notices` lets `mail_outbox` take
 both checks. The down refuses while a notice waits or a person has such a
 choice; a code rollback needs no down.
 
+Migration `20261223220000_team_status_updates`: `team_status_updates`, one
+row per update, the writer an account id. The down refuses while an update
+is kept; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -860,6 +951,13 @@ detached, and `erase_profile_media` purges their own uploads at once,
 assignments, every entry they wrote elsewhere and their naming in tasks
 go; their assignments stay as counts without them; every task and
 assignment they created, changed, reviewed or archived forgets them.
+
+Status updates (rule set v28): `team_status_updates_age` deletes an update
+three years after it was written. Account erasure: the updates the person
+wrote stay without them; a note that holds one of their addresses or their
+full name is emptied whole, whoever wrote it
+([account-erasure-command.md](account-erasure-command.md), "Free text and
+rendered bodies").
 
 ## Industry practice
 
@@ -913,3 +1011,11 @@ Excel download. Deviations: a fixed, stated rule for who needs attention
 and no prediction; no reading time, last visit or page views (nothing about
 a person that they did not do as part of the Team's work); each download is
 recorded.
+
+The Team status matches the status updates of Asana and Atlassian Goals and
+Projects: on track, at risk or off track with a note, kept as a history. The
+alerts are plain rules over the Team's own records with their thresholds
+shown, as an LMS's activity reports; there is no health score, because its
+weights would hide why. Deviations: the thresholds are the club's and are
+constants, not settings; the overview is counted at each read, not kept in a
+warehouse.

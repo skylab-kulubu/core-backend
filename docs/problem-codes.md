@@ -252,6 +252,28 @@ private Media codes `media_link_invalid`, `media_link_expired`,
 `private_media_disabled` and `private_media_unavailable`
 ([media-lifecycle.md](media-lifecycle.md#refusals-1)).
 
+## Team status and club overview
+
+`GET` and `POST /v1/workspaces/{groupId}/status-updates`,
+`GET /v1/club/workspaces` and `GET /v1/club/workspaces.csv`
+([team-workspace.md](team-workspace.md#team-status)). The workspace's other
+routes answer 403 and 404 without a code.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is not the route's JSON or has an unknown field |
+| 400 | `field_required` | `field` | `status` is missing or empty |
+| 400 | `field_invalid` | `field` | `status` is none of `on_track`, `at_risk`, `off_track` |
+| 400 | `field_too_long` | `field`, `max` | `note` is over 2 000 characters |
+| 400 | `invalid_query` | `param` | `season` or `area` is no id, or `weeks` is not 1 to 53 |
+| 400 | `area_invalid` | | `area` is no area of the members' tree |
+| 403 | `workspace_forbidden` | | the caller may not read or write here; a service account never may |
+| 404 | `workspace_not_found` | | the Group is no top Team, or its workspace is not open |
+| 413 | `body_too_large` | `max` | the body is over 16384 bytes |
+| 503 | `directory_unavailable` | | Keycloak could not be read; `Retry-After` gives 30 seconds |
+| 503 | `club_overview_timeout` | | the overview was not ready within 15 seconds; `Retry-After` gives 30 seconds |
+| 503 | `audit_unavailable` | | the Team audit record could not be opened, so there is no file |
+
 ## Event messages
 
 The [Event message routes](event-messages.md) use the request codes above.

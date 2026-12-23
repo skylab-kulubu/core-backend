@@ -784,6 +784,8 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_tasks SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE team_tasks SET updated_by = NULL WHERE updated_by = $1`,
 		`UPDATE team_tasks SET archived_by = NULL WHERE archived_by = $1`,
+		// A Team's status updates stay, without who wrote them.
+		`UPDATE team_status_updates SET written_by = NULL WHERE written_by = $1`,
 		// Remove a person's reports, including their device details and
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,
@@ -794,6 +796,9 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// (docs/account-security-notices.md).
 		`DELETE FROM account_security_notices WHERE user_id = $1`,
 		`DELETE FROM account_security_addresses WHERE user_id = $1`,
+	}
+	if err := clearTeamStatusNotes(ctx, tx, id, addresses); err != nil {
+		return err
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
