@@ -105,8 +105,11 @@ hours of it are kept, and go in one mail when the 24 hours are over. The same
 holds for the board, and for one person who asks and takes it back again and
 again.
 
-`WaitingCount` is how many requests wait for the approver in all, those they
-have been told of before too, as in the panel; it is left out when it is one.
+`WaitingCount` is how many requests wait for the approver, those they have been
+told of before too: the ones whose approvers, as below, they are now. The
+panel's badge counts every request they may decide, so a board member's mail
+can say 1 while the badge says 41. It is left out when it is one, and a request
+that cannot be read is not counted.
 The names and the day the mail still carries are those of the request whose
 last day comes first. The mail is a `reminder` when no `new` one is due.
 
@@ -137,7 +140,7 @@ the fourth try goes to the board and is counted.
 They are found when the request or its reminder is queued, and looked at again
 when the mail goes. One who may not decide the request any more, or who cannot
 be written to, has no mail about it: the approvers of that moment are found,
-and those not found for it before have one.
+and those who had no mail of their own about it have one.
 
 The queue is `access_request_mails`: first one row for the request, then one
 for each approver, so a failure repeats one mail only. `access_request_approvers`

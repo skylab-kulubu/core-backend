@@ -20,8 +20,9 @@ CREATE TABLE IF NOT EXISTS access_request_mails (
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     -- Set while a worker has the row, and still when that worker stopped.
     claimed_at TIMESTAMPTZ,
-    -- The approvers found for this mail so far: when one may not decide any
-    -- more and they are found again, only the others get a row.
+    -- The approvers who had a row of their own for this notice of the request:
+    -- when one may not decide any more and the approvers are found again,
+    -- only the others get a row.
     found UUID[] NOT NULL DEFAULT '{}',
     CONSTRAINT access_request_mails_recipient_check CHECK (recipient_id IS NOT NULL OR notice IN ('new', 'reminder'))
 );

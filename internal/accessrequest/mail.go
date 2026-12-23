@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -236,7 +237,7 @@ func (s *Service) handle(ctx context.Context, m Mail) (outcome, error) {
 	if len(waiting) == 0 {
 		return outcome{result: mailSkippedClosed}, nil
 	}
-	approvers, found, err := s.approvers(ctx, r, teams, m.Attempts >= leaderTries)
+	approvers, found, err := s.approvers(ctx, r, teams, rosters{}, m.Attempts >= leaderTries)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -320,7 +321,39 @@ func (s *Service) decides(id uuid.UUID, groups []identity.Group, teams map[strin
 	}
 }
 
-// digest writes to an approver about every request that waits for them, when
+// alsoTheirs are those of open whose approvers are id too, as far as they can
+// be read: they only add to a mail's count, so none of them holds it up.
+func (s *Service) alsoTheirs(ctx context.Context, id uuid.UUID, open []Request, teams map[string]identity.RequestTeam) []Request {
+	ctx, cancel := context.WithTimeout(ctx, leadersTimeout)
+	defer cancel()
+	var unread atomic.Int32
+	known := rosters{}
+	open = slices.DeleteFunc(open, func(r Request) bool {
+		ids, _, err := s.approvers(ctx, r, teams, known, false)
+		if err != nil {
+			unread.Add(1)
+		}
+		return !slices.Contains(ids, id)
+	})
+	waiting := make([][]Request, len(open))
+	var reads errgroup.Group
+	reads.SetLimit(groupReads)
+	for i := range open {
+		reads.Go(func() (err error) {
+			if waiting[i], err = s.waiting(ctx, open[i:i+1:i+1], teams); err != nil {
+				unread.Add(1)
+			}
+			return nil
+		})
+	}
+	_ = reads.Wait()
+	if n := unread.Load(); n > 0 {
+		s.logf("access request mail: %d requests left out of a count: unread", n)
+	}
+	return slices.Concat(waiting...)
+}
+
+// digest writes to an approver about the requests that wait for them, when
 // one of m's does. Those of m they may not decide any more go to the
 // approvers of now.
 func (s *Service) digest(ctx context.Context, m Mail) (outcome, error) {
@@ -338,39 +371,39 @@ func (s *Service) digest(ctx context.Context, m Mail) (outcome, error) {
 	}
 	decides := s.decides(*m.RecipientID, groups, teams)
 	theirs := func(r Request) bool { return skipped == "" && decides(r) }
-	row := func(r Request) int {
-		return slices.IndexFunc(m.Rows, func(row MailRow) bool { return row.RequestID == r.ID })
+	ofMail := func(r Request) bool {
+		return slices.ContainsFunc(m.Rows, func(row MailRow) bool { return row.RequestID == r.ID })
 	}
 	open, err := s.config.Store.Waiting(ctx, s.now())
 	if err != nil {
 		return outcome{}, err
 	}
-	waiting, err := s.waiting(ctx, slices.DeleteFunc(open, func(r Request) bool { return row(r) < 0 && !theirs(r) }), teams)
-	if err != nil {
+	var due, others []Request
+	for _, r := range open {
+		if ofMail(r) {
+			due = append(due, r)
+		} else if theirs(r) {
+			others = append(others, r)
+		}
+	}
+	if due, err = s.waiting(ctx, due, teams); err != nil {
 		return outcome{}, err
 	}
 
 	var out outcome
-	var told []uuid.UUID
-	notice, due := noticeReminder, false
-	for _, r := range waiting {
-		if theirs(r) {
-			told = append(told, r.ID)
-		}
-		for _, row := range m.Rows {
-			switch {
-			case row.RequestID != r.ID:
-			case !theirs(r):
-				out.moved = append(out.moved, row.ID)
-			default:
-				due = true
-				if row.Notice == noticeNew {
-					notice = noticeNew
-				}
-			}
+	notice := noticeReminder
+	for _, row := range m.Rows {
+		i := slices.IndexFunc(due, func(r Request) bool { return r.ID == row.RequestID })
+		switch {
+		case i < 0:
+		case !theirs(due[i]):
+			out.moved = append(out.moved, row.ID)
+		case row.Notice == noticeNew:
+			notice = noticeNew
 		}
 	}
-	if !due {
+	due = slices.DeleteFunc(due, func(r Request) bool { return !theirs(r) })
+	if len(due) == 0 {
 		switch {
 		case len(out.moved) == 0:
 			out.result = mailSkippedClosed
@@ -381,17 +414,20 @@ func (s *Service) digest(ctx context.Context, m Mail) (outcome, error) {
 		}
 		return out, nil
 	}
-	first := slices.MinFunc(slices.DeleteFunc(waiting, func(r Request) bool { return !theirs(r) }), func(a, b Request) int {
+	waiting := append(due, s.alsoTheirs(ctx, *m.RecipientID, others, teams)...)
+	first := slices.MinFunc(waiting, func(a, b Request) int {
 		return cmp.Or(a.ExpiresAt.Compare(b.ExpiresAt), a.CreatedAt.Compare(b.CreatedAt))
 	})
-	in := mail.AccessRequest{Notice: notice, Waiting: len(told),
+	in := mail.AccessRequest{Notice: notice, Waiting: len(waiting),
 		RequesterName: s.config.Mail.People.DisplayName(ctx, first.RequesterID), ExpiresAt: first.ExpiresAt.In(istanbul).Format(dateLayout)}
 	if s.config.Mail.PanelURL != "" {
 		in.RequestsURL = s.config.Mail.PanelURL + panelPath
 	}
 	var before bool
 	if out.result, before, err = s.send(ctx, m, to, first, in); out.result == mailSent && !before {
-		out.told = told
+		for _, r := range waiting {
+			out.told = append(out.told, r.ID)
+		}
 	}
 	return out, err
 }
@@ -494,15 +530,31 @@ func (m Mail) key() string {
 	return uuid.NewSHA1(uuid.NameSpaceOID, all).String()
 }
 
+// rosters keep who was read for one mail: the Leaders of a Team by its id,
+// and the board by its root's path.
+type rosters map[string][]uuid.UUID
+
+func (known rosters) read(key string, read func() ([]uuid.UUID, error)) ([]uuid.UUID, error) {
+	ids, ok := known[key]
+	if ok {
+		return ids, nil
+	}
+	ids, err := read()
+	if err == nil {
+		known[key] = ids
+	}
+	return ids, err
+}
+
 // approvers are the people r's mail goes to and which of approverResults they
 // are: the Leaders of its Team; without one who can be written to, those of
 // the nearest Team above it that has one; else the board. unread: the reads
 // of the Leaders have failed often enough, so a failure means the board.
-func (s *Service) approvers(ctx context.Context, r Request, teams map[string]identity.RequestTeam, unread bool) ([]uuid.UUID, string, error) {
+func (s *Service) approvers(ctx context.Context, r Request, teams map[string]identity.RequestTeam, known rosters, unread bool) ([]uuid.UUID, string, error) {
 	board := approversBoard
 	if s.config.Mail.LeadersDecide {
 		readCtx, cancel := context.WithTimeout(ctx, leadersTimeout)
-		ids, found, err := s.leaders(readCtx, r, teams)
+		ids, found, err := s.leaders(readCtx, r, teams, known)
 		cancel()
 		switch {
 		case err != nil && !unread:
@@ -515,7 +567,9 @@ func (s *Service) approvers(ctx context.Context, r Request, teams map[string]ide
 	}
 	var ids []uuid.UUID
 	for _, root := range s.config.Mail.boards() {
-		members, err := (teammail.DirectoryRosters{Directory: s.config.Mail.Directory}).MemberIDs(ctx, root)
+		members, err := known.read(root, func() ([]uuid.UUID, error) {
+			return (teammail.DirectoryRosters{Directory: s.config.Mail.Directory}).MemberIDs(ctx, root)
+		})
 		if err != nil {
 			return nil, "", err
 		}
@@ -531,14 +585,15 @@ func (s *Service) approvers(ctx context.Context, r Request, teams map[string]ide
 	return ids, board, nil
 }
 
-func (s *Service) leaders(ctx context.Context, r Request, teams map[string]identity.RequestTeam) ([]uuid.UUID, string, error) {
+func (s *Service) leaders(ctx context.Context, r Request, teams map[string]identity.RequestTeam, known rosters) ([]uuid.UUID, string, error) {
 	byPath := make(map[string]string, len(teams))
 	for id, team := range teams {
 		byPath[team.Group.Path] = id
 	}
 	found := approversLeaders
 	for at := teams[r.GroupID.String()].Group.Path; byPath[at] != ""; at = path.Dir(at) {
-		ids, err := s.leadersOf(ctx, byPath[at], r.RequesterID)
+		ids, err := known.read(byPath[at], func() ([]uuid.UUID, error) { return s.leadersOf(ctx, byPath[at]) })
+		ids = slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return id == r.RequesterID })
 		if err != nil || len(ids) > 0 {
 			return ids, found, err
 		}
@@ -547,9 +602,8 @@ func (s *Service) leaders(ctx context.Context, r Request, teams map[string]ident
 	return nil, "", nil
 }
 
-// leadersOf are the people of the Team's Leader groups who can be written to,
-// the requester left out.
-func (s *Service) leadersOf(ctx context.Context, team string, requester uuid.UUID) ([]uuid.UUID, error) {
+// leadersOf are the people of the Team's Leader groups who can be written to.
+func (s *Service) leadersOf(ctx context.Context, team string) ([]uuid.UUID, error) {
 	config := s.config.Mail
 	children, err := config.Directory.Subgroups(ctx, team)
 	if err != nil {
@@ -565,7 +619,7 @@ func (s *Service) leadersOf(ctx context.Context, team string, requester uuid.UUI
 			return nil, err
 		}
 		for _, p := range members {
-			if p.ID == requester || slices.Contains(out, p.ID) {
+			if slices.Contains(out, p.ID) {
 				continue
 			}
 			to, skip, err := config.People.Recipient(ctx, p.ID)

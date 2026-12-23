@@ -36,6 +36,7 @@ type requestsEnv struct {
 	post       *requestPost
 	leaders    *leaderReads
 	teams      *faultyTeams
+	groups     *lostGroups
 	logs       bytes.Buffer
 	now        time.Time
 }
@@ -74,6 +75,19 @@ func (d *leaderReads) Subgroups(ctx context.Context, id string) ([]identity.Grou
 	return d.Directory.Subgroups(ctx, id)
 }
 
+// lostGroups is the directory, whose Groups of the person lost cannot be read.
+type lostGroups struct {
+	identity.Directory
+	lost uuid.UUID
+}
+
+func (d *lostGroups) GroupsForUser(ctx context.Context, id uuid.UUID) ([]identity.Group, error) {
+	if id == d.lost {
+		return nil, errors.New("down")
+	}
+	return d.Directory.GroupsForUser(ctx, id)
+}
+
 // faultyTeams answers that a Group is gone while lone404, as one failed read
 // of Keycloak would.
 type faultyTeams struct {
@@ -100,9 +114,9 @@ func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
 	e.person("dk", "/UYELER/DK")
 	deps, delegation, policy := e.postgresDeps(delegated)
 	e.post, e.leaders = &requestPost{sent: map[string]mail.AccessRequest{}}, &leaderReads{Directory: e.dir}
-	e.teams = &faultyTeams{TeamDelegation: delegation}
+	e.teams, e.groups = &faultyTeams{TeamDelegation: delegation}, &lostGroups{Directory: e.dir}
 	svc, err := accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(e.pool),
-		Memberships: deps.Identity, Teams: e.teams, Groups: e.dir, Accounts: e.rows,
+		Memberships: deps.Identity, Teams: e.teams, Groups: e.groups, Accounts: e.rows,
 		Mail: accessrequest.MailConfig{Mailer: e.post, People: teammail.DirectoryPeople{Directory: e.dir, Accounts: e.rows}, Directory: e.leaders,
 			LeadersDecide: delegated, LeaderSubgroups: policy.LeaderSubgroups, PrivilegedRoots: policy.PrivilegedRoots,
 			PanelURL: "https://panel.test", AccountCenterURL: "https://my.test"},
@@ -697,7 +711,7 @@ func TestAccessRequestDigest(t *testing.T) {
 	e.wantMails("the next one", got, "webleader new", "webcoord new")
 	count("the next one", got, "webcoord new", 4, "newcomer")
 
-	// The board is written to the same way, and may decide every request. A
+	// The board is written to the same way, about the Team nobody leads. A
 	// failed mail is tried again under its key, and tells of what came since
 	// too: that has no mail of its own any more.
 	e.asked("newcomer", empty, "")
@@ -707,7 +721,7 @@ func TestAccessRequestDigest(t *testing.T) {
 	e.asked("exLeader", empty, "")
 	got = e.mails(time.Hour)
 	e.wantMails("tried again", got, "yk new")
-	count("tried again", got, "yk new", 7, "newcomer")
+	count("tried again", got, "yk new", 3, "newcomer")
 	if len(e.post.keys) != 2 || e.post.keys[0] != e.post.keys[1] {
 		t.Errorf("keys %v", e.post.keys)
 	}
@@ -720,7 +734,7 @@ func TestAccessRequestDigest(t *testing.T) {
 	got = e.mails(0)
 	e.wantMails("the reminders", got, "webleader reminder", "webcoord reminder", "yk reminder")
 	count("the reminders", got, "webleader reminder", 4, "newcomer")
-	count("the reminders", got, "yk reminder", 7, "newcomer")
+	count("the reminders", got, "yk reminder", 3, "newcomer")
 	var turns int
 	e.now = e.now.Add(24 * time.Hour)
 	e.svc.Sweep(t.Context())
@@ -751,7 +765,7 @@ func TestAccessRequestMailWaits(t *testing.T) {
 	e := newRequestsEnv(t, true)
 	const web, leaders, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/WEBLAB/LIDERLER", "/UYELER/ARGE/BOSLAB"
 	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
-	e.join("second", "third", "fourth", "fifth", "sixth")
+	e.join("second", "third", "fourth", "fifth", "sixth", "seventh")
 
 	// One who leads no more has no mail, and whoever leads now has it; one
 	// who had their own is not written to twice.
@@ -789,7 +803,15 @@ func TestAccessRequestMailWaits(t *testing.T) {
 	e.asked("fourth", empty, "")
 	e.post.keys = nil
 	e.wantMails("while it is held", e.mails(time.Minute))
-	e.wantMails("after the stop", e.mails(2*time.Minute), "yk new")
+	// One whose Groups cannot be read is left out of the count and holds
+	// nothing up.
+	e.groups.lost = e.people["newcomer"]
+	got = e.mails(2 * time.Minute)
+	e.wantMails("after the stop", got, "yk new")
+	if got["yk new"].Waiting != 2 || got["yk new"].RequesterName != "third Kişi" {
+		t.Errorf("after the stop: %+v", got["yk new"])
+	}
+	e.groups.lost = uuid.Nil
 	if key := "core:access-request:" + stopped.Rows[0].ID.String() + ":v1"; !slices.Equal(e.post.keys, []string{key}) {
 		t.Errorf("after the stop: keys %v, want %s", e.post.keys, key)
 	}
@@ -803,4 +825,22 @@ func TestAccessRequestMailWaits(t *testing.T) {
 	e.now = e.now.Add(90 * time.Hour)
 	e.svc.Sweep(t.Context())
 	e.wantMails("after a long stop", e.mails(0), "exleader new", "webcoord new")
+
+	// Both stop leading, and one leads again before the approvers are read:
+	// they had no mail, so they have it now.
+	e.asked("seventh", web, "")
+	e.wantMails("the seventh", e.mails(time.Hour))
+	const coordinators = web + "/KOORDINATORLER"
+	for path, who := range map[string]string{leaders: "exLeader", coordinators: "webCoord"} {
+		if err := e.dir.RemoveMember(t.Context(), e.ids[path], e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.leaders.down = true
+	e.wantMails("nobody leads", e.mails(24*time.Hour))
+	e.leaders.down = false
+	if err := e.dir.AddMember(t.Context(), e.ids[leaders], e.people["exLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	e.wantMails("one leads again", e.mails(time.Hour), "exleader new")
 }
