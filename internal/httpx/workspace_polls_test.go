@@ -490,7 +490,14 @@ func TestWorkspacePollClose(t *testing.T) {
 		t.Errorf("a member reads of a draft task: %v", *got)
 	}
 	wantStatus(t, "archive the task", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/tasks/"+draft.ID+"/archive", ""), fiber.StatusOK, "")
-	wantStatus(t, "another after it", e.send("leader", fiber.MethodPost, task, `{"dueAt":"2026-12-20T18:00:00Z"}`), fiber.StatusCreated, "")
+	if got := e.poll("leader", route).option(t, "B").TaskID; got != nil {
+		t.Errorf("leader reads the archived task %v", *got)
+	}
+	again := e.send("leader", fiber.MethodPost, task, `{"dueAt":"2026-12-20T18:00:00Z"}`)
+	wantStatus(t, "another after it", again, fiber.StatusCreated, "")
+	if got, want := e.poll("leader", route).option(t, "B").TaskID, decode[taskAnswer](t, again).ID; got == nil || *got != want {
+		t.Errorf("leader reads task %v, want the new one %s", got, want)
+	}
 }
 
 // With the switch off the job still closes a poll at its date, with its
