@@ -1622,6 +1622,7 @@ func main() {
 			Config: workspaceConfig, Store: workspaceStore, Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
 			// A task's submission files (docs/team-workspace.md "Tasks").
 			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
+			Audit: teamAudit,
 		})
 		if err != nil {
 			obslog.Fatal(err)
