@@ -64,6 +64,9 @@ type Service interface {
 	// GroupProtected is whether the Group, or one above it, is a Protected
 	// group, read from Keycloak now.
 	GroupProtected(ctx context.Context, groupID string) (bool, error)
+	// MembershipAccessTo is MembershipWriteDecision for a list: what p may
+	// do with each Group's membership, from what core keeps.
+	MembershipAccessTo(ctx context.Context, p authz.Principal, groupIDs []string) (map[string]MembershipAccess, error)
 	// CheckLeaderAdd is what a Leader who manages the Group would be refused
 	// with for adding userID, without a write, a denied row or their budget.
 	CheckLeaderAdd(ctx context.Context, groupID string, userID uuid.UUID) error

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
@@ -61,6 +62,52 @@ func (s *service) MembershipWriteDecision(ctx context.Context, p authz.Principal
 		return MembershipDecision{}, decisionError(d)
 	}
 	return MembershipDecision{Group: g, Basis: teamaudit.BasisLeader, ViaGroupID: d.ViaTeamID}, nil
+}
+
+// MembershipAccess is what a caller may do with a Group's membership, as a
+// list shows it: a hint, which MembershipWriteDecision decides again.
+type MembershipAccess struct {
+	// Read: they see the Group's members and requests.
+	Read bool
+	// Write: they may change its membership.
+	Write bool
+}
+
+// MembershipAccessTo is p's MembershipAccess to each of groupIDs; one they
+// have none to is left out. Privileged needs no read; for anyone else the
+// Leader groups and protection come from what team delegation keeps
+// (TeamDelegationOptions.TTL). A Group that is not there, or whose
+// ancestors disagree, is left out.
+func (s *service) MembershipAccessTo(ctx context.Context, p authz.Principal, groupIDs []string) (map[string]MembershipAccess, error) {
+	out := map[string]MembershipAccess{}
+	read, write := s.allow(p, authz.TypeGroup, authz.Read) == nil, s.allow(p, authz.TypeGroup, authz.Update) == nil
+	if read || write {
+		for _, id := range groupIDs {
+			out[id] = MembershipAccess{Read: true, Write: write}
+		}
+	}
+	userID, err := uuid.Parse(p.ID)
+	if write || err != nil || p.ServiceAccount || p.Product != "" || !s.delegation.On() {
+		return out, nil
+	}
+	m, err := s.delegation.manager(ctx, userID, false)
+	if err != nil || len(m.LeaderGroups) == 0 {
+		return out, err
+	}
+	for _, id := range groupIDs {
+		target, _, err := s.delegation.target(ctx, id, false)
+		var refused *DelegationError
+		switch {
+		case errors.Is(err, ErrNotFound), errors.As(err, &refused):
+			continue
+		case err != nil:
+			return nil, err
+		}
+		if s.delegation.policy.ManagesMembership(m, target).Allowed {
+			out[id] = MembershipAccess{Read: true, Write: true}
+		}
+	}
+	return out, nil
 }
 
 // GroupProtected is whether the Group groupID, or one above it, is a
