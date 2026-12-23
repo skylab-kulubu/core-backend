@@ -556,9 +556,9 @@ func (s *PostgresStore) AnonymizeAccount(ctx context.Context, id uuid.UUID, at t
 const FormRespondentsErasedCount = "form_respondents_deleted"
 
 // AnonymizeAccountCounted is AnonymizeAccount answering the counts the
-// completion proof keeps for anonymize_core (FormRespondentsErasedCount):
-// numbers only, never an address. A person anonymized already answers
-// none.
+// completion proof keeps for anonymize_core (FormRespondentsErasedCount and
+// News's, news_erasure.go): numbers only, never an address. A person
+// anonymized already answers none.
 func (s *PostgresStore) AnonymizeAccountCounted(ctx context.Context, id uuid.UUID, at time.Time, emails []string) (map[string]int64, error) {
 	counts := map[string]int64{}
 	err := s.anonymizeAccount(ctx, id, at, emails, counts)
@@ -900,6 +900,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE access_request_mails SET found = array_remove(found, $1) WHERE $1 = ANY (found)`,
 	}
 	if err := clearTeamStatusNotes(ctx, tx, id, addresses); err != nil {
+		return err
+	}
+	// Before the News e-mails: a transition holds the News, then its rows.
+	if err := eraseNews(ctx, tx, id, counts); err != nil {
 		return err
 	}
 	for _, statement := range statements {

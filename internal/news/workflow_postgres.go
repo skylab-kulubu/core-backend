@@ -131,10 +131,16 @@ func (w *wtx) setPending(id *uuid.UUID) error {
 	return w.exec(`UPDATE news SET pending_version_id = $2 WHERE id = $1`, w.n.ID, id)
 }
 
+// nextNumberSQL is the next version number of the News $1: past every version
+// it has, and every one its audit events still name after it was deleted.
+const nextNumberSQL = `SELECT GREATEST(
+	(SELECT COALESCE(max(number), 0) FROM news_versions WHERE news_id = $1),
+	(SELECT COALESCE(max(version_number), 0) FROM news_events WHERE news_id = $1)) + 1`
+
 // nextNumber is the record's next version number.
 func (w *wtx) nextNumber() (int, error) {
 	var n int
-	err := w.tx.QueryRow(w.ctx, `SELECT COALESCE(max(number), 0) + 1 FROM news_versions WHERE news_id = $1`, w.n.ID).Scan(&n)
+	err := w.tx.QueryRow(w.ctx, nextNumberSQL, w.n.ID).Scan(&n)
 	return n, err
 }
 

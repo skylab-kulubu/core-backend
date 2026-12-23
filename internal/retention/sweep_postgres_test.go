@@ -363,6 +363,11 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 		"team_resource_files", "team_module_progress_people", "team_status_updates_age", "team_notices_archived"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
+	// The News rules have their own tests (news_postgres_test.go); without
+	// their switch an apply run counts them too.
+	for _, name := range []string{"news_trash", "news_unpublished_versions", "news_without_versions", "news_events_age", "news_surface_pins_ended"} {
+		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	}
 	check(t, "dry run", dry, want)
 
 	apply, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule})
@@ -407,6 +412,11 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes",
 		"team_resource_files", "team_module_progress_people", "team_status_updates_age", "team_notices_archived"} {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	}
+	for name, c := range want {
+		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" {
+			applied[name] = c
+		}
 	}
 	check(t, "apply", apply, applied)
 	for name, r := range results(dry) {
@@ -500,8 +510,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 50 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 150 {
+	// Three runs of the 55 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 165 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

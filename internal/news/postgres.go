@@ -485,11 +485,13 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 				return errors.New("news: the draft pointer names no draft")
 			}
 		} else {
-			draft := uuid.New()
+			draft, number := uuid.New(), 0
+			if err := tx.QueryRow(ctx, nextNumberSQL, n.ID).Scan(&number); err != nil {
+				return err
+			}
 			insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-				contentColumnNames + `) VALUES ($1, $2, (SELECT COALESCE(max(number), 0) + 1 FROM news_versions WHERE news_id = $2),
-				'draft', $3, $4, $3, $4, ` + contentPlaceholders(5) + `)`
-			if _, err := tx.Exec(ctx, insert, append([]any{draft, n.ID, by, now}, args...)...); err != nil {
+				contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `)`
+			if _, err := tx.Exec(ctx, insert, append([]any{draft, n.ID, number, by, now}, args...)...); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE news SET draft_version_id = $2 WHERE id = $1`, n.ID, draft); err != nil {

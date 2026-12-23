@@ -55,6 +55,22 @@ func ParseMode(raw string) (Mode, error) {
 	}
 }
 
+// NewsEnv holds the News rules' own switch: dry-run (or unset) or apply.
+const NewsEnv = "NEWS_RETENTION"
+
+// NewsApplyFromEnv reads NewsEnv: whether an apply run changes what the News
+// rules find (newsRules). Unset, they only count, whatever the sweep's mode.
+func NewsApplyFromEnv(getenv func(string) string) (bool, error) {
+	switch strings.TrimSpace(getenv(NewsEnv)) {
+	case "", string(ModeDryRun):
+		return false, nil
+	case string(ModeApply):
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s must be dry-run or apply", NewsEnv)
+	}
+}
+
 // Config is what the rules and the periods depend on.
 type Config struct {
 	// Mode is the configured mode. It also decides the windows of the hourly
@@ -65,9 +81,12 @@ type Config struct {
 	// MediaRecoveryWindow is how long an archived Media keeps its object
 	// (MEDIA_BLOB_RECOVERY_DAYS), for the media audit.
 	MediaRecoveryWindow time.Duration
+	// NewsApply lets an apply run change what the News rules find (NewsEnv).
+	NewsApply bool
 }
 
-// ConfigFromEnv reads the mode and, unless it is off, the period. The media
+// ConfigFromEnv reads the mode and, unless it is off, the period and the News
+// rules' switch. The media
 // recovery window is the one core already parsed. Errors name variables,
 // never values; with the mode off nothing else is read, so a release with
 // the sweep off cannot fail to start because of it.
@@ -84,6 +103,9 @@ func ConfigFromEnv(getenv func(string) string, mediaRecoveryWindow time.Duration
 		return config, nil
 	}
 	if config.Period, err = erasure.PeriodicDestructionIntervalFromEnv(getenv); err != nil {
+		return Config{}, err
+	}
+	if config.NewsApply, err = NewsApplyFromEnv(getenv); err != nil {
 		return Config{}, err
 	}
 	return config, nil

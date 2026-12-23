@@ -138,6 +138,15 @@ const (
 	// NewsMailPeriod: a News e-mail's record, who asked for it and who approved
 	// it included, as the News's audit events (docs/news-workflow.md "E-mail").
 	NewsMailPeriod = 3 * 365 * day
+	// NewsTrashPeriod: a News in the trash, never published.
+	NewsTrashPeriod = 30 * day
+	// NewsUnpublishedPeriod: a version sent for a decision and never
+	// published, from its last change.
+	NewsUnpublishedPeriod = 365 * day
+	// NewsAuditPeriod: a News's audit events, the publisher's included.
+	NewsAuditPeriod = 3 * 365 * day
+	// NewsPinPeriod: a pin on a Team's site, from its end.
+	NewsPinPeriod = 30 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -204,6 +213,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, competitionResultRules()...)
 	rules = append(rules, teamNoticeRules()...)
 	rules = append(rules, competitionStaffRules()...)
+	rules = append(rules, newsRules(c)...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -811,6 +821,58 @@ func newsMailRules() []Rule {
 		Table: "news_mail_outbox", alias: "nm", key: "id", Period: NewsMailPeriod,
 		where: `nm.done_at < $1`,
 	}}
+}
+
+// newsNeverPublishedSQL: the News n never reached a reader and nothing of it
+// is on its way: inscribed never had it, and no version of it was approved.
+const newsNeverPublishedSQL = `n.live_version_id IS NULL AND n.pending_version_id IS NULL
+	AND n.published_slug IS NULL AND n.inscribed_state = 'none'
+	AND NOT EXISTS (SELECT 1 FROM news_versions p WHERE p.news_id = n.id
+		AND (p.published_at IS NOT NULL OR p.state IN ('approved', 'live', 'superseded')))`
+
+// newsRules delete what News keeps past its period (docs/news-workflow.md
+// "Retention"). A version that was ever published, its Media and inscribed's
+// record are never selected; a version that goes unlinks its Media, and one
+// no other version links is purged 7 days later. Until NEWS_RETENTION=apply
+// the rules only count.
+//
+// The versions go before the News they leave empty.
+func newsRules(c Config) []Rule {
+	rules := []Rule{
+		{
+			// Its versions, notices and links go with it; its audit events stay.
+			Name: "news_trash", Table: "news", alias: "n", key: "id", Period: NewsTrashPeriod,
+			where: `n.trashed_at < $1 AND ` + newsNeverPublishedSQL,
+		},
+		{
+			// A draft has no end and stays; a version a restrictive one
+			// narrowed was published.
+			Name: "news_unpublished_versions", Table: "news_versions", alias: "v", key: "id", Period: NewsUnpublishedPeriod,
+			where: `v.state IN ('returned', 'rejected', 'withdrawn', 'dropped') AND v.updated_at < $1 AND v.published_at IS NULL
+				AND NOT EXISTS (SELECT 1 FROM news_versions r WHERE r.news_id = v.news_id AND r.restricted_from_version_id = v.id)`,
+		},
+		{
+			// Left without a version by the rule above or by account erasure.
+			Name: "news_without_versions", Table: "news", alias: "n", key: "id", Period: NewsTrashPeriod,
+			where: `n.updated_at < $1 AND NOT EXISTS (SELECT 1 FROM news_versions e WHERE e.news_id = n.id) AND ` + newsNeverPublishedSQL,
+		},
+		{
+			Name: "news_events_age", Table: "news_events", alias: "ne", key: "id", Period: NewsAuditPeriod,
+			where: `ne.occurred_at < $1`,
+		},
+		{
+			// Who pinned it is in the audit events.
+			Name: "news_surface_pins_ended", Table: "news_surface_pins", alias: "np", key: "ctid", Period: NewsPinPeriod,
+			where: `np.pinned_until < $1`,
+		},
+	}
+	for i := range rules {
+		rules[i].Version, rules[i].Kind, rules[i].Action = 1, KindSweep, ActionDelete
+		if !c.NewsApply {
+			rules[i].CountOnly = NewsEnv + " is not " + string(ModeApply)
+		}
+	}
+	return rules
 }
 
 // auditRules count what core's hourly cleanups should already have removed,
