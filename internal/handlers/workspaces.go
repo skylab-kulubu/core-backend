@@ -67,7 +67,7 @@ func workspaceError(c fiber.Ctx, err error) error {
 			fiber.Map{"options": ambiguous.Options})
 	case errors.As(err, &refused):
 		title := http.StatusText(refused.Status)
-		return problemDetailCode(c, refused.Status, title, refused.Detail, refused.Code)
+		return problemWithFields(c, refused.Status, title, refused.Detail, refused.Code, refused.Fields)
 	case errors.Is(err, workspace.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, workspace.ErrForbidden):

@@ -124,6 +124,16 @@ type Task struct {
 	CreatedAt       time.Time      `json:"createdAt"`
 	UpdatedAt       time.Time      `json:"updatedAt"`
 	ArchivedAt      *time.Time     `json:"archivedAt,omitempty"`
+	// SourceMeeting is the meeting whose action item the task is; null for
+	// any other task.
+	SourceMeeting *TaskMeeting `json:"sourceMeeting"`
+}
+
+// TaskMeeting names the meeting a task came from, to link to it.
+type TaskMeeting struct {
+	ID       uuid.UUID `json:"id"`
+	Title    string    `json:"title"`
+	StartsAt time.Time `json:"startsAt"`
 }
 
 // open reports whether people work on the task: published and not
@@ -252,6 +262,8 @@ type Assignment struct {
 	SubmitRefusal string `json:"submitRefusal,omitempty"`
 	// extendedTo is the stored extension.
 	extendedTo *time.Time
+	// removed: the retention sweep took the person off.
+	removed bool
 }
 
 // dueOf is the person's due: the later of the task's and their own

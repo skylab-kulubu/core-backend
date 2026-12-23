@@ -419,14 +419,17 @@ type AttendanceView struct {
 
 // AttendanceLine is one person's line in the list.
 type AttendanceLine struct {
-	UserID    *uuid.UUID       `json:"userId"`
-	FirstName string           `json:"firstName"`
-	LastName  string           `json:"lastName"`
-	Erased    bool             `json:"erased"`
-	Status    AttendanceStatus `json:"status"`
-	Source    string           `json:"source,omitempty"`
-	MarkedAt  *time.Time       `json:"markedAt,omitempty"`
-	Notice    *Notice          `json:"notice"`
+	UserID    *uuid.UUID `json:"userId"`
+	FirstName string     `json:"firstName"`
+	LastName  string     `json:"lastName"`
+	// Erased: the person's account is erased. Removed: the row is kept as
+	// a count past the time it names a person.
+	Erased   bool             `json:"erased"`
+	Removed  bool             `json:"removed"`
+	Status   AttendanceStatus `json:"status"`
+	Source   string           `json:"source,omitempty"`
+	MarkedAt *time.Time       `json:"markedAt,omitempty"`
+	Notice   *Notice          `json:"notice"`
 }
 
 // Attendance answers a meeting's attendance: while it is not closed the
@@ -486,7 +489,7 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 	}
 	for _, r := range rows {
 		at := r.MarkedAt
-		lines = append(lines, AttendanceLine{UserID: r.UserID, Status: r.Status, Source: r.Source, MarkedAt: &at, Erased: r.UserID == nil})
+		lines = append(lines, AttendanceLine{UserID: r.UserID, Status: r.Status, Source: r.Source, MarkedAt: &at, Erased: r.UserID == nil && !r.removed, Removed: r.removed})
 	}
 	out := AttendanceView{MeetingID: m.ID, Status: m.Status, Counts: map[string]int{
 		string(AttendancePresent): 0, string(AttendanceLate): 0, string(AttendanceExcused): 0,

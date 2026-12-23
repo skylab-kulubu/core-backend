@@ -21,8 +21,10 @@ type AssignmentLine struct {
 	Assignment
 	FirstName string `json:"firstName"`
 	LastName  string `json:"lastName"`
-	// Erased: the person's account is erased; the line stays as a count.
+	// Erased: the person's account is erased. Removed: the line is past
+	// the time it names a person. Either way it stays as a count.
 	Erased    bool `json:"erased"`
+	Removed   bool `json:"removed"`
 	CanReview bool `json:"canReview"`
 }
 
@@ -50,7 +52,7 @@ func (s *Service) names(ctx context.Context, lines []AssignmentLine) error {
 	for i := range lines {
 		l := &lines[i]
 		if l.UserID == nil {
-			l.Erased = true
+			l.Erased, l.Removed = !l.removed, l.removed
 			continue
 		}
 		if person, ok := people[*l.UserID]; ok {
