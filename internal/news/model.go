@@ -387,7 +387,7 @@ type Version struct {
 	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
 	// SurfaceOutcomes are what YK's approval would do now with each surface
 	// of the version, in its order: on the version waiting for YK (in_review)
-	// only. A write's answer leaves them out when the Teams could not be read.
+	// only, and left out when the Teams could not be read from Keycloak.
 	SurfaceOutcomes []SurfaceOutcome `json:"surfaceOutcomes,omitempty"`
 	// sentByManager: news:manage submitted the version waiting for YK, which
 	// targets every site without asking (withRequests).

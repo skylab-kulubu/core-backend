@@ -437,7 +437,9 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 	case err != nil:
 		return View{}, err
 	}
-	s.writtenOutcomes(ctx, c, saved)
+	if err := s.outcomes(ctx, c, saved); err != nil {
+		return View{}, err
+	}
 	v, err := s.view(ctx, c, saved, a)
 	if err != nil {
 		return View{}, err
@@ -619,7 +621,8 @@ type PendingSummary struct {
 	// SurfaceRequests are the other Teams' sites it asks for.
 	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
 	// SurfaceOutcomes are what YK's approval would do now with each of its
-	// surfaces: only while it waits for YK (in_review).
+	// surfaces: only while it waits for YK (in_review), and left out when the
+	// Teams could not be read from Keycloak.
 	SurfaceOutcomes []SurfaceOutcome `json:"surfaceOutcomes,omitempty"`
 }
 

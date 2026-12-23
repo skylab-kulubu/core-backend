@@ -170,7 +170,9 @@ func (s *Service) transitionOf(ctx context.Context, p authz.Principal, id uuid.U
 	if err != nil {
 		return View{}, err
 	}
-	s.writtenOutcomes(ctx, c, saved)
+	if err := s.outcomes(ctx, c, saved); err != nil {
+		return View{}, err
+	}
 	v, err := s.view(ctx, c, saved, a)
 	if err != nil {
 		return View{}, err

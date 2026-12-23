@@ -73,9 +73,9 @@ type SurfaceRequest struct {
 // version waiting for it.
 type SurfaceOutcome struct {
 	Surface string `json:"surface"`
-	// Answer is not_needed (a surface the owner Team targets by itself),
-	// accepted, waiting, declined, or not_asked (another Team's site
-	// without a request).
+	// Answer is the request's state when there is one (waiting, accepted,
+	// declined); without one, not_needed (a surface the owner Team targets
+	// by itself) or not_asked (another Team's site).
 	Answer string `json:"answer" enums:"not_needed,accepted,waiting,declined,not_asked"`
 	// Drops: an approval now leaves the surface out. With every surface left
 	// out the approval is refused (409 news_surface_not_accepted).
@@ -454,36 +454,49 @@ func (t siteTeams) answer(v Version, key string) string {
 	return AnswerNotNeeded
 }
 
+// outcomesTimeout is how long a request reads Keycloak for its outcomes at
+// most, all its News together.
+const outcomesTimeout = 3 * time.Second
+
 // outcomes fills in what YK's approval would do now with each surface of the
 // version waiting for it, in the version's order. A version waiting for its
 // Leader has asked nobody yet and an approved one is decided: they have none.
+// They only add to the News: when Keycloak cannot be read, or not in time,
+// they are left out of it and of the request's next ones (a list), and the
+// News is answered. YK's approval reads the Teams itself (openSites) and is
+// refused without them.
 func (s *Service) outcomes(ctx context.Context, c *caller, n News) error {
-	if n.Pending == nil || n.Pending.State != StateInReview {
+	if n.Pending == nil || n.Pending.State != StateInReview || c.outcomesDown {
 		return nil
 	}
-	v := n.Pending
-	sites, err := s.siteTeamsOf(ctx, c, n, *v)
+	start := time.Now()
+	limited, cancel := context.WithTimeout(ctx, outcomesTimeout-c.outcomesSpent)
+	defer cancel()
+	out, err := s.outcomesOf(limited, c, n, *n.Pending)
+	c.outcomesSpent += time.Since(start)
+	if errors.Is(err, ErrUnavailable) {
+		c.outcomesDown = true
+		s.logf("news: the surfaces' outcomes are left out from %s on: %v", n.ID, err)
+		return nil
+	}
+	n.Pending.SurfaceOutcomes = out
+	return err
+}
+
+func (s *Service) outcomesOf(ctx context.Context, c *caller, n News, v Version) ([]SurfaceOutcome, error) {
+	sites, err := s.siteTeamsOf(ctx, c, n, v)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	out := make([]SurfaceOutcome, 0, len(v.Surfaces))
 	for _, key := range v.Surfaces {
-		can, err := s.canAnswer(ctx, c, *v, key)
+		can, err := s.canAnswer(ctx, c, v, key)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		out = append(out, SurfaceOutcome{Surface: key, Answer: sites.answer(*v, key), Drops: sites.drops(*v, key), CanAnswer: can})
+		out = append(out, SurfaceOutcome{Surface: key, Answer: sites.answer(v, key), Drops: sites.drops(v, key), CanAnswer: can})
 	}
-	v.SurfaceOutcomes = out
-	return nil
-}
-
-// writtenOutcomes are outcomes for a write's answer: the write is done, so a
-// Keycloak that cannot be read leaves them out instead of failing it.
-func (s *Service) writtenOutcomes(ctx context.Context, c *caller, n News) {
-	if err := s.outcomes(ctx, c, n); err != nil {
-		s.logf("news: the surfaces' outcomes of %s were left out of a write's answer: %v", n.ID, err)
-	}
+	return out, nil
 }
 
 // canAnswer reports whether AnswerSurface takes the caller's answer for the

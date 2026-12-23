@@ -14201,7 +14201,7 @@
                         "type": "string"
                     },
                     "surfaceOutcomes": {
-                        "description": "SurfaceOutcomes are what YK's approval would do now with each of its\nsurfaces: only while it waits for YK (in_review).",
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each of its\nsurfaces: only while it waits for YK (in_review), and left out when the\nTeams could not be read from Keycloak.",
                         "items": {
                             "$ref": "#/components/schemas/news.SurfaceOutcome"
                         },
@@ -14687,7 +14687,7 @@
             "news.SurfaceOutcome": {
                 "properties": {
                     "answer": {
-                        "description": "Answer is not_needed (a surface the owner Team targets by itself),\naccepted, waiting, declined, or not_asked (another Team's site\nwithout a request).",
+                        "description": "Answer is the request's state when there is one (waiting, accepted,\ndeclined); without one, not_needed (a surface the owner Team targets\nby itself) or not_asked (another Team's site).",
                         "enum": [
                             "not_needed",
                             "accepted",
@@ -14917,7 +14917,7 @@
                         "type": "string"
                     },
                     "surfaceOutcomes": {
-                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly. A write's answer leaves them out when the Teams could not be read.",
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly, and left out when the Teams could not be read from Keycloak.",
                         "items": {
                             "$ref": "#/components/schemas/news.SurfaceOutcome"
                         },
@@ -15189,7 +15189,7 @@
                         "type": "string"
                     },
                     "surfaceOutcomes": {
-                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly. A write's answer leaves them out when the Teams could not be read.",
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly, and left out when the Teams could not be read from Keycloak.",
                         "items": {
                             "$ref": "#/components/schemas/news.SurfaceOutcome"
                         },

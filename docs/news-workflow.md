@@ -390,9 +390,9 @@ approval would do now: `surfaceOutcomes`, one
 `{surface, answer, drops, canAnswer}` for each surface it asks for, in its
 order.
 
-- `answer`: `not_needed` (a site the owner Team may choose by itself, or a
-  surface open to everyone), `not_asked` (another Team's site without a request), else the
-  request's `waiting`, `accepted` or `declined`.
+- `answer`: the request's `waiting`, `accepted` or `declined` when there is
+  one; without one, `not_needed` (a site the owner Team may choose by itself,
+  or a surface open to everyone) or `not_asked` (another Team's site).
 - `drops`: YK's approval leaves the surface out. The approval and this field
   use one rule, so an accepted site whose Team was closed since drops, and one
   never asked stays when `news:manage` submitted the version or the site has no
@@ -403,8 +403,10 @@ order.
 
 Whoever reads the News reads them, as its `surfaceRequests`. A version waiting
 for its Leader has asked nobody yet and an approved one is decided: neither has
-the field. A write that is done leaves it out when the Teams cannot be read from
-Keycloak; a read is `503` then, as for the owner Team.
+the field. It only adds to the News: when the sites' Teams cannot be read from
+Keycloak within three seconds (a request's, a whole list together), the answer
+comes without it and `surfaceRequests` as ever, and core logs it. YK's approval
+does not guess: it is `503` then.
 
 An acceptance is the version's: a later one asks again, and until YK approves
 it the live one stays on the site. Whoever sends on a version and leads the
