@@ -92,6 +92,10 @@ const (
 	// ten minutes; the workspace job deletes the rows an hour old while the
 	// workspace is open, this rule whatever TEAM_WORKSPACE says.
 	TeamCheckinFailurePeriod = day
+	// TeamActionItemRequestPeriod: the record of a request that made an
+	// action item (team_action_item_requests: digests of its Idempotency-Key
+	// and body), 30 days after it; a key sent again later makes a new item.
+	TeamActionItemRequestPeriod = 30 * day
 	// TeamTaskFilePeriod: a team task submission's files, links and text
 	// (team_task_submission_files, team_task_submissions), a year after
 	// the task's Season ended (ADR 0096; a task without a Season,
@@ -444,6 +448,8 @@ func doorUndoRules() []Rule {
 //     a Season without an end or a start, or archived, counts for nothing.
 //   - team_checkin_failures_age: a wrong code a person entered goes a day
 //     after it, whether the workspace is open or not.
+//   - team_action_item_requests_age: what tells a repeated action item
+//     request goes 30 days after it; the task it made stays.
 func teamWorkspaceRules() []Rule {
 	return []Rule{{
 		Name: "team_absence_notes", Version: 1, Kind: KindSweep, Action: ActionDelete,
@@ -454,7 +460,7 @@ func teamWorkspaceRules() []Rule {
 		Table: "team_meeting_attendance_changes", alias: "tc", key: "id", Period: TeamAttendanceChangePeriod,
 		where: `tc.changed_at < $1`,
 	}, {
-		Name: "team_attendance_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_attendance_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_meeting_attendance", alias: "ta", key: "id", Period: TeamAttendancePeopleSlack,
 		where: `ta.user_id IS NOT NULL AND (
 			SELECT count(*) FROM seasons ls
@@ -462,11 +468,15 @@ func teamWorkspaceRules() []Rule {
 			  AND ls.start_date > (SELECT COALESCE(ms.end_date, tm.starts_at) FROM team_meetings tm
 				LEFT JOIN seasons ms ON ms.id = tm.season_id WHERE tm.id = ta.meeting_id)
 		) >= 2`,
-		set: `user_id = NULL, marked_by = NULL`,
+		set: `user_id = NULL, marked_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
 		where: `tf.failed_at < $1`,
+	}, {
+		Name: "team_action_item_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_action_item_requests", alias: "tr", key: "ctid", Period: TeamActionItemRequestPeriod,
+		where: `tr.created_at < $1`,
 	}}
 }
 
@@ -517,10 +527,10 @@ func teamTaskRules() []Rule {
 		where: `ts.content_removed_at IS NULL AND ` + teamTaskContentEnd("ts.assignment_id") + ` < $1`,
 		set:   `links = '{}', body = '', content_removed_at = now()`,
 	}, {
-		Name: "team_task_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_task_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_task_assignments", alias: "ta", key: "id", Period: TeamTaskPeopleSlack,
 		where: `ta.user_id IS NOT NULL AND ` + teamTaskSeasonsEnded("ta.task_id"),
-		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL`,
+		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_task_comments", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_comments", alias: "tc", key: "id", Period: TeamTaskPeopleSlack,

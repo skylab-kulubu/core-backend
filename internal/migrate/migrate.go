@@ -2953,6 +2953,16 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''competition_entry_removed''%'`,
+	// A team meeting's minutes (docs/team-workspace.md "Minutes").
+	20261222180000: `
+		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL
+		  AND to_regclass('public.team_action_item_requests') IS NOT NULL`,
+	// When the retention sweep took the person off a row.
+	20261222181000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name = 'person_removed_at'
+		  AND table_name IN ('team_meeting_attendance', 'team_task_assignments')
+		HAVING count(*) = 2`,
 	// The Competitions' lifecycle record, with its kinds and the triggers
 	// that keep it append-only and its actor an active account.
 	20261223100000: `
