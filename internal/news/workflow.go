@@ -254,7 +254,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, id uuid.UUID, r
 			return err
 		}
 		if to == StateInReview {
-			if err := w.askSites(*d, asks, ev); err != nil {
+			if err := w.askSites(*d, asks, a.Basis, ev); err != nil {
 				return err
 			}
 		}
@@ -411,7 +411,7 @@ func (s *Service) Forward(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		if err := w.versionEvent(EventForwarded, v, ev); err != nil {
 			return err
 		}
-		if err := w.askSites(v, asks, ev); err != nil {
+		if err := w.askSites(v, asks, a.Basis, ev); err != nil {
 			return err
 		}
 		if err := w.tellSubmitter(NoticeDecided, v, EventForwarded, &c.id, false); err != nil {
@@ -505,7 +505,7 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return View{}, err
 	}
-	open, err := s.openSites(ctx, p, in.VersionID)
+	sites, err := s.openSites(ctx, p, id, in.VersionID)
 	if err != nil {
 		return View{}, err
 	}
@@ -524,7 +524,7 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if terms.surfaces, err = w.acceptedSurfaces(v, terms.surfaces, open, approver(c)); err != nil {
+		if terms.surfaces, err = w.acceptedSurfaces(v, terms.surfaces, sites, approver(c)); err != nil {
 			return err
 		}
 		self := v.SubmittedBy != nil && *v.SubmittedBy == c.id || v.CreatedBy != nil && *v.CreatedBy == c.id

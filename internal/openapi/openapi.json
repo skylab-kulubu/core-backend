@@ -51632,7 +51632,7 @@
                                 }
                             }
                         },
-                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field); istenen başka ekip sitesinin ekibi yok (news_surface_not_allowed, field)"
+                        "description": "note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {
@@ -52002,7 +52002,7 @@
         },
         "/news/{id}/submit": {
             "post": {
-                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Sürüm başka ekibin sitesini istiyorsa YK'ya gidince o ekibin Liderlerine sorulur (pending.surfaceRequests; gönderen o ekibin de Lideriyse hemen kabul edilir); news:manage gönderdiyse sorulmaz. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı ya da e-posta isteğini kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Taslağı gönderir: üye yazarınki sahibi ekibin Liderlerine (leader_review), Liderin ve news:manage'in (ADMIN, YK) YK'ya (in_review); Liderlere ya da YK'ya bildirim gider. Sürüm başka ekibin sitesini istiyorsa YK'ya gidince o ekibin Liderlerine sorulur (pending.surfaceRequests; gönderen o ekibin de Lideriyse hemen kabul edilir); news:manage gönderdiyse sorulmaz, ekibi olmayan site de sorulmaz: ona YK karar verir. Bekleyen bir sürüm (Lider ya da YK önünde, ya da zamanını bekleyen onaylı) varsa geri çekilir, onayı düşer. Yayındaki haberin taslağı yalnız daraltıyorsa (yüzey çıkarma, erken bitiş, öne çıkarmayı ya da e-posta isteğini kaldırma) ve gönderen kısıtlayabiliyorsa onaysız hemen yayına girer (approval restricted); yayındakiyle aynıysa 409 news_no_change. Zorunlu alanlar: başlık, özet, gövde, en az bir yüzey (news_incomplete, field), kapağın alt metni (news_alt_required), duyurunun geçmemiş bitişi (news_expires_required, news_schedule_invalid), yayımlanmış haberde değişiklik notu (news_change_note_required); Medya yeniden denetlenir (news_media_invalid, news_media_rejected). If-Match zorunlu. Yazabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), news:manage (ADMIN, YK) ve ekibin \"Haber yazabilenler\" ayarı üyelere açıksa ekipte üye olan yazarı (ayar Liderlerdeyse 403 news_member_authoring_off). DK, DK olarak yazamaz (ekibin Lideriyse Lider olarak yazar). Yanıt GET /v1/news/{id} gibidir, yeni ETag'iyle; warnings'de taşınamayan Medya olabilir (news_media_left_out). NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "submitNews",
                 "parameters": [
                     {
@@ -52103,7 +52103,7 @@
                                 }
                             }
                         },
-                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft) ya da yayındakiyle aynı (news_no_change)"
+                        "description": "Çöpte (news_trashed), arşivde (news_archived), taslak yok (news_no_draft), yayındakiyle aynı (news_no_change) ya da kişinin yetkisi o arada değişti (news_version_changed)"
                     },
                     "412": {
                         "content": {
@@ -52133,7 +52133,7 @@
                                 }
                             }
                         },
-                        "description": "Eksik alan (news_incomplete, field), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), istenen sitenin ekibi yok (news_surface_not_allowed), değişiklik notu yok (news_change_note_required), Medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
+                        "description": "Eksik alan (news_incomplete, field), kapak alt metni yok (news_alt_required), duyurunun bitişi yok ya da geçmiş (news_expires_required, news_schedule_invalid), değişiklik notu yok (news_change_note_required), Medya artık yok ya da zararlı bulundu (news_media_invalid, news_media_rejected); note 2000 karakterden uzun ya da denetim karakteri taşıyor (news_field_invalid, field)"
                     },
                     "428": {
                         "content": {
@@ -52779,7 +52779,7 @@
         },
         "/news/{id}/surfaces/{surface}/remove": {
             "post": {
-                "description": "Haberi yalnız bu siteden, onaysız ve hemen kaldırır; öteki yayın yerleri, haberin sahibi ve zamanını bekleyen onayı durur. Yayındaki sürüm bu site olmadan yeniden yayımlanır (kısıtlayan değişiklik); onaylı, zamanını bekleyen sürüm bu site olmadan yayına girer. Haber yalnız bu sitedeyse yayından kaldırılır, zamanını bekleyen sürüm taslağa döner. Denetim kaydına surface_removed satırı düşer; gönderene bildirim, YK'ya günlük özet gider. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberi yalnız bu siteden, onaysız ve hemen kaldırır; öteki yayın yerleri, haberin sahibi ve zamanını bekleyen onayı durur. Yayındaki sürüm bu site olmadan yeniden yayımlanır (kısıtlayan değişiklik); onaylı, zamanını bekleyen sürüm bu site olmadan yayına girer. Haber yalnız bu sitedeyse yayından kaldırılır, zamanını bekleyen sürüm taslağa döner. YK kararı bekleyen sürümün bu siteye isteği, önceden kabul edilmiş olsa da geri çevrilir (declined, note gerekçesidir; yeniden kabul edilebilir). Denetim kaydına surface_removed satırı düşer; gönderene bildirim, YK'ya günlük özet gider. Yetki: sitenin yöneticileri (GET /v1/news/surface-requests); news:manage ve news:approve (ADMIN, YK) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "removeNewsFromSite",
                 "parameters": [
                     {

@@ -53,6 +53,23 @@ func withRequests(ctx context.Context, q querier, list []News) error {
 	return nil
 }
 
+// withAnswers reads the requests of the history's versions: Terms leaves out
+// the sites that took a version off before its time.
+func withAnswers(ctx context.Context, q querier, versions []Version) error {
+	ids := make([]uuid.UUID, 0, len(versions))
+	for _, v := range versions {
+		ids = append(ids, v.ID)
+	}
+	requests, err := surfaceRequestsOf(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+	for i := range versions {
+		versions[i].SurfaceRequests = requests[versions[i].ID]
+	}
+	return nil
+}
+
 // siteRequestLimit bounds the answer; every row is a version waiting for YK,
 // at most seven days.
 const siteRequestLimit = 200

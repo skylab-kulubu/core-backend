@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
@@ -23,8 +24,8 @@ const (
 	RequestWaiting  = "waiting"
 	RequestAccepted = "accepted"
 	RequestDeclined = "declined"
-	// RequestDropped: not accepted, or its Team gone, when YK approved the
-	// version without it.
+	// RequestDropped: YK approved the version without it: not accepted, its
+	// Team gone, or left out by hand.
 	RequestDropped = "dropped"
 	// RequestRemoved: the site's Leader took the approved version off the
 	// site before it was published.
@@ -173,21 +174,26 @@ func (s *Service) sitesOf(ctx context.Context, c *caller) ([]Surface, error) {
 	return out, nil
 }
 
-// siteAsk is what a submission knows of a site its version asks for, read
-// before the record is locked. Team is nil when the site has no Team now;
-// leader is set when the caller leads it.
+// siteAsk is a site a version asks for and its Team; leader is set when the
+// caller leads it.
 type siteAsk struct {
 	surface string
-	team    *uuid.UUID
+	team    uuid.UUID
 	leader  *Event
 }
 
-// siteAsks are the sites of v its owner Team may not choose by itself. None
-// for news:manage submitting: YK and ADMIN target every surface.
-func (s *Service) siteAsks(ctx context.Context, c *caller, n News, v *Version) ([]siteAsk, error) {
-	if v == nil {
-		return nil, nil
-	}
+// siteAsks are the sites a version asks for as it goes to YK, read before the
+// record is locked, and what they were read for: the version and the caller's
+// basis. The transition sends it on only while both still hold (askSites).
+type siteAsks struct {
+	version uuid.UUID
+	basis   string
+	sites   []siteAsk
+}
+
+// foreignSites are the Teams' sites of v its owner Team may not choose by
+// itself.
+func (s *Service) foreignSites(ctx context.Context, c *caller, n News, v Version) ([]string, error) {
 	owner, err := s.ownerOf(ctx, c, n)
 	if err != nil {
 		return nil, err
@@ -197,23 +203,35 @@ func (s *Service) siteAsks(ctx context.Context, c *caller, n News, v *Version) (
 		path = owner.Path
 	}
 	own := s.surfaces.TeamSurfaces(path)
+	return slices.DeleteFunc(slices.Clone(v.Surfaces), func(key string) bool {
+		x, ok := s.surfaces.Get(key)
+		return !ok || !x.site() || slices.Contains(own, key)
+	}), nil
+}
+
+// asksOf are the sites v asks for. One without a Team asks nobody: a Leader
+// cannot choose it (422), so YK put it there or it is live there already, and
+// YK decides it with the version.
+func (s *Service) asksOf(ctx context.Context, c *caller, n News, v Version) ([]siteAsk, error) {
+	keys, err := s.foreignSites(ctx, c, n, v)
+	if err != nil {
+		return nil, err
+	}
 	var out []siteAsk
-	for _, key := range v.Surfaces {
-		if x, ok := s.surfaces.Get(key); !ok || !x.site() || slices.Contains(own, key) {
-			continue
-		}
-		ask := siteAsk{surface: key}
+	for _, key := range keys {
 		g, found, err := s.siteTeam(ctx, c, key)
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			if id, err := uuid.Parse(g.ID); err == nil {
-				ask.team = &id
-			}
-			if ask.leader, err = s.leadsSite(ctx, c, key); err != nil {
-				return nil, err
-			}
+		if !found {
+			continue
+		}
+		ask := siteAsk{surface: key}
+		if ask.team, err = uuid.Parse(g.ID); err != nil {
+			return nil, err
+		}
+		if ask.leader, err = s.leadsSite(ctx, c, key); err != nil {
+			return nil, err
 		}
 		out = append(out, ask)
 	}
@@ -223,46 +241,54 @@ func (s *Service) siteAsks(ctx context.Context, c *caller, n News, v *Version) (
 // submitAsks are the sites the draft at revision asks for when a Leader
 // submits it (the transition refuses another, 412). A member's asks when its
 // Leader forwards it; YK and ADMIN target every site.
-func (s *Service) submitAsks(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64) ([]siteAsk, error) {
+func (s *Service) submitAsks(ctx context.Context, p authz.Principal, id uuid.UUID, revision int64) (siteAsks, error) {
 	c := s.callerOf(p)
 	n, a, err := s.read(ctx, c, id)
-	if err != nil || n.Revision != revision || a.Basis != BasisLeader {
-		return nil, err
+	if err != nil || n.Revision != revision || n.Draft == nil {
+		return siteAsks{}, err
 	}
-	return s.siteAsks(ctx, c, n, n.Draft)
+	out := siteAsks{version: n.Draft.ID, basis: a.Basis}
+	if a.Basis == BasisLeader {
+		out.sites, err = s.asksOf(ctx, c, n, *n.Draft)
+	}
+	return out, err
 }
 
 // forwardAsks are the other Teams' sites the version waiting for its Leader
 // asks for. Another version than versionID, or a caller who does not review,
 // has none: the transition refuses both.
-func (s *Service) forwardAsks(ctx context.Context, p authz.Principal, id, versionID uuid.UUID) ([]siteAsk, error) {
+func (s *Service) forwardAsks(ctx context.Context, p authz.Principal, id, versionID uuid.UUID) (siteAsks, error) {
 	c := s.callerOf(p)
 	n, a, err := s.read(ctx, c, id)
 	if err != nil || !a.LeaderReview || n.Pending == nil || n.Pending.ID != versionID {
-		return nil, err
+		return siteAsks{}, err
 	}
-	return s.siteAsks(ctx, c, n, n.Pending)
+	out := siteAsks{version: versionID, basis: a.Basis}
+	out.sites, err = s.asksOf(ctx, c, n, *n.Pending)
+	return out, err
 }
 
 // askSites opens v's requests as it starts to wait for YK. A site whose
 // Leader sends it on themselves is accepted at once, and the record says so
-// (selfApproved), as YK's own News is.
-func (w *wtx) askSites(v Version, asks []siteAsk, ev Event) error {
-	if len(asks) == 0 {
+// (selfApproved), as YK's own News is. basis is the caller's now: asks read
+// for another basis or version (the caller became or stopped being the Team's
+// Leader meanwhile) would send it on without asking.
+func (w *wtx) askSites(v Version, asks siteAsks, basis string, ev Event) error {
+	if asks.version != v.ID || asks.basis != basis {
+		return problem(409, CodeVersionChanged, "what you may do with the News changed meanwhile: read it again")
+	}
+	if len(asks.sites) == 0 {
 		return nil
 	}
-	keys := make([]string, 0, len(asks))
-	for _, ask := range asks {
-		if ask.team == nil {
-			return siteClosed(ask.surface)
-		}
+	keys := make([]string, 0, len(asks.sites))
+	for _, ask := range asks.sites {
 		keys = append(keys, ask.surface)
 	}
 	ev.Surfaces, ev.Note = keys, nil
 	if err := w.versionEvent(EventSurfaceRequested, v, ev); err != nil {
 		return err
 	}
-	for _, ask := range asks {
+	for _, ask := range asks.sites {
 		if err := w.exec(`INSERT INTO news_surface_requests (news_id, version_id, surface, team_group_id, asked_at)
 			VALUES ($1, $2, $3, $4, $5)`, w.n.ID, v.ID, ask.surface, ask.team, w.now); err != nil {
 			return err
@@ -276,7 +302,7 @@ func (w *wtx) askSites(v Version, asks []siteAsk, ev Event) error {
 			continue
 		}
 		if err := w.notice(Notice{Kind: NoticeReviewRequested, VersionID: &v.ID, VersionNumber: &v.Number, Audience: AudienceLeaders,
-			TeamID: ask.team, Decision: NoticeForSite, DueAt: w.now.Add(NoticeBatchWindow)}); err != nil {
+			TeamID: &ask.team, Decision: NoticeForSite, DueAt: w.now.Add(NoticeBatchWindow)}); err != nil {
 			return err
 		}
 	}
@@ -330,67 +356,101 @@ func (w *wtx) remindSites(v Version) error {
 	return nil
 }
 
-// openSites says of each site the version asks for whether its Team still
-// exists, read before YK's approval locks the record; nil when it asks for
-// none.
-func (s *Service) openSites(ctx context.Context, p authz.Principal, versionID uuid.UUID) (map[string]bool, error) {
+// siteTeams are the other Teams' sites of a version, those it asked and those
+// it did not, and whether each has a Team now.
+type siteTeams struct {
+	version uuid.UUID
+	open    map[string]bool
+}
+
+// openSites reads them before YK's approval locks the record, which refuses
+// another version than the one read here.
+func (s *Service) openSites(ctx context.Context, p authz.Principal, id, versionID uuid.UUID) (siteTeams, error) {
 	c := s.callerOf(p)
 	if !c.approve {
-		return nil, nil
+		return siteTeams{}, nil
 	}
-	requests, err := surfaceRequestsOf(ctx, s.store.pool, []uuid.UUID{versionID})
+	n, err := s.store.Get(ctx, id)
+	if err != nil || n.Pending == nil || n.Pending.ID != versionID {
+		return siteTeams{}, err
+	}
+	keys, err := s.foreignSites(ctx, c, n, *n.Pending)
 	if err != nil {
-		return nil, err
+		return siteTeams{}, err
 	}
-	out := map[string]bool{}
-	for _, r := range requests[versionID] {
-		if _, out[r.Surface], err = s.siteTeam(ctx, c, r.Surface); err != nil {
-			return nil, err
+	for _, r := range n.Pending.SurfaceRequests {
+		keys = append(keys, r.Surface)
+	}
+	out := siteTeams{version: versionID, open: map[string]bool{}}
+	for _, key := range keys {
+		if _, out.open[key], err = s.siteTeam(ctx, c, key); err != nil {
+			return siteTeams{}, err
 		}
 	}
 	return out, nil
 }
 
+// sentByManager: news:manage submitted v, which targets every site without
+// asking.
+func (w *wtx) sentByManager(v Version) (bool, error) {
+	var sent bool
+	err := w.tx.QueryRow(w.ctx, `SELECT EXISTS (SELECT 1 FROM news_events WHERE version_id = $1 AND kind = $2 AND actor_basis = $3)`,
+		v.ID, EventSubmitted, BasisManager).Scan(&sent)
+	return sent, err
+}
+
 // acceptedSurfaces are keys without the sites that did not accept v, or whose
 // Team is gone: YK approves the version without them. The record names them,
 // and the answer warns. Nothing left is a refusal: YK waits for the site or
-// returns the version.
-func (w *wtx) acceptedSurfaces(v Version, keys []string, open map[string]bool, ev Event) ([]string, error) {
+// returns the version. A site with a Team that was never asked (a core before
+// the requests sent v on) did not accept either, but for YK's own version;
+// one without a Team that was never asked is YK's to decide (asksOf). A
+// request for a site YK left out by hand ends too, without a warning.
+func (w *wtx) acceptedSurfaces(v Version, keys []string, sites siteTeams, ev Event) ([]string, error) {
+	if sites.version != v.ID {
+		return nil, problem(409, CodeVersionChanged, "the version waiting changed: read the News again")
+	}
+	manager, err := w.sentByManager(v)
+	if err != nil {
+		return nil, err
+	}
 	var kept, dropped []string
 	for _, key := range keys {
 		r, asked := requestOf(v.SurfaceRequests, key)
-		if _, known := open[key]; asked && !known {
-			// Forwarded since openSites read it.
-			return nil, problem(409, CodeVersionChanged, "the version waiting changed: read the News again")
-		}
-		if asked && (r.State != RequestAccepted || !open[key]) {
+		if asked && (r.State != RequestAccepted || !sites.open[key]) || !asked && sites.open[key] && !manager {
 			dropped = append(dropped, key)
 			continue
 		}
 		kept = append(kept, key)
 	}
-	if len(dropped) == 0 {
-		return keys, nil
-	}
 	if len(kept) == 0 {
 		return nil, fieldProblem(409, CodeSurfaceNotAccepted, "surfaces",
 			"no site accepted the version yet: wait for "+strings.Join(dropped, ", ")+", or return it")
 	}
+	left := slices.Clone(dropped)
 	for _, r := range v.SurfaceRequests {
-		if !slices.Contains(dropped, r.Surface) || r.State == RequestDeclined {
+		if slices.Contains(kept, r.Surface) || r.State == RequestDeclined {
 			continue
+		}
+		if !slices.Contains(left, r.Surface) {
+			left = append(left, r.Surface)
 		}
 		if err := w.exec(`UPDATE news_surface_requests SET state = 'dropped', decided_by = $3, decided_at = $4 WHERE version_id = $1 AND surface = $2`,
 			v.ID, r.Surface, ev.ActorID, w.now); err != nil {
 			return nil, err
 		}
 	}
-	ev.Surfaces, ev.Note = dropped, nil
+	if len(left) == 0 {
+		return kept, nil
+	}
+	ev.Surfaces, ev.Note = left, nil
 	if err := w.versionEvent(EventSurfaceDropped, v, ev); err != nil {
 		return nil, err
 	}
-	w.warnings = append(w.warnings, Warning{Code: WarnSurfacesDropped, Field: "surfaces", Count: len(dropped),
-		Detail: "approved without the sites whose Leaders did not accept it: " + strings.Join(dropped, ", ")})
+	if len(dropped) > 0 {
+		w.warnings = append(w.warnings, Warning{Code: WarnSurfacesDropped, Field: "surfaces", Count: len(dropped),
+			Detail: "approved without the sites whose Leaders did not accept it: " + strings.Join(dropped, ", ")})
+	}
 	return kept, w.unaskSite(v)
 }
 
@@ -445,6 +505,7 @@ func (s *Service) AnswerSurface(ctx context.Context, p authz.Principal, id uuid.
 		if r.State == state {
 			return errAnswered
 		}
+		w.keepRevision = true
 		ev.Note = text
 		ev.SelfApproved = accept && v.SubmittedBy != nil && *v.SubmittedBy == c.id
 		if err := w.answerSite(v, key, state, ev); err != nil {
@@ -480,7 +541,9 @@ var errAnswered = errors.New("news: answered already")
 // their place. The live version is narrowed by that site alone, and an
 // approved one waiting for its time goes out without it; the owner Team keeps
 // everything else. A News that was only there is unpublished, a waiting one
-// comes back as the draft.
+// comes back as the draft. The site's request of a version waiting for YK is
+// declined, or an answer given before would bring the News back; they may
+// accept it again.
 func (s *Service) RemoveFromSite(ctx context.Context, p authz.Principal, id uuid.UUID, key string, in OffInput) error {
 	text, err := note(in.Note, false)
 	if err != nil {
@@ -494,11 +557,24 @@ func (s *Service) RemoveFromSite(ctx context.Context, p authz.Principal, id uuid
 			return ErrNotFound
 		}
 		var told Version
-		if waiting {
-			told = *w.n.Pending
+		next, decision := w.n.Pending, EventSurfaceRemoved
+		switch {
+		case waiting:
+			told = *next
 			if err := s.removeScheduled(w, told, key, ev); err != nil {
 				return err
 			}
+		case next != nil && next.State == StateInReview:
+			decision = EventSurfaceDeclined
+			declined, err := w.declineRemoved(*next, key, ev)
+			if err != nil {
+				return err
+			}
+			if !declined {
+				next = nil
+			}
+		default:
+			next = nil
 		}
 		if live {
 			told = *w.n.Live
@@ -509,14 +585,62 @@ func (s *Service) RemoveFromSite(ctx context.Context, p authz.Principal, id uuid
 				return err
 			}
 		}
+		sender, err := w.approvedSubmitter(told)
+		if err != nil {
+			return err
+		}
+		told.SubmittedBy = sender
 		if err := w.tellSubmitter(NoticeDecided, told, EventSurfaceRemoved, &c.id, false); err != nil {
 			return err
+		}
+		// Another person sent the version waiting: they are told of theirs.
+		if next != nil && !samePerson(next.SubmittedBy, told.SubmittedBy) {
+			if err := w.tellSubmitter(NoticeDecided, *next, decision, &c.id, false); err != nil {
+				return err
+			}
 		}
 		s.metrics.add(EventSurfaceRemoved)
 		return w.notice(Notice{Kind: NoticeRestricted, VersionID: &told.ID, VersionNumber: &told.Number, Audience: AudienceApprovers,
 			Decision: EventSurfaceRemoved, DueAt: nextDigest(w.now)})
 	})
 	return err
+}
+
+func samePerson(a, b *uuid.UUID) bool { return a != nil && b != nil && *a == *b }
+
+// approvedSubmitter is who sent the version YK approved that v is, or that v
+// narrows: a narrowing's own submitter is whoever narrowed it, nobody for the
+// scheduler's.
+func (w *wtx) approvedSubmitter(v Version) (*uuid.UUID, error) {
+	var by *uuid.UUID
+	err := w.tx.QueryRow(w.ctx, `WITH RECURSIVE chain AS (
+			SELECT approval, restricted_from_version_id, submitted_by FROM news_versions WHERE id = $1
+			UNION ALL
+			SELECT f.approval, f.restricted_from_version_id, f.submitted_by FROM chain c
+			JOIN news_versions f ON f.id = c.restricted_from_version_id WHERE c.approval = 'restricted')
+		SELECT submitted_by FROM chain WHERE approval = 'approved'`, v.ID).Scan(&by)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return by, err
+}
+
+// declineRemoved declines the request of v, waiting for YK, for the site key
+// its Leader takes the News off, with the removal's note; false when v does
+// not ask for it or it is declined already.
+func (w *wtx) declineRemoved(v Version, key string, ev Event) (bool, error) {
+	r, ok := requestOf(v.SurfaceRequests, key)
+	if !ok || r.State != RequestAccepted && r.State != RequestWaiting {
+		return false, nil
+	}
+	if ev.Note == nil {
+		why := "the News was taken off the site"
+		ev.Note = &why
+	}
+	if err := w.answerSite(v, key, RequestDeclined, ev); err != nil {
+		return false, err
+	}
+	return true, w.unaskSite(v)
 }
 
 // removeScheduled takes the approved version v off the site key before its

@@ -71,6 +71,7 @@ func (s *Service) Pin(ctx context.Context, p authz.Principal, id uuid.UUID, key 
 		if !published(w.n) || !slices.Contains(w.n.Live.Terms().Surfaces, key) {
 			return ErrNotFound
 		}
+		w.keepRevision = true
 		if !until.After(w.now) || until.After(w.now.Add(MaxPinnedFor)) {
 			return fieldProblem(422, CodeScheduleInvalid, "until", "a pin ends within 30 days")
 		}
@@ -106,6 +107,7 @@ func (s *Service) Unpin(ctx context.Context, p authz.Principal, id uuid.UUID, ke
 		if !published(w.n) {
 			return ErrNotFound
 		}
+		w.keepRevision = true
 		tag, err := w.tx.Exec(w.ctx, `DELETE FROM news_surface_pins WHERE surface = $1 AND news_id = $2 AND pinned_until > $3`, key, w.n.ID, w.now)
 		if err != nil {
 			return err

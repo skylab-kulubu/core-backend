@@ -193,7 +193,8 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
   sites and those open to everyone, `news:manage` any
   (`422 news_surface_not_allowed`), and another Team's site to ask for it
   ([Another Team's site](#another-teams-site)). One that is already there (YK added it)
-  stays through a Leader's edit.
+  stays through a Leader's edit: a site with a Team is asked as any other, and
+  one without goes on to YK with the version.
 - `publishAt` at most 90 days ahead; in the past only `news:manage` (an
   import); `expiresAt` after the publication, required on a duyuru
   (`422 news_expires_required`); `featuredUntil` is `news:approve`'s
@@ -358,9 +359,13 @@ note); a waiting version's are its `surfaceRequests`.
    Leader's submission, or when the Leader forwards a member's. The site's
    Leaders and YK are told at once and answer in any order; the version does
    not change its state. A draft asks nobody. A version `news:manage`
-   submits (YK, ADMIN) asks nobody either: it targets every surface. A site
-   whose Team is gone is refused (`422 news_surface_not_allowed`), when it is
-   chosen and again when it would be asked.
+   submits (YK, ADMIN) asks nobody either: it targets every surface. A Team's
+   author cannot choose a site without a Team (`422
+   news_surface_not_allowed`); one YK put in the draft, one live there
+   already, or one whose Team was closed after it was chosen has nobody to ask:
+   no request is opened and YK decides it with the version. The sites are read
+   before the record is locked: a caller who became, or stopped being, the
+   Team's Leader meanwhile is `409 news_version_changed`.
 2. **Answered** by the site's Leaders: those of its `defaultTeams` Team and of
    a Team above it, never a Sub-team's. `news:manage` and `news:approve`
    answer in their place (a Team without Leaders, an answer that does not
@@ -368,7 +373,10 @@ note); a waiting version's are its `surfaceRequests`.
    until YK decides.
 3. **Approved**: YK's approval leaves out each site that did not accept, or
    whose Team was closed since (`dropped`, the answer's warning
-   `news_surfaces_dropped`). With no surface left it is `409
+   `news_surfaces_dropped`). A site with a Team that a version `news:manage`
+   did not submit never asked (one sent on by a core before the requests) did
+   not accept either. The request of a site YK leaves out by hand is `dropped`
+   too, without the warning. With no surface left it is `409
    news_surface_not_accepted`: YK waits, answers in the Leaders' place or
    returns the version.
 
@@ -383,7 +391,24 @@ too. The live version is narrowed by that site alone (a restrictive change,
 an `upsert` job). The owner Team's approval waiting for its time does not drop:
 YK's terms never change, so the request's row says `removed` and the version
 goes live without the site. A News that was only there is unpublished; one
-waiting for its time comes back as the draft.
+waiting for its time comes back as the draft. The site's request of a version
+that waits for YK meanwhile, accepted or not, is `declined` with the removal's
+note (an answer given before would bring the News back); the Leaders may accept
+it again. The history shows a version without the site that took it off before
+its time.
+
+**Going back to a release before the requests.** The schema stays (down
+refuses while a request is kept), but the older code reads no request: YK's
+approval would publish a version on a site that did not accept it, and the
+scheduler one on a site that took it off. Look first, and decide these versions
+(return them, or take the approval back):
+
+```sql
+SELECT r.news_id, r.surface, r.state, v.state AS version
+FROM news_surface_requests r JOIN news_versions v ON v.id = r.version_id
+WHERE v.state = 'in_review' AND r.state <> 'accepted'  -- waiting, declined
+   OR v.state = 'approved' AND r.state = 'removed';
+```
 
 | Route | Who | What |
 |---|---|---|
@@ -405,8 +430,9 @@ Audit rows, `surfaces` naming the sites: `surface_requested`,
 Notices, of the types there are: `review_requested` and `reminder` to the
 site's Leaders (`Change` `site`, `in_review`; `Url` is the queue, they do not
 read the News), `decided` to the submitter (`surface_declined`,
-`surface_removed`), `restricted` to YK (`surface_removed`). An acceptance is
-told by YK's decision.
+`surface_removed`: whoever sent the version YK approved, however it was narrowed
+since, and whoever sent the one waiting), `restricted` to YK
+(`surface_removed`). An acceptance is told by YK's decision.
 
 ## Pinned on a Team's site
 
@@ -497,8 +523,9 @@ Every transition is decided on the record as it is locked (`FOR UPDATE`) in
 its own transaction and writes there its `news_events` row (with the actor,
 the basis, the Team the right came from and the News's owner Team), its
 notices and the publisher's job: a row that cannot be written undoes the
-transition. Each adds one to the record's revision and answers the News as
-`GET /v1/news/{id}` does, with its `ETag`. A News of another Team is `404`
+transition. Each adds one to the record's revision (a site's answer and its pins
+do not: they are no part of the News, and whoever edits it goes on) and answers
+the News as `GET /v1/news/{id}` does, with its `ETag`. A News of another Team is `404`
 to whoever may not read it; DK, who reads every News, is `403` on each.
 
 | Route | Who | From | To | Audit row |
@@ -853,9 +880,9 @@ The variables of all nine types:
 | `Items` | up to 20 News: `Title`, `NewsKind` (`duyuru`, `haber`), `TeamName` (empty: the club's), `Change`, `Url` |
 | `Count` | how many there are, a number; more than `Items` holds past 20 |
 | `Title`, `NewsKind`, `TeamName` | the first one's |
-| `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
+| `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected`, another Team's site's `surface_declined`, `surface_removed` (`news.decided`); `restricted`, `unpublished`, `surface_removed` (`news.restricted-digest`); `site` (`news.review-requested` to a site's Leaders); the failure's class (`news.sync-failing`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
 | `Late` | `yes` when the version's time had passed (`news.decided`), else empty |
-| `Live` | `yes` when the version has gone out by the time the notice goes, a narrowing since or not (`news.decided`), else empty |
+| `Live` | `yes` when an approved version has gone out by the time the notice goes, a narrowing since or not (`news.decided` with `approved`), else empty |
 | `Audience` | `leaders`, `approvers` or `person` |
 | `Url` | the panel's page: the one News, else the queue, the list or the publisher's health; empty without `PANEL_URL` |
 
