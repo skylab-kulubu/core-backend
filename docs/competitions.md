@@ -753,7 +753,8 @@ team setting. The mark is the Entrant's (`nameHidden` in `GET …/entrants`),
 so it is set before a result is published too, and then no version ever shows
 the name. It works on an archived or cancelled Competition and on one of an
 archived Event as well. A second time is `204` and leaves no row in the
-history. Its `reason` stays in the history, account erasure included, and no
+history. A person in a Series need not object every week: **Series**,
+"A hidden name". Its `reason` stays in the history, account erasure included, and no
 public route answers it: nobody's name is written in it either. A team's name is not a person's and is not
 erased with a member's account; the member's own name in `members` is.
 
@@ -777,7 +778,8 @@ read, so a new version of a result changes the total at once.
 | `PATCH /v1/series/{id}` | the same without `ownerTeam`, each optional | `200` |
 | `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}], basedOn?}`, the whole list | `200` the Series. `basedOn` is the `updatedAt` of the Series the list was made from; changed since, it is `409 series_changed` and nothing is written. Without it nothing is checked |
 | `POST /v1/series/{id}/archive`, `/restore` | | `204`, `200`; a Series is never deleted |
-| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored` |
+| `POST /v1/series/{id}/names/{entrantId}/hide`, `/show` | | `204`; hides a person's name in the whole Series, or shows it again: **A hidden name** below |
+| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored`; and `name_hidden`, `name_shown` (`entrantId`) |
 | `POST /v1/series/{id}/competitions` | `{eventId, name?}` | `201` a new draft Competition of the Event, in the Series; its name is the Event's without one |
 | `PUT /v1/competitions/{id}/series` | `{seriesId}` | `200` the Competition |
 | `GET /v1/series/{id}/leaderboard[?period=\|season=]` | | `200` the table, below |
@@ -790,6 +792,9 @@ read, so a new version of a result changes the total at once.
 - opening a Competition in it, putting one in and taking one out needs the
   right to create Competitions both on the Event and on the Series
   (`can.attach`), which the Team's setting gives its members;
+- hiding a person's name in it, and showing it again, is the organizers' own
+  too (`can.hideNames`), as hiding a name in one result is: never a member's
+  through the Team's setting, nor a Co-organizer's of one Event;
 - reading it and its table is reading the Owner team's Competitions.
 
 **Owner team.** Given once, it does not change. A Competition's Event is that
@@ -823,11 +828,12 @@ table leaves it out ([public-competitions.md](public-competitions.md)
 "Series").
 
 **Who is who:** a registered Ticket's owner, or a guest by the Ticket's
-e-mail, case and blanks around it aside. The e-mail is compared in memory
-only: it is stored nowhere else and is in no answer, log or error. A name that is hidden,
-or gone with its account, matches nobody, so each of that person's rounds is
-a row of its own. The name shown is the one of the latest round; two Tickets
-of one person in a round count by the better place.
+e-mail, case and blanks around it aside. The e-mail is only compared: it is
+stored nowhere else and is in no answer, log or error. A name taken off
+one result alone, or gone with its account, matches nobody, so each
+such round is a row of its own; a name hidden in the Series keeps its person
+in one row. The name shown is the one of the latest round that shows it; two
+Tickets of one person in a round count by the better place.
 
 **Teams** have no such identity: a team of one round is nobody of another, so
 a team Competition in a Series gives a row per team and round, whatever the
@@ -844,10 +850,46 @@ so that a week between two periods does not go missing unseen; 0 without
 periods. A period without a `slug` gets one of its name, with `-2`, `-3`, …
 when another period has it.
 
-The answer: `{seriesId, period, seasonId, aggregation, tieRule, rows: [{rank,
-displayName, nameState, total, rounds}], competitions: [{competitionId,
+The table's answer: `{seriesId, period, seasonId, aggregation, tieRule, rows: [{rank,
+entrantId, displayName, nameState, nameHiddenInSeries, total, rounds}], competitions: [{competitionId,
 eventId, name, startsAt, seasonId, version, publishedAt, publicResults}], outsidePeriods}`,
 the rounds that count, the earliest first.
+
+### A hidden name
+
+A person who objects asks once, not for every round. `POST
+/v1/series/{id}/names/{entrantId}/hide`, with any Entrant of theirs in a
+Competition of the Series (`entrantId` of a table row is their latest), hides
+the name in the public results and the public table of the Series: in the
+versions already published and in every one to come. `/show` takes it back.
+
+- The person is who the table says they are (**Who is who**), and stays one
+  row with their own total. Two hidden people are two rows.
+- The public pages show `Gizli yarışmacı`. The organizers go on seeing the
+  name, with `nameHiddenInSeries: true` beside it, in the table, the results,
+  the preview and `GET …/entrants`; `nameState` stays `shown`.
+- It is apart from hiding a name in one result (**Result publication**): that
+  one deletes the published name for good, and showing the name in the Series
+  does not bring it back there. With both, the person is still one row.
+- No reason is asked for or kept. The Series' history has who hid or showed
+  the name, when, and the `entrantId`; hiding it twice leaves one row.
+- It works on an archived Series, and with an Entrant of an archived or
+  cancelled Competition. A team, or a Ticket with neither an account nor an
+  e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
+  be found in the other rounds by it. Hide that name in its own result.
+- The mark is on the Entrants (`competition_entrants.name_hidden_in_series`);
+  the person's account or e-mail is not stored for it. It holds for the
+  person's other Entrants by their Tickets, so a guest's Ticket linked to an
+  account joins the two. A publication marks the Entrants it hides too, so
+  the name stays hidden when an older guest Ticket loses its identity
+  ([retention-sweep.md](retention-sweep.md)).
+- A Competition that leaves the Series keeps its marks: the name stays hidden
+  there. In another Series it hides the same person there as well, until that
+  Series shows the name.
+- Once no marked Entrant of the person is left in the Series, the rounds that
+  come later show the name again: hide it there once more.
+- Account erasure leaves the mark on an Entrant whose Ticket names nobody; the
+  results say `Silinmiş kullanıcı`.
 
 ## Storage
 
@@ -944,3 +986,9 @@ Migration `20261224400000_competition_items` adds `competition_items` and
 Entrant and Stage no longer covers verdicts. Its constraints on the ledger
 come `NOT VALID`; `20261224400100_competition_items_validate` validates them.
 The down migration refuses while an Item exists.
+
+Migration `20261224750000_competition_series_hidden_names` adds
+`competition_entrants.name_hidden_in_series` (**A hidden name**) and the
+history's kind `name_shown`; `20261224750100_competition_series_hidden_names_validate`
+validates its constraint. The down migration refuses while a name is hidden in
+a Series or the history says one was shown again.

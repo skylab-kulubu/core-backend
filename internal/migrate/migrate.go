@@ -3395,6 +3395,25 @@ $guard$)
 	20261224600000: `
 		SELECT 1 FROM information_schema.columns
 		WHERE table_schema = 'public' AND table_name = 'news_notices' AND column_name = 'batch_id'`,
+	// The names hidden in a whole Series and the record's kind for one shown
+	// again.
+	20261224750000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_entrants_hidden_in_series_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants' AND column_name = 'name_hidden_in_series' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'
+		  )`,
+	// The kind check 20261224750000 widened NOT VALID, validated.
+	20261224750100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

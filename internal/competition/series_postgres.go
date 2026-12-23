@@ -217,7 +217,13 @@ func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, 
 				return err
 			}
 		}
+		if err := keepSeriesNames(ctx, tx, competitionID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE competitions SET series_id = $2, updated_at = now() WHERE id = $1`, competitionID, seriesID); err != nil {
+			return err
+		}
+		if err := keepSeriesNames(ctx, tx, competitionID); err != nil {
 			return err
 		}
 		if old.SeriesID != nil {
@@ -316,14 +322,19 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		return nil, err
 	}
 	defer rows.Close()
+	type read struct {
+		ResultRow
+		result      uuid.UUID
+		kind, email string
+		owner       *uuid.UUID
+	}
+	list, entrants := []read{}, []uuid.UUID{}
 	for rows.Next() {
-		var result uuid.UUID
-		var row ResultRow
-		var name, kind, email string
+		var row read
+		var name string
 		var score int64
 		var awards []byte
-		var owner *uuid.UUID
-		if err := rows.Scan(&result, &row.EntrantID, &row.Rank, &name, &row.NameState, &score, &awards, &kind, &owner, &email); err != nil {
+		if err := rows.Scan(&row.result, &row.EntrantID, &row.Rank, &name, &row.NameState, &score, &awards, &row.kind, &row.owner, &row.email); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(awards, &row.Awards); err != nil {
@@ -331,7 +342,18 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		}
 		row.Score = scoring.Points(score)
 		row.showName(name)
-		out[index[result]] = append(out[index[result]], newRoundRow(row, personKey(kind, row.NameState, owner, email)))
+		list, entrants = append(list, row), append(entrants, row.EntrantID)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	hidden, err := hiddenInSeries(ctx, s.pool, entrants)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range list {
+		row.NameHiddenInSeries = hidden[row.EntrantID]
+		out[index[row.result]] = append(out[index[row.result]], newRoundRow(row.ResultRow, personKey(row.kind, row.ResultRow, row.owner, row.email)))
+	}
+	return out, nil
 }

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -25,6 +26,7 @@ var seriesInputDetails = map[competition.InvalidReason]string{
 	competition.ErrBestN:             fmt.Sprintf("Kaç yarışmanın sayılacağını 1 ile %d arasında girin.", competition.MaxSeriesBestN),
 	competition.ErrRankPoints:        fmt.Sprintf("Derece puanlarını sırayla girin: en az bir, en fazla %d puan, hiçbiri sıfırdan küçük değil.", competition.MaxSeriesRankPoints),
 	competition.ErrScorePresets:      fmt.Sprintf("En fazla %d hazır puan girin.", competition.MaxScorePresets),
+	competition.ErrPersonUnknown:     "Bu yarışmacı diğer yarışmalardaki kayıtlarla eşlenemiyor. Adını yarışmanın kendi sonucundan kaldırın.",
 	competition.ErrTooManyPeriods:    fmt.Sprintf("Bir seride en fazla %d dönem olur.", competition.MaxSeriesPeriods),
 }
 
@@ -323,10 +325,60 @@ func (h *CompetitionHandler) RestoreSeries(c fiber.Ctx) error {
 	})
 }
 
+// HideSeriesName is POST /v1/series/{id}/names/{entrantId}/hide.
+//
+//	@Summary		Kişinin adını seride gizle
+//	@Description	Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.
+//	@ID				hideSeriesName
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Param			id			path	string	true	"Seri"	format(uuid)
+//	@Param			entrantId	path	string	true	"Kişinin serideki bir yarışmacı kaydı"	format(uuid)
+//	@Success		204	"Ad gizlendi"
+//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/series/{id}/names/{entrantId}/hide [post]
+func (h *CompetitionHandler) HideSeriesName(c fiber.Ctx) error {
+	return h.withSeriesEntrant(c, h.svc.HideSeriesName)
+}
+
+// ShowSeriesName is POST /v1/series/{id}/names/{entrantId}/show.
+//
+//	@Summary		Kişinin seride gizlenen adını yeniden göster
+//	@Description	hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId). Yetki: hide ile aynı.
+//	@ID				showSeriesName
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Param			id			path	string	true	"Seri"	format(uuid)
+//	@Param			entrantId	path	string	true	"Kişinin serideki bir yarışmacı kaydı"	format(uuid)
+//	@Success		204	"Ad yeniden görünüyor"
+//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/series/{id}/names/{entrantId}/show [post]
+func (h *CompetitionHandler) ShowSeriesName(c fiber.Ctx) error {
+	return h.withSeriesEntrant(c, h.svc.ShowSeriesName)
+}
+
+func (h *CompetitionHandler) withSeriesEntrant(c fiber.Ctx, do func(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error) error {
+	entrantID, ok := pathID(c, "entrantId")
+	if !ok {
+		return badID(c, "entrantId")
+	}
+	return h.withSeries(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		return nil, fiber.StatusNoContent, do(c.Context(), p, id, entrantID)
+	})
+}
+
 // SeriesHistory is GET /v1/series/{id}/history.
 //
 //	@Summary		Serinin geçmişini listele
-//	@Description	Serinin ayarlarını kim, ne zaman ve hangi yetkiyle (basis) değiştirdi; en yenisi önce. kind: created, updated (data.fields değişen alanların adları; dönemler periods), archived, restored. Yarışmanın bağlanması ve ayrılması yarışmanın geçmişindedir. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
+//	@Description	Serinin ayarlarını kim, ne zaman ve hangi yetkiyle (basis) değiştirdi; en yenisi önce. kind: created, updated (data.fields değişen alanların adları; dönemler periods), archived, restored, name_hidden ve name_shown (bir kişinin adı seride gizlendi ya da yeniden gösterildi; data.entrantId). Yarışmanın bağlanması ve ayrılması yarışmanın geçmişindedir. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
 //	@ID				listSeriesHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak

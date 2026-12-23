@@ -87,7 +87,7 @@ The same fields and `rows`, in the order of the result:
 | Field | |
 |---|---|
 | `rank` | the place; equal ones share it |
-| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay. |
+| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected, in this result or in its whole Series ([competitions.md](competitions.md) "A hidden name"): the answer does not say which, nor why. The place and score stay. |
 | `score` | the points, penalties and bonuses in them |
 | `awards` | the names of the awards won, as they were when the version was published; empty without one |
 | `teamName` | the team's, absent for a person and once the team's name is hidden |
@@ -149,8 +149,10 @@ results while no period has begun. An unknown period is
 - `period` and `seasonId` say what the table is of.
 - `total` is computed the way the Series is set to; `rounds` is how many public
   rounds the person was in.
-- `displayName` follows the rules above. A name that is hidden or gone matches
-  nobody, so each such round is a row of its own.
+- `displayName` follows the rules above. Someone whose name is hidden in the
+  Series is one row with their own total; two such people are two rows. A name
+  taken off one result alone, or gone with its account, matches nobody, so
+  each such round is a row of its own.
 
 ### `GET /v1/public/series/{slug}/competitions`
 
@@ -211,7 +213,7 @@ After it the slug never changes: `409 slug_fixed`.
 
 - core keeps an answer in its memory for 60 seconds
   (`PUBLIC_COMPETITIONS_CACHE_TTL`, 1s to 10m) and at most 256 of them. A
-  publication, a hidden name, an edited, cancelled, archived or restored
+  publication, a name hidden or shown again, an edited, cancelled, archived or restored
   Competition, a change of a Series or of its Competitions and a deleted
   account drop them all at once. A change of the
   Event or of a Season, an account whose deletion was just asked for, and a guest's name

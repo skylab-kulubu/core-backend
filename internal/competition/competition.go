@@ -132,6 +132,10 @@ type Entrant struct {
 	// NameHidden is whether the published results do not show the name, on
 	// the person's objection (Service.HideName).
 	NameHidden bool `json:"nameHidden"`
+	// NameHiddenInSeries is whether the public results do not show the name
+	// because the person's is hidden in the Series
+	// (Service.HideSeriesName).
+	NameHiddenInSeries bool `json:"nameHiddenInSeries"`
 	// DisplayName is the person's name, or the team's.
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`

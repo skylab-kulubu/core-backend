@@ -145,6 +145,12 @@ type Service interface {
 	ArchiveSeries(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	RestoreSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
 	SeriesHistory(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
+	// HideSeriesName keeps the name of the Entrant's person off every public
+	// result of the Series, the ones there are and the ones to come;
+	// ShowSeriesName takes that back. ErrPersonUnknown for an Entrant whose
+	// person no other can be matched to.
+	HideSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error
+	ShowSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error
 	// SeriesLeaderboard adds up the published results only.
 	SeriesLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, f LeaderboardFilter) (SeriesLeaderboard, error)
 	// CreateInSeries is Create in the Series, by the Event's name on "".

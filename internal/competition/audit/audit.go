@@ -30,8 +30,11 @@ const (
 	EntrantStatus Kind = "entrant_status"
 	// Published is a result's version.
 	Published Kind = "published"
-	// NameHidden is an Entrant's name taken off the published results.
+	// NameHidden is an Entrant's name taken off the published results, or
+	// their person's hidden in the whole Series.
 	NameHidden Kind = "name_hidden"
+	// NameShown is a Series' hidden name shown again.
+	NameShown Kind = "name_shown"
 	// SeriesAttached and SeriesDetached are the Competition put into a Series
 	// and taken out of it.
 	SeriesAttached Kind = "series_attached"
@@ -73,9 +76,9 @@ type Data struct {
 	ItemID        *uuid.UUID `json:"itemId,omitempty"`
 	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`
 	// EntrantID is whose status changed (entrant_status), whose name was
-	// taken off (name_hidden), who the Award was given to or taken
-	// from (award_given, award_taken), or the team (member_joined,
-	// member_left, entrant_renamed).
+	// taken off (name_hidden) or shown again (name_shown), who the Award was
+	// given to or taken from (award_given, award_taken), or the team
+	// (member_joined, member_left, entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// TicketID is the member's (member_joined, member_left, and name_hidden
 	// for one member of a team).

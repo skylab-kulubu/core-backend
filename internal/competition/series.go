@@ -111,6 +111,8 @@ type SeriesCan struct {
 	// Attach is putting Competitions into it and taking them out, where the
 	// caller manages the Event's Competitions too.
 	Attach bool `json:"attach"`
+	// HideNames is hiding a person's name in it, and showing it again.
+	HideNames bool `json:"hideNames"`
 }
 
 // SeriesPeriod is a named range of days, both ends included, that a round
@@ -323,7 +325,9 @@ type roundRow struct {
 	rank        int
 	displayName string
 	nameState   string
-	score       scoring.Points
+	// hidden is ResultRow.NameHiddenInSeries.
+	hidden bool
+	score  scoring.Points
 	// awards is how many the row got.
 	awards int
 	// person is who the row is of, the same in every round; "" matches no
@@ -334,9 +338,10 @@ type roundRow struct {
 
 // personKey is a published row's person: a registered Ticket's owner, or a
 // guest by their e-mail (case and blanks aside). Nobody is matched by a name
-// that is gone or hidden, nor a team.
-func personKey(kind, nameState string, owner *uuid.UUID, guestEmail string) string {
-	if kind != KindIndividual || nameState != NameShown {
+// that is gone or taken off one result alone, nor a team; a name hidden in the
+// Series is, so the person stays one row.
+func personKey(kind string, row ResultRow, owner *uuid.UUID, guestEmail string) string {
+	if kind != KindIndividual || row.NameState == NameErased || row.NameState == NameHidden && !row.NameHiddenInSeries {
 		return ""
 	}
 	if owner != nil {
@@ -349,7 +354,7 @@ func personKey(kind, nameState string, owner *uuid.UUID, guestEmail string) stri
 }
 
 func newRoundRow(r ResultRow, person string) roundRow {
-	return roundRow{entrant: r.EntrantID, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, score: r.Score, awards: len(r.Awards), person: person}
+	return roundRow{entrant: r.EntrantID, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, hidden: r.NameHiddenInSeries, score: r.Score, awards: len(r.Awards), person: person}
 }
 
 func sameSeries(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
@@ -357,10 +362,15 @@ func sameSeries(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil &&
 // SeriesRow is a person's place in a Series' table.
 type SeriesRow struct {
 	Rank int `json:"rank" example:"1"`
-	// DisplayName is the name in the latest round the person was in.
-	DisplayName string         `json:"displayName" example:"Ayşe Işık"`
-	NameState   string         `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
-	Total       scoring.Points `json:"total" swaggertype:"number" example:"140.5"`
+	// EntrantID is the person's Entrant in the latest round they were in.
+	EntrantID uuid.UUID `json:"entrantId"`
+	// DisplayName is the name in the latest round that shows it.
+	DisplayName string `json:"displayName" example:"Ayşe Işık"`
+	NameState   string `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
+	// NameHiddenInSeries is whether the public table shows "Gizli yarışmacı"
+	// in place of DisplayName.
+	NameHiddenInSeries bool           `json:"nameHiddenInSeries"`
+	Total              scoring.Points `json:"total" swaggertype:"number" example:"140.5"`
 	// Rounds is how many rounds the person was in, whether or not each adds
 	// to Total.
 	Rounds int `json:"rounds" example:"3"`
@@ -412,7 +422,10 @@ func (sr Series) table(rounds [][]roundRow) []SeriesRow {
 				byKey[key] = p
 				people = append(people, p)
 			}
-			p.DisplayName, p.NameState = row.displayName, row.nameState
+			if p.Rounds == 0 || row.nameState == NameShown {
+				p.DisplayName, p.NameState = row.displayName, row.nameState
+			}
+			p.EntrantID, p.NameHiddenInSeries = row.entrant, p.NameHiddenInSeries || row.hidden
 			p.Rounds++
 			p.points = append(p.points, sr.points(row))
 		}
@@ -533,6 +546,11 @@ type SeriesStore interface {
 	// Rounds are the Series' rounds that count, in the order of their
 	// Events' start, one without a date last.
 	Rounds(ctx context.Context, seriesID uuid.UUID) ([]Round, error)
+	// SetSeriesNameHidden marks every Entrant of the person in the Series, or
+	// takes the marks off, with one row in the Series' lifecycle record;
+	// nothing when it is so already. ErrNotFound for an Entrant of no
+	// Competition of the Series, ErrPersonUnknown (hiding only).
+	SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error
 	// roundRows are the rounds' published rows, in the rounds' order.
 	roundRows(ctx context.Context, rounds []Round) ([][]roundRow, error)
 }
@@ -550,8 +568,9 @@ func (s *service) seriesActor(p authz.Principal, sr Series) audit.Actor {
 // ofSeries is sr with what the caller may do.
 func (s *service) ofSeries(p authz.Principal, sr Series) Series {
 	sr.Can = SeriesCan{
-		Manage: s.authz.Allow(p, sr.resource(), authz.Delete),
-		Attach: s.authz.Allow(p, sr.resource(), authz.Create),
+		Manage:    s.authz.Allow(p, sr.resource(), authz.Delete),
+		Attach:    s.authz.Allow(p, sr.resource(), authz.Create),
+		HideNames: s.authz.Allow(p, sr.resource(), authz.Delete),
 	}
 	return sr
 }

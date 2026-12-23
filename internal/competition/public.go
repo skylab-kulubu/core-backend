@@ -130,7 +130,7 @@ func publicRow(r ResultRow) PublicRow {
 	for _, m := range r.Members {
 		members = append(members, m.DisplayName)
 	}
-	return PublicRow{Rank: r.Rank, DisplayName: r.DisplayName, Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
+	return PublicRow{Rank: r.Rank, DisplayName: publicName(r.DisplayName, r.NameState, r.NameHiddenInSeries), Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
 }
 
 func publicTeam(code string) PublicTeam {
@@ -260,6 +260,11 @@ func (s watchedStore) HideName(ctx context.Context, in NameHiding) error {
 func (s watchedStore) HideMemberName(ctx context.Context, in NameHiding, ticketID uuid.UUID) error {
 	defer s.public.Forget()
 	return s.Store.HideMemberName(ctx, in, ticketID)
+}
+
+func (s watchedStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error {
+	defer s.public.Forget()
+	return s.Store.SetSeriesNameHidden(ctx, in)
 }
 
 func (s watchedStore) UpdateSeries(ctx context.Context, id uuid.UUID, in SeriesInput, by audit.Actor) (Series, error) {

@@ -408,7 +408,25 @@ func TestOpenAPISampleSeries(t *testing.T) {
 	sample(yk, get, "/series/{id}/leaderboard", board+"?period=2020-bahar&season="+uuid.NewString(), "", fiber.StatusBadRequest, "invalid_query")
 	sample(yk, get, "/series/{id}/leaderboard", board+"?period=yok", "", fiber.StatusNotFound, "period_not_found")
 	sample(nobody, get, "/series/{id}/leaderboard", board, "", fiber.StatusForbidden, "forbidden")
-	sample(yk, get, "/series/{id}/history", one+"/history", "", fiber.StatusOK, "")
+	hide, show := "/series/{id}/names/{entrantId}/hide", "/series/{id}/names/{entrantId}/show"
+	names := one + "/names/"
+	if applied := sendJSON(t, app, yk, post, "/v1/events/"+eventID+"/applications/guest",
+		`{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com"}`); applied.status != fiber.StatusCreated && applied.status != fiber.StatusOK {
+		t.Fatalf("guest apply %d %v", applied.status, applied.body)
+	}
+	round := strings.TrimSuffix(of, "/series")
+	ticketID := competitionsSampleField(t, sample(yk, get, "/competitions/{id}/entrant-candidates", round+"/entrant-candidates", "", fiber.StatusOK, ""), "ticketId")
+	entrantID := competitionsSampleField(t, sample(yk, post, "/competitions/{id}/entrants", round+"/entrants", `{"ticketIds":["`+ticketID+`"]}`, fiber.StatusCreated, ""), "id")
+	sample(yk, post, hide, names+entrantID+"/hide", "", fiber.StatusNoContent, "")
+	sample(yk, post, show, names+entrantID+"/show", "", fiber.StatusNoContent, "")
+	sample(yk, post, hide, names+uuid.NewString()+"/hide", "", fiber.StatusNotFound, "not_found")
+	sample(yk, post, show, names+"biri/show", "", fiber.StatusBadRequest, "invalid_id")
+	sample(nobody, post, hide, names+entrantID+"/hide", "", fiber.StatusForbidden, "forbidden")
+	sample("", post, show, names+entrantID+"/show", "", fiber.StatusUnauthorized, "")
+	if got := sample(yk, get, "/series/{id}/history", one+"/history", "", fiber.StatusOK, ""); !strings.HasPrefix(string(got), `[{"id"`) ||
+		!strings.Contains(string(got), `"kind":"name_shown"`) || !strings.Contains(string(got), `"data":{"entrantId":"`+entrantID+`"}`) {
+		t.Errorf("the record of the names: %s", got)
+	}
 	sample(yk, post, "/series/{id}/archive", one+"/archive", "", fiber.StatusNoContent, "")
 	sample(yk, get, "/series/{id}", one, "", fiber.StatusNotFound, "not_found")
 	sample(yk, post, "/series/{id}/restore", one+"/restore", "", fiber.StatusOK, "")

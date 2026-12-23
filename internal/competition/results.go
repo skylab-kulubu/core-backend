@@ -80,6 +80,10 @@ type ResultRow struct {
 	// kullanıcı" once it is erased, "Gizli yarışmacı" once it is hidden.
 	DisplayName string `json:"displayName" example:"Ayşe Işık"`
 	NameState   string `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
+	// NameHiddenInSeries is whether the public result shows "Gizli
+	// yarışmacı" in place of DisplayName, because the person's name is hidden
+	// in the Series.
+	NameHiddenInSeries bool `json:"nameHiddenInSeries"`
 	// TeamName is a team's name while it is shown, absent for a person.
 	TeamName string `json:"teamName,omitempty"`
 	// Members are who was in the team, absent for a person.
@@ -285,7 +289,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		}
 		e := byID[place.EntrantID]
 		row := ResultRow{
-			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, Members: resultMembers(e),
+			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, NameHiddenInSeries: e.NameHiddenInSeries, Members: resultMembers(e),
 			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
 		}

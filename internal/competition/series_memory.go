@@ -160,7 +160,7 @@ func (s *MemoryStore) attach(id, seriesID uuid.UUID, by audit.Actor) error {
 	return nil
 }
 
-func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
+func (s *MemoryStore) SetSeries(ctx context.Context, competitionID uuid.UUID, from, seriesID *uuid.UUID, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, err := s.get(competitionID, false)
@@ -181,6 +181,9 @@ func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, from
 			return Competition{}, ErrSeriesNotFound
 		}
 	}
+	if err := s.keepSeriesNames(ctx, competitionID); err != nil {
+		return Competition{}, err
+	}
 	if old := c.SeriesID; old != nil {
 		c.SeriesID = nil
 		s.competitions[competitionID] = c
@@ -188,6 +191,9 @@ func (s *MemoryStore) SetSeries(_ context.Context, competitionID uuid.UUID, from
 	}
 	if seriesID != nil {
 		if err := s.attach(competitionID, *seriesID, by); err != nil {
+			return Competition{}, err
+		}
+		if err := s.keepSeriesNames(ctx, competitionID); err != nil {
 			return Competition{}, err
 		}
 	}
@@ -248,7 +254,7 @@ func (s *MemoryStore) roundRows(ctx context.Context, rounds []Round) ([][]roundR
 				if err != nil {
 					return nil, err
 				}
-				person = personKey(entrants[at].Kind, row.NameState, t.OwnerID, t.GuestEmail)
+				person = personKey(entrants[at].Kind, row, t.OwnerID, t.GuestEmail)
 			}
 			out[i] = append(out[i], newRoundRow(row, person))
 		}
