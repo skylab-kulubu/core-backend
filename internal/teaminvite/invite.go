@@ -187,14 +187,20 @@ func SettingsFromEnv(getenv func(string) string) (Settings, error) {
 		s.TTL = ttl
 	}
 	var err error
-	if s.AccountCenterURL, err = address(getenv, commpref.AccountCenterURLEnv, commpref.DefaultAccountCenterURL); err != nil {
+	if s.AccountCenterURL, err = AccountCenterURL(getenv); err != nil {
 		return Settings{}, err
 	}
-	s.AccountCenterURL = strings.TrimRight(s.AccountCenterURL, "/")
 	if s.NoticeURL, err = address(getenv, consent.NoticeURLEnv, consent.DefaultNoticeURL); err != nil {
 		return Settings{}, err
 	}
 	return s, nil
+}
+
+// AccountCenterURL reads the Account center's origin, without a slash at its
+// end.
+func AccountCenterURL(getenv func(string) string) (string, error) {
+	center, err := address(getenv, commpref.AccountCenterURLEnv, commpref.DefaultAccountCenterURL)
+	return strings.TrimRight(center, "/"), err
 }
 
 func address(getenv func(string) string, name, fallback string) (string, error) {

@@ -42,7 +42,7 @@ is gone the moment the request ends and is never in a mail or a log line.
 **The approvers' list** names the person, with their address masked
 (`a***@example.com`) and whether they are YTÜ-linked. `canDecide` is `false`
 for a Privileged reader and on one's own request. Requests of an account that
-is not active are left out. `pendingAccessRequests` of
+is not active are left out, and mailed to nobody. `pendingAccessRequests` of
 [`GET /v1/users/me/capabilities`](authz-roles.md) counts those the caller may
 decide, for the panel's badge.
 
@@ -76,6 +76,40 @@ who denied it. The person is not told who that was.
 Repeating a decision already made is `200`. Any other finished request is
 `409 access_request_closed`.
 
+## Mails
+
+`club.access-request`, by `POST /v1/mail_tasks/single` with its template key
+(`SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY`). With `ACCESS_REQUESTS=on` core does
+not start without SkyNotify and the key.
+
+| `Notice` | When | To | Button |
+|---|---|---|---|
+| `new` | at once | the approvers | the panel's `/my-teams/requests` |
+| `reminder` | after 7 days, once, while it waits | the approvers of that moment | the same |
+| `denied` | when denied | the person | the Account center's `/permissions` |
+| `expired` | when its last day has passed | the person | the same |
+
+An approval sends the membership mail only; a request taken back or void sends
+nothing. The approvers' mails name the person, the Team and the last day; the
+person's name the Team. None has the justification: approvers read it in the
+panel. Without `PANEL_URL` the approvers' mails have no button.
+
+**The approvers written to** are fewer than those who may decide:
+
+1. the Leaders of the Team itself;
+2. without one, the Leaders of the nearest Team above it that has one;
+3. without one, or with `TEAM_DELEGATION` off, the board: every member of `/YK`
+   and `/UYELER/YK`.
+
+A Leader whose account is not active or has no address does not count, nor
+does the person who asks. When the Leaders cannot be read three times running,
+the fourth try goes to the board and is counted.
+
+The queue is `access_request_mails`: first one row for the request, then one
+for each approver, so a failure repeats one mail only. A failed send is tried
+again with the same `Idempotency-Key`, for 72 hours; a refusal
+(`400`, `422`) ends it.
+
 ## States
 
 A request waits 14 days and ends with the Istanbul day that falls on, at
@@ -108,14 +142,26 @@ it is missing from the realm's Groups and Keycloak does not know its id either
 - `access_requests`: ids, the Group's path, status and times. The
   justification is there only while the request waits. A finished row is
   deleted after a year ([retention-sweep.md](retention-sweep.md)).
-- Account erasure (`anonymize_core`) deletes the person's requests and removes
-  them as the one who decided.
+- `access_request_mails`: ids and times of the mails not sent yet, at most 72
+  hours, deleted once sent. A deleted request takes its mails with it.
+- Account erasure (`anonymize_core`) deletes the person's requests and the
+  mails to them, and removes them as the one who decided.
 - No log line, metric or audit row holds a name, an address or a
   justification.
 
 ## Metrics
 
-Per process, while on: `skylab_access_requests_total{result}`. What became of
-requests: `created`, `approved`, `denied`, `expired`, `cancelled`, `void`. Why
-one was refused: `target_refused`, `already_open`, `cooldown`, `rate_limited`
-(three waiting or five a day), `forbidden`.
+Per process, while on:
+
+- `skylab_access_requests_total{result}`. What became of requests: `created`,
+  `approved`, `denied`, `expired`, `cancelled`, `void`. Why one was refused:
+  `target_refused`, `already_open`, `cooldown`, `rate_limited` (three waiting
+  or five a day), `forbidden`.
+- `skylab_access_request_mails_total{result}`: `sent`, `failed` (tried again),
+  `rejected`, `expired` (72 hours), `skipped_closed` (over before the send),
+  `skipped_inactive`, `skipped_no_email`.
+- `skylab_access_request_approvers_total{to}`, per request and reminder:
+  `leaders`, `leaders_above`, `board`, `board_leaders_unread`, `none` (nobody
+  could be written to; the request still waits in the panel).
+
+The queue is `access_request_mails` in [outbox-metrics.md](outbox-metrics.md).

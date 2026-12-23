@@ -51,6 +51,7 @@ first due time uses the column named.
 | `privilege_notice_mails` | every row | `occurred_at` | `expired` (72 h), `refused` |
 | `management_term_mails` | every row | `occurred_at` | `expired` (72 h), `refused` |
 | `team_invitations` ([team-invitations.md](team-invitations.md#the-mail)) | `mail_queued_at IS NOT NULL` | `mail_queued_at` (written again by a resend) | `expired` (72 h), `refused` |
+| `access_request_mails` ([access-requests.md](access-requests.md#mails)) | every row | `occurred_at` | `expired` (72 h), `refused` |
 | `event_status_mails` | `done_at IS NULL` | `created_at` | `expired` (72 h), `refused` (per recipient) |
 | `ticket_notifications` | every row | `created_at` (written again when the Ticket's Notification is queued again) | `expired` (24 h), `refused` |
 | `event_update_notifications` | every row | `created_at` + the 15-minute gathering window | `expired` (24 h), `refused` (per recipient) |

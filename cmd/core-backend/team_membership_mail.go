@@ -29,6 +29,8 @@ func membershipTemplateKeys(sky *mail.SkyNotify, lookup func(string) (string, bo
 	sky.ManagementTermTemplateKey = templateKey(lookup, "SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY", mail.DefaultManagementTermTemplateKey)
 	// The team invitation (docs/team-invitations.md) the same way.
 	sky.TeamInvitationTemplateKey = templateKey(lookup, "SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY", mail.DefaultTeamInvitationTemplateKey)
+	// The access request mails (docs/access-requests.md) the same way.
+	sky.AccessRequestTemplateKey = templateKey(lookup, "SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY", mail.DefaultAccessRequestTemplateKey)
 }
 
 // membershipNotificationOn reads MEMBERSHIP_NOTIFICATION

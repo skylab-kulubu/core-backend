@@ -68,6 +68,8 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 			{`INSERT INTO team_invitations (id, group_id, group_path, email, inviter_id, created_at, expires_at, last_sent_at)
 				VALUES ($1, $2, '/UYELER/ARGE/WEBLAB', 'b@example.test', $3, $4, $5, $4)`,
 				[]any{id(), id(), id(), ago(50 * time.Hour), now.Add(200 * time.Hour)}},
+			{`INSERT INTO access_request_mails (id, request_id, notice, occurred_at, next_attempt_at) VALUES ($1, $2, 'new', $3, $4)`,
+				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at) VALUES ($1, $2, 'cancelled', $3, $4)`,
 				[]any{id(), id(), ago(2 * time.Hour), now.Add(time.Hour)}},
 			{`INSERT INTO event_status_mails (id, event_id, kind, created_at, next_attempt_at, done_at) VALUES ($1, $2, 'cancelled', $3, $3, $4)`,
@@ -191,6 +193,7 @@ func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
 		PrivilegeNoticeMails:     {1, 2 * time.Hour},
 		ManagementTermMails:      {1, 2 * time.Hour},
 		TeamInvitations:          {1, 2 * time.Hour},
+		AccessRequestMails:       {1, 2 * time.Hour},
 		EventStatusMails:         {1, 2 * time.Hour},
 		TicketNotifications:      {1, 2 * time.Hour},
 		EventUpdateNotifications: {2, 2*time.Hour - 15*time.Minute},

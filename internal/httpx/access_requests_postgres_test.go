@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"maps"
 	"slices"
@@ -18,7 +19,9 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/teammail"
 )
 
 const myRequests = "/v1/users/me/access-requests"
@@ -29,8 +32,44 @@ type requestsEnv struct {
 	*delegationEnv
 	svc        *accessrequest.Service
 	delegation *identity.TeamDelegation
+	post       *requestPost
+	leaders    *leaderReads
 	logs       bytes.Buffer
 	now        time.Time
+}
+
+// requestPost keeps the mails sent, by the first part of the address; err is
+// what the next one gets instead.
+type requestPost struct {
+	sent map[string]mail.AccessRequest
+	keys []string
+	err  error
+}
+
+func (*requestPost) AccessRequestConfigured() bool { return true }
+func (p *requestPost) AccessRequest(_ context.Context, key, to, _ string, in mail.AccessRequest) error {
+	p.keys = append(p.keys, key)
+	if err := p.err; err != nil {
+		p.err = nil
+		return err
+	}
+	who, _, _ := strings.Cut(to, "@")
+	p.sent[who+" "+in.Notice] = in
+	return nil
+}
+
+// leaderReads is the directory, whose Groups under a Team cannot be read
+// while down.
+type leaderReads struct {
+	identity.Directory
+	down bool
+}
+
+func (d *leaderReads) Subgroups(ctx context.Context, id string) ([]identity.Group, error) {
+	if g, err := d.GetGroup(ctx, id); err != nil || d.down && strings.HasPrefix(g.Path, "/UYELER/ARGE/") {
+		return nil, errors.New("down")
+	}
+	return d.Directory.Subgroups(ctx, id)
 }
 
 func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
@@ -43,9 +82,13 @@ func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
 	e.put(identity.Group{Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB", Attributes: listed})
 	e.put(identity.Group{Name: "GIZLI", Path: "/UYELER/ARGE/GIZLI"})
 	e.person("dk", "/UYELER/DK")
-	deps, delegation, _ := e.postgresDeps(delegated)
+	deps, delegation, policy := e.postgresDeps(delegated)
+	e.post, e.leaders = &requestPost{sent: map[string]mail.AccessRequest{}}, &leaderReads{Directory: e.dir}
 	svc, err := accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(e.pool),
 		Memberships: deps.Identity, Teams: delegation, Groups: e.dir, Accounts: e.rows,
+		Mail: accessrequest.MailConfig{Mailer: e.post, People: teammail.DirectoryPeople{Directory: e.dir, Accounts: e.rows}, Directory: e.leaders,
+			LeadersDecide: delegated, LeaderSubgroups: policy.LeaderSubgroups, PrivilegedRoots: policy.PrivilegedRoots,
+			PanelURL: "https://panel.test", AccountCenterURL: "https://my.test"},
 		Now: func() time.Time { return e.now }, Logf: log.New(&e.logs, "", 0).Printf})
 	if err != nil {
 		t.Fatal(err)
@@ -329,19 +372,7 @@ func TestAccessRequestLimitsAndEndings(t *testing.T) {
 	wantStatus(t, "a denied Team after 15 days", e.ask("newcomer", web, ""), 429, "access_request_cooldown")
 	id = e.asked("outsider", mob, "neden")
 	e.now = e.now.Add(16 * 24 * time.Hour)
-	ctx, stop := context.WithCancel(t.Context())
-	done := e.svc.Maintain(ctx, time.Hour)
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		var waiting int
-		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_requests WHERE status = 'pending'`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting == 0 {
-			break
-		}
-	}
-	stop()
-	<-done
+	e.svc.Sweep(t.Context())
 	e.row(again, accessrequest.StatusExpired, "")
 	e.row(id, accessrequest.StatusExpired, "")
 
@@ -395,6 +426,7 @@ func TestAccessRequestsWithoutDelegationAndOff(t *testing.T) {
 
 	e := newRequestsEnv(t, false)
 	id := e.asked("newcomer", "/UYELER/ARGE/WEBLAB", "")
+	e.wantMails("without delegation", e.mails(0), "yk new")
 	if len(e.list("webLeader")) != 0 {
 		t.Error("a Leader sees requests without delegation")
 	}
@@ -402,4 +434,141 @@ func TestAccessRequestsWithoutDelegationAndOff(t *testing.T) {
 	wantStatus(t, "no such request", e.decide("yk", uuid.NewString(), "approve"), 404, "")
 	wantStatus(t, "a bad id", e.decide("yk", "x", "approve"), 400, "invalid_id")
 	wantStatus(t, "Privileged", e.decide("yk", id, "approve"), 200, "")
+}
+
+// mails runs the worker after wait and answers what it sent, "who notice" by
+// "who notice".
+func (e *requestsEnv) mails(wait time.Duration) map[string]mail.AccessRequest {
+	e.t.Helper()
+	e.now = e.now.Add(wait)
+	e.post.sent = map[string]mail.AccessRequest{}
+	if err := e.svc.Pass(e.t.Context()); err != nil {
+		e.t.Fatal(err)
+	}
+	return e.post.sent
+}
+
+func (e *requestsEnv) wantMails(what string, got map[string]mail.AccessRequest, want ...string) {
+	e.t.Helper()
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, slices.Sorted(slices.Values(want))) {
+		e.t.Errorf("%s: mails %v, want %v", what, keys, want)
+	}
+}
+
+// Who learns of a request, and when.
+func TestAccessRequestMails(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, mob = "/UYELER/ARGE/WEBLAB", "/UYELER/ARGE/MOBILAB"
+	e.put(identity.Group{Name: "BACK", Path: web + "/BACK"})
+	e.put(identity.Group{Name: "BOSLAB", Path: "/UYELER/ARGE/BOSLAB", Attributes: map[string]string{"public_listing": "true"}})
+
+	// The Team's own Leaders, at once and only once. The justification is
+	// not in the mail.
+	asked := e.now
+	id := e.asked("newcomer", web, "neden")
+	day := asked.In(time.FixedZone("Istanbul", 3*60*60)).AddDate(0, 0, 14).Format("02.01.2006")
+	got := e.mails(0)
+	e.wantMails("a Team's own Leaders", got, "webleader new", "webcoord new")
+	if want := (mail.AccessRequest{Notice: "new", RequesterName: "newcomer Kişi", TeamName: "WEBLAB · Ekip", RequestsURL: "https://panel.test/my-teams/requests", ExpiresAt: day}); got["webleader new"] != want {
+		t.Errorf("new: %+v, want %+v", got["webleader new"], want)
+	}
+	e.wantMails("again", e.mails(time.Hour))
+
+	// Nobody leads the Sub-team: the Leaders above it. Nobody leads the
+	// Team, or its Leader's account is closed: the board.
+	e.asked("newcomer", web+"/BACK", "")
+	e.wantMails("the Leaders above", e.mails(0), "webleader new", "webcoord new")
+	e.asked("outsider", "/UYELER/ARGE/BOSLAB", "")
+	e.wantMails("the board", e.mails(0), "yk new")
+	if err := e.dir.DisableUser(t.Context(), e.people["mobLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	e.asked("outsider", mob, "")
+	e.wantMails("a closed Leader", e.mails(0), "yk new")
+
+	// The Leaders cannot be read: tried again, then the board.
+	e.leaders.down = true
+	late := e.asked("exLeader", web, "")
+	for range 3 {
+		e.wantMails("unread Leaders", e.mails(time.Hour))
+	}
+	e.wantMails("unread Leaders for the fourth time", e.mails(time.Hour), "yk new")
+	e.leaders.down = false
+
+	// A failed send is tried again under the same key; a refused one is not.
+	e.asked("exLeader", mob, "")
+	e.post.err, e.post.keys = &mail.SendError{Status: 503}, nil
+	e.wantMails("a failed one", e.mails(0))
+	e.wantMails("tried again", e.mails(time.Hour), "yk new")
+	if len(e.post.keys) != 2 || e.post.keys[0] != e.post.keys[1] {
+		t.Errorf("keys %v", e.post.keys)
+	}
+	cancelled := e.asked("frontMember", mob, "")
+	e.post.err = &mail.SendError{Status: 422}
+	e.wantMails("a refused one", e.mails(0))
+	e.wantMails("a refused one again", e.mails(time.Hour))
+
+	// Over before its mail went: none.
+	wantStatus(t, "cancel", e.send(e.token("frontMember"), fiber.MethodDelete, myRequests+"/"+cancelled, ""), 204, "")
+	cancelled = e.asked("frontMember", mob, "")
+	wantStatus(t, "cancel", e.send(e.token("frontMember"), fiber.MethodDelete, myRequests+"/"+cancelled, ""), 204, "")
+	e.wantMails("a cancelled one", e.mails(0))
+
+	// The person learns of a denial, not who denied it.
+	wantStatus(t, "deny", e.decide("webLeader", late, "deny"), 200, "")
+	got = e.mails(0)
+	e.wantMails("a denial", got, "exleader denied")
+	if want := (mail.AccessRequest{Notice: "denied", TeamName: "WEBLAB · Ekip", RequestsURL: "https://my.test/permissions"}); got["exleader denied"] != want {
+		t.Errorf("denied: %+v", got["exleader denied"])
+	}
+
+	// On the seventh day one reminder for what still waits; past the last
+	// day the person learns of it.
+	if _, err := e.pool.Exec(t.Context(), `DELETE FROM access_requests WHERE id <> $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.now = asked.Add(accessrequest.ReminderAfter - time.Minute)
+	e.svc.Sweep(t.Context())
+	e.wantMails("before the seventh day", e.mails(0))
+	e.now = asked.Add(accessrequest.ReminderAfter)
+	for range 2 {
+		e.svc.Sweep(t.Context())
+	}
+	got = e.mails(0)
+	e.wantMails("the seventh day", got, "webleader reminder", "webcoord reminder")
+	if got["webcoord reminder"].ExpiresAt != day {
+		t.Errorf("reminder: %+v", got["webcoord reminder"])
+	}
+	e.now = e.now.Add(24 * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.wantMails("the eighth day", e.mails(0))
+	e.now = asked.Add(15 * 24 * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.row(id, accessrequest.StatusExpired, "")
+	e.wantMails("the last day", e.mails(0), "newcomer expired")
+
+	// Given up on after 72 hours.
+	e.asked("newcomer", web, "")
+	e.now = e.now.Add(73 * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.wantMails("an old one", e.mails(0))
+	var queued int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_request_mails`).Scan(&queued); err != nil || queued != 0 {
+		t.Errorf("%d mails left: %v", queued, err)
+	}
+
+	metrics := e.svc.Prometheus()
+	for _, line := range []string{
+		`mails_total{result="rejected"} 1`, `mails_total{result="failed"} 4`, `mails_total{result="expired"} 1`, `mails_total{result="skipped_closed"} 1`,
+		`approvers_total{to="leaders"} 2`, `approvers_total{to="leaders_above"} 1`, `approvers_total{to="board"} 4`, `approvers_total{to="board_leaders_unread"} 1`, `approvers_total{to="none"} 0`,
+	} {
+		if !strings.Contains(metrics, "skylab_access_request_"+line+"\n") {
+			t.Errorf("no %s in\n%s", line, metrics)
+		}
+	}
+	for _, private := range []string{"@", "newcomer", "ğ", "neden"} {
+		if strings.Contains(e.logs.String(), private) {
+			t.Errorf("a log line holds %q:\n%s", private, e.logs.String())
+		}
+	}
 }

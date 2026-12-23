@@ -1720,7 +1720,9 @@ func main() {
 	// Access requests (docs/access-requests.md): a person asks to join a
 	// Team, whoever may change its membership decides. A delegation that is
 	// nil stays a nil interface: on, the requests then stop core.
-	accessRequestsConfig := accessrequest.Config{Store: accessrequest.NewPostgresStore(pool), Memberships: identityService, Groups: dir, Accounts: users, Logf: log.Printf}
+	accessRequestsConfig := accessrequest.Config{Store: accessrequest.NewPostgresStore(pool), Memberships: identityService, Groups: dir, Accounts: users, Logf: log.Printf,
+		Mail: accessrequest.MailConfig{Mailer: sky, People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Directory: dir,
+			LeadersDecide: delegation.On(), LeaderSubgroups: authzPolicy.LeaderSubgroups, PrivilegedRoots: privilegedRoots}}
 	if delegation != nil {
 		accessRequestsConfig.Teams = delegation
 	}

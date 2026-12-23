@@ -14,7 +14,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
-// PostgresStore keeps the requests in access_requests.
+// PostgresStore keeps the requests in access_requests and their mails in
+// access_request_mails.
 type PostgresStore struct {
 	pool *pgxpool.Pool
 	// settling is this process's turn to Settle: one holds a connection
@@ -55,7 +56,8 @@ func (s *PostgresStore) list(ctx context.Context, where string, args ...any) ([]
 	return out, rows.Err()
 }
 
-// Create opens r within its requester's limits. Their subject lock holds one
+// Create opens r within its requester's limits and queues the mail to its
+// approvers. Their subject lock holds one
 // creation of a person at a time.
 func (s *PostgresStore) Create(ctx context.Context, r Request) error {
 	now := r.CreatedAt
@@ -64,7 +66,7 @@ func (s *PostgresStore) Create(ctx context.Context, r Request) error {
 			return err
 		}
 		// One past its last day that the job has not ended yet holds no place.
-		if _, err := expire(ctx, tx, now, &r.RequesterID); err != nil {
+		if _, err := expire(ctx, tx, now, &r.RequesterID, true); err != nil {
 			return err
 		}
 		var same, denied bool
@@ -88,9 +90,13 @@ func (s *PostgresStore) Create(ctx context.Context, r Request) error {
 		case today >= PerDay:
 			return errRate
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO access_requests (id, requester_id, group_id, group_path, justification, status, created_at, expires_at)
+		if _, err := tx.Exec(ctx, `INSERT INTO access_requests (id, requester_id, group_id, group_path, justification, status, created_at, expires_at)
 			VALUES ($1, $2, $3, $4, NULLIF($5, ''), 'pending', $6, $7)`,
-			r.ID, r.RequesterID, r.GroupID, r.GroupPath, r.Justification, now, r.ExpiresAt)
+			r.ID, r.RequesterID, r.GroupID, r.GroupPath, r.Justification, now, r.ExpiresAt); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO access_request_mails (id, request_id, notice, occurred_at, next_attempt_at)
+			VALUES (gen_random_uuid(), $1, 'new', $2, $2)`, r.ID, now)
 		return err
 	})
 	if subjectlock.IsInactiveAccountReference(err) {
@@ -114,27 +120,98 @@ func (s *PostgresStore) Of(ctx context.Context, person uuid.UUID, since time.Tim
 }
 
 // End ends a waiting request; false when it does not wait any more. by is
-// who denied it, nil for any other ending.
+// who denied it, nil for any other ending. A denial queues its mail.
 func (s *PostgresStore) End(ctx context.Context, id uuid.UUID, status Status, by *uuid.UUID, now time.Time) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE access_requests SET status = $2, finished_at = $3, decided_by = $4, justification = NULL
-		WHERE id = $1 AND status = 'pending' AND expires_at >= $3`, id, status, now, by)
+	var ended bool
+	err := s.pool.QueryRow(ctx, `WITH ended AS (
+			UPDATE access_requests SET status = $2, finished_at = $3, decided_by = $4, justification = NULL
+			WHERE id = $1 AND status = 'pending' AND expires_at >= $3
+			RETURNING id, requester_id, status
+		), told AS (
+			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+			SELECT gen_random_uuid(), id, requester_id, 'denied', $3, $3 FROM ended WHERE status = 'denied'
+		)
+		SELECT EXISTS (SELECT 1 FROM ended)`, id, status, now, by).Scan(&ended)
 	if subjectlock.IsInactiveAccountReference(err) {
 		return false, identity.ErrForbidden
 	}
-	return tag.RowsAffected() == 1, err
+	return ended, err
 }
 
-// Expire ends the requests whose last day has passed.
-func (s *PostgresStore) Expire(ctx context.Context, now time.Time) (int, error) {
-	return expire(ctx, s.pool, now, nil)
+// Expire ends the requests whose last day has passed, and with tell queues
+// the mail to each person.
+func (s *PostgresStore) Expire(ctx context.Context, now time.Time, tell bool) (int, error) {
+	return expire(ctx, s.pool, now, nil, tell)
 }
 
 // expire ends person's requests past their last day, everyone's when nil.
 func expire(ctx context.Context, db interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}, now time.Time, person *uuid.UUID) (int, error) {
-	tag, err := db.Exec(ctx, `UPDATE access_requests SET status = 'expired', finished_at = $1, justification = NULL
-		WHERE status = 'pending' AND expires_at < $1 AND ($2::uuid IS NULL OR requester_id = $2)`, now, person)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, now time.Time, person *uuid.UUID, tell bool) (n int, err error) {
+	err = db.QueryRow(ctx, `WITH ended AS (
+			UPDATE access_requests SET status = 'expired', finished_at = $1, justification = NULL
+			WHERE status = 'pending' AND expires_at < $1 AND ($2::uuid IS NULL OR requester_id = $2)
+			RETURNING id, requester_id
+		), told AS (
+			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+			SELECT gen_random_uuid(), id, requester_id, 'expired', $1, $1 FROM ended WHERE $3
+		)
+		SELECT count(*) FROM ended`, now, person, tell).Scan(&n)
+	return n, err
+}
+
+// Remind queues the reminder to the approvers of the requests that have
+// waited since before, once each.
+func (s *PostgresStore) Remind(ctx context.Context, now, before time.Time) (int, error) {
+	tag, err := s.pool.Exec(ctx, `WITH due AS (
+			UPDATE access_requests SET reminded_at = $1
+			WHERE status = 'pending' AND reminded_at IS NULL AND created_at <= $2 AND expires_at >= $1
+			RETURNING id
+		)
+		INSERT INTO access_request_mails (id, request_id, notice, occurred_at, next_attempt_at)
+		SELECT gen_random_uuid(), id, 'reminder', $1, $1 FROM due`, now, before)
+	return int(tag.RowsAffected()), err
+}
+
+// ClaimMail leases the mail that is due first; nil when none is.
+func (s *PostgresStore) ClaimMail(ctx context.Context, now time.Time, lease time.Duration) (*Mail, error) {
+	var m Mail
+	err := s.pool.QueryRow(ctx, `UPDATE access_request_mails SET next_attempt_at = $2, claimed_at = $1
+		WHERE id = (
+			SELECT id FROM access_request_mails WHERE next_attempt_at <= $1
+			ORDER BY next_attempt_at, occurred_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+		RETURNING id, request_id, recipient_id, notice, attempts, claimed_at`, now, now.Add(lease)).
+		Scan(&m.ID, &m.RequestID, &m.RecipientID, &m.Notice, &m.Attempts, &m.ClaimedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// CompleteMail deletes m, and puts a row for each of recipients in its place.
+func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, recipients []uuid.UUID, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `WITH done AS (
+			DELETE FROM access_request_mails WHERE id = $1 AND claimed_at = $2 RETURNING request_id, notice, occurred_at
+		)
+		INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at)
+		SELECT gen_random_uuid(), request_id, recipient, notice, occurred_at, $4 FROM done, unnest($3::uuid[]) recipient`,
+		m.ID, m.ClaimedAt, recipients, now)
+	return err
+}
+
+// RetryMail gives m back until at.
+func (s *PostgresStore) RetryMail(ctx context.Context, m Mail, at time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE access_request_mails SET attempts = attempts + 1, next_attempt_at = $3, claimed_at = NULL
+		WHERE id = $1 AND claimed_at = $2`, m.ID, m.ClaimedAt, at)
+	return err
+}
+
+// DropMailsBefore gives up on the mails queued before.
+func (s *PostgresStore) DropMailsBefore(ctx context.Context, before time.Time) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM access_request_mails WHERE occurred_at < $1`, before)
 	return int(tag.RowsAffected()), err
 }
 

@@ -162,6 +162,9 @@ type SkyNotify struct {
 	// TeamInvitationTemplateKey addresses the team invitation
 	// (team_invitation.go, docs/team-invitations.md); empty turns it off.
 	TeamInvitationTemplateKey string
+	// AccessRequestTemplateKey addresses the access request mails
+	// (access_request.go, docs/access-requests.md); empty turns them off.
+	AccessRequestTemplateKey string
 	// FeedbackNotification sends a member's feedback mail as a Notification
 	// of the template's type (FEEDBACK_NOTIFICATION): SkyNotify
 	// sends it by e-mail and to the inbox. Off, it goes by address alone.
