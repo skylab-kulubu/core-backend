@@ -116,8 +116,8 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		}
 		st := old
 		st.items = append([]Item{}, old.items...)
-		data, err := change(c.Status, &st, ledger)
-		if err != nil || len(data.Fields) == 0 {
+		changed, err := change(c.Status, &st, ledger)
+		if err != nil || len(changed) == 0 {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
@@ -128,7 +128,12 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if err := writeItems(ctx, tx, old.items, st.items); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, audit.Updated, by, data)
+		for _, data := range changed {
+			if err := audit.Record(ctx, tx, competitionID, audit.Updated, by, data); err != nil {
+				return err
+			}
+		}
+		return nil
 	}))
 }
 

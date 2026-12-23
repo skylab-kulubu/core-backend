@@ -323,8 +323,8 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/scores/bulk` | `{items: [{entrantId, points, replacesId?}], reason?}` (1–500); optional `Idempotency-Key` header | `201` the new Entries, in the items' order; all or none. See **Writing several scores** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
-| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them |
-| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, startsAt?, endsAt?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
+| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
+| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too |
 | `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
@@ -525,7 +525,8 @@ to one Item:
   default.
 - An Item without a `config` is one that every preset takes: 1 point, 100 by
   `ioi`. A Stage changes its preset only when every live Item's `config` is
-  one the new preset takes, so empty them first where it is not.
+  one the new preset takes (`item_config_invalid`); `clearItemConfigs` empties
+  them in the same request. See **Changing how a Stage is scored** below.
 - An Entrant without a verdict on any live Item is unscored, as one without a
   score is; with rejected ones only, its score is 0 and it is ranked.
 - The order the rows were written in has no say, only `occurredAt`: the time
@@ -699,13 +700,18 @@ it is `409 idempotency_conflict`.
 
 The leaderboard, the preview and a published version have `items` on each row
 with a score: one `{itemId, key, solved, attempts, points, subtasks?,
-minute?, acceptedAt?}` for every live Item, in their order. `attempts` counts the
-accepted submission and the rejected ones before it, or every rejected one
-without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
-rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
-an unpublished change, though nobody moves. A published version keeps the
-`items` it was published with. The public pages show the penalty time and only
-which of them were solved, that not on a row whose name is gone
+minute?, penaltyTime?, acceptedAt?}` for every live Item, in their order.
+`attempts` counts the accepted submission and the rejected ones before it, or
+every rejected one without it. `minute` is the whole minutes from `startsAt` to
+`acceptedAt`, rounded down; absent without a `startsAt`. `penaltyTime` is a
+solved question's share of the row's `penaltyTime` by the ICPC rules, in
+minutes: `minute` and the cost of the rejected submissions before it. They add
+up to the row's. By the AtCoder rules the penalty is no sum over the questions,
+so they have none. A new `startsAt` that changes `minute` is an unpublished
+change, though nobody moves. A published version keeps the `items` it was
+published with: one from before `penaltyTime` has none. The public pages show
+the row's penalty time and only which questions were solved, that not on a row
+whose name is gone
 ([public-competitions.md](public-competitions.md)).
 
 #### Changing how a Stage is scored
@@ -723,6 +729,13 @@ It is a new computation over the same ledger:
   old one's is not carried over. The rows of the other kind stay in the
   ledger and are not read: verdicts under `manual`, scores under `problems`.
   They count again when the strategy comes back.
+- `"clearItemConfigs": true` empties the `config` of every live Item in the
+  same request, for a preset that takes another one:
+  `{"config": {"preset": "icpc"}, "clearItemConfigs": true, "reason": "…"}`.
+  All of it is written or nothing. It is one `configVersion`, and each Item
+  that had a setting is a row of the history, as if it were edited alone. An
+  archived Item keeps its setting: take it back with
+  `{"archived": false, "config": {}}` where the preset does not take it.
 - A setting the strategy does not take is `400 competition_invalid` with
   `reason` `stage_config_invalid` and the settings at fault in `fields`
   (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out

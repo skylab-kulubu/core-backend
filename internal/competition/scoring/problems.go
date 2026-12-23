@@ -30,33 +30,12 @@ func (Problems) Describe() Description {
 	d := Description{
 		Title:        "Sorular",
 		ConfigSchema: problemsSchema(),
-		ItemSchema: json.RawMessage(`{
-			"$schema": "https://json-schema.org/draft/2020-12/schema",
-			"type": "object",
-			"additionalProperties": false,
-			"properties": {
-				"points": {
-					"title": "Puan",
-					"description": "ICPC kuralında her soru 1 sayılır, puan verilmez. IOI kuralında puan alt görevlere verilir.",
-					"type": "number",
-					"exclusiveMinimum": 0,
-					"maximum": 1000000000,
-					"multipleOf": 0.001,
-					"default": 1
-				},
-				"subtasks": {
-					"title": "Alt görevlerin puanları",
-					"description": "Yalnız IOI kuralında: her alt görevin tam puanı, sırasıyla. Verilmezse soru tek parça ve 100 puandır.",
-					"type": "array",
-					"minItems": 1,
-					"maxItems": 50,
-					"items": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000000, "multipleOf": 0.01}
-				}
-			}
-		}`),
+		ItemSchema:   itemSchema("Sorunun alabileceği ayarlar. Hangisini aldığı puanlama kuralına bağlıdır.", "points", "subtasks"),
 	}
 	for _, p := range problemsPresets {
-		d.Presets = append(d.Presets, Preset{Key: p.key, Title: p.title, Config: json.RawMessage(p.config)})
+		d.Presets = append(d.Presets, Preset{
+			Key: p.key, Title: p.title, Config: json.RawMessage(p.config), ItemSchema: p.itemSchema(), NeedsStart: p.needsStart,
+		})
 	}
 	return d
 }
@@ -93,10 +72,10 @@ func (c problemsConfig) readItem(item json.RawMessage) (itemWorth, error) {
 	}
 	worth := itemWorth{points: Scale}
 	var bad []string
-	switch c.key {
-	case PresetICPC:
+	switch c.item {
+	case "":
 		return worth, checkSettings(all, nil)
-	case PresetIOI:
+	case "subtasks":
 		worth.subtasks = []Points{100 * Scale}
 		if !readSetting(all, "subtasks", &worth.subtasks) || !validSubtasks(worth.subtasks) {
 			bad = append(bad, "subtasks")
@@ -233,7 +212,10 @@ func (c problemsConfig) result(start time.Time, item Item, worth itemWorth, rows
 	if !start.IsZero() {
 		r.Minute = new(int64(max(0, r.AcceptedAt.Sub(start)) / time.Minute))
 	}
-	if c.key == PresetDecay {
+	switch c.key {
+	case PresetICPC:
+		r.PenaltyTime = new(*r.Minute + int64(r.Attempts)*c.penaltyMinutes)
+	case PresetDecay:
 		r.Points = c.decayed(worth.points, *r.Minute, r.Attempts)
 	}
 	r.Attempts++
@@ -260,8 +242,8 @@ func (c problemsConfig) rankBy(start time.Time, s *Standing) {
 	if len(c.ties) == 0 {
 		return
 	}
-	// last is the last accepted submission that solved an Item, sum all of
-	// theirs in minutes, rejected the rejected ones before them.
+	// last is the last accepted submission that solved an Item, rejected the
+	// rejected ones before each of them, sum the Items' penalty times.
 	last, sum, rejected := int64(math.MinInt64), int64(0), int64(0)
 	for _, r := range s.Items {
 		if !r.Solved {
@@ -271,7 +253,7 @@ func (c problemsConfig) rankBy(start time.Time, s *Standing) {
 		switch c.key {
 		case PresetICPC:
 			at = *r.Minute // its times are whole minutes
-			sum += at
+			sum += *r.PenaltyTime
 		case PresetAtCoder:
 			at = int64(max(0, r.AcceptedAt.Sub(start)) / time.Second)
 		}
@@ -281,7 +263,7 @@ func (c problemsConfig) rankBy(start time.Time, s *Standing) {
 	s.TieKeys = map[TieRule]int64{LastAccepted: last}
 	switch c.key {
 	case PresetICPC:
-		s.PenaltyTime = new(sum + rejected*c.penaltyMinutes)
+		s.PenaltyTime = &sum
 		s.TieKeys[PenaltyTime] = *s.PenaltyTime
 	case PresetAtCoder:
 		s.PenaltySeconds = new(int64(0))

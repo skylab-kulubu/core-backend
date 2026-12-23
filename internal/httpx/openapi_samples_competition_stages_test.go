@@ -34,14 +34,25 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 	strategies := sample(nobody, get, "/competition-strategies", "/v1/competition-strategies", "", fiber.StatusOK)
 	sample("", get, "/competition-strategies", "/v1/competition-strategies", "", fiber.StatusUnauthorized)
 	var listed []struct {
-		Key          string
-		Presets      []struct{ Config json.RawMessage }
+		Key     string
+		Presets []struct {
+			Config     json.RawMessage
+			NeedsStart *bool
+			ItemSchema *struct{ Properties map[string]any }
+		}
 		ConfigSchema struct{ Properties map[string]any }
 		ItemSchema   *struct{ Properties map[string]any }
 	}
 	if err := json.Unmarshal(strategies, &listed); err != nil || len(listed) != 2 || listed[0].Key != "manual" || listed[0].Presets == nil ||
 		listed[0].ItemSchema != nil || listed[1].Key != "problems" || listed[1].ConfigSchema.Properties["preset"] == nil || listed[1].ItemSchema.Properties["points"] == nil {
 		t.Fatalf("strategies %s, %v", strategies, err)
+	}
+	for i, takes := range []string{"points", "", "points", "points", "subtasks"} {
+		p := listed[1].Presets[i]
+		if p.NeedsStart == nil || p.ItemSchema == nil || p.ItemSchema.Properties == nil ||
+			takes == "" && len(p.ItemSchema.Properties) != 0 || takes != "" && (len(p.ItemSchema.Properties) != 1 || p.ItemSchema.Properties[takes] == nil) {
+			t.Errorf("preset %s: %+v", p.Config, p)
+		}
 	}
 
 	sendJSON(t, app, yk, post, "/v1/events/"+eventID+"/applications/guest", `{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com"}`)
@@ -98,10 +109,11 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 	sample(yk, get, "/competitions/{id}/entries", comp+"/entries", "", fiber.StatusOK, `"verdict":"accepted"`)
 	sample(yk, patch, stagePath, stage, `{"strategy":"manual"}`, fiber.StatusBadRequest, "reason_required")
 	sample(yk, patch, itemPath, stage+"/items/"+item, `{"archived":true}`, fiber.StatusBadRequest, "reason_required")
-	sample(yk, patch, itemPath, stage+"/items/"+item, `{"config":{},"reason":"ICPC"}`, fiber.StatusOK)
-	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"startsAt":null,"reason":"ICPC"}`, fiber.StatusBadRequest, "stage_start_required", `"fields":["startsAt"]`)
-	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"reason":"ICPC"}`, fiber.StatusOK)
-	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"penaltyTime":47`)
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"reason":"ICPC"}`, fiber.StatusBadRequest, "item_config_invalid", `"fields":["items.A.config.points"]`)
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":"evet","reason":"ICPC"}`, fiber.StatusBadRequest, "invalid_body")
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":true,"startsAt":null,"reason":"ICPC"}`, fiber.StatusBadRequest, "stage_start_required", `"fields":["startsAt"]`)
+	sample(yk, patch, stagePath, stage, `{"config":{"preset":"icpc"},"clearItemConfigs":true,"reason":"ICPC"}`, fiber.StatusOK)
+	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"minute":47,"penaltyTime":47`)
 	sample(yk, get, "/competitions/{id}/results/preview", comp+"/results/preview", "", fiber.StatusOK, `"penaltyTime":47`)
 	sample(yk, patch, stagePath, stage, `{"config":{"preset":"atcoder"},"reason":"AtCoder"}`, fiber.StatusOK)
 	sample(yk, get, "/competitions/{id}/leaderboard", comp+"/leaderboard", "", fiber.StatusOK, `"score":1`, `"penaltySeconds":2879`)

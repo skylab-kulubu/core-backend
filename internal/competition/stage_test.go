@@ -575,12 +575,100 @@ func runICPC(t *testing.T, f fixture) {
 	if got := penalties(f.publish(t, pr.id, "Ceza süresi düzeltildi").Rows); !slices.Equal(got, []int64{40, 55}) {
 		t.Errorf("penalty times %v", got)
 	}
+	if row := f.result(t, pr.id, 2).Rows[1]; *row.Items[0].PenaltyTime != 55 || row.Items[1].PenaltyTime != nil {
+		t.Errorf("the questions' penalty times %+v", row.Items)
+	}
 	if got := penalties(f.result(t, pr.id, 1).Rows); !slices.Equal(got, []int64{40, 50}) {
 		t.Errorf("the first version's penalty times %v", got)
 	}
 	board, err := f.svc.Leaderboard(ctx, agcLeader, pr.id)
 	if err != nil || *board.Rows[1].PenaltyTime != 55 {
 		t.Errorf("board %+v %v", board.Rows, err)
+	}
+}
+
+func TestServiceClearItemConfigs(t *testing.T) {
+	t.Parallel()
+	runClearItemConfigs(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresClearItemConfigs(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runClearItemConfigs(t, f)
+}
+
+// A preset that takes no points comes with their removal in one write: all of
+// it or none, by the rules of any other rescore, and with a line of the
+// history for each question as if it were edited alone.
+func runClearItemConfigs(t *testing.T, f fixture) {
+	ctx := t.Context()
+	pr := f.problems(t, 1)
+	pr.item(t, competition.ItemInput{Key: new("C")})
+	gone := pr.item(t, competition.ItemInput{Key: new("D"), Config: json.RawMessage(`{"points":5}`)})
+	if _, err := pr.edit(t, gone.ID, competition.ItemInput{Archived: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 30)
+	configs := func() string {
+		t.Helper()
+		items, err := f.svc.Items(ctx, agcLeader, pr.id, pr.stage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := string(f.get(t, pr.id).Stages[0].Config)
+		for _, item := range items {
+			out += " " + item.Key + string(item.Config)
+		}
+		return strings.ReplaceAll(out, `": `, `":`)
+	}
+	const before = `{"preset":"fixed"} A{"points":100} B{"points":200} C{} D{"points":5}`
+	version, history := f.get(t, pr.id).Stages[0].ConfigVersion, lines(t, f, pr.id)
+
+	icpc := json.RawMessage(`{"preset":"icpc"}`)
+	_, err := pr.set(t, competition.StageInput{Config: icpc, Reason: "ICPC"})
+	wantFields(t, err, competition.ErrItemConfig, "items.A.config.points")
+	_, err = pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, StartsAt: sent(nil), Reason: "ICPC"})
+	wantFields(t, err, competition.ErrStageNeedsStart, "startsAt")
+	_, err = pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, EndsAt: sent(minute(29)), Reason: "ICPC"})
+	wantInvalidReason(t, err, competition.ErrStageWindow)
+	if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true}); !errors.Is(err, competition.ErrReasonRequired) {
+		t.Errorf("without a reason: %v", err)
+	}
+	if got := configs(); got != before || f.get(t, pr.id).Stages[0].ConfigVersion != version || !slices.Equal(lines(t, f, pr.id), history) {
+		t.Fatalf("a refused change left %s", got)
+	}
+
+	for range 2 { // the second time changes nothing
+		if _, err := pr.set(t, competition.StageInput{Config: icpc, ClearItemConfigs: true, Reason: "ICPC"}); err != nil {
+			t.Fatal(err)
+		}
+		if got := configs(); got != `{"preset":"icpc"} A{} B{} C{} D{"points":5}` || f.get(t, pr.id).Stages[0].ConfigVersion != version+1 {
+			t.Fatalf("%s, version %d", got, f.get(t, pr.id).Stages[0].ConfigVersion)
+		}
+	}
+	wantTable(t, "by the ICPC rules", pr.table(t), "1 1 A1")
+	want := append([]string{"updated leader config ICPC", "updated leader items.config ICPC", "updated leader items.config ICPC"}, history...)
+	if got := lines(t, f, pr.id); !slices.Equal(got, want) {
+		t.Errorf("history %q", got)
+	}
+	rows, err := f.svc.History(ctx, agcLeader, pr.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, rows, `config: {"preset":"fixed"} > {"preset":"icpc"}`)
+	wantChanges(t, rows[1:], `items.config: {"points":200} > {}`)
+	wantChanges(t, rows[2:], `items.config: {"points":100} > {}`)
+	for i, item := range []*uuid.UUID{nil, &pr.b.ID, &pr.a.ID} {
+		if d := rows[i].Data; *d.StageID != pr.stage || d.ConfigVersion != version+1 || (d.ItemID == nil) != (item == nil) || item != nil && *d.ItemID != *item {
+			t.Errorf("row %d: %+v", i, d)
+		}
+	}
+
+	// The archived question kept its points, so it comes back without them.
+	_, err = pr.edit(t, gone.ID, competition.ItemInput{Archived: new(false), Reason: "Geri"})
+	wantFields(t, err, competition.ErrItemConfig, "config.points")
+	if _, err := pr.edit(t, gone.ID, competition.ItemInput{Archived: new(false), Config: json.RawMessage(`{}`), Reason: "Geri"}); err != nil {
+		t.Error(err)
 	}
 }
 

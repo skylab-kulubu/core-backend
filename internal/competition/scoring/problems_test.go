@@ -134,6 +134,20 @@ func (c contest) want(t *testing.T, golden []goldenRow) {
 	})
 	for i, r := range byName {
 		row := goldenRow{rank: r.Rank, name: names[r.EntrantID], score: r.Score.String(), items: words(r.Items)}
+		// The Items' shares add up to the row's penalty time, and are there
+		// only with it.
+		var share *int64
+		for _, item := range r.Items {
+			if item.PenaltyTime != nil {
+				share = new(*cmp.Or(share, new(int64(0))) + *item.PenaltyTime)
+			}
+			if (item.PenaltyTime != nil) != (item.Solved && r.PenaltyTime != nil) {
+				t.Errorf("%s %s: penalty time %v of a row's %v", names[r.EntrantID], item.Key, item.PenaltyTime, r.PenaltyTime)
+			}
+		}
+		if share != nil && *share != *r.PenaltyTime {
+			t.Errorf("%s: the questions' penalty times add up to %d, not %d", names[r.EntrantID], *share, *r.PenaltyTime)
+		}
 		if r.PenaltyTime != nil {
 			row.score += fmt.Sprintf(" %d", *r.PenaltyTime)
 		}
@@ -872,10 +886,45 @@ func TestDescriptionsMatchTheStrategies(t *testing.T) {
 		if !slices.Equal(offered, presets) {
 			t.Errorf("%s: the schema offers %v, the presets are %v", key, offered, presets)
 		}
-		if _, items := strategy.(ItemStrategy); items != (d.ItemSchema != nil) || items && !json.Valid(d.ItemSchema) {
-			t.Errorf("%s: takes Items %t, item schema %s", key, items, d.ItemSchema)
+		items, ok := strategy.(ItemStrategy)
+		if ok != (d.ItemSchema != nil) {
+			t.Errorf("%s: takes Items %t, item schema %s", key, ok, d.ItemSchema)
+		}
+		if !ok {
+			continue
+		}
+		// A preset's own item schema has what an Item takes by it and no
+		// more; the strategy's has what any of them takes.
+		some := map[string]string{"points": `{"points":5}`, "subtasks": `{"subtasks":[30,70]}`}
+		if got := itemSettings(t, d.ItemSchema); !slices.Equal(got, slices.Sorted(maps.Keys(some))) {
+			t.Errorf("%s: an Item has %v", key, got)
+		}
+		for _, p := range d.Presets {
+			takes := itemSettings(t, p.ItemSchema)
+			for name, config := range some {
+				if err := items.ValidateItem(p.Config, json.RawMessage(config)); (err == nil) != slices.Contains(takes, name) {
+					t.Errorf("%s %s: the item schema has %v, but %s is %v", key, p.Key, takes, config, err)
+				}
+			}
+			if p.NeedsStart != items.NeedsStart(p.Config) {
+				t.Errorf("%s %s: needs a start: %t", key, p.Key, p.NeedsStart)
+			}
 		}
 	}
+}
+
+// itemSettings are the names of the settings in an item schema, sorted.
+func itemSettings(t *testing.T, raw json.RawMessage) []string {
+	t.Helper()
+	var schema struct {
+		Description          string                     `json:"description"`
+		Properties           map[string]json.RawMessage `json:"properties"`
+		AdditionalProperties *bool                      `json:"additionalProperties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || schema.Description == "" || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+		t.Fatalf("item schema %s: %v", raw, err)
+	}
+	return slices.Sorted(maps.Keys(schema.Properties))
 }
 
 func TestRegisterRefusesAKeyTwice(t *testing.T) {
