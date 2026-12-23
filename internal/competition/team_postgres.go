@@ -250,8 +250,7 @@ func (s *PostgresStore) readResultMembers(ctx context.Context, resultID uuid.UUI
 	}
 	found, err := s.pool.Query(ctx, `
 		SELECT w.entrant_id, w.ticket_id, COALESCE(w.display_name, ''),
-			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END,
-			`+memberHiddenInSeriesSQL+`
+			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END
 		FROM competition_result_members w
 		JOIN tickets t ON t.id = w.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
@@ -262,7 +261,7 @@ func (s *PostgresStore) readResultMembers(ctx context.Context, resultID uuid.UUI
 	var entrant uuid.UUID
 	var m ResultMember
 	var name string
-	_, err = pgx.ForEachRow(found, []any{&entrant, &m.TicketID, &name, &m.NameState, &m.hiddenInSeries}, func() error {
+	_, err = pgx.ForEachRow(found, []any{&entrant, &m.TicketID, &name, &m.NameState}, func() error {
 		if i, ok := at[entrant]; ok {
 			m.DisplayName = shownName(m.NameState, name)
 			rows[i].Members = append(rows[i].Members, m)

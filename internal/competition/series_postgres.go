@@ -328,7 +328,7 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		kind, email string
 		owner       *uuid.UUID
 	}
-	list, entrants := []read{}, []uuid.UUID{}
+	list := []read{}
 	for rows.Next() {
 		var row read
 		var name string
@@ -342,17 +342,21 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 		}
 		row.Score = scoring.Points(score)
 		row.showName(name)
-		list, entrants = append(list, row), append(entrants, row.EntrantID)
+		list = append(list, row)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	hidden, err := hiddenInSeries(ctx, s.pool, entrants)
+	competitions := make([]uuid.UUID, len(rounds))
+	for i, r := range rounds {
+		competitions[i] = r.CompetitionID
+	}
+	hidden, err := hiddenInSeries(ctx, s.pool, competitions...)
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range list {
-		row.NameHiddenInSeries = hidden[row.EntrantID]
+		row.NameHiddenInSeries = hidden.person(row.EntrantID)
 		out[index[row.result]] = append(out[index[row.result]], newRoundRow(row.ResultRow, row.kind, personKey(row.kind, row.ResultRow, row.owner, row.email)))
 	}
 	return out, nil

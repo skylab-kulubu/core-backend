@@ -253,7 +253,6 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	if err != nil {
 		return nil, err
 	}
-	entrants := []uuid.UUID{}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
 		var r ResultRow
 		var name string
@@ -262,7 +261,6 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 			return r, err
 		}
 		r.showName(name)
-		entrants = append(entrants, r.EntrantID)
 		if err := json.Unmarshal(awards, &r.Awards); err != nil {
 			return r, err
 		}
@@ -271,14 +269,19 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	if err != nil {
 		return nil, err
 	}
-	hidden, err := hiddenInSeries(ctx, s.pool, entrants)
+	if err := s.readResultMembers(ctx, resultID, out); err != nil {
+		return nil, err
+	}
+	of, err := collectIDs(ctx, s.pool, `SELECT competition_id FROM competition_results WHERE id = $1`, resultID)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].NameHiddenInSeries = hidden[out[i].EntrantID]
+	hidden, err := hiddenInSeries(ctx, s.pool, of...)
+	if err != nil {
+		return nil, err
 	}
-	return out, s.readResultMembers(ctx, resultID, out)
+	hidden.markRows(out)
+	return out, nil
 }
 
 func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {

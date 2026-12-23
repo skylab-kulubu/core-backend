@@ -58,7 +58,10 @@ type MemoryStore struct {
 	// hidden are the Tickets of team members whose name is not shown, by
 	// Competition; a list is never written over.
 	hidden map[uuid.UUID][]uuid.UUID
-	staff  []staffRow
+	// hiddenInRounds are the Tickets whose name a Series hides, by
+	// Competition.
+	hiddenInRounds map[uuid.UUID][]uuid.UUID
+	staff          []staffRow
 }
 
 type memoryEntrant struct {
@@ -81,6 +84,8 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		series:       map[uuid.UUID]Series{},
 		awards:       map[uuid.UUID][]Award{},
 		hidden:       map[uuid.UUID][]uuid.UUID{},
+
+		hiddenInRounds: map[uuid.UUID][]uuid.UUID{},
 	}
 }
 
@@ -520,10 +525,9 @@ func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
-	for i, e := range list {
-		list[i].NameHiddenInSeries = hidden[e.ID]
-	}
-	return s.named(ctx, list)
+	out, err := s.named(ctx, list)
+	hidden.markEntrants(out)
+	return out, err
 }
 
 // named are the Entrants with their members and names as they are now.

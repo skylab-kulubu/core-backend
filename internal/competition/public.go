@@ -128,7 +128,7 @@ func publicRow(r ResultRow) PublicRow {
 	}
 	var members []string
 	for _, m := range r.Members {
-		members = append(members, publicName(m.DisplayName, m.NameState, m.hiddenInSeries))
+		members = append(members, publicName(m.DisplayName, m.NameState, m.NameHiddenInSeries))
 	}
 	return PublicRow{Rank: r.Rank, DisplayName: publicName(r.DisplayName, r.NameState, r.NameHiddenInSeries), Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
 }

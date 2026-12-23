@@ -940,39 +940,42 @@ A person who objects asks once, not for every round. `POST
 /v1/series/{id}/names/{entrantId}/hide`, with any Entrant of theirs in a
 Competition of the Series (`entrantId` of a table row is their latest), hides
 the name in the public results and the public table of the Series: in the
-versions already published and in every one to come. `/show` takes it back.
+versions already published and in every one to come, on their own or in a team.
+`/show` takes it back. A member of a team is named by their Ticket, the team's
+`entrantId` with a body of `{"ticketId": …}`: one who is in the team, or was in
+a published version of it. Anywhere else the body may be left out.
 
 - The person is who the table says they are (**Who is who**), and stays one
   row with their own total. Two hidden people are two rows.
 - The public pages show `Gizli yarışmacı`. The organizers go on seeing the
   name, with `nameHiddenInSeries: true` beside it, in the table, the results,
-  the preview and `GET …/entrants`; `nameState` stays `shown`.
+  the preview and `GET …/entrants`; `nameState` stays `shown`. A team's member
+  has it on their own row of `members`, on the leaderboard too, and the team
+  never: its name and the other members stay.
 - It is apart from hiding a name in one result (**Result publication**): that
   one deletes the published name for good, and showing the name in the Series
   does not bring it back there. With both, the person is still one row.
 - No reason is asked for or kept. The Series' history has who hid or showed
-  the name, when, and the `entrantId`; hiding it twice leaves one row.
+  the name, when, the `entrantId` and a team member's `ticketId`; hiding it
+  twice leaves one row.
 - It works on an archived Series, and with an Entrant of an archived or
-  cancelled Competition. A team, or a Ticket with neither an account nor an
-  e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
+  cancelled Competition. A team without a `ticketId`, or a Ticket with neither
+  an account nor an e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
   be found in the other rounds by it. Hide that name in its own result.
-- The mark is on the Entrants (`competition_entrants.name_hidden_in_series`);
-  the person's account or e-mail is not stored for it. It holds for the
-  person's other Entrants by their Tickets, so a guest's Ticket linked to an
-  account joins the two. A publication marks the Entrants it hides too, so
-  the name stays hidden when an older guest Ticket loses its identity
-  ([retention-sweep.md](retention-sweep.md)).
-- A Competition that leaves the Series keeps its marks: the name stays hidden
-  there. In another Series it hides the same person there as well, until that
-  Series shows the name.
-- A team's member is hidden in the team's public results by the mark of an
-  Entrant of their own in the Series, for as long as the Competition is in it.
-  The team's name stays. Who was only ever in teams has no Entrant to mark:
-  hide the name in each result.
-- Once no marked Entrant of the person is left in the Series, the rounds that
+- The mark is on the person's Tickets in the Series' Competitions
+  (`competition_series_hidden_tickets`); their account or e-mail is not stored
+  for it. It holds for their other Tickets by who those are of, so a guest's
+  Ticket linked to an account joins the two. A publication marks the Tickets it
+  hides too, so the name stays hidden when an older guest Ticket loses its
+  identity ([retention-sweep.md](retention-sweep.md)). The rows name nobody, so
+  no retention rule takes them.
+- A Competition that leaves the Series keeps its marks, team members' too: the
+  name stays hidden there. In another Series it hides the same person there as
+  well, until that Series shows the name.
+- Once no marked Ticket of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
-- Account erasure leaves the mark on an Entrant whose Ticket names nobody; the
-  results say `Silinmiş kullanıcı`.
+- Account erasure leaves the mark on a Ticket that names nobody; the results
+  say `Silinmiş kullanıcı`.
 
 ## Storage
 
@@ -1075,6 +1078,12 @@ Migration `20261224750000_competition_series_hidden_names` adds
 history's kind `name_shown`; `20261224750100_competition_series_hidden_names_validate`
 validates its constraint. The down migration refuses while a name is hidden in
 a Series or the history says one was shown again.
+
+Migration `20261224760000_competition_series_hidden_tickets` adds
+`competition_series_hidden_tickets` and copies the marks into it;
+`competition_entrants.name_hidden_in_series` is not read or written after it.
+The down migration puts the marks back on the individual Entrants, and refuses
+while a member of a team is hidden.
 
 Migration `20261224500000_competition_staff` adds `competition_staff`
 (**Staff**): one row an assignment, at most one live row a person and
