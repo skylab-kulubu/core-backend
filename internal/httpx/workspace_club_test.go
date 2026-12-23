@@ -99,7 +99,18 @@ func TestWorkspaceStatusUpdates(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now(), updated_at = now() WHERE id = $1`, e.people["leader"]); err != nil {
 		t.Fatal(err)
 	}
-	if list := decode[[]statusAnswer](t, e.send("dk", fiber.MethodGet, path, "")); list[0].Author != nil || list[0].Note == "" || list[2].Author == nil {
+	list = decode[[]statusAnswer](t, e.send("dk", fiber.MethodGet, path, ""))
+	named := 0
+	for _, u := range list {
+		if u.Author != nil && u.Author.UserID == e.people["leader"] {
+			t.Errorf("still names who is being erased: %+v", u)
+		}
+		if u.Author != nil {
+			named++
+		}
+	}
+	// The other two wrote theirs in the same instant as the leader's first, in any order.
+	if len(list) != 5 || list[0].Author != nil || list[0].Note == "" || named != 2 {
 		t.Errorf("after the erasure began %+v", list)
 	}
 }
