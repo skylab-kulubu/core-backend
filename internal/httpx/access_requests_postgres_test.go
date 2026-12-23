@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -862,7 +864,8 @@ func TestAccessRequestMailRounds(t *testing.T) {
 	e := newRequestsEnv(t, true)
 	const web, board, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/YK", "/UYELER/ARGE/BOSLAB"
 	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
-	e.join("closed", "closing")
+	e.put(identity.Group{Name: "LIDERLER", Path: empty + "/LIDERLER"})
+	e.join("closed", "closing", "late")
 	for _, who := range []string{"closed", "closing"} {
 		if err := e.dir.AddMember(t.Context(), e.ids[board], e.people[who]); err != nil {
 			t.Fatal(err)
@@ -904,24 +907,83 @@ func TestAccessRequestMailRounds(t *testing.T) {
 		t.Errorf("%d mails left: %v", left, err)
 	}
 
-	// A Team renamed in Keycloak: until core reads the Teams again its Leader
-	// is found and may not decide. A pass moves the row twice at most, and the
-	// 72 hours end it.
+	// rows are the mails of the one request that waits; none could go only
+	// after now, or its 72 hours would start again.
+	rows := func(what string, want int) {
+		t.Helper()
+		var n, ahead int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE occurred_at > $1) FROM access_request_mails`, e.now).Scan(&n, &ahead); err != nil {
+			t.Fatal(err)
+		}
+		if n != want || ahead != 0 {
+			t.Errorf("%s: %d mails, %d ahead of now, want %d and 0", what, n, ahead, want)
+		}
+	}
+
+	// A Team renamed in Keycloak: until core reads the Teams again its two
+	// Leaders are found and may not decide. Each moves its row twice at most in
+	// a pass, the rows do not grow in number, and the 72 hours end them.
 	e.asked("newcomer", web, "")
 	e.wantMails("the Leaders", e.mails(0), "webleader new", "webcoord new")
-	if err := e.dir.RemoveMember(t.Context(), e.ids[web+"/KOORDINATORLER"], e.people["webCoord"]); err != nil {
-		t.Fatal(err)
-	}
 	asked := e.now
 	e.asked("outsider", web, "")
 	e.wantMails("the next", e.mails(0))
 	e.teams.renamed = e.ids[web]
-	e.wantMails("renamed", e.mails(24*time.Hour))
-	counted("renamed", `mails_total{result="moved"} 2`)
-	e.wantMails("still renamed", e.mails(time.Hour))
-	counted("still renamed", `mails_total{result="moved"} 4`)
-	e.now = asked.Add((24 + 73) * time.Hour)
+	moves := func() int {
+		t.Helper()
+		_, after, _ := strings.Cut(e.svc.Prometheus(), `skylab_access_request_mails_total{result="moved"} `)
+		line, _, _ := strings.Cut(after, "\n")
+		n, err := strconv.Atoi(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// webCoord's turn comes an hour after webLeader's.
+	if _, err := e.pool.Exec(t.Context(), `UPDATE access_request_approvers SET quiet_until = quiet_until + interval '1 hour' WHERE recipient_id = $1`, e.people["webCoord"]); err != nil {
+		t.Fatal(err)
+	}
+	before := moves()
+	for i, want := range []int{2, 2, 1, 1} {
+		what := fmt.Sprintf("renamed, pass %d", i+1)
+		if e.now = e.now.Add(time.Hour); i == 0 {
+			e.now = asked.Add(24 * time.Hour)
+		}
+		if i == 1 {
+			// Another worker looks for the approvers in webLeader's place, and
+			// stops: webCoord's row does not join that search, but is one with
+			// it in the pass after.
+			held, err := accessrequest.NewPostgresStore(e.pool).ClaimMail(t.Context(), e.now, time.Minute)
+			if err != nil || held == nil || held.RecipientID != nil {
+				t.Fatalf("%s: held %+v, %v", what, held, err)
+			}
+		}
+		e.wantMails(what, e.mails(0))
+		rows(what, want)
+		after := moves()
+		if after == before || after > before+4 {
+			t.Errorf("%s: %d moves, want 1 to 4", what, after-before)
+		}
+		before = after
+	}
+	e.now = asked.Add((25 + 73) * time.Hour)
 	e.svc.Sweep(t.Context())
 	e.wantMails("given up", e.mails(0))
-	counted("given up", `mails_total{result="moved"} 4`, `mails_total{result="expired"} 1`)
+	counted("given up", `mails_total{result="expired"} 1`)
+	rows("given up", 0)
+
+	// A Leader's mail tells of the Team they still lead, and what it does not
+	// tell of moves: back to them here, for after their 24 hours.
+	e.teams.renamed = ""
+	if err := e.dir.AddMember(t.Context(), e.ids[empty+"/LIDERLER"], e.people["webCoord"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.dir.RemoveMember(t.Context(), e.ids[web+"/LIDERLER"], e.people["webLeader"]); err != nil {
+		t.Fatal(err)
+	}
+	e.asked("late", web, "")
+	e.asked("late", empty, "")
+	e.teams.renamed = e.ids[web]
+	e.wantMails("one of two", e.mails(0), "webcoord new")
+	rows("one of two", 1)
 }
