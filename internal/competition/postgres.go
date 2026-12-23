@@ -806,10 +806,6 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		if err := takesScores(ctx, tx, in.StageID); err != nil {
 			return err
 		}
-		at, err := writtenAt(ctx, tx)
-		if err != nil {
-			return err
-		}
 		live, err := scanEntry(tx.QueryRow(ctx, `
 			SELECT `+entryCols+` FROM competition_submissions
 			WHERE stage_id = $1 AND entrant_id = $2 AND source <> 'native' AND item_id IS NULL AND revoked_at IS NULL
@@ -822,6 +818,13 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 			return err
 		}
 		if err := checkLive(in, hasLive, func() *Entry { return &live }); err != nil {
+			return err
+		}
+		// Only now: whoever writes a score holds the Competition's row shared,
+		// so the live one may have been written while this waited for it, or
+		// just before. An earlier moment would have two scores live at once.
+		at, err := writtenAt(ctx, tx)
+		if err != nil {
 			return err
 		}
 		var replaces *uuid.UUID

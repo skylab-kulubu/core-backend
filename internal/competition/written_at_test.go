@@ -12,10 +12,16 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 )
 
-// waited runs write while another transaction holds the Competition's row:
-// the write began before change and got its turn after it. It returns a
-// moment between the two.
-func waited(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, change string, write func() error) time.Time {
+// Rows a write of a score waits for.
+const (
+	holdCompetition = `SELECT 1 FROM competitions WHERE id = $1 FOR NO KEY UPDATE`
+	holdScores      = `SELECT 1 FROM competition_submissions WHERE competition_id = $1 FOR UPDATE`
+)
+
+// waited runs write while another transaction holds the rows of hold: the
+// write began before change and got its turn after it. It returns a moment
+// between the two.
+func waited(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, hold, change string, write func() error) time.Time {
 	t.Helper()
 	ctx := t.Context()
 	tx, err := pool.Begin(ctx)
@@ -23,7 +29,7 @@ func waited(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, change string, write
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background()) //nolint:errcheck // committed below
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM competitions WHERE id = $1 FOR NO KEY UPDATE`, id); err != nil {
+	if _, err := tx.Exec(ctx, hold, id); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
@@ -34,7 +40,7 @@ func waited(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, change string, write
 			t.Fatal(err)
 		}
 		if !waiting && time.Now().After(deadline) {
-			t.Fatal("the write did not wait for the Competition")
+			t.Fatal("the write did not wait")
 		}
 	}
 	if change != "" {
@@ -150,7 +156,7 @@ func TestPostgresLedgerMomentIsAfterTheWait(t *testing.T) {
 		}},
 	} {
 		before := moments(w.id)
-		turn := waited(t, pool, w.id, "", w.write)
+		turn := waited(t, pool, w.id, holdCompetition, "", w.write)
 		var one time.Time
 		n := 0
 		for what, at := range moments(w.id) {
@@ -190,12 +196,41 @@ func TestPostgresScoreThatWaitedForTheClosing(t *testing.T) {
 	f.run(t, c)
 	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
 	wantSeen(t, "running", f.seen(t, c.Slug), "live: 1 Ada Lovelace 10")
-	waited(t, pool, c.ID, `UPDATE competitions SET status = 'closed', closed_at = clock_timestamp() WHERE id = $1`, func() error {
+	waited(t, pool, c.ID, holdCompetition, `UPDATE competitions SET status = 'closed', closed_at = clock_timestamp() WHERE id = $1`, func() error {
 		_, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: entrants[0].ID, Points: pts(99), Reason: "Düzeltme"})
 		return err
 	})
 	wantSeen(t, "closed", f.seen(t, c.Slug), "ended: 1 Ada Lovelace 10")
 	if board, err := f.svc.Leaderboard(ctx, agcLeader, c.ID); err != nil || *board.Rows[0].Score != pts(99) || !board.AheadOfPublic {
 		t.Errorf("the organizers' table %+v %v", board, err)
+	}
+}
+
+// Two who write a score hold the Competition's row together, and the second
+// waits for the live score: what it writes is later than whatever it waited
+// for, so no moment has two scores live.
+func TestPostgresScoreThatWaitedForTheLiveOne(t *testing.T) {
+	f, pool := postgresFixture(t)
+	ctx := t.Context()
+	c := f.create(t)
+	entrants, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, ids(f.guest(t, "Ada", "Lovelace").ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: entrants[0].ID, Points: pts(10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var second competition.Entry
+	turn := waited(t, pool, c.ID, holdScores, "", func() (err error) {
+		second, err = f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: entrants[0].ID, Points: pts(20), Reason: "Düzeltme"})
+		return err
+	})
+	if second.RecordedAt.Before(turn) {
+		t.Errorf("recorded %s before its turn", turn.Sub(second.RecordedAt))
+	}
+	rows, err := f.svc.Entries(ctx, agcLeader, c.ID)
+	if err != nil || len(rows) != 2 || rows[0].ID != first.ID || rows[0].RevokedAt == nil || !rows[0].RevokedAt.Equal(second.RecordedAt) {
+		t.Errorf("rows %+v %v", rows, err)
 	}
 }

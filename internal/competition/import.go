@@ -165,7 +165,8 @@ const (
 	// once without counts twice.
 	WarnSameMinute = "submissions_same_minute"
 	// WarnNoSubtasks are rejected submissions that would be written to a Stage
-	// that scores by subtask: a file has no subtasks, so each gets nothing.
+	// that scores by subtask, of an Entrant without an accepted one to the
+	// question: a file has no subtasks, so each gets nothing.
 	WarnNoSubtasks = "rejected_without_subtasks"
 )
 
@@ -528,7 +529,6 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 	}
 	ledger := newImportLedger(s)
 	changed, unmatched, sameMinute := ledger.changed(had), ledger.unmatched(moments), 0
-	bySubtask, noSubtasks := items && strategy.TakesSubtasks(s.Stage.Config), 0
 	totals := map[uuid.UUID]bool{}
 	var rows []Entry
 	for _, row := range results {
@@ -559,9 +559,6 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 			}
 			if slices.ContainsFunc(unmatched[result.minute()], func(at int64) bool { return at != result.at }) {
 				sameMinute++
-			}
-			if bySubtask && entry.Verdict == scoring.Rejected {
-				noSubtasks++
 			}
 		} else {
 			before, scored := ledger.live[entrant.ID]
@@ -615,12 +612,40 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		// agree to them.
 		fmt.Fprintf(digest, "same minute %d\n", sameMinute)
 	}
+	noSubtasks := 0
+	if items && strategy.TakesSubtasks(s.Stage.Config) {
+		noSubtasks = withoutSubtasks(s, rows)
+	}
+	if noSubtasks > 0 {
+		// As above: somebody may have revoked the accepted one meanwhile.
+		fmt.Fprintf(digest, "no subtasks %d\n", noSubtasks)
+	}
 	out.BasedOn = hex.EncodeToString(digest.Sum(nil))
 	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute, noSubtasks)
 	return out, rows, nil
 }
 
 func sameRank(a, b *int) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// withoutSubtasks counts the rejected ones of rows whose Entrant has no
+// accepted submission to the question, in rows or live in the ledger: with one
+// it has every point, and the subtasks of the others have no say.
+func withoutSubtasks(s ImportState, rows []Entry) int {
+	type answer struct{ entrant, item uuid.UUID }
+	solved := map[answer]bool{}
+	for _, row := range slices.Concat(s.Ledger, rows) {
+		if row.StageID == s.Stage.ID && row.RevokedAt == nil && row.ItemID != nil && row.Verdict == scoring.Accepted {
+			solved[answer{row.EntrantID, *row.ItemID}] = true
+		}
+	}
+	n := 0
+	for _, row := range rows {
+		if row.Verdict == scoring.Rejected && !solved[answer{row.EntrantID, *row.ItemID}] {
+			n++
+		}
+	}
+	return n
+}
 
 // recordedEntrants are the Entrants with a live row in the Stage.
 func recordedEntrants(s ImportState) map[uuid.UUID]bool {

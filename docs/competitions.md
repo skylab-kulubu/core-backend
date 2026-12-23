@@ -529,7 +529,7 @@ be written and writes nothing:
 | `entrants` | whom, with the name in the file (`source`) and the total and place, or the number of submissions and accepted ones |
 | `refused` | `[{code, source, item?, line, rows}]`: what cannot be written and why |
 | `skipped` | `[{code, rows}]`: `already_recorded` (the ledger has the very result), `not_contestant` |
-| `warnings` | `file_imported` (the same file, by its SHA-256, is imported and not reverted: `importId`, `importedAt`), `submissions_same_minute` (the `count` of submissions that would be written beside an imported one of the same Entrant, question and minute, at another second of it: see below), `rejected_without_subtasks` (only by the IOI rules: the `count` of `rejected` submissions that would be written, each worth nothing), `external_rank_unused`, `external_rank_contradicts`, `entrants_missing` (active Entrants without any result, with the `count`) |
+| `warnings` | `file_imported` (the same file, by its SHA-256, is imported and not reverted: `importId`, `importedAt`), `submissions_same_minute` (the `count` of submissions that would be written beside an imported one of the same Entrant, question and minute, at another second of it: see below), `rejected_without_subtasks` (only by the IOI rules: the `count` of `rejected` submissions that would be written, each worth nothing, to a question the Entrant has no `accepted` one to, in the file or live in the ledger), `external_rank_unused`, `external_rank_contradicts`, `entrants_missing` (active Entrants without any result, with the `count`) |
 | `basedOn` | the digest of all that |
 
 | Refused `code` | When |
@@ -573,8 +573,9 @@ refused as `verdict_changed`.
 
 A row's `occurredAt` is the source's time; a total without one has the time of
 the import. A file has no subtasks: by the IOI rules an imported `rejected`
-row got nothing. The preview warns how many there are
-(`rejected_without_subtasks`) and refuses none: type in the ones that did.
+row got nothing. The preview warns how many there are to questions the Entrant
+has not solved (`rejected_without_subtasks`) and refuses none: type in the
+ones that did get points.
 
 The file is not kept: the import has its SHA-256, how many results it had and
 how many were written. No answer repeats a whole e-mail, and a cell is only

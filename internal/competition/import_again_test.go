@@ -275,8 +275,9 @@ func runImportSameMinute(t *testing.T, f fixture) {
 }
 
 // A file has no subtasks, so a rejected submission gives nothing by the IOI
-// rules: the preview and the import say how many would be written, and write
-// them. By other rules there is nothing to say.
+// rules: the preview and the import say how many would be written, but the
+// ones to a question the Entrant solved, and write them. By other rules there
+// is nothing to say.
 func runImportWithoutSubtasks(t *testing.T, f fixture) {
 	t.Helper()
 	ctx := t.Context()
@@ -306,9 +307,21 @@ func runImportWithoutSubtasks(t *testing.T, f fixture) {
 	if _, err := f.svc.ImportResults(ctx, agcLeader, pr.id, in); !errors.Is(err, competition.ErrImportChanged) {
 		t.Fatalf("import of the silent preview: %v", err)
 	}
-	in.BasedOn = expect(4, "rejected_without_subtasks:2").BasedOn
+	in.BasedOn = expect(4, "rejected_without_subtasks:1").BasedOn
+	// So does an accepted one in the ledger, as long as it is live.
+	accepted, err := f.svc.AddVerdict(ctx, agcLeader, pr.id, pr.stage, competition.VerdictInput{EntrantID: pr.entrants[1], ItemID: pr.b.ID, Verdict: scoring.Accepted, OccurredAt: minute(40)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	solved := in
+	solved.BasedOn = expect(4, "").BasedOn
+	f.revoke(t, pr.id, accepted.ID)
+	if _, err := f.svc.ImportResults(ctx, agcLeader, pr.id, solved); !errors.Is(err, competition.ErrImportChanged) {
+		t.Fatalf("import of the preview with the accepted one: %v", err)
+	}
+	expect(4, "rejected_without_subtasks:1")
 	made, err := f.svc.ImportResults(ctx, agcLeader, pr.id, in)
-	if err != nil || made.Written != 4 || warningCounts(made.Warnings) != "rejected_without_subtasks:2" {
+	if err != nil || made.Written != 4 || warningCounts(made.Warnings) != "rejected_without_subtasks:1" {
 		t.Fatalf("import %+v %v", made, err)
 	}
 	board, err := f.svc.Leaderboard(ctx, agcLeader, pr.id)
