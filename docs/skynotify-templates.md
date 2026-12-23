@@ -4,7 +4,9 @@ Core sends two mails through SkyNotify: the welcome mail a new account receives
 and the certificate mail that follows an issued certificate. Both are posted to
 `/v1/mail_tasks/single`; an account's certificate mail goes as a Notification
 once `CERTIFICATE_NOTIFICATION=on`, so it lands in the inbox too
-([certificate-mail.md](certificate-mail.md#to-the-inbox)). The certificate mail goes through core's queue,
+([certificate-mail.md](certificate-mail.md#to-the-inbox)). An Award
+certificate has a mail of its own
+([award-certificates.md](award-certificates.md#the-mail)). The certificate mail goes through core's queue,
 which reads SkyNotify's answer and tries again under one Idempotency-Key
 ([certificate-mail.md](certificate-mail.md)); it never fails the issuance
 that produced it. The welcome
@@ -162,6 +164,7 @@ no setting of its own that turns it off. See
 | --- | --- | --- |
 | `SKYNOTIFY_WELCOME_TEMPLATE_KEY` | `core.welcome` | welcome mail falls back to its id |
 | `SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY` | `core.certificate` | certificate mail falls back to its id |
+| `SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY` | `core.award-certificate` | an Award certificate's mail is `failed`, `mail_unconfigured` ([award-certificates.md](award-certificates.md#the-mail)) |
 | `SKYNOTIFY_WELCOME_TEMPLATE_ID` | no id addressing | no id addressing |
 | `SKYNOTIFY_CERTIFICATE_TEMPLATE_ID` | no id addressing | no id addressing |
 

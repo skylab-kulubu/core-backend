@@ -183,6 +183,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/awards/{awardId}/archive`, `/restore` | | `200` the Award |
 | `POST /v1/competitions/{id}/awards/{awardId}/recipients` | `{entrantId}` | `200` the Award, given to that Entrant |
 | `DELETE /v1/competitions/{id}/awards/{awardId}/recipients/{entrantId}` | | `200` the Award, taken back |
+| `POST /v1/competitions/{id}/results/{version}/certificates`, `GET /v1/competitions/{id}/certificates`, `GET /v1/competitions/{id}/awards/{awardId}/certificate-preview` | | the Awards' certificates, [award-certificates.md](award-certificates.md) |
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
@@ -425,6 +426,8 @@ Competition's list has two kinds:
 - A manual Award counts only on an Entrant in the result: without a score
   there is no row to carry it.
 - Awards are not copied with the Competition.
+- A published version's Awards may be issued as certificates
+  ([award-certificates.md](award-certificates.md)).
 
 The Event's `prizeInfo` text is another thing and stays as it is.
 
@@ -655,3 +658,6 @@ later, and the Awards' kinds to the lifecycle record. Its checks on the older
 tables come `NOT VALID`; `20261224200100_competition_awards_validate`
 validates them. The down migration refuses while an Award, a published row's
 or an Award's row in the lifecycle record exists.
+
+Migration `20261224700000_certificate_awards` adds the Awards' certificates:
+[award-certificates.md](award-certificates.md#migration-and-rollback).

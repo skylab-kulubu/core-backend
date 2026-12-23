@@ -58,6 +58,7 @@ func (s *PostgresStore) FailedCertificateJobs(ctx context.Context, eventIDs []uu
 	rows, err := s.pool.Query(ctx, `
 		SELECT event_id, count(*) FROM certificate_jobs
 		WHERE event_id = ANY($1) AND status = 'failed'
+		  AND NOT EXISTS (SELECT 1 FROM certificate_batches b WHERE b.id = batch_id AND b.award_id IS NOT NULL)
 		GROUP BY event_id`, eventIDs)
 	if err != nil {
 		return nil, err

@@ -32,6 +32,7 @@ func TestCompetitionAwardsMigration(t *testing.T) {
 	}
 	award := `INSERT INTO competition_awards (id, competition_id, title, kind, rank_from, rank_to, position) VALUES ($1, $2, `
 	audit := `INSERT INTO competition_audit_events (id, competition_id, kind, data) VALUES (gen_random_uuid(), $1, $2, '{}')`
+	undoCertificateAwards(t, pool)
 	if err := exec(readDown(t, competitionAwardsDown)); err != nil {
 		t.Fatalf("down without an award: %v", err)
 	}

@@ -29,6 +29,7 @@ func TestCompetitionResultsMigration(t *testing.T) {
 		_, err := pool.Exec(ctx, sql, args...)
 		return err
 	}
+	undoCertificateAwards(t, pool)
 	if err := exec(readDown(t, competitionResultsDown)); err != nil {
 		t.Fatalf("down without a result: %v", err)
 	}

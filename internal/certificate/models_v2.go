@@ -13,7 +13,14 @@ const (
 	ScopeClub      = "club"
 	ScopeOwnerTeam = "ownerTeam"
 	ScopeEvent     = "event"
+	// ScopeCompetition and ScopeAward are Award certificates' own
+	// (docs/award-certificates.md): a Competition's template, or one
+	// Award's.
+	ScopeCompetition = "competition"
+	ScopeAward       = "award"
 
+	SourceAward       = "award"
+	SourceCompetition = "competition"
 	SourceEvent       = "event"
 	SourceOwnerTeam   = "ownerTeam"
 	SourceClubDefault = "clubDefault"
@@ -196,6 +203,12 @@ type PreviewData struct {
 	Serial        string `json:"serial"`
 	EventDates    string `json:"eventDates"`
 	IssueDate     string `json:"issueDate"`
+	// An Award certificate's own layers; a participation certificate
+	// prints them empty.
+	AwardTitle      string `json:"awardTitle"`
+	CompetitionName string `json:"competitionName"`
+	Rank            int    `json:"rank"`
+	TeamName        string `json:"teamName"`
 }
 
 type Batch struct {
@@ -210,6 +223,11 @@ type Batch struct {
 	// rule's threshold (docs/certificate-rule.md); with RequestedBy and
 	// CreatedAt it is the manual issue's audit record.
 	Justification *string `json:"justification,omitempty"`
+	// CompetitionID and AwardID are, on an Award certificate's batch, the
+	// Award it issues; ResultID the published version it issues it from.
+	CompetitionID *uuid.UUID `json:"competitionId,omitempty"`
+	AwardID       *uuid.UUID `json:"awardId,omitempty"`
+	ResultID      *uuid.UUID `json:"-"`
 	// FinalizedSource is, on a finalization batch, who closes the
 	// attendance with it: FinalizedManual (the default) or FinalizedAuto.
 	FinalizedSource string     `json:"-"`
@@ -274,11 +292,14 @@ type EventSummary struct {
 }
 
 type PublicCertificate struct {
-	Serial        string `json:"serial"`
-	RecipientName string `json:"recipientName"`
-	EventName     string `json:"eventName"`
-	OwnerTeam     string `json:"ownerTeam"`
-	OrganizerName string `json:"organizerName"` // organizer.Name(OwnerTeam)
+	Serial string `json:"serial"`
+	// Kind is KindParticipation or KindAward; Award is the latter's.
+	Kind          string       `json:"kind"`
+	Award         *PublicAward `json:"award,omitempty"`
+	RecipientName string       `json:"recipientName"`
+	EventName     string       `json:"eventName"`
+	OwnerTeam     string       `json:"ownerTeam"`
+	OrganizerName string       `json:"organizerName"` // organizer.Name(OwnerTeam)
 	// CoOrganizerNames names the Co-organizer teams shown outside the panel
 	// when it was issued (its snapshot, docs/co-organizers.md); left out
 	// for none and for a certificate issued before core kept it.
@@ -302,6 +323,15 @@ type PublicAttendance struct {
 	ProgramMinutes int `json:"programMinutes"`
 }
 
+// PublicAward is an Award certificate's Award as its holder and the
+// verification page show it.
+type PublicAward struct {
+	Title           string `json:"title"`
+	CompetitionName string `json:"competitionName"`
+	// TeamName is the holder's team's, left out for an individual.
+	TeamName string `json:"teamName,omitempty"`
+}
+
 // publicAttendance is the snapshot as the public verification answers it.
 func publicAttendance(a *AttendanceSnapshot) *PublicAttendance {
 	if a == nil {
@@ -317,8 +347,11 @@ type ShareInfo struct {
 }
 
 type MineCertificate struct {
-	ID        uuid.UUID            `json:"id"`
-	Serial    string               `json:"serial"`
+	ID     uuid.UUID `json:"id"`
+	Serial string    `json:"serial"`
+	// Kind and Award are as PublicCertificate's.
+	Kind      string               `json:"kind"`
+	Award     *PublicAward         `json:"award,omitempty"`
 	Event     MineCertificateEvent `json:"event"`
 	Status    string               `json:"status"`
 	IssuedAt  time.Time            `json:"issuedAt"`

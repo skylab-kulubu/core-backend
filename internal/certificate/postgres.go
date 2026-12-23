@@ -19,7 +19,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-const certCols = `id, event_id, ticket_id, owner_id, serial, recipient_name, recipient_email, event_name, owner_team, verify_url, template_version_id, template_source, pdf_key, pdf_sha256, batch_id, job_id, revoked_at, issued_at, attended_count, counted_total, program_minutes, co_organizer_teams`
+const certCols = `id, event_id, ticket_id, owner_id, serial, recipient_name, recipient_email, event_name, owner_team, verify_url, template_version_id, template_source, pdf_key, pdf_sha256, batch_id, job_id, revoked_at, issued_at, attended_count, counted_total, program_minutes, co_organizer_teams, competition_id, competition_result_id, award_id, award_title, award_rank, competition_name, team_name`
 
 // certScan reads certCols into a Certificate: the attendance snapshot's
 // three columns are NULL together for a certificate issued before core kept
@@ -27,16 +27,17 @@ const certCols = `id, event_id, ticket_id, owner_id, serial, recipient_name, rec
 type certScan struct {
 	c                        Certificate
 	attended, total, minutes *int
+	award                    awardScan
 }
 
 func (r *certScan) dest(extra ...any) []any {
 	c := &r.c
-	return append([]any{
+	return append(append([]any{
 		&c.ID, &c.EventID, &c.TicketID, &c.OwnerID, &c.Serial, &c.RecipientName, &c.RecipientEmail,
 		&c.EventName, &c.OwnerTeam, &c.VerifyURL, &c.TemplateVersionID, &c.TemplateSource,
 		&c.PDFKey, &c.PDFSHA256, &c.BatchID, &c.JobID, &c.RevokedAt, &c.IssuedAt,
 		&r.attended, &r.total, &r.minutes, &c.CoOrganizerTeams,
-	}, extra...)
+	}, r.award.dest()...), extra...)
 }
 
 func (r *certScan) cert() Certificate {
@@ -45,6 +46,7 @@ func (r *certScan) cert() Certificate {
 	if r.attended != nil && r.total != nil && r.minutes != nil {
 		c.Attendance = &AttendanceSnapshot{Attended: *r.attended, CountedTotal: *r.total, ProgramMinutes: *r.minutes}
 	}
+	c.Award = r.award.award()
 	return c
 }
 
@@ -62,17 +64,19 @@ const insertCertSQL = `
 			id, event_id, ticket_id, owner_id, serial, recipient_name, recipient_email,
 			event_name, owner_team, verify_url, template_version_id, template_source,
 			pdf_key, pdf_sha256, batch_id, job_id, pdf, issued_at,
-			attended_count, counted_total, program_minutes, co_organizer_teams
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,now(),$18,$19,$20,$21)
+			attended_count, counted_total, program_minutes, co_organizer_teams,
+			competition_id, competition_result_id, award_id, award_title, award_rank, competition_name, team_name, kind
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,now(),$18,$19,$20,$21,
+			$22,$23,$24,$25,$26,$27,$28,CASE WHEN $24::uuid IS NULL THEN 'participation' ELSE 'award' END)
 		RETURNING ` + certCols
 
 func insertCertArgs(c Certificate, pdf []byte) []any {
 	attended, total, minutes := snapshotArgs(c.Attendance)
-	return []any{
+	return append([]any{
 		c.ID, c.EventID, c.TicketID, c.OwnerID, c.Serial, c.RecipientName, c.RecipientEmail,
 		c.EventName, c.OwnerTeam, c.VerifyURL, c.TemplateVersionID, c.TemplateSource,
 		c.PDFKey, c.PDFSHA256, c.BatchID, c.JobID, pdf, attended, total, minutes, c.CoOrganizerTeams,
-	}
+	}, awardArgs(c.Award)...)
 }
 
 func (s *PostgresStore) Create(ctx context.Context, c Certificate, pdf []byte) (Certificate, error) {
@@ -200,7 +204,7 @@ func (s *PostgresStore) GetActive(ctx context.Context, eventID, ticketID uuid.UU
 	var row certScan
 	err := s.pool.QueryRow(ctx, `
 		SELECT `+certCols+` FROM certificates
-		WHERE event_id = $1 AND ticket_id = $2 AND revoked_at IS NULL
+		WHERE event_id = $1 AND ticket_id = $2 AND revoked_at IS NULL AND kind = 'participation'
 	`, eventID, ticketID).Scan(row.dest()...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Certificate{}, ErrNotFound
@@ -221,7 +225,7 @@ func (s *PostgresStore) ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]C
 }
 
 func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID) ([]Certificate, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+certCols+` FROM certificates WHERE event_id = $1 ORDER BY issued_at`, eventID)
+	rows, err := s.pool.Query(ctx, `SELECT `+certCols+` FROM certificates WHERE event_id = $1 AND kind = 'participation' ORDER BY issued_at`, eventID)
 	if err != nil {
 		return nil, err
 	}

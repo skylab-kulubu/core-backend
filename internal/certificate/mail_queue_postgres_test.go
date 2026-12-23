@@ -54,7 +54,7 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 		t.Fatal("a second mail was queued beside a queued one")
 	}
 
-	claimed, err := store.ClaimMails(ctx, 10, time.Minute, false)
+	claimed, err := store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{})
 	if err != nil || len(claimed) != 1 {
 		t.Fatalf("claim %v %+v", err, claimed)
 	}
@@ -63,7 +63,7 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 		m.Certificate.RecipientEmail != "ada@example.com" || m.Certificate.Serial != cert.Serial || m.Certificate.RevokedAt != nil {
 		t.Fatalf("claimed %+v", m)
 	}
-	if again, err := store.ClaimMails(ctx, 10, time.Minute, false); err != nil || len(again) != 0 {
+	if again, err := store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{}); err != nil || len(again) != 0 {
 		t.Fatalf("a claimed mail was claimed again: %v %+v", err, again)
 	}
 	if err := store.FinishMail(ctx, m.ID, uuid.New(), certificate.MailSent, "", time.Now()); !errors.Is(err, certificate.ErrLeaseLost) {
@@ -77,7 +77,7 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 	if err != nil || states[cert.Serial].Status != certificate.MailQueued || states[cert.Serial].ErrorCode != "skynotify_503" {
 		t.Fatalf("states %v %+v", err, states)
 	}
-	claimed, err = store.ClaimMails(ctx, 10, time.Minute, false)
+	claimed, err = store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{})
 	if err != nil || len(claimed) != 1 || claimed[0].Attempts != 2 || !claimed[0].FirstTriedAt.Equal(m.FirstTriedAt) {
 		t.Fatalf("second claim %v %+v (first try %v)", err, claimed, m.FirstTriedAt)
 	}
@@ -107,7 +107,7 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 		t.Fatalf("latest after resend %+v", got)
 	}
 	// A lease that ran out frees the mail for the next claim.
-	claimed, _ = store.ClaimMails(ctx, 10, time.Minute, false)
+	claimed, _ = store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{})
 	if len(claimed) != 1 {
 		t.Fatalf("resend claim %+v", claimed)
 	}
@@ -117,7 +117,7 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 	if err := store.RenewMailLease(ctx, claimed[0].ID, claimed[0].ClaimToken, time.Minute); !errors.Is(err, certificate.ErrLeaseLost) {
 		t.Fatalf("a lease that ran out was renewed: %v", err)
 	}
-	reclaimed, _ := store.ClaimMails(ctx, 10, time.Minute, false)
+	reclaimed, _ := store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{})
 	if len(reclaimed) != 1 || reclaimed[0].ID != claimed[0].ID || reclaimed[0].ClaimToken == claimed[0].ClaimToken {
 		t.Fatalf("reclaim %+v", reclaimed)
 	}
@@ -210,7 +210,7 @@ func TestPostgresCertificateMailWay(t *testing.T) {
 	// claim takes every due mail; finish settles them.
 	claim := func(notify bool, n int) map[string]certificate.Mail {
 		t.Helper()
-		claimed, err := store.ClaimMails(ctx, 10, time.Minute, notify)
+		claimed, err := store.ClaimMails(ctx, 10, time.Minute, certificate.MailWays{Notify: notify})
 		if err != nil || len(claimed) != n {
 			t.Fatalf("claimed %d, want %d: %v", len(claimed), n, err)
 		}

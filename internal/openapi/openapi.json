@@ -4355,6 +4355,132 @@
                 },
                 "type": "object"
             },
+            "certificate.AwardCertificates": {
+                "properties": {
+                    "awards": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.AwardTemplateState"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "batches": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.Batch"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "canIssue": {
+                        "type": "boolean"
+                    },
+                    "certificates": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.AwardedCertificate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "issuedVersion": {
+                        "type": "integer"
+                    },
+                    "latestVersion": {
+                        "description": "LatestVersion is the last published version, IssuedVersion the one the\ncertificates stand on; a later version moves them to itself.",
+                        "type": "integer"
+                    },
+                    "mailOn": {
+                        "description": "MailOn is false while the mails wait for their switch.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.AwardIssue": {
+                "properties": {
+                    "batches": {
+                        "items": {
+                            "$ref": "#/components/schemas/certificate.Batch"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "mailsQueued": {
+                        "description": "MailsQueued are the failed mails that go again.",
+                        "type": "integer"
+                    },
+                    "pending": {
+                        "type": "integer"
+                    },
+                    "queued": {
+                        "description": "Queued are the certificates to be issued now, a changed one's\nreplacement included; Pending those that were waiting already.",
+                        "type": "integer"
+                    },
+                    "revoked": {
+                        "type": "integer"
+                    },
+                    "revokedByHand": {
+                        "type": "integer"
+                    },
+                    "unchanged": {
+                        "description": "Unchanged certificates stand; Revoked ones had an Award this version\ndoes not give.",
+                        "type": "integer"
+                    },
+                    "withoutRecipient": {
+                        "description": "WithoutRecipient have no active Ticket, name or address; RevokedByHand\nwere revoked by a person and stay so.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.AwardTemplateState": {
+                "properties": {
+                    "awardId": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "templateId": {
+                        "type": "string"
+                    },
+                    "templateName": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.AwardedCertificate": {
+                "properties": {
+                    "award": {
+                        "$ref": "#/components/schemas/certificate.CertificateAward"
+                    },
+                    "issuedAt": {
+                        "type": "string"
+                    },
+                    "mail": {
+                        "$ref": "#/components/schemas/certificate.MailState"
+                    },
+                    "recipientName": {
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "type": "string"
+                    },
+                    "serial": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "certificate.BackgroundPlacement": {
                 "properties": {
                     "fit": {
@@ -4374,6 +4500,13 @@
             },
             "certificate.Batch": {
                 "properties": {
+                    "awardId": {
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "description": "CompetitionID and AwardID are, on an Award certificate's batch, the\nAward it issues; ResultID the published version it issues it from.",
+                        "type": "string"
+                    },
                     "completedAt": {
                         "type": "string"
                     },
@@ -4455,6 +4588,10 @@
             },
             "certificate.Certificate": {
                 "properties": {
+                    "award": {
+                        "$ref": "#/components/schemas/certificate.CertificateAward",
+                        "description": "Award is an Award certificate's (docs/award-certificates.md), as it\nwas issued; nil for a participation certificate."
+                    },
                     "batchId": {
                         "type": "string"
                     },
@@ -4508,6 +4645,29 @@
                         "type": "string"
                     },
                     "verifyUrl": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "certificate.CertificateAward": {
+                "properties": {
+                    "awardId": {
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "competitionName": {
+                        "type": "string"
+                    },
+                    "rank": {
+                        "type": "integer"
+                    },
+                    "teamName": {
+                        "type": "string"
+                    },
+                    "title": {
                         "type": "string"
                     }
                 },
@@ -4890,6 +5050,9 @@
             },
             "certificate.MineCertificate": {
                 "properties": {
+                    "award": {
+                        "$ref": "#/components/schemas/certificate.PublicAward"
+                    },
                     "event": {
                         "$ref": "#/components/schemas/certificate.MineCertificateEvent"
                     },
@@ -4897,6 +5060,10 @@
                         "type": "string"
                     },
                     "issuedAt": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind and Award are as PublicCertificate's.",
                         "type": "string"
                     },
                     "pdfUrl": {
@@ -4940,6 +5107,13 @@
             },
             "certificate.PreviewData": {
                 "properties": {
+                    "awardTitle": {
+                        "description": "An Award certificate's own layers; a participation certificate\nprints them empty.",
+                        "type": "string"
+                    },
+                    "competitionName": {
+                        "type": "string"
+                    },
                     "eventDates": {
                         "type": "string"
                     },
@@ -4952,10 +5126,16 @@
                     "ownerTeam": {
                         "type": "string"
                     },
+                    "rank": {
+                        "type": "integer"
+                    },
                     "recipientName": {
                         "type": "string"
                     },
                     "serial": {
+                        "type": "string"
+                    },
+                    "teamName": {
                         "type": "string"
                     }
                 },
@@ -4975,11 +5155,29 @@
                 },
                 "type": "object"
             },
+            "certificate.PublicAward": {
+                "properties": {
+                    "competitionName": {
+                        "type": "string"
+                    },
+                    "teamName": {
+                        "description": "TeamName is the holder's team's, left out for an individual.",
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "certificate.PublicCertificate": {
                 "properties": {
                     "attendance": {
                         "$ref": "#/components/schemas/certificate.PublicAttendance",
                         "description": "Attendance is the attendance the certificate was issued on, absent\nfor one issued before core kept it. It names no Session, check-in\ntime or manual issue."
+                    },
+                    "award": {
+                        "$ref": "#/components/schemas/certificate.PublicAward"
                     },
                     "coOrganizerNames": {
                         "description": "CoOrganizerNames names the Co-organizer teams shown outside the panel\nwhen it was issued (its snapshot, docs/co-organizers.md); left out\nfor none and for a certificate issued before core kept it.",
@@ -4989,6 +5187,10 @@
                         "type": "string"
                     },
                     "issuedAt": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind is KindParticipation or KindAward; Award is the latter's.",
                         "type": "string"
                     },
                     "organizerName": {
@@ -17745,7 +17947,7 @@
                 ]
             },
             "put": {
-                "description": "Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu) ya da event (scopeKey etkinlik id'si). Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu), event (scopeKey etkinlik id'si), derece sertifikaları için competition (scopeKey yarışma id'si) ya da award (scopeKey ödül id'si). Son ikisinin şablonu ödülün adını (awardTitle) basmalı; kuralları yarışmanın etkinliğininkilerdir. Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "setCertificateTemplateBinding",
                 "requestBody": {
                     "content": {
@@ -17778,7 +17980,7 @@
                                 }
                             }
                         },
-                        "description": "Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+                        "description": "Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); yarışmaya ya da ödüle bağlanan şablonda ödülün adı yok (template_award_title_missing); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
                     },
                     "401": {
                         "content": {
@@ -18344,7 +18546,7 @@
         },
         "/certificate-templates/{id}/preview": {
             "post": {
-                "description": "Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.",
+                "description": "Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün; derece katmanları awardTitle Birincilik, competitionName SKY LAB Yarışması, rank 1, teamName Örnek Takım). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.",
                 "operationId": "previewCertificateTemplate",
                 "parameters": [
                     {
@@ -18554,7 +18756,7 @@
         },
         "/certificates/me": {
             "get": {
-                "description": "Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.",
+                "description": "Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: türü (kind: participation ya da award; award'da ödülün ve yarışmanın adı, varsa takım adı), seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.",
                 "operationId": "listMyCertificates",
                 "responses": {
                     "200": {
@@ -18594,7 +18796,7 @@
         },
         "/certificates/verify/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.",
+                "description": "Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): türü (kind: participation katılım, award derece; derecede award: ödülün ve yarışmanın adı, varsa takım adı), seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.",
                 "operationId": "verifyCertificate",
                 "parameters": [
                     {
@@ -18875,7 +19077,7 @@
         },
         "/certificates/{serial}/reissue": {
             "post": {
-                "description": "Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404.",
+                "description": "Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404. Derece sertifikası, ilan edilmiş son sonuçtaki ödülüyle yeniden verilir; ödülü kalmadıysa 409.",
                 "operationId": "reissueCertificate",
                 "parameters": [
                     {
@@ -18928,6 +19130,16 @@
                             }
                         },
                         "description": "Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yalnız derece sertifikası: son sonuç bu ödülü vermiyor (award_not_granted), yarışma iptal edilmiş (competition_status), etkinlik yayında değil (event_not_published, event_cancelled) ya da yenisi zaten kuyrukta (kodsuz)"
                     },
                     "413": {
                         "content": {
@@ -20581,6 +20793,106 @@
                 ]
             }
         },
+        "/competitions/{id}/awards/{awardId}/certificate-preview": {
+            "get": {
+                "description": "Ödülün sertifikasını, şimdi kullanacağı şablonun yayımlanmış son sürümü ve örnek verilerle (Örnek Katılımcı, ödülün ve yarışmanın adı, 1. derece, Örnek Takım, seri ÖRNEK-2026) PDF olarak çizer; hiçbir şey saklanmaz. Şablon ya da varlığı çizilemiyorsa 400 ve nedenin kodu (docs/certificate-template-errors.md). Yetki: sertifika çalışma alanını okuyabilen (certificate:manage ya da ADMIN, YK grubu, Privileged okuyucu DK ya da global:read, düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi, düzenleyici ekipte certificate:issue, certificate:revoke, certificate:template:manage ya da certificate:binding:manage taşıyan üye) ya da etkinliği düzenleyebilen.",
+                "operationId": "previewAwardCertificate",
+                "parameters": [
+                    {
+                        "description": "Yarışma kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Ödül kimliği",
+                        "in": "path",
+                        "name": "awardId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/pdf": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Örnek PDF sertifika"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da awardId geçersiz (invalid_id, param) ya da şablon çizilemiyor (code nedeni söyler)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin şablonlarını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da ödül yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çizici ya da pdf-tools yok veya cevap vermiyor (renderer_unavailable, pdf_tools_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Derece sertifikasını önizle",
+                "tags": [
+                    "Sertifikalar"
+                ]
+            }
+        },
         "/competitions/{id}/awards/{awardId}/recipients": {
             "post": {
                 "description": "manual ödülünü etkin bir yarışmacıya verir; takım yarışmacısı da olur. Ödülü birden çok yarışmacı alabilir. Zaten verilmişse değişmez. Puanı olmayan yarışmacı sonuçta yer almaz, ödülü de ilan edilmez (önizlemede recipients_not_in_result). Kimse üyesi olduğu yarışmacıya ödül veremez (403 own_entrant). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -21038,6 +21350,95 @@
                 "summary": "Yarışmayı iptal et",
                 "tags": [
                     "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/certificates": {
+            "get": {
+                "description": "Yarışmanın derece sertifikaları: ilan edilmiş son sürüm (latestVersion) ve sertifikaların dayandığı sürüm (issuedVersion; ikisi ayrıysa core kısa sürede yenisine geçirir), kişinin sertifika verip veremeyeceği (canIssue), postaların açık olup olmadığı (mailOn; kapalıyken posta kuyrukta award_mail_off koduyla bekler), arşivde olmayan her ödülün şimdi kullanacağı şablon (source: award, competition, event, ownerTeam ya da clubDefault), toplu işler (en yenisi önce) ve iptal edilmişler dahil sertifikalar, son postalarıyla. E-posta adresi gelmez. Sayfalama yok. Yetki etkinliğin sertifikalarını okuma yetkisidir: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi.",
+                "operationId": "getCompetitionCertificates",
+                "parameters": [
+                    {
+                        "description": "Yarışma kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.AwardCertificates"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikalarını okuyamaz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmanın derece sertifikalarını al",
+                "tags": [
+                    "Sertifikalar"
                 ]
             }
         },
@@ -23142,6 +23543,124 @@
                 "summary": "İlan edilen bir sürümü al",
                 "tags": [
                     "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/results/{version}/certificates": {
+            "post": {
+                "description": "Yarışmanın ilan edilmiş son sonucundaki ödüllerin sertifikalarını kuyruğa yazar; gövde yok. Ödülü alan yarışmacının, takımda her üyenin, biletine ödül başına bir sertifika; her ödül bir toplu iş (reason award). Yanıt 202: queued kuyruğa yazılan, pending zaten bekleyen, unchanged değişmeyen, revoked bu sonuçta ödülü kalmadığı için iptal edilen, withoutRecipient etkin bileti, adı ya da adresi olmayan, revokedByHand elle iptal edildiği için yeniden verilmeyen, mailsQueued yeniden gönderilen başarısız posta. İstek tekrarlanabilir: yalnız eksik, başarısız ya da değişen sertifika verilir; ödülü, derecesi, takım adı ya da kişinin adı değişen sertifika yenisi hazır olunca iptal edilir. Daha sonra yeni sürüm ilan edilirse core aynı işi kendiliğinden yapar. Şablon sırası: ödülün, yarışmanın, etkinliğin, Owner team'in, kulübün; ödülün adını (awardTitle) basmayan şablon atlanır. Yetki etkinliğin sertifikasını verme yetkisidir: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "operationId": "issueAwardCertificates",
+                "parameters": [
+                    {
+                        "description": "Yarışma kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İlan edilmiş son sürüm",
+                        "in": "path",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/certificate.AwardIssue"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da version geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin sertifikasını veremez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da sürüm yok, yarışma arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Daha yeni bir sürüm ilan edilmiş (result_outdated), yarışma iptal edilmiş (competition_status), etkinlik taslak (event_not_published) ya da iptal edilmiş (event_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifika kuyruğu kurulu değil (certificate_queue_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Derece sertifikalarını ver",
+                "tags": [
+                    "Sertifikalar"
                 ]
             }
         },
@@ -27657,7 +28176,7 @@
         },
         "/events/{eventId}/certificates": {
             "get": {
-                "description": "Etkinliğin bütün sertifikaları, iptal edilmişler dahil: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.",
+                "description": "Etkinliğin bütün katılım sertifikaları, iptal edilmişler dahil (derece sertifikaları: GET /competitions/{id}/certificates): alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.",
                 "operationId": "listEventCertificates",
                 "parameters": [
                     {
@@ -45206,7 +45725,7 @@
         },
         "/public/certificates/{serial}": {
             "get": {
-                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
+                "description": "Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): türü (kind: participation katılım, award derece; derecede award: ödülün ve yarışmanın adı, varsa takım adı), seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).",
                 "operationId": "getPublicCertificate",
                 "parameters": [
                     {

@@ -44,8 +44,10 @@ var sources = map[string]source{
 	// and failed: since it was queued (an upper bound).
 	FeedbackMails:      {where: "done_at IS NULL", due: "CASE WHEN attempts = 0 THEN next_attempt_at ELSE created_at END"},
 	EventReminderMails: {where: "done_at IS NULL", due: "created_at"},
-	CertificateMails:   {where: "status = 'queued'", due: "created_at"},
-	AttendanceMails:    {where: "done_at IS NULL", due: "created_at + make_interval(secs => $3::float8)"},
+	// An Award certificate's mail waits for its switch
+	// (AWARD_CERTIFICATE_NOTIFICATION) under this code.
+	CertificateMails: {where: "status = 'queued' AND error_code <> 'award_mail_off'", due: "created_at"},
+	AttendanceMails:  {where: "done_at IS NULL", due: "created_at + make_interval(secs => $3::float8)"},
 	// A draft Event's mail waits for it to be published without counting a
 	// try; the same rule as feedback_mails.
 	DoorStaffNotifications:   {due: "CASE WHEN attempts = 0 THEN next_attempt_at ELSE created_at + make_interval(secs => $4::float8) END"},

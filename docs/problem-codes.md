@@ -165,8 +165,9 @@ undecodable body. The last two scope checks also apply to
 | 400 | `template_from_invalid` | The starting template's `from` must be empty, `blank`, `current` or a UUID. |
 | 400 | `template_id_required` | The binding needs a nonzero `templateId`. |
 | 400 | `template_binding_invalid` | The chosen template cannot be bound here. The response omits the template's owner. |
-| 400 | `binding_scope_invalid` | The scope must be `event` or `ownerTeam`. PUT also accepts `club`. |
-| 400 | `binding_scope_key_invalid` | An Event needs a UUID key and an Owner team needs a nonblank key. |
+| 400 | `template_award_title_missing` | A template bound to an Award or a Competition needs an `awardTitle` layer ([award-certificates.md](award-certificates.md#the-template)). |
+| 400 | `binding_scope_invalid` | The scope must be `event`, `ownerTeam`, `competition` or `award`. PUT also accepts `club`. |
+| 400 | `binding_scope_key_invalid` | An Event, a Competition and an Award need a UUID key and an Owner team needs a nonblank key. |
 
 Existing `owner_team_invalid`, `template_event_scoped` and
 `template_event_exists` responses keep their meanings. An unavailable

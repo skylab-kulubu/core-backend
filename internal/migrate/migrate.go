@@ -3129,6 +3129,44 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 					AND pg_get_constraintdef(oid) LIKE '%award_taken%'))
 		  ) = 2`,
+	// The Award certificates' columns, keys and checks, and the club's
+	// template.
+	20261224700000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_certificates') IS NOT NULL
+		  AND to_regclass('public.certificates_event_ticket_participation_key') IS NOT NULL
+		  AND to_regclass('public.certificates_award_ticket_key') IS NOT NULL
+		  AND to_regclass('public.certificates_competition_idx') IS NOT NULL
+		  AND to_regclass('public.certificate_batches_competition_idx') IS NOT NULL
+		  AND to_regclass('public.certificates_event_ticket_active_idx') IS NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'certificates'
+			  AND column_name IN ('kind', 'competition_id', 'competition_result_id', 'award_id', 'award_title',
+				'award_rank', 'competition_name', 'team_name', 'superseded_by_result_id')
+		  ) = 9
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.certificates') AND conname IN ('certificates_award_check',
+					'certificates_competition_award_fkey', 'certificates_competition_result_fkey'))
+			   OR (conrelid = to_regclass('public.certificate_batches') AND conname IN ('certificate_batches_award_check',
+					'certificate_batches_competition_award_fkey', 'certificate_batches_competition_result_fkey'))
+			   OR (conname IN ('certificate_batches_reason_check', 'certificate_batches_template_source_check',
+					'certificate_template_bindings_scope_check') AND pg_get_constraintdef(oid) LIKE '%''award''%')
+		  ) = 9`,
+	// The checks and keys 20261224700000 added NOT VALID, validated.
+	20261224700100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.certificates') AND conname IN ('certificates_award_check',
+					'certificates_competition_award_fkey', 'certificates_competition_result_fkey'))
+				OR (conrelid = to_regclass('public.certificate_batches') AND conname IN ('certificate_batches_award_check',
+					'certificate_batches_competition_award_fkey', 'certificate_batches_competition_result_fkey'))
+				OR (conname IN ('certificate_batches_reason_check', 'certificate_batches_template_source_check',
+					'certificate_template_bindings_scope_check') AND pg_get_constraintdef(oid) LIKE '%''award''%'))
+		  ) = 9`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
