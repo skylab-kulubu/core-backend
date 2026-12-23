@@ -697,6 +697,13 @@ func New(deps Deps) *fiber.App {
 	communicationPreferences := handlers.NewCommunicationPreferenceHandler(deps.CommunicationPreferences)
 	app.Get(commpref.UnsubscribePath, perClientLimit(trustedProxies), communicationPreferences.UnsubscribePage)
 	app.Post(commpref.UnsubscribePath, body16K, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
+	if deps.TeamInvitations.Enabled() {
+		// The decline link of a team invitation's mail
+		// (docs/team-invitations.md): no sign-in, the key in it is the
+		// permission, and it only declines.
+		app.Post(handlers.TeamInvitationDeclinePath, body16K, perClientLimitOf(trustedProxies, handlers.TeamInvitationDeclinesPerClientMinute, nil),
+			handlers.NewTeamInvitationsHandler(deps.TeamInvitations).DeclineByLink)
+	}
 	app.Post("/v1/events/:eventId/applications/guest", guestApply.Observe, append(guestApplyRoute, tickets.ApplyGuest)...)
 	// A read link opens a private Media without a sign-in: the token in it is
 	// the permission (docs/media-lifecycle.md). The budget follows the
@@ -1049,6 +1056,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/groups/:groupId/invitations", noStore, invitations.List)
 		app.Post("/v1/invitations/:id/resend", noStore, body16K, invitations.Resend)
 		app.Delete("/v1/invitations/:id", noStore, body16K, invitations.Revoke)
+		app.Get("/v1/users/me/invitations", noStore, invitations.Mine)
+		app.Post("/v1/users/me/invitations/:id/accept", noStore, body16K, invitations.Accept)
+		app.Post("/v1/users/me/invitations/:id/decline", noStore, body16K, invitations.Decline)
 	}
 
 	// Management membership terms (docs/management-membership-terms.md):

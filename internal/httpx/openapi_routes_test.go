@@ -87,7 +87,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	}
 	deps.TeamInvitations, err = teaminvite.NewService(teaminvite.Config{Settings: teaminvite.Settings{Enabled: true},
 		Store: teaminvite.NewPostgresStore(nil), Memberships: deps.Identity, Groups: dir,
-		People: teammail.DirectoryPeople{}, Accounts: user.NewMemoryStore(), Mail: &invitationPost{},
+		People: teammail.DirectoryPeople{}, Accounts: user.NewMemoryStore(), Directory: identity.NewMemoryAccounts(), YTUProvider: "OBS", Mail: &invitationPost{},
 		DeclineKey: teaminvite.DeriveDeclineKey(nil)})
 	if err != nil {
 		t.Fatal(err)

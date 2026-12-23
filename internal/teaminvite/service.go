@@ -18,14 +18,20 @@ import (
 )
 
 // Memberships decides who may change a Group's membership
-// (identity.Service): inviting to a Team is adding to it, later.
+// (identity.Service): inviting to a Team is adding to it, later. The add
+// itself is made as the inviter (PrincipalFor) once the invited accepts.
 type Memberships interface {
+	PrincipalFor(ctx context.Context, userID uuid.UUID) (authz.Principal, error)
+	AddMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	MembershipWriteDecision(ctx context.Context, p authz.Principal, groupRef string) (identity.MembershipDecision, error)
 	GroupProtected(ctx context.Context, groupID string) (bool, error)
+	CheckLeaderAdd(ctx context.Context, groupID string, userID uuid.UUID) error
 }
 
-// Groups reads a Group for its name in the mail (identity.Directory).
+// Groups reads a Group for its name and the Groups a person is directly in
+// (identity.Directory).
 type Groups interface {
+	GroupsForUser(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	GetGroup(ctx context.Context, idOrPath string) (identity.Group, error)
 }
 
@@ -34,8 +40,8 @@ type People interface {
 	DisplayName(ctx context.Context, id uuid.UUID) string
 }
 
-// Accounts reads core's rows of people, for the names a list shows
-// (user.Store).
+// Accounts reads core's rows of people, for the names a list shows and
+// whether the caller's account is active (user.Store).
 type Accounts interface {
 	Accounts(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]user.Account, error)
 }
@@ -55,6 +61,10 @@ type Config struct {
 	Groups      Groups
 	People      People
 	Accounts    Accounts
+	Directory   Directory
+	// YTUProvider is the YTÜ identity provider's alias
+	// (commpref.YTUIdentityProviderFromEnv).
+	YTUProvider string
 	Mail        Mailer
 	// DeclineKey is the secret of the decline links (DeriveDeclineKey).
 	DeclineKey []byte
@@ -81,8 +91,10 @@ func NewService(config Config) (*Service, error) {
 		switch {
 		case config.Mail == nil || !config.Mail.TeamInvitationConfigured():
 			return nil, fmt.Errorf("%s=on needs SkyNotify and SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY: an invitation is its mail", ModeEnv)
-		case config.Memberships == nil || config.Groups == nil || config.People == nil || config.Accounts == nil:
-			return nil, errors.New("teaminvite: no memberships, groups, people or accounts")
+		case config.Memberships == nil || config.Groups == nil || config.People == nil || config.Accounts == nil || config.Directory == nil:
+			return nil, errors.New("teaminvite: no memberships, groups, people, accounts or directory")
+		case config.YTUProvider == "":
+			return nil, errors.New("teaminvite: no YTÜ identity provider")
 		case len(config.DeclineKey) != declineKeyBytes:
 			return nil, errors.New("teaminvite: no decline key")
 		}
