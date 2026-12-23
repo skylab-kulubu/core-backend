@@ -197,6 +197,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.AttendanceDisplays = &attendancedisplay.Service{}
+	deps.News = openAPIDeps(t).News
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}
