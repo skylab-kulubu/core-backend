@@ -382,6 +382,121 @@ func TestPostgresSeriesHiddenNameOfALinkedGuest(t *testing.T) {
 	hidden("the account", true, true, true)
 }
 
+func TestServiceSeriesHiddenNameAfterTheMarkedRoundLeaves(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, memoryStore)
+	runSeriesHiddenByAnotherSeriesMark(t, f)
+	runSeriesHiddenNameOfAGuestLinkedLater(t, f, func(entrant competition.Entrant, owner uuid.UUID) {
+		tk, err := f.tickets.Get(t.Context(), entrant.Members[0].TicketID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tk.OwnerID = &owner
+		if _, err := f.tickets.Update(t.Context(), tk); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestPostgresSeriesHiddenNameAfterTheMarkedRoundLeaves(t *testing.T) {
+	f, pool := postgresFixture(t)
+	runSeriesHiddenByAnotherSeriesMark(t, f)
+	runSeriesHiddenNameOfAGuestLinkedLater(t, f, func(entrant competition.Entrant, owner uuid.UUID) {
+		linkTicket(t, pool, entrant.ID, owner)
+	})
+}
+
+// nameChanges are the rows of the Series' record that hide or show a name.
+func (f fixture) nameChanges(t *testing.T, seriesID uuid.UUID) []string {
+	t.Helper()
+	history, err := f.svc.SeriesHistory(t.Context(), agcLeader, seriesID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{}
+	for _, h := range history {
+		if h.Kind == audit.NameHidden || h.Kind == audit.NameShown {
+			out = append(out, fmt.Sprintf("%s %s", h.Kind, h.Data.EntrantID))
+		}
+	}
+	return out
+}
+
+// A round brings the mark of the Series it was in. Hiding the name in the new
+// Series is its own act all the same: recorded once, and it holds when that
+// round leaves again.
+func runSeriesHiddenByAnotherSeriesMark(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	public := f.public()
+	from, to := f.series(t), f.series(t)
+	ada, linus := f.person(t, "Ada", "Lovelace"), f.person(t, "Linus", "Torvalds")
+	moved, first := f.week(t, from.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5})
+	stays, second := f.week(t, to.ID, event.Event{StartDate: istanbulTime(t, "2026-10-08T18:00:00")}, weekScore{ada, 4}, weekScore{linus, 3})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := func(what string, want ...string) {
+		t.Helper()
+		public.Forget()
+		wantBoard(t, what, publicResult(t, public, stays.Slug), want...)
+	}
+	must(f.svc.HideSeriesName(ctx, agcLeader, from.ID, first[0].ID, nil))
+	_, err := f.svc.SetSeries(ctx, agcLeader, moved.ID, &to.ID)
+	must(err)
+	result("hidden by the mark that came", "1 Gizli yarışmacı", "2 Linus Torvalds")
+	must(f.svc.HideSeriesName(ctx, agcLeader, to.ID, second[0].ID, nil))
+	must(f.svc.HideSeriesName(ctx, agcLeader, to.ID, first[0].ID, nil))
+	if got, want := f.nameChanges(t, to.ID), []string{"name_hidden " + second[0].ID.String()}; !slices.Equal(got, want) {
+		t.Errorf("record %v, want %v", got, want)
+	}
+	_, err = f.svc.SetSeries(ctx, agcLeader, moved.ID, nil)
+	must(err)
+	result("the round that brought the mark left", "1 Gizli yarışmacı", "2 Linus Torvalds")
+	must(f.svc.ShowSeriesName(ctx, agcLeader, to.ID, second[0].ID, nil))
+	result("shown again", "1 Ada Lovelace", "2 Linus Torvalds")
+}
+
+// A guest's Ticket linked to an account after the account's name was hidden is
+// hidden with it, and stays so when the round that has the mark leaves.
+func runSeriesHiddenNameOfAGuestLinkedLater(t *testing.T, f fixture, link func(competition.Entrant, uuid.UUID)) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	public := f.public()
+	sr := f.series(t)
+	account, linus := f.person(t, "Grace", "Hopper"), f.person(t, "Linus", "Torvalds")
+	guest := player{first: "Grace", last: "Hopper", email: "grace@example.test"}
+	marked, first := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{account, 5})
+	stays, second := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-08T18:00:00")}, weekScore{guest, 4}, weekScore{linus, 3})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := func(what, slug string, want ...string) {
+		t.Helper()
+		public.Forget()
+		wantBoard(t, what, publicResult(t, public, slug), want...)
+	}
+	must(f.svc.HideSeriesName(ctx, agcLeader, sr.ID, first[0].ID, nil))
+	result("a guest nobody knows", stays.Slug, "1 Grace Hopper", "2 Linus Torvalds")
+	link(second[0], *account.owner)
+	result("linked", stays.Slug, "1 Gizli yarışmacı", "2 Linus Torvalds")
+	_, err := f.svc.SetSeries(ctx, agcLeader, marked.ID, nil)
+	must(err)
+	result("the marked round left", stays.Slug, "1 Gizli yarışmacı", "2 Linus Torvalds")
+	result("the round that left", marked.Slug, "1 Gizli yarışmacı")
+	must(f.svc.ShowSeriesName(ctx, agcLeader, sr.ID, second[0].ID, nil))
+	result("shown again", stays.Slug, "1 Grace Hopper", "2 Linus Torvalds")
+	result("the round that left, still", marked.Slug, "1 Gizli yarışmacı")
+}
+
 // The mark goes on with the person when the Ticket it was first put on no
 // longer names them, and names nobody once their account is gone.
 func TestPostgresSeriesHiddenNameOutlivesItsTicket(t *testing.T) {

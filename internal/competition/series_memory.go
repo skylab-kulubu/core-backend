@@ -181,10 +181,10 @@ func (s *MemoryStore) SetSeries(ctx context.Context, competitionID uuid.UUID, fr
 			return Competition{}, ErrSeriesNotFound
 		}
 	}
-	if err := s.keepSeriesNames(ctx, competitionID); err != nil {
-		return Competition{}, err
-	}
 	if old := c.SeriesID; old != nil {
+		if err := s.keepSeriesNames(ctx, s.inSeries(*old)...); err != nil {
+			return Competition{}, err
+		}
 		c.SeriesID = nil
 		s.competitions[competitionID] = c
 		s.record(competitionID, audit.SeriesDetached, by, audit.Data{SeriesID: old})

@@ -61,23 +61,28 @@ func hiddenInSeries(ctx context.Context, q querier, competitions ...uuid.UUID) (
 	return out, err
 }
 
-// keepSeriesNames marks the Competition's Tickets whose name its Series hides
-// by another Ticket's mark, within the tx that publishes its result or
-// changes its Series. The Series is held, so a name shown again meanwhile is
-// not hidden back.
-func keepSeriesNames(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) error {
+// keepSeriesNames marks the Tickets of the Competitions, all of one Series,
+// whose name it hides by another Ticket's mark, within the tx that publishes a
+// result or changes a Competition's Series. The Series is held, so a name shown
+// again meanwhile is not hidden back.
+func keepSeriesNames(ctx context.Context, tx pgx.Tx, competitions ...uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `
-		SELECT 1 FROM competition_series WHERE id = (SELECT series_id FROM competitions WHERE id = $1) FOR SHARE`, competitionID); err != nil {
+		SELECT 1 FROM competition_series WHERE id IN (SELECT series_id FROM competitions WHERE id = ANY($1)) FOR SHARE`, competitions); err != nil {
 		return err
 	}
-	hidden, err := hiddenInSeries(ctx, tx, competitionID)
+	hidden, err := hiddenInSeries(ctx, tx, competitions...)
 	if err != nil {
 		return err
 	}
+	entrants, tickets := hidden.places()
+	// In one order, so two of these on the same rows do not deadlock.
 	_, err = tx.Exec(ctx, `
 		INSERT INTO competition_series_hidden_tickets (competition_id, ticket_id)
-		SELECT DISTINCT $1::uuid, id FROM unnest($2::uuid[]) id
-		ON CONFLICT DO NOTHING`, competitionID, hidden.tickets())
+		SELECT DISTINCT e.competition_id, p.ticket_id
+		FROM unnest($1::uuid[], $2::uuid[]) p (entrant_id, ticket_id)
+		JOIN competition_entrants e ON e.id = p.entrant_id
+		ORDER BY 1, 2
+		ON CONFLICT DO NOTHING`, entrants, tickets)
 	return err
 }
 
@@ -136,12 +141,11 @@ func (s *PostgresStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameCh
 		if err != nil || one == nil {
 			return err
 		}
-		hidden, err := hiddenInSeries(ctx, tx, competitionID)
-		if err != nil {
-			return err
-		}
-		if hidden.has(place{in.EntrantID, one.ticket}) == in.Hidden {
-			return nil
+		if !in.Hidden {
+			hidden, err := hiddenInSeries(ctx, tx, competitionID)
+			if err != nil || !hidden.has(place{in.EntrantID, one.ticket}) {
+				return err
+			}
 		}
 		change := `DELETE FROM competition_series_hidden_tickets WHERE competition_id = ANY($1) AND ticket_id = ANY($2)`
 		if in.Hidden {
@@ -149,7 +153,10 @@ func (s *PostgresStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameCh
 				SELECT DISTINCT p.competition_id, p.ticket_id FROM (` + placesSQL + `) p WHERE p.ticket_id = ANY($2)
 				ON CONFLICT DO NOTHING`
 		}
-		if _, err := tx.Exec(ctx, change, competitions, ticketsOf(*one, people)); err != nil {
+		tag, err := tx.Exec(ctx, change, competitions, ticketsOf(*one, people))
+		// Already hidden is no reason to stop: the mark that does it may be of
+		// a Competition that leaves. With nothing new to mark there is no row.
+		if err != nil || in.Hidden && tag.RowsAffected() == 0 {
 			return err
 		}
 		return audit.RecordSeries(ctx, tx, in.SeriesID, in.kind(), in.By, in.data())

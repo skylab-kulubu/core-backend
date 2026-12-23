@@ -69,21 +69,33 @@ func (s *MemoryStore) hiddenInSeries(ctx context.Context, competitionID uuid.UUI
 	return out, nil
 }
 
-// markInRound marks the Ticket in the Competition; the caller holds mu.
-func (s *MemoryStore) markInRound(competitionID, ticketID uuid.UUID) {
-	if !slices.Contains(s.hiddenInRounds[competitionID], ticketID) {
-		s.hiddenInRounds[competitionID] = append(s.hiddenInRounds[competitionID], ticketID)
+// markInRound marks the Ticket in the Competition, and reports whether it was
+// not; the caller holds mu.
+func (s *MemoryStore) markInRound(competitionID, ticketID uuid.UUID) bool {
+	if slices.Contains(s.hiddenInRounds[competitionID], ticketID) {
+		return false
 	}
+	s.hiddenInRounds[competitionID] = append(s.hiddenInRounds[competitionID], ticketID)
+	return true
 }
 
-// keepSeriesNames marks the Competition's Tickets whose name its Series
-// hides; the caller holds mu.
-func (s *MemoryStore) keepSeriesNames(ctx context.Context, competitionID uuid.UUID) error {
-	hidden, err := s.hiddenInSeries(ctx, competitionID)
-	for _, id := range hidden.tickets() {
-		s.markInRound(competitionID, id)
+// keepSeriesNames is PostgresStore's; the caller holds mu.
+func (s *MemoryStore) keepSeriesNames(ctx context.Context, competitions ...uuid.UUID) error {
+	// All are read before any is marked: a new mark would hide more.
+	hidden := map[uuid.UUID][]uuid.UUID{}
+	for _, id := range competitions {
+		names, err := s.hiddenInSeries(ctx, id)
+		if err != nil {
+			return err
+		}
+		_, hidden[id] = names.places()
 	}
-	return err
+	for id, tickets := range hidden {
+		for _, ticketID := range tickets {
+			s.markInRound(id, ticketID)
+		}
+	}
+	return nil
 }
 
 func (s *MemoryStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error {
@@ -129,14 +141,13 @@ func (s *MemoryStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChan
 	if err != nil || one == nil {
 		return err
 	}
-	hidden, err := s.hiddenInSeries(ctx, of)
-	if err != nil {
-		return err
+	if !in.Hidden {
+		hidden, err := s.hiddenInSeries(ctx, of)
+		if err != nil || !hidden.has(place{in.EntrantID, one.ticket}) {
+			return err
+		}
 	}
-	if hidden.has(place{in.EntrantID, one.ticket}) == in.Hidden {
-		return nil
-	}
-	theirs := ticketsOf(*one, people)
+	theirs, marked := ticketsOf(*one, people), false
 	for _, id := range competitions {
 		if !in.Hidden {
 			s.hiddenInRounds[id] = slices.DeleteFunc(s.hiddenInRounds[id], func(t uuid.UUID) bool { return slices.Contains(theirs, t) })
@@ -144,9 +155,12 @@ func (s *MemoryStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChan
 		}
 		for at := range s.placesOf(id) {
 			if slices.Contains(theirs, at.ticket) {
-				s.markInRound(id, at.ticket)
+				marked = s.markInRound(id, at.ticket) || marked
 			}
 		}
+	}
+	if in.Hidden && !marked {
+		return nil
 	}
 	s.record(in.SeriesID, in.kind(), in.By, in.data())
 	return nil

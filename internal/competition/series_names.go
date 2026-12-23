@@ -2,7 +2,6 @@ package competition
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"strings"
 
@@ -20,9 +19,9 @@ import (
 // The mark is on a Ticket in a Competition. It holds for every Ticket of the
 // same person in the Series (personKey's rule), marked or not: that is read
 // each time, so nothing about the person is stored for it. A publication and
-// a change of Series mark the person's Ticket there too: the name stays
-// hidden when the Ticket first marked has lost its person, or the Competition
-// has left the Series.
+// a change of Series mark the person's Ticket there too, and a Competition that
+// leaves marks theirs in the ones that stay: the name stays hidden when the
+// Ticket first marked has lost its person, or its Competition has left.
 
 // SeriesNameChange hides the name of a person in a Series, or shows it again.
 type SeriesNameChange struct {
@@ -113,12 +112,15 @@ func (h hiddenNames) has(at place) bool {
 	return ok && ticket == at.ticket || h.members[at]
 }
 
-func (h hiddenNames) tickets() []uuid.UUID {
-	out := slices.Collect(maps.Values(h.people))
-	for at := range h.members {
-		out = append(out, at.ticket)
+// places are the Entrants and, at the same index, the Tickets.
+func (h hiddenNames) places() (entrants, tickets []uuid.UUID) {
+	for entrant, ticket := range h.people {
+		entrants, tickets = append(entrants, entrant), append(tickets, ticket)
 	}
-	return out
+	for at := range h.members {
+		entrants, tickets = append(entrants, at.entrant), append(tickets, at.ticket)
+	}
+	return entrants, tickets
 }
 
 // markRows writes what is hidden on a result's rows, whose Members are the

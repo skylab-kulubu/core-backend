@@ -856,8 +856,8 @@ read, so a new version of a result changes the total at once.
 | `PATCH /v1/series/{id}` | the same without `ownerTeam`, each optional | `200` |
 | `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}], basedOn?}`, the whole list | `200` the Series. `basedOn` is the `updatedAt` of the Series the list was made from; changed since, it is `409 series_changed` and nothing is written. Without it nothing is checked |
 | `POST /v1/series/{id}/archive`, `/restore` | | `204`, `200`; a Series is never deleted |
-| `POST /v1/series/{id}/names/{entrantId}/hide`, `/show` | | `204`; hides a person's name in the whole Series, or shows it again: **A hidden name** below |
-| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored`; and `name_hidden`, `name_shown` (`entrantId`) |
+| `POST /v1/series/{id}/names/{entrantId}/hide`, `/show` | `{ticketId?}` | `204`; hides a person's name in the whole Series, or shows it again: **A hidden name** below |
+| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored`; and `name_hidden`, `name_shown` (`entrantId`, and `ticketId` for a member of a team) |
 | `POST /v1/series/{id}/competitions` | `{eventId, name?}` | `201` a new draft Competition of the Event, in the Series; its name is the Event's without one |
 | `PUT /v1/competitions/{id}/series` | `{seriesId}` | `200` the Competition |
 | `GET /v1/series/{id}/leaderboard[?period=\|season=]` | | `200` the table, below |
@@ -957,7 +957,7 @@ a published version of it. Anywhere else the body may be left out.
   does not bring it back there. With both, the person is still one row.
 - No reason is asked for or kept. The Series' history has who hid or showed
   the name, when, the `entrantId` and a team member's `ticketId`; hiding it
-  twice leaves one row.
+  again is another row only when a Ticket of theirs was not marked yet.
 - It works on an archived Series, and with an Entrant of an archived or
   cancelled Competition. A team without a `ticketId`, or a Ticket with neither
   an account nor an e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
@@ -972,6 +972,9 @@ a published version of it. Anywhere else the body may be left out.
 - A Competition that leaves the Series keeps its marks, team members' too: the
   name stays hidden there. In another Series it hides the same person there as
   well, until that Series shows the name.
+- Those that stay keep the name hidden too: as a Competition leaves, the places
+  its marks hide in the others are marked there, a guest's Ticket linked to the
+  account after the name was hidden among them.
 - Once no marked Ticket of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
 - Account erasure leaves the mark on a Ticket that names nobody; the results
