@@ -347,6 +347,19 @@ func TeamOf(path string, roots, leaders []string) (team, role string, ok bool) {
 	return team, role, true
 }
 
+// MemberPath reports whether a Group at path makes the people in it members
+// of the club: a Team, a Sub-team or a Leader group (TeamOf), or a
+// Privileged root of roots or a Group under one. /UYELER itself, where an
+// account that signed itself up lands, an area (/UYELER/ARGE), /ROLLER and
+// anything else are not.
+func MemberPath(path string, roots, leaders []string) bool {
+	if PrivilegedRoot(roots, path) != "" {
+		return true
+	}
+	_, _, ok := TeamOf(path, roots, leaders)
+	return ok
+}
+
 // minTeamDepth is the depth of a Team's own Group: /UYELER/<area>/<team>.
 // /UYELER itself is the club and /UYELER/<area> an area (ARGE,
 // ORGANIZASYON, …) or a technical Group, none of them a Team.
