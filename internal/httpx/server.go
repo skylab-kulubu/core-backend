@@ -864,6 +864,9 @@ func New(deps Deps) *fiber.App {
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
+		if deps.Competitions != nil {
+			capabilities.WithCompetitionCopy()
+		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
 		}

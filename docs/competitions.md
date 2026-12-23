@@ -311,6 +311,9 @@ Competitions the same way).
   archived or the Event cancelled since. An `id` any other Competition has
   (another source or Event, not a copy, or an archived copy) is
   `409 competition_conflict`. Of two such requests at once one writes.
+- `features.competitionCopy` of `GET /v1/users/me/capabilities` is `true` while
+  core serves this route ([authz-roles.md](authz-roles.md)): a client asks
+  there, not by trying the route.
 - A blank `name` is `400 competition_invalid` (`name_required`).
 
 ### History

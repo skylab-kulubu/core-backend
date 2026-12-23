@@ -44,10 +44,12 @@ type CapabilitiesHandler struct {
 	teams      ManagedTeamsSource
 	expired    ExpiredMembershipsSource
 	attendance AttendanceMailSource
-	workspace  WorkspaceCapabilitiesSource
-	news       NewsCapabilitiesSource
-	reports    ProblemReportTeams
-	logger     *log.Logger
+	// competitionCopy is whether core serves the Competition copy route.
+	competitionCopy bool
+	workspace       WorkspaceCapabilitiesSource
+	news            NewsCapabilitiesSource
+	reports         ProblemReportTeams
+	logger          *log.Logger
 }
 
 // WithProblemReports adds the panel's two problemReport keys only while
@@ -84,8 +86,16 @@ func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *C
 	return h
 }
 
+// WithCompetitionCopy answers that core serves
+// POST /v1/events/{eventId}/competitions/copy; without it the feature reads
+// off.
+func (h *CapabilitiesHandler) WithCompetitionCopy() *CapabilitiesHandler {
+	h.competitionCopy = true
+	return h
+}
+
 // capabilityFeatures says whether core sends what an Event's switches ask
-// for: the same for every caller, a hint for the panel that decides nothing.
+// for, and which routes a client may find missing it serves: the same for every caller, a hint for the panel that decides nothing.
 type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
@@ -93,6 +103,10 @@ type capabilityFeatures struct {
 	// but sends nothing.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
+	// CompetitionCopy is whether core serves
+	// POST /v1/events/{eventId}/competitions/copy; who may copy is in the
+	// caller's competition.manage.
+	CompetitionCopy bool `json:"competitionCopy"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -142,7 +156,8 @@ type capabilitiesAnswer struct {
 	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
-	// Features are what core sends now whatever an Event asks for
+	// Features are what core sends now whatever an Event asks for, and
+	// serves
 	// (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
 	// Workspace is the team workspace's switch, the caller's workspaces
@@ -161,7 +176,7 @@ type capabilitiesAnswer struct {
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu ve yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
@@ -228,13 +243,14 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 	return got
 }
 
-// features reads the door's mails' state; without a source both are off.
+// features reads the door's mails' state, both off without a source, and
+// what core serves.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	if h.attendance == nil {
-		return capabilityFeatures{}
+	out := capabilityFeatures{CompetitionCopy: h.competitionCopy}
+	if h.attendance != nil {
+		out.AttendanceWelcomeMail, out.AttendanceRecordedMail = h.attendance.AttendanceMailOn()
 	}
-	welcome, recorded := h.attendance.AttendanceMailOn()
-	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded}
+	return out
 }
 
 // expiredMemberships never fails the answer: a read that fails answers an

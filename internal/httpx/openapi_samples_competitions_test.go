@@ -113,6 +113,16 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(groupToken(t, keys, uuid.NewString()), get, byEvent, ""), fiber.StatusForbidden)
 
 	copyBody := `{"id":"` + uuid.NewString() + `","sourceCompetitionId":"` + id + `","name":"AGC Hafta 2"}`
+	// The panel reads whether core serves the copy from the capabilities.
+	var caps struct {
+		Features struct {
+			CompetitionCopy bool `json:"competitionCopy"`
+		} `json:"features"`
+	}
+	answered := competitionsSampleStatus(t, get, "/users/me/capabilities", call(yk, get, "/v1/users/me/capabilities", ""), fiber.StatusOK)
+	if err := json.Unmarshal(answered, &caps); err != nil || !caps.Features.CompetitionCopy {
+		t.Fatalf("features.competitionCopy: %v %s", err, answered)
+	}
 	const copyPath = "/events/{eventId}/competitions/copy"
 	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusCreated)
 	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusOK)

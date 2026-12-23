@@ -251,10 +251,10 @@ func TestCapabilitiesFeaturesAttendanceMail(t *testing.T) {
 		source AttendanceMailSource
 		want   string
 	}{
-		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false}`},
-		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false}`},
-		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false}`},
-		{"on", attendanceMailFake{welcome: true, recorded: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true}`},
+		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"competitionCopy":false}`},
+		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"competitionCopy":false}`},
+		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false,"competitionCopy":false}`},
+		{"on", attendanceMailFake{welcome: true, recorded: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true,"competitionCopy":false}`},
 	} {
 		h := NewCapabilitiesHandler(authz.NewAuthorizer(authz.DefaultPolicy()), nil)
 		if tc.source != nil {
