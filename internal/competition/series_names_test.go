@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -220,6 +221,93 @@ func linkTicket(t *testing.T, pool *pgxpool.Pool, entrant, owner uuid.UUID) {
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("linking: %v", err)
 	}
+}
+
+func TestServiceSeriesHiddenTeamMember(t *testing.T) {
+	t.Parallel()
+	runSeriesHiddenTeamMember(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesHiddenTeamMember(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runSeriesHiddenTeamMember(t, f)
+}
+
+// A person hidden in the Series is hidden among a team's members in its public
+// results too, published before or after, by their account or their e-mail. The
+// team and its other members are shown, and the organizers see every name.
+func runSeriesHiddenTeamMember(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	public := f.public()
+	f.store = public.Watch(f.store)
+	f = f.withTeams()
+	sr := f.series(t)
+	ada := f.person(t, "Ada", "Lovelace")
+	grace := player{first: "Grace", last: "Hopper", email: "grace@example.test"}
+	_, alone := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5}, weekScore{grace, 4})
+
+	ev := f.publishedEvent(t, "AGC", istanbulTime(t, "2026-10-08T18:00:00"))
+	c, err := f.svc.CreateInSeries(ctx, ykMember, sr.ID, ev.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, ykMember, c.ID, competition.UpdateInput{EntrantMode: new(competition.ModeTeam)}); err != nil {
+		t.Fatal(err)
+	}
+	var members []uuid.UUID
+	for _, tk := range []ticket.Ticket{
+		{TicketType: ticket.Registered, OwnerID: ada.owner},
+		{TicketType: ticket.Guest, GuestFirstName: "Grace", GuestLastName: "Hopper", GuestEmail: " Grace@Example.TEST"},
+		{TicketType: ticket.Guest, GuestFirstName: "Alan", GuestLastName: "Turing"},
+	} {
+		tk.EventID = ev.ID
+		made, err := f.tickets.Create(ctx, tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members = append(members, made.ID)
+	}
+	squad, err := f.svc.AddTeam(ctx, ykMember, c.ID, "Kediler", members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, ykMember, c.ID, competition.ScoreInput{EntrantID: squad.ID, Points: pts(5)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+
+	shown := func(what string, want ...string) {
+		t.Helper()
+		got, err := public.Result(ctx, c.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := got.Rows[0]
+		slices.Sort(row.Members)
+		slices.Sort(want)
+		if row.DisplayName != "Kediler" || row.TeamName != "Kediler" || !slices.Equal(row.Members, want) {
+			t.Errorf("%s: %+v, want %v", what, row, want)
+		}
+	}
+	shown("before", "Ada Lovelace", "Grace Hopper", "Alan Turing")
+	for _, e := range alone {
+		if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, e.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown("both hidden", competition.HiddenDisplayName, competition.HiddenDisplayName, "Alan Turing")
+	for _, m := range f.result(t, c.ID, 1).Rows[0].Members {
+		if m.NameState != competition.NameShown || m.DisplayName == competition.HiddenDisplayName {
+			t.Errorf("the organizers' member %+v", m)
+		}
+	}
+	if err := f.svc.ShowSeriesName(ctx, agcLeader, sr.ID, alone[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	shown("one shown again", competition.HiddenDisplayName, "Grace Hopper", "Alan Turing")
 }
 
 // A guest whose Ticket is linked to their account is one person with it: the

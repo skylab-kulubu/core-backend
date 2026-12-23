@@ -2,10 +2,12 @@ package competition
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // seriesPerson is who an Entrant of a Series is, by their Ticket.
@@ -14,6 +16,10 @@ type seriesPerson struct {
 	marked  bool
 	owner   *uuid.UUID
 	email   string
+}
+
+func (a *seriesPerson) of(t ticket.Ticket) {
+	a.owner, a.email = t.OwnerID, strings.ToLower(strings.TrimSpace(t.GuestEmail))
 }
 
 func (a seriesPerson) known() bool { return a.owner != nil || a.email != "" }
@@ -37,7 +43,7 @@ func (s *MemoryStore) seriesPeople(ctx context.Context, seriesID uuid.UUID) ([]s
 				if err != nil {
 					return nil, err
 				}
-				p.owner, p.email = t.OwnerID, strings.ToLower(strings.TrimSpace(t.GuestEmail))
+				p.of(t)
 			}
 			out = append(out, p)
 		}
@@ -70,6 +76,33 @@ func (s *MemoryStore) hiddenInSeries(ctx context.Context, competitionID uuid.UUI
 		}
 	}
 	return out, nil
+}
+
+// hideMembers marks the members of the rows' teams whose name the
+// Competition's Series hides by the mark of an Entrant of theirs; the caller
+// holds mu.
+func (s *MemoryStore) hideMembers(ctx context.Context, competitionID uuid.UUID, rows []ResultRow) error {
+	c := s.competitions[competitionID]
+	if c.SeriesID == nil {
+		return nil
+	}
+	people, err := s.seriesPeople(ctx, *c.SeriesID)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		rows[i].Members = slices.Clone(rows[i].Members)
+		for j := range rows[i].Members {
+			t, err := s.tickets.Get(ctx, rows[i].Members[j].TicketID)
+			if err != nil {
+				return err
+			}
+			var member seriesPerson
+			member.of(t)
+			rows[i].Members[j].hiddenInSeries = slices.ContainsFunc(people, func(p seriesPerson) bool { return p.marked && p.same(member) })
+		}
+	}
+	return nil
 }
 
 // keepSeriesNames marks the Competition's Entrants whose name its Series

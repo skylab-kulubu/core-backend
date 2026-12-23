@@ -25,6 +25,20 @@ const samePersonSQL = `
 	  AND (nt.owner_id = ht.owner_id
 		OR btrim(ht.guest_email) <> '' AND lower(btrim(nt.guest_email)) = lower(btrim(ht.guest_email)))`
 
+// memberHiddenInSeriesSQL is whether the Series hides the name of a member w
+// of a team in a result (t is their Ticket): by the mark of any Entrant of the
+// same person in it, as samePersonSQL pairs them.
+const memberHiddenInSeriesSQL = `EXISTS (
+	SELECT 1 FROM competition_results nr
+	JOIN competitions nc ON nc.id = nr.competition_id
+	JOIN competitions hc ON hc.series_id = nc.series_id
+	JOIN competition_entrants h ON h.competition_id = hc.id AND h.kind = 'individual' AND h.name_hidden_in_series
+	JOIN competition_entrant_members hm ON hm.entrant_id = h.id
+	JOIN tickets ht ON ht.id = hm.ticket_id
+	WHERE nr.id = w.result_id
+	  AND (t.owner_id = ht.owner_id
+		OR btrim(ht.guest_email) <> '' AND lower(btrim(t.guest_email)) = lower(btrim(ht.guest_email))))`
+
 func entrantIDs(ctx context.Context, q querier, sql string, args ...any) ([]uuid.UUID, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {

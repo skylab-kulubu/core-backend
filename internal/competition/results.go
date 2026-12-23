@@ -107,6 +107,10 @@ type ResultMember struct {
 	TicketID    uuid.UUID `json:"ticketId"`
 	DisplayName string    `json:"displayName" example:"Ayşe Işık"`
 	NameState   string    `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
+	// hiddenInSeries is whether the public result shows "Gizli yarışmacı" in
+	// place of DisplayName, as ResultRow.NameHiddenInSeries. Read with a
+	// published version alone; a preview does not know it.
+	hiddenInSeries bool
 }
 
 // ScoreBreakdown is what a result row's score is made of.

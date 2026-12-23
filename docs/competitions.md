@@ -956,6 +956,10 @@ versions already published and in every one to come. `/show` takes it back.
 - A Competition that leaves the Series keeps its marks: the name stays hidden
   there. In another Series it hides the same person there as well, until that
   Series shows the name.
+- A team's member is hidden in the team's public results by the mark of an
+  Entrant of their own in the Series, for as long as the Competition is in it.
+  The team's name stays. Who was only ever in teams has no Entrant to mark:
+  hide the name in each result.
 - Once no marked Entrant of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
 - Account erasure leaves the mark on an Entrant whose Ticket names nobody; the

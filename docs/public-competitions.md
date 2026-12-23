@@ -91,7 +91,7 @@ The same fields and `rows`, in the order of the result:
 | `score` | the points, penalties and bonuses in them |
 | `awards` | the names of the awards won, as they were when the version was published; empty without one |
 | `teamName` | the team's, absent for a person and once the team's name is hidden |
-| `members` | the names of who was in the team, each as `displayName`; absent for a person |
+| `members` | the names of who was in the team, each as `displayName`, hidden in the Series included; absent for a person |
 
 A team's row shows its name and every member's. The notice people read before
 they enter a team Competition says so.

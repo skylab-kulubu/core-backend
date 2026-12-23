@@ -92,6 +92,9 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 	out.Rows = append([]ResultRow{}, out.Rows...)
 	entrants := slices.Clone(s.entrants[competitionID])
 	hidden, err := s.hiddenInSeries(ctx, competitionID)
+	if err == nil {
+		err = s.hideMembers(ctx, competitionID, out.Rows)
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return Result{}, err
