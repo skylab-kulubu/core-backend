@@ -70,6 +70,9 @@ package openapi
 //	@tag.name			Yönetim üyelikleri
 //	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
 
+//	@tag.name			Erişim gözden geçirme
+//	@tag.description	Ekip üyeliklerinin ve kişiye verilen yetkilerin sezonluk gözden geçirilmesi: dönemler, kalemler, kararlar.
+
 //	@tag.name			Genel bakış
 //	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
 

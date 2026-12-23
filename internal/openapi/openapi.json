@@ -57114,6 +57114,10 @@
             "name": "Yönetim üyelikleri"
         },
         {
+            "description": "Ekip üyeliklerinin ve kişiye verilen yetkilerin sezonluk gözden geçirilmesi: dönemler, kalemler, kararlar.",
+            "name": "Erişim gözden geçirme"
+        },
+        {
             "description": "Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.",
             "name": "Genel bakış"
         },
