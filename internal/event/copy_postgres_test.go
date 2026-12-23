@@ -92,6 +92,8 @@ func newCopyDatabase(t *testing.T) copyDatabase {
 	exec(`INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at)
 		VALUES ($1, $2, 1, 'Ön eleme', 'manual', '{"max": 10}', 2, $3, $4)`, stage, running, stamp("2026-03-14T20:00:00+03:00"), stamp("2026-03-14T22:00:00+03:00"))
 	exec(`INSERT INTO competition_stages (id, competition_id, position, name, strategy) VALUES ($1, $2, 2, 'Final', 'manual')`, uuid.New(), running)
+	exec(`INSERT INTO competition_items (id, stage_id, position, key, name, config, archived_at)
+		VALUES (gen_random_uuid(), $1, 1, 'A', 'Köprüler', '{"points": 5}', NULL), (gen_random_uuid(), $1, 2, 'B', '', '{}', now()), (gen_random_uuid(), $1, 3, 'C', '', '{}', NULL)`, stage)
 	entrant := uuid.New()
 	exec(`INSERT INTO competition_entrants (id, competition_id) VALUES ($1, $2)`, entrant, running)
 	exec(`INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value) VALUES ($1, $2, $3, $4, 'manual', 5000)`, uuid.New(), running, stage, entrant)
@@ -174,6 +176,12 @@ func TestPostgresCopy(t *testing.T) {
 				AND st.starts_at = $2 AND st.ends_at = $3)
 			OR (st.position = 2 AND st.starts_at IS NULL))`, c.ID, stamp("2027-03-13T20:00:00+03:00"), stamp("2027-03-13T22:00:00+03:00")); n != 2 {
 		t.Fatalf("stages %d", n)
+	}
+	// The first stage's questions, but the archived one.
+	if n := d.count(t, `SELECT count(*) FROM competition_items i JOIN competition_stages st ON st.id = i.stage_id JOIN competitions c ON c.id = st.competition_id
+		WHERE c.event_id = $1 AND st.position = 1 AND i.archived_at IS NULL AND (
+			(i.position = 1 AND i.key = 'A' AND i.name = 'Köprüler' AND i.config = '{"points": 5}') OR (i.position = 2 AND i.key = 'C'))`, c.ID); n != 2 {
+		t.Fatalf("questions %d", n)
 	}
 	// Each copy's lifecycle record starts with where it came from.
 	if n := d.count(t, `SELECT count(*) FROM competition_audit_events a

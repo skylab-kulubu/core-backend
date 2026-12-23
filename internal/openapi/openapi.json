@@ -634,10 +634,16 @@
                     "id": {
                         "type": "string"
                     },
+                    "itemId": {
+                        "description": "ItemID and Verdict are what became of a submission to an Item; absent\non a score.",
+                        "type": "string"
+                    },
                     "occurredAt": {
+                        "description": "OccurredAt is the contest's time of it, RecordedAt when it was\nwritten.",
                         "type": "string"
                     },
                     "points": {
+                        "description": "Points is null on a verdict.",
                         "example": 50.5,
                         "type": "number"
                     },
@@ -654,7 +660,7 @@
                         "type": "string"
                     },
                     "restoresId": {
-                        "description": "RestoresID is the revoked row whose score this one brings back,\nRestoreReason why.",
+                        "description": "RestoresID is the revoked row this one brings back, RestoreReason why.",
                         "type": "string"
                     },
                     "revokeReason": {
@@ -670,11 +676,20 @@
                         "type": "string"
                     },
                     "source": {
-                        "description": "Source is where the row came from; manual for a score typed in.",
+                        "description": "Source is where the row came from; manual for one typed in.",
                         "example": "manual",
                         "type": "string"
                     },
                     "stageId": {
+                        "type": "string"
+                    },
+                    "verdict": {
+                        "enum": [
+                            "accepted",
+                            "rejected",
+                            "compile_error"
+                        ],
+                        "example": "accepted",
                         "type": "string"
                     }
                 },
@@ -693,6 +708,68 @@
                 },
                 "required": [
                     "reason"
+                ],
+                "type": "object"
+            },
+            "CompetitionItemPatchRequest": {
+                "properties": {
+                    "archived": {
+                        "description": "Archived takes the Item out of the scoring, or brings it back.",
+                        "example": false,
+                        "type": "boolean"
+                    },
+                    "config": {
+                        "description": "Config is the whole setting (itemSchema), not a part of it.",
+                        "type": "object"
+                    },
+                    "key": {
+                        "example": "A",
+                        "maxLength": 32,
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Köprüler",
+                        "maxLength": 200,
+                        "type": "string"
+                    },
+                    "position": {
+                        "description": "Position moves the Item there in the list, from 1 on.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "reason": {
+                        "description": "Reason is required for a change of config or archived once the\nCompetition runs or is closed, or the Stage has a live row in its\nledger.",
+                        "example": "Sorunun testleri hatalıydı",
+                        "maxLength": 1000,
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionItemRequest": {
+                "properties": {
+                    "config": {
+                        "description": "Config is the Item's setting (itemSchema); {} without one.",
+                        "type": "object"
+                    },
+                    "key": {
+                        "example": "A",
+                        "maxLength": 32,
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Köprüler",
+                        "maxLength": 200,
+                        "type": "string"
+                    },
+                    "position": {
+                        "description": "Position is its place in the list, the last without it.",
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "key"
                 ],
                 "type": "object"
             },
@@ -733,8 +810,16 @@
                         "type": "string"
                     },
                     "entryId": {
-                        "description": "EntryID is the Entrant's live manual score in the Stage.",
+                        "description": "EntryID is the Entrant's live manual score in the Stage; null in a\nStage scored by verdicts.",
                         "type": "string"
+                    },
+                    "items": {
+                        "description": "Items are the Entrant's results on the Stage's Items, in their order;\nabsent in a Stage without any, and without a score.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.ItemResult"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "members": {
                         "items": {
@@ -871,7 +956,7 @@
                         "type": "string"
                     },
                     "config": {
-                        "description": "Config is the strategy's settings, any JSON ({} for manual)."
+                        "description": "Config is the strategy's settings, by its configSchema."
                     },
                     "configVersion": {
                         "example": 1,
@@ -897,11 +982,98 @@
                         "type": "string"
                     },
                     "strategy": {
-                        "description": "Strategy is the Scoring strategy; manual takes scores typed in.",
+                        "description": "Strategy is the Scoring strategy: manual takes scores typed in,\nproblems verdicts on the Stage's Items. GET /competition-strategies\nlists them.",
                         "example": "manual",
                         "type": "string"
                     },
                     "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionStageRequest": {
+                "properties": {
+                    "config": {
+                        "description": "Config is the whole setting (configSchema), not a part of it. A new\nstrategy without one starts from {}.",
+                        "type": "object"
+                    },
+                    "endsAt": {
+                        "anyOf": [
+                            {
+                                "format": "date-time",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "reason": {
+                        "description": "Reason is required once the Competition runs or is closed, or the\nStage has a live row in its ledger.",
+                        "example": "Kural duyurudaki gibi düzeltildi",
+                        "maxLength": 1000,
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "anyOf": [
+                            {
+                                "format": "date-time",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "StartsAt and EndsAt are the contest's time; null takes one off."
+                    },
+                    "strategy": {
+                        "example": "problems",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionStrategy": {
+                "properties": {
+                    "configSchema": {
+                        "description": "ConfigSchema is the JSON Schema (2020-12) of a Stage's config, its\ntitles in Turkish.",
+                        "type": "object"
+                    },
+                    "itemSchema": {
+                        "description": "ItemSchema is an Item's config's; absent when the strategy has no\nItems.",
+                        "type": "object"
+                    },
+                    "key": {
+                        "example": "problems",
+                        "type": "string"
+                    },
+                    "presets": {
+                        "description": "Presets are the strategy's ready settings; empty without any.",
+                        "items": {
+                            "$ref": "#/components/schemas/CompetitionStrategyPreset"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "title": {
+                        "example": "Sorular",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionStrategyPreset": {
+                "properties": {
+                    "config": {
+                        "type": "object"
+                    },
+                    "key": {
+                        "example": "fixed",
+                        "type": "string"
+                    },
+                    "title": {
+                        "example": "Sabit puan",
                         "type": "string"
                     }
                 },
@@ -926,6 +1098,35 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "CompetitionVerdictRequest": {
+                "properties": {
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "occurredAt": {
+                        "description": "OccurredAt is when the submission was made, now without it.",
+                        "type": "string"
+                    },
+                    "verdict": {
+                        "enum": [
+                            "accepted",
+                            "rejected",
+                            "compile_error"
+                        ],
+                        "example": "accepted",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "entrantId",
+                    "itemId",
+                    "verdict"
+                ],
                 "type": "object"
             },
             "CompetitorRequest": {
@@ -4014,6 +4215,10 @@
                         "description": "CompetitionID and EventID are the source of a copy (copied_from).",
                         "type": "string"
                     },
+                    "configVersion": {
+                        "example": 2,
+                        "type": "integer"
+                    },
                     "entrantId": {
                         "description": "EntrantID is whose status changed (entrant_status), or whose name was\ntaken off (name_hidden).",
                         "type": "string"
@@ -4033,8 +4238,11 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's or the hidden name's.",
+                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's or the Stage change's.",
                         "example": "open",
+                        "type": "string"
+                    },
+                    "itemId": {
                         "type": "string"
                     },
                     "reason": {
@@ -4042,6 +4250,10 @@
                     },
                     "seriesId": {
                         "description": "SeriesID is the Series (series_attached, series_detached).",
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "description": "StageID is the Stage whose setting or Items an edit changed, ItemID\nthe Item of them, and ConfigVersion the Stage's after it (updated).",
                         "type": "string"
                     },
                     "to": {
@@ -5656,6 +5868,45 @@
                 },
                 "type": "object"
             },
+            "competition.Item": {
+                "properties": {
+                    "archivedAt": {
+                        "description": "ArchivedAt is absent on one that counts: the verdicts on an archived\none are kept and not scored.",
+                        "type": "string"
+                    },
+                    "config": {
+                        "description": "Config is the setting the Stage's strategy reads (itemSchema).",
+                        "type": "object"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "description": "Key is what the table calls it: one live Item has it, whatever its\ncase.",
+                        "example": "A",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Köprüler",
+                        "type": "string"
+                    },
+                    "position": {
+                        "description": "Position is its place in the Stage's list from 1 on, the archived ones\ncounted.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.LatestResult": {
                 "properties": {
                     "publishedAt": {
@@ -6024,6 +6275,14 @@
                     },
                     "entrantId": {
                         "type": "string"
+                    },
+                    "items": {
+                        "description": "Items are the results on the Stage's Items, in their order; absent in\na Stage without any.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.ItemResult"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "nameState": {
                         "enum": [
@@ -12262,6 +12521,42 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "scoring.ItemResult": {
+                "properties": {
+                    "acceptedAt": {
+                        "description": "AcceptedAt is when the first accepted submission was made.",
+                        "type": "string"
+                    },
+                    "attempts": {
+                        "description": "Attempts are the submissions that count: the accepted one and the\nrejected ones before it, or every rejected one without it.",
+                        "example": 2,
+                        "type": "integer"
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "description": "Key is the Item's at that moment.",
+                        "example": "A",
+                        "type": "string"
+                    },
+                    "minute": {
+                        "description": "Minute is the whole minutes from the Stage's start to the accepted\nsubmission, rounded down; absent without one, or without a start.",
+                        "example": 47,
+                        "type": "integer"
+                    },
+                    "points": {
+                        "description": "Points is what the Item gave.",
+                        "example": 100,
+                        "type": "number"
+                    },
+                    "solved": {
+                        "example": true,
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -19242,6 +19537,46 @@
                 ]
             }
         },
+        "/competition-strategies": {
+            "get": {
+                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar. Yetki: giriş yapmış herkes.",
+                "operationId": "listCompetitionStrategies",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/CompetitionStrategy"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Puanlama yöntemlerini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/me": {
             "get": {
                 "description": "Girişli kişinin biletinin yarışmacı olduğu yarışmalar: yarışma, etkinlik, yarışmacı ve ilan edilmiş sonuç. Hesaba bağlanmış misafir bileti de sayılır. Başlangıcı en geç olan etkinlik önce gelir, tarihsiz olanlar sonda. Taslak ya da arşivdeki yarışma ve etkinlik, çekilmiş ya da çıkarılmış yarışmacı ve iptal edilmiş bilet listelenmez; iptal edilen yarışma cancelled durumuyla listelenir, gerekçesi gelmez. result, sonuç ilan edilene kadar null'dır; ilan edilmemiş puan hiçbir alanda yoktur. teamName bireysel yarışmacıda, startDate ve endDate tarihsiz etkinlikte null'dır. Yanıt saklanmaz (no-store). Yetki: girişli her kişi, yalnız kendi kayıtları; servis hesabı 403 alır.",
@@ -20946,7 +21281,7 @@
         },
         "/competitions/{id}/entries/{entryId}/restore": {
             "post": {
-                "description": "Geri çekilmiş bir el ile puanı yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Geri çekilmiş bir el ile puanı ya da gönderim sonucunu yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Gönderim sonucu hiçbir satırın yerine geçmez: replacesId verilmez, satır occurredAt'iyle geri gelir ve geri gelen satır canlıyken ikinci kez gelmez (409 competition_conflict). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "restoreCompetitionEntry",
                 "parameters": [
                     {
@@ -21001,7 +21336,7 @@
                                 }
                             }
                         },
-                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile puan değil ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
+                        "description": "id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile yazılmamış, aşamanın puanlaması satırın türünü almıyor, soru arşivde ya da neden çok uzun (competition_invalid; reason: stage_not_manual, stage_takes_no_items, unknown_item, verdict_outside_stage, reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -21041,7 +21376,7 @@
                                 }
                             }
                         },
-                        "description": "Satır geri çekilmemiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Satır geri çekilmemiş ya da zaten geri getirilmiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -21059,7 +21394,7 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Geri çekilen puanı geri getir",
+                "summary": "Geri çekilen satırı geri getir",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -21270,7 +21605,7 @@
         },
         "/competitions/{id}/leaderboard": {
             "get": {
-                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "getCompetitionLeaderboard",
                 "parameters": [
                     {
@@ -22446,6 +22781,598 @@
                     }
                 ],
                 "summary": "Yarışmayı seriye bağla ya da ayır",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}": {
+            "patch": {
+                "description": "Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her değişiklik configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "updateCompetitionStage",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionStageRequest",
+                                "description": "Değişen alanlar ve nedeni"
+                            }
+                        }
+                    },
+                    "description": "Değişen alanlar ve nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_dates_exclude_verdicts, reason_too_long; ayar hatasında fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın puanlamasını düzenle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items": {
+            "get": {
+                "description": "Aşamanın soruları kendi sırasıyla, arşivdekiler (archivedAt) dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "listCompetitionItems",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Item"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın sorularını listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Sorularla puanlanan aşamaya (problems) bir soru ekler. key tablodaki kodudur (A, B, C); büyük küçük harf ayırmadan arşivde olmayan sorular arasında tektir. config soru ayarıdır (GET /competition-strategies, itemSchema): puan verilmezse soru 1 puandır. position verilmezse listenin sonuna eklenir. Bir aşamada en çok 100 soru olur, arşivdekiler dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "createCompetitionItem",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionItemRequest",
+                                "description": "Kod, ad ve puan ayarı"
+                            }
+                        }
+                    },
+                    "description": "Kod, ad ve puan ayarı",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Item"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, item_key_invalid, item_key_taken, item_name_invalid, item_config_invalid, item_position_invalid, too_many_items; ayar hatasında fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Soru ekle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items/{itemId}": {
+            "patch": {
+                "description": "Verilen alanlar değişir. position soruyu listede o sıraya taşır, ötekiler kayar. archived true soruyu puanlamadan çıkarır; gönderimleri silinmez, false onu geri getirir. Arşivdeki sorunun başka alanı ancak geri getirilirken değişir. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken config ve archived değişikliği yeniden puanlamadır: reason zorunludur (reason_required). İlan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "updateCompetitionItem",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Soru",
+                        "in": "path",
+                        "name": "itemId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionItemPatchRequest",
+                                "description": "Değişen alanlar ve nedeni"
+                            }
+                        }
+                    },
+                    "description": "Değişen alanlar ve nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Item"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId ya da itemId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, item_key_invalid, item_key_taken, item_name_invalid, item_config_invalid, item_position_invalid, reason_too_long; ayar hatasında fields)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Soru aşamada yok ya da arşivde (item_not_found), aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Soruyu düzenle ya da arşivle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/verdicts": {
+            "post": {
+                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "addCompetitionVerdict",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionVerdictRequest",
+                                "description": "Yarışmacı, soru ve sonuç"
+                            }
+                        }
+                    },
+                    "description": "Yarışmacı, soru ve sonuç",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionEntry"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Anahtar başka bir istekte kullanılmış (idempotency_conflict) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gönderim sonucu yaz",
                 "tags": [
                     "Yarışmalar"
                 ]

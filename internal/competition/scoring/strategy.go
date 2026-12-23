@@ -20,8 +20,34 @@ const (
 	SourceNative = "native"
 )
 
-// ErrInvalidConfig is a Stage setting the strategy does not accept.
+// Verdict is what became of a submission to an Item.
+type Verdict string
+
+const (
+	Accepted Verdict = "accepted"
+	Rejected Verdict = "rejected"
+	// CompileError is a submission that never ran.
+	CompileError Verdict = "compile_error"
+)
+
+// Valid reports whether v is one of the verdicts.
+func (v Verdict) Valid() bool { return v == Accepted || v == Rejected || v == CompileError }
+
+// ErrInvalidConfig is a setting the strategy does not accept; a SettingError
+// says which.
 var ErrInvalidConfig = errors.New("scoring: invalid strategy config")
+
+// SettingError is ErrInvalidConfig with the names of the settings at fault,
+// none when the setting is no object at all.
+type SettingError struct {
+	Fields []string
+}
+
+func (e *SettingError) Error() string {
+	return ErrInvalidConfig.Error() + ": " + strings.Join(e.Fields, ", ")
+}
+
+func (e *SettingError) Is(target error) bool { return target == ErrInvalidConfig }
 
 // Entry is one ledger row a strategy reads: never a revoked one, the caller
 // leaves those out.
@@ -30,6 +56,18 @@ type Entry struct {
 	Source     string
 	Value      Points
 	OccurredAt time.Time
+	// ItemID and Verdict are a verdict's, which has no Value; a score has
+	// neither.
+	ItemID  uuid.UUID
+	Verdict Verdict
+}
+
+// Item is a question of a Stage: what a verdict is on.
+type Item struct {
+	ID  uuid.UUID
+	Key string
+	// Config is its setting, as ValidateItem accepted it.
+	Config json.RawMessage
 }
 
 // Adjustment is a penalty or a bonus of an Entrant: never a revoked one, as
@@ -44,6 +82,11 @@ type Adjustment struct {
 type Input struct {
 	// Config is the Stage's strategy setting, as Validate accepted it.
 	Config json.RawMessage
+	// StartsAt is when the Stage begins, zero when nobody said.
+	StartsAt time.Time
+	// Items are the Stage's, in their order, the archived ones left out: a
+	// row on another one never counts.
+	Items []Item
 	// Entrants are the active Entrants; a row of anyone else never counts.
 	Entrants []uuid.UUID
 	// Entries are the Stage's rows that are not revoked.
@@ -62,22 +105,84 @@ type Standing struct {
 	// TieKeys are the strategy's values for the rules of a tie chain, the
 	// lower one ranking first.
 	TieKeys map[TieRule]int64
+	// Items are the Entrant's results on every Item of the Stage, in the
+	// Items' order; none for a strategy without Items.
+	Items []ItemResult
+}
+
+// ItemResult is what an Entrant did on one Item.
+type ItemResult struct {
+	ItemID uuid.UUID `json:"itemId"`
+	// Key is the Item's at that moment.
+	Key    string `json:"key" example:"A"`
+	Solved bool   `json:"solved" example:"true"`
+	// Attempts are the submissions that count: the accepted one and the
+	// rejected ones before it, or every rejected one without it.
+	Attempts int `json:"attempts" example:"2"`
+	// Points is what the Item gave.
+	Points Points `json:"points" swaggertype:"number" example:"100"`
+	// Minute is the whole minutes from the Stage's start to the accepted
+	// submission, rounded down; absent without one, or without a start.
+	Minute *int64 `json:"minute,omitempty" example:"47"`
+	// AcceptedAt is when the first accepted submission was made.
+	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
+}
+
+// Preset is a ready setting of a strategy, for its form to start from.
+type Preset struct {
+	Key    string
+	Title  string
+	Config json.RawMessage
+}
+
+// Description is what a strategy tells a form about itself.
+type Description struct {
+	Title   string
+	Presets []Preset
+	// ConfigSchema is the JSON Schema of a Stage's setting, ItemSchema of an
+	// Item's; nil for a strategy without Items.
+	ConfigSchema json.RawMessage
+	ItemSchema   json.RawMessage
 }
 
 // Strategy computes a Stage's standings from its ledger. A new kind of
-// scoring is a new Strategy here and a line in registry; there are no
-// runtime plugins (ADR-0068).
+// scoring is a new Strategy here, registered in init; there are no runtime
+// plugins (ADR-0068).
 type Strategy interface {
 	Key() string
-	// Validate checks a Stage's setting before it is saved.
+	Describe() Description
+	// Validate checks a Stage's setting before it is saved (SettingError).
 	Validate(config json.RawMessage) error
+	// TieChain is what breaks equal scores under a setting Validate
+	// accepted.
+	TieChain(config json.RawMessage) ([]TieRule, error)
 	// Standings is pure: the same Input gives the same standings, whatever
 	// the order of its slices. It ranks nothing; Rank does.
 	Standings(in Input) ([]Standing, error)
 }
 
-var registry = map[string]Strategy{
-	SourceManual: Manual{},
+// ItemStrategy is a Strategy that scores the verdicts on the Stage's Items.
+type ItemStrategy interface {
+	Strategy
+	// ValidateItem checks an Item's setting in a Stage of that config
+	// (SettingError).
+	ValidateItem(config, item json.RawMessage) error
+}
+
+var registry = map[string]Strategy{}
+
+func init() {
+	Register(Manual{})
+	Register(Problems{})
+}
+
+// Register adds a strategy under its key. Two with one key is a mistake in
+// the code: it panics.
+func Register(s Strategy) {
+	if _, ok := registry[s.Key()]; ok {
+		panic("scoring: strategy " + s.Key() + " registered twice")
+	}
+	registry[s.Key()] = s
 }
 
 // Lookup is the strategy with key.

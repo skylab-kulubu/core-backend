@@ -57,11 +57,27 @@ type Service interface {
 	// is only replaced by the item that names it.
 	SetScores(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoresInput) ([]Entry, error)
 	Revoke(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, reason string) (Entry, error)
-	// RestoreEntry writes a revoked row's score again, as a new row.
-	// replacesID is the live score the caller saw and means to replace;
-	// with nil a live score is never overwritten (ErrScoreChanged).
+	// RestoreEntry writes a revoked row's score or verdict again, as a new
+	// row. replacesID is the live score the caller saw and means to replace;
+	// with nil a live score is never overwritten (ErrScoreChanged). A verdict
+	// replaces nothing, and comes back once (ErrConflict).
 	RestoreEntry(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, replacesID *uuid.UUID, reason string) (Entry, error)
 	Entries(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entry, error)
+
+	// A Stage's strategy and its Items (stage.go).
+	//
+	// UpdateStage changes how the Stage is scored; the standings are the new
+	// setting's from then on. ErrReasonRequired once there is a result that
+	// changes with it (rescoreNeedsReason).
+	UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error)
+	// Items are the Stage's, the archived ones included.
+	Items(ctx context.Context, p authz.Principal, id, stageID uuid.UUID) ([]Item, error)
+	CreateItem(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in ItemInput) (Item, error)
+	UpdateItem(ctx context.Context, p authz.Principal, id, stageID, itemID uuid.UUID, in ItemInput) (Item, error)
+	// AddVerdict writes what became of an Entrant's submission to an Item,
+	// on SetScore's terms; Revoke takes one back.
+	AddVerdict(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in VerdictInput) (Entry, error)
+
 	// Adjust writes a penalty, a bonus or a tiebreak, RevokeAdjustment
 	// takes one back; both on SetScore's terms.
 	Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error)
@@ -641,7 +657,7 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	if row.RevokedAt == nil {
 		return Entry{}, ErrConflict
 	}
-	if row.Source != scoring.SourceManual || row.Points == nil {
+	if row.Source != scoring.SourceManual || row.Points == nil && row.Verdict == "" {
 		return Entry{}, ErrStageNotManual
 	}
 	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)
@@ -653,6 +669,9 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	}
 	if inEntrant(p, entrant) {
 		return Entry{}, ErrOwnEntrant
+	}
+	if row.Verdict != "" {
+		return s.restoreVerdict(ctx, row, replacesID, why, lifecycle.ActorID(p.ID), string(basis))
 	}
 	return s.store.SetManualScore(ctx, ManualScore{
 		CompetitionID: c.ID, StageID: row.StageID, EntrantID: row.EntrantID, ReplacesID: replacesID, RestoresID: &row.ID,
@@ -808,7 +827,7 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []LeaderboardRow {
 	liveManual := map[uuid.UUID]uuid.UUID{}
 	for _, row := range l.entries {
-		if row.StageID == stage.ID && row.RevokedAt == nil && row.Points != nil && row.Source == scoring.SourceManual {
+		if stage.Strategy == scoring.SourceManual && row.StageID == stage.ID && row.RevokedAt == nil && row.Points != nil && row.Source == scoring.SourceManual {
 			liveManual[row.EntrantID] = row.ID
 		}
 	}
@@ -835,7 +854,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID]}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], Items: r.Items}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}

@@ -92,6 +92,9 @@ type ScoreBreakdown struct {
 	RawScore scoring.Points `json:"rawScore" swaggertype:"number" example:"60.5"`
 	// Adjustments is what they add up to; absent without any.
 	Adjustments *scoring.Points `json:"adjustments,omitempty" swaggertype:"number" example:"-10"`
+	// Items are the results on the Stage's Items, in their order; absent in
+	// a Stage without any.
+	Items []scoring.ItemResult `json:"items,omitempty"`
 }
 
 // showName fills DisplayName from the state of the name the row was stored
@@ -208,8 +211,9 @@ type draft struct {
 	// included) and whether it is live, and the version it would follow. So
 	// it changes with any of them, and with a publication.
 	basedOn string
-	// standingsHash is the digest of the places and scores alone; the names
-	// are compared on their own (nothingNew).
+	// standingsHash is the digest of the places and scores alone, the
+	// results on the Items with them; the names are compared on their own
+	// (nothingNew).
 	standingsHash string
 	rows          []ResultRow
 	unscored      []uuid.UUID
@@ -247,7 +251,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		e := byID[place.EntrantID]
 		row := ResultRow{
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown,
-			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments},
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
@@ -262,6 +266,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 			d.shared = append(d.shared, e.ID)
 		}
 		fmt.Fprintf(places, "%d %s %d\n", row.Rank, row.EntrantID, int64(row.Score))
+		for _, item := range row.Items {
+			hashItem(places, item)
+		}
 	}
 	d.standingsHash = digestOf(places)
 	return d, nil

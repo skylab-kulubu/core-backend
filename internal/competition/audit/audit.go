@@ -53,12 +53,17 @@ type Data struct {
 	// Fields are the names of the fields an edit changed, never their
 	// values (updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
+	// StageID is the Stage whose setting or Items an edit changed, ItemID
+	// the Item of them, and ConfigVersion the Stage's after it (updated).
+	StageID       *uuid.UUID `json:"stageId,omitempty"`
+	ItemID        *uuid.UUID `json:"itemId,omitempty"`
+	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`
 	// EntrantID is whose status changed (entrant_status), or whose name was
 	// taken off (name_hidden).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the
-	// published version's or the hidden name's.
+	// published version's, the hidden name's or the Stage change's.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`

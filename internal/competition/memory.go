@@ -632,6 +632,9 @@ func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, 
 	}) {
 		return Entry{}, ErrUnknownEntrant
 	}
+	if err := s.takesScores(in.CompetitionID, in.StageID); err != nil {
+		return Entry{}, err
+	}
 	return s.setManualScore(in)
 }
 
@@ -644,6 +647,9 @@ func (s *MemoryStore) SetManualScores(_ context.Context, w ManualScores) ([]Entr
 	ledger := s.entries[w.CompetitionID]
 	if prior, err := w.prior(ledger); err != nil || prior != nil {
 		return prior, err
+	}
+	if err := s.takesScores(w.CompetitionID, w.StageID); err != nil {
+		return nil, err
 	}
 	active := map[uuid.UUID]bool{}
 	for _, e := range s.entrants[w.CompetitionID] {
@@ -671,7 +677,7 @@ func (s *MemoryStore) setManualScore(in ManualScore) (Entry, error) {
 	rows := s.entries[in.CompetitionID]
 	live := -1
 	for i, row := range rows {
-		if row.StageID == in.StageID && row.EntrantID == in.EntrantID && row.Source == scoring.SourceManual && row.RevokedAt == nil {
+		if row.StageID == in.StageID && row.EntrantID == in.EntrantID && row.Source == scoring.SourceManual && row.Verdict == "" && row.RevokedAt == nil {
 			live = i
 		}
 	}

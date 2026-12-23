@@ -3,7 +3,6 @@ package scoring
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -18,6 +17,9 @@ const (
 	HigherItem TieRule = "higher_item"
 	// FewerSubmissions is fewer submissions.
 	FewerSubmissions TieRule = "fewer_submissions"
+	// LastAccepted is the earlier last accepted submission of those that
+	// gave points.
+	LastAccepted TieRule = "last_accepted"
 	// Shared breaks nothing: equal scores share a rank. It ends a chain,
 	// and is what an empty one means.
 	Shared TieRule = "shared"
@@ -32,19 +34,23 @@ func TieChain(config json.RawMessage) ([]TieRule, error) {
 		TieChain []TieRule `json:"tieChain"`
 	}
 	if err := json.Unmarshal(config, &c); err != nil {
-		return nil, fmt.Errorf("%w: tieChain is a list of rules", ErrInvalidConfig)
+		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
-	for i, rule := range c.TieChain {
-		switch {
-		case rule != HigherItem && rule != FewerSubmissions && rule != Shared:
-			return nil, fmt.Errorf("%w: unknown tie rule %q", ErrInvalidConfig, rule)
-		case slices.Contains(c.TieChain[:i], rule):
-			return nil, fmt.Errorf("%w: tie rule %q twice", ErrInvalidConfig, rule)
-		case rule == Shared && i != len(c.TieChain)-1:
-			return nil, fmt.Errorf("%w: shared ends the tie chain", ErrInvalidConfig)
-		}
+	if !validChain(c.TieChain, HigherItem, FewerSubmissions, LastAccepted, Shared) {
+		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
 	return c.TieChain, nil
+}
+
+// validChain reports whether chain has only rules of known, each once, with
+// Shared at its end.
+func validChain(chain []TieRule, known ...TieRule) bool {
+	for i, rule := range chain {
+		if !slices.Contains(known, rule) || slices.Contains(chain[:i], rule) || rule == Shared && i != len(chain)-1 {
+			return false
+		}
+	}
+	return true
 }
 
 // TieDecision is an organizer's decision outside the contest (a sudden

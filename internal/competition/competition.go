@@ -104,6 +104,10 @@ type Stage struct {
 	EndsAt        *time.Time      `json:"endsAt,omitempty"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
+
+	// items are its Items in their order, the archived ones included; read
+	// only when the strategy scores them (takesItems).
+	items []Item
 }
 
 // Entrant is one row of the standings: a person, or later a team.
@@ -140,18 +144,22 @@ type Member struct {
 	OwnerID *uuid.UUID `json:"-"`
 }
 
-// Entry is one ledger row: a score typed in, later a submission or an
-// imported result.
+// Entry is one ledger row: a score typed in, or a verdict on an Item; later
+// an imported result.
 type Entry struct {
-	ID            uuid.UUID       `json:"id"`
-	CompetitionID uuid.UUID       `json:"competitionId"`
-	StageID       uuid.UUID       `json:"stageId"`
-	EntrantID     uuid.UUID       `json:"entrantId"`
-	Source        string          `json:"source"`
-	Points        *scoring.Points `json:"points"`
-	OccurredAt    time.Time       `json:"occurredAt"`
-	RecordedAt    time.Time       `json:"recordedAt"`
-	RecordedBy    *uuid.UUID      `json:"recordedBy,omitempty"`
+	ID            uuid.UUID `json:"id"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	EntrantID     uuid.UUID `json:"entrantId"`
+	Source        string    `json:"source"`
+	// Points is null on a verdict: what it gives is the strategy's.
+	Points *scoring.Points `json:"points"`
+	// ItemID and Verdict are a verdict's; absent on a score.
+	ItemID     *uuid.UUID      `json:"itemId,omitempty"`
+	Verdict    scoring.Verdict `json:"verdict,omitempty"`
+	OccurredAt time.Time       `json:"occurredAt"`
+	RecordedAt time.Time       `json:"recordedAt"`
+	RecordedBy *uuid.UUID      `json:"recordedBy,omitempty"`
 	// Basis is what its writer's authority was (authz.CompetitionBasis:
 	// privileged, leader, member_setting, staff); empty on rows written
 	// before it was kept.
@@ -167,8 +175,8 @@ type Entry struct {
 	// RestoreReason why.
 	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
 	RestoreReason string     `json:"restoreReason,omitempty"`
-	// RequestHash is the digest of the Idempotency-Key of the bulk write
-	// that wrote the row, "" without one. Never answered.
+	// RequestHash is the digest of the Idempotency-Key of the write that
+	// wrote the row, "" without one. Never answered.
 	RequestHash string `json:"-"`
 }
 
@@ -197,8 +205,12 @@ type LeaderboardRow struct {
 	// Entrant without a score has them too, and they count once it has one.
 	Adjustments *scoring.Points `json:"adjustments,omitempty"`
 	// EntryID is the Entrant's live manual score in the Stage: what a
-	// correction names as replacesId, and what a revocation revokes.
+	// correction names as replacesId, and what a revocation revokes. Null in
+	// a Stage that is scored by verdicts.
 	EntryID *uuid.UUID `json:"entryId"`
+	// Items are the Entrant's results on the Stage's Items, in their order;
+	// absent in a Stage without any, and without a score.
+	Items []scoring.ItemResult `json:"items,omitempty"`
 }
 
 // HistoryEvent is a row of a Competition's lifecycle record

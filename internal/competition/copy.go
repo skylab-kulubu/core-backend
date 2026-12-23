@@ -14,7 +14,8 @@ import (
 // copying one Competition into another Event is to use it too). A copied Competition starts as a draft with
 // its name, description, entrant mode and whether its results are public;
 // each stage keeps its position,
-// name, strategy, config and config version, its dates moved by shift.
+// name, strategy, config and config version, its dates moved by shift, and
+// its Items but the archived ones.
 // Entrants and their members, submissions, adjustments, results, the
 // cancel reason and archived Competitions are not copied. by is who
 // copies: the copies' creator when they have an account row, and the actor
@@ -48,25 +49,29 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT position, name, strategy, config, config_version, starts_at, ends_at
+			SELECT id, position, name, strategy, config, config_version, starts_at, ends_at
 			FROM competition_stages WHERE competition_id = $1 ORDER BY position`, c.ID)
 		if err != nil {
 			return err
 		}
 		stages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
 			var st Stage
-			err := row.Scan(&st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt)
+			err := row.Scan(&st.ID, &st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt)
 			return st, err
 		})
 		if err != nil {
 			return err
 		}
 		for _, st := range stages {
+			copiedStage := uuid.New()
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-				uuid.New(), copiedID, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
+				copiedStage, copiedID, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
 				moved(st.StartsAt, shift), moved(st.EndsAt, shift)); err != nil {
+				return err
+			}
+			if err := copyItems(ctx, tx, st.ID, copiedStage); err != nil {
 				return err
 			}
 		}

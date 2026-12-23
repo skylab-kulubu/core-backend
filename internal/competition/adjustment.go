@@ -90,23 +90,31 @@ func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
 	if !ok {
 		return nil, fmt.Errorf("competition: stage %s has unknown strategy %q", stage.ID, stage.Strategy)
 	}
-	chain, err := scoring.TieChain(stage.Config)
+	chain, err := strategy.TieChain(stage.Config)
 	if err != nil {
 		return nil, err
 	}
-	in := scoring.Input{Config: stage.Config}
+	in := scoring.Input{Config: stage.Config, Items: stage.liveItems()}
+	if stage.StartsAt != nil {
+		in.StartsAt = *stage.StartsAt
+	}
 	for _, e := range l.entrants {
 		if e.Status == EntrantActive {
 			in.Entrants = append(in.Entrants, e.ID)
 		}
 	}
 	for _, row := range l.entries {
-		if row.StageID != stage.ID || row.RevokedAt != nil || row.Points == nil {
+		if row.StageID != stage.ID || row.RevokedAt != nil || row.Points == nil && row.Verdict == "" {
 			continue
 		}
-		in.Entries = append(in.Entries, scoring.Entry{
-			EntrantID: row.EntrantID, Source: row.Source, Value: *row.Points, OccurredAt: row.OccurredAt,
-		})
+		entry := scoring.Entry{EntrantID: row.EntrantID, Source: row.Source, OccurredAt: row.OccurredAt, Verdict: row.Verdict}
+		if row.Points != nil {
+			entry.Value = *row.Points
+		}
+		if row.ItemID != nil {
+			entry.ItemID = *row.ItemID
+		}
+		in.Entries = append(in.Entries, entry)
 	}
 	var decisions []scoring.TieDecision
 	for _, a := range l.adjustments {

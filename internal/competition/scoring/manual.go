@@ -1,11 +1,8 @@
 package scoring
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 	"sort"
 
 	"github.com/google/uuid"
@@ -21,42 +18,45 @@ type Manual struct{}
 
 func (Manual) Key() string { return SourceManual }
 
+func (Manual) Describe() Description {
+	return Description{Title: "Elle puan", ConfigSchema: json.RawMessage(`{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"additionalProperties": false,
+		"properties": {
+			"tieChain": {
+				"title": "Eşitlik",
+				"type": "array",
+				"uniqueItems": true,
+				"items": {"oneOf": [{"const": "shared", "title": "Eşitler aynı dereceyi paylaşır"}]}
+			}
+		}
+	}`)}
+}
+
 func (Manual) Validate(config json.RawMessage) error {
-	trimmed := bytes.TrimSpace(config)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
-		return fmt.Errorf("%w: manual takes an object", ErrInvalidConfig)
-	}
-	delete(fields, "tieChain")
-	if len(fields) != 0 {
-		return fmt.Errorf("%w: manual takes no setting but tieChain", ErrInvalidConfig)
-	}
-	chain, err := TieChain(trimmed)
+	all, err := settings(config)
 	if err != nil {
 		return err
 	}
-	for _, rule := range chain {
-		if rule != Shared {
-			return fmt.Errorf("%w: manual has no %q to break a tie by", ErrInvalidConfig, rule)
-		}
+	var bad []string
+	if chain, err := TieChain(config); err != nil || !validChain(chain, Shared) {
+		bad = append(bad, "tieChain")
 	}
-	return nil
+	return checkSettings(all, bad, "tieChain")
 }
+
+func (Manual) TieChain(config json.RawMessage) ([]TieRule, error) { return TieChain(config) }
 
 // errOverflow is a sum past what Points holds.
 var errOverflow = errors.New("scoring: score overflows")
 
 func (Manual) Standings(in Input) ([]Standing, error) {
-	active := make(map[uuid.UUID]bool, len(in.Entrants))
-	for _, id := range in.Entrants {
-		active[id] = true
-	}
+	active := in.activeEntrants()
 	sums := map[uuid.UUID]Points{}
 	for _, e := range in.Entries {
-		if e.Source != SourceManual || !active[e.EntrantID] {
+		// A verdict is left from when the Stage had another strategy.
+		if e.Source != SourceManual || e.Verdict != "" || !active[e.EntrantID] {
 			continue
 		}
 		if !in.AsOf.IsZero() && e.OccurredAt.After(in.AsOf) {
@@ -68,16 +68,8 @@ func (Manual) Standings(in Input) ([]Standing, error) {
 		}
 		sums[e.EntrantID] = sum
 	}
-	for _, a := range in.Adjustments {
-		score, scored := sums[a.EntrantID]
-		if !scored || (!in.AsOf.IsZero() && a.OccurredAt.After(in.AsOf)) {
-			continue
-		}
-		sum, ok := add(score, a.Value)
-		if !ok {
-			return nil, errOverflow
-		}
-		sums[a.EntrantID] = sum
+	if err := in.adjust(sums); err != nil {
+		return nil, err
 	}
 	out := make([]Standing, 0, len(sums))
 	for id, score := range sums {
@@ -85,11 +77,4 @@ func (Manual) Standings(in Input) ([]Standing, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].EntrantID.String() < out[j].EntrantID.String() })
 	return out, nil
-}
-
-func add(a, b Points) (Points, bool) {
-	if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) {
-		return 0, false
-	}
-	return a + b, true
 }

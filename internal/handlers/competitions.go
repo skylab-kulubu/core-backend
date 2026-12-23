@@ -58,6 +58,9 @@ func competitionError(c fiber.Ctx, err error) error {
 	var key *ticket.InvalidError
 	var scores *competition.ScoresError
 	var owner *ownerteam.Error
+	if ours, err := stageProblem(c, err); ours {
+		return err
+	}
 	switch {
 	case errors.As(err, &owner):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "owner_team_invalid",
@@ -988,8 +991,8 @@ type restoreEntryBody struct {
 
 // RestoreEntry is POST /v1/competitions/{id}/entries/{entryId}/restore.
 //
-//	@Summary		Geri çekilen puanı geri getir
-//	@Description	Geri çekilmiş bir el ile puanı yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Summary		Geri çekilen satırı geri getir
+//	@Description	Geri çekilmiş bir el ile puanı ya da gönderim sonucunu yeni bir satır olarak yeniden yazar; eski satır geri çekilmiş kalır, yenisi onu restoresId ile gösterir ve nedeni restoreReason'da tutar. Neden zorunlu (reason_required), en çok 1000 karakter. Yarışmacının canlı puanı varsa replacesId onu göstermeli: o satır aynı nedenle geri çekilir. replacesId yoksa ya da canlı puan o değilse hiçbir şey yazılmaz: 409 score_changed, current alanında canlı puan (yoksa null). Gönderim sonucu hiçbir satırın yerine geçmez: replacesId verilmez, satır occurredAt'iyle geri gelir ve geri gelen satır canlıyken ikinci kez gelmez (409 competition_conflict). Geri çekilmemiş satır 409 competition_conflict. Kimse üyesi olduğu katılımcının puanını geri getiremez (403 own_entrant). Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				restoreCompetitionEntry
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -999,11 +1002,11 @@ type restoreEntryBody struct {
 //	@Param			entryId	path		string							true	"Geri çekilmiş defter satırı"	format(uuid)
 //	@Param			body	body		CompetitionEntryRestoreRequest	true	"Neden ve varsa değiştirilen canlı puan"
 //	@Success		201		{object}	CompetitionEntry
-//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile puan değil ya da neden çok uzun (competition_invalid; reason: stage_not_manual, reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id, entryId ya da gövde geçersiz, neden yok (reason_required), katılımcı etkin değil (unknown_entrant), satır el ile yazılmamış, aşamanın puanlaması satırın türünü almıyor, soru arşivde ya da neden çok uzun (competition_invalid; reason: stage_not_manual, stage_takes_no_items, unknown_item, verdict_outside_stage, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi katılımcının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da satır yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Satır geri çekilmemiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Satır geri çekilmemiş ya da zaten geri getirilmiş (competition_conflict), canlı puan değişmiş (score_changed; current: canlı puan) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entries/{entryId}/restore [post]
 func (h *CompetitionHandler) RestoreEntry(c fiber.Ctx) error {
@@ -1170,7 +1173,7 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1234,9 +1237,11 @@ type competitionStageDoc struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	Position      int       `json:"position" example:"1"`
 	Name          string    `json:"name"`
-	// Strategy is the Scoring strategy; manual takes scores typed in.
+	// Strategy is the Scoring strategy: manual takes scores typed in,
+	// problems verdicts on the Stage's Items. GET /competition-strategies
+	// lists them.
 	Strategy string `json:"strategy" example:"manual"`
-	// Config is the strategy's settings, any JSON ({} for manual).
+	// Config is the strategy's settings, by its configSchema.
 	Config        any        `json:"config"`
 	ConfigVersion int        `json:"configVersion" example:"1"`
 	StartsAt      *time.Time `json:"startsAt,omitempty"`
@@ -1252,9 +1257,16 @@ type competitionEntryDoc struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	// Source is where the row came from; manual for a score typed in.
-	Source     string     `json:"source" example:"manual"`
-	Points     *float64   `json:"points" example:"50.5"`
+	// Source is where the row came from; manual for one typed in.
+	Source string `json:"source" example:"manual"`
+	// Points is null on a verdict.
+	Points *float64 `json:"points" example:"50.5"`
+	// ItemID and Verdict are what became of a submission to an Item; absent
+	// on a score.
+	ItemID  *uuid.UUID `json:"itemId,omitempty"`
+	Verdict string     `json:"verdict,omitempty" enums:"accepted,rejected,compile_error" example:"accepted"`
+	// OccurredAt is the contest's time of it, RecordedAt when it was
+	// written.
 	OccurredAt time.Time  `json:"occurredAt"`
 	RecordedAt time.Time  `json:"recordedAt"`
 	RecordedBy *uuid.UUID `json:"recordedBy,omitempty"`
@@ -1266,8 +1278,7 @@ type competitionEntryDoc struct {
 	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
 	RevokeReason string     `json:"revokeReason,omitempty"`
 	RevokedBasis string     `json:"revokedBasis,omitempty"`
-	// RestoresID is the revoked row whose score this one brings back,
-	// RestoreReason why.
+	// RestoresID is the revoked row this one brings back, RestoreReason why.
 	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
 	RestoreReason string     `json:"restoreReason,omitempty"`
 } //	@name	CompetitionEntry
@@ -1320,6 +1331,10 @@ type competitionLeaderboardRowDoc struct {
 	// Adjustments is what the live penalties and bonuses add up to; absent
 	// without any.
 	Adjustments *float64 `json:"adjustments,omitempty" example:"-10"`
-	// EntryID is the Entrant's live manual score in the Stage.
+	// EntryID is the Entrant's live manual score in the Stage; null in a
+	// Stage scored by verdicts.
 	EntryID *uuid.UUID `json:"entryId"`
+	// Items are the Entrant's results on the Stage's Items, in their order;
+	// absent in a Stage without any, and without a score.
+	Items []scoring.ItemResult `json:"items,omitempty"`
 } //	@name	CompetitionLeaderboardRow

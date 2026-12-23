@@ -1,0 +1,389 @@
+package scoring
+
+import (
+	"encoding/json"
+	"errors"
+	"maps"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// contest is a Stage on paper: Entrants and questions by name, submissions in
+// minutes and seconds from the start.
+type contest struct {
+	config string
+	// questions are "A" or "A=100", in order.
+	questions []string
+	entrants  []string
+	// runs are "ada A + 12:30": who, question, what became of it (+ accepted,
+	// - rejected, ! compile error) and the contest's time of it.
+	runs []string
+	// bonus are the points of a bonus, or of a penalty when negative.
+	bonus map[string]Points
+	// noStart leaves the Stage without a start.
+	noStart bool
+}
+
+var contestStart = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+
+func (c contest) id(name string) uuid.UUID { return uuid.NewSHA1(uuid.Nil, []byte(name)) }
+
+func (c contest) input(t *testing.T) Input {
+	t.Helper()
+	in := Input{Config: json.RawMessage(c.config)}
+	if !c.noStart {
+		in.StartsAt = contestStart
+	}
+	for _, q := range c.questions {
+		key, points, given := strings.Cut(q, "=")
+		config := `{}`
+		if given {
+			config = `{"points": ` + points + `}`
+		}
+		in.Items = append(in.Items, Item{ID: c.id("question " + key), Key: key, Config: json.RawMessage(config)})
+	}
+	for _, name := range c.entrants {
+		in.Entrants = append(in.Entrants, c.id(name))
+	}
+	verdicts := map[string]Verdict{"+": Accepted, "-": Rejected, "!": CompileError}
+	for _, run := range c.runs {
+		f := strings.Fields(run)
+		if len(f) != 4 || verdicts[f[2]] == "" {
+			t.Fatalf("run %q", run)
+		}
+		after, err := time.ParseDuration(strings.Replace(f[3], ":", "m", 1) + "s")
+		if err != nil {
+			t.Fatalf("run %q: %v", run, err)
+		}
+		in.Entries = append(in.Entries, Entry{
+			EntrantID: c.id(f[0]), ItemID: c.id("question " + f[1]), Source: SourceManual, Verdict: verdicts[f[2]], OccurredAt: contestStart.Add(after),
+		})
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.bonus)) {
+		in.Adjustments = append(in.Adjustments, Adjustment{EntrantID: c.id(name), Value: c.bonus[name], OccurredAt: contestStart})
+	}
+	return in
+}
+
+// ranked is the table the input gives, and the Entrants' names by id.
+func (c contest) ranked(t *testing.T, in Input) []Ranked {
+	t.Helper()
+	if err := (Problems{}).Validate(in.Config); err != nil {
+		t.Fatal(err)
+	}
+	standings, err := Problems{}.Standings(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain, err := Problems{}.TieChain(in.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Rank(standings, chain, nil)
+}
+
+type goldenRow struct {
+	rank  int
+	name  string
+	score string
+	// items are one word per question: "+2@90" solved with the second
+	// submission in the 90th minute, "-2" two rejected ones, "." none.
+	items string
+}
+
+func (c contest) want(t *testing.T, golden []goldenRow) {
+	t.Helper()
+	in := c.input(t)
+	got := c.ranked(t, in)
+	names := map[uuid.UUID]string{}
+	for _, name := range c.entrants {
+		names[c.id(name)] = name
+	}
+	if len(got) != len(golden) {
+		t.Errorf("%d rows, want %d", len(got), len(golden))
+	}
+	for i, r := range got {
+		row := goldenRow{rank: r.Rank, name: names[r.EntrantID], score: r.Score.String(), items: words(r.Items)}
+		if i < len(golden) && row != golden[i] {
+			t.Errorf("row %d = %+v, want %+v", i+1, row, golden[i])
+		}
+	}
+	// The table is the ledger's, not its order's.
+	for range 25 {
+		shuffled := in
+		shuffled.Entries, shuffled.Entrants, shuffled.Adjustments = slices.Clone(in.Entries), slices.Clone(in.Entrants), slices.Clone(in.Adjustments)
+		rand.Shuffle(len(in.Entries), func(i, j int) {
+			shuffled.Entries[i], shuffled.Entries[j] = shuffled.Entries[j], shuffled.Entries[i]
+		})
+		rand.Shuffle(len(in.Entrants), func(i, j int) {
+			shuffled.Entrants[i], shuffled.Entrants[j] = shuffled.Entrants[j], shuffled.Entrants[i]
+		})
+		rand.Shuffle(len(in.Adjustments), func(i, j int) {
+			shuffled.Adjustments[i], shuffled.Adjustments[j] = shuffled.Adjustments[j], shuffled.Adjustments[i]
+		})
+		if again := c.ranked(t, shuffled); !reflect.DeepEqual(again, got) {
+			t.Fatalf("another order of the ledger gives %+v, want %+v", again, got)
+		}
+	}
+}
+
+func words(items []ItemResult) string {
+	var out []string
+	for _, i := range items {
+		switch {
+		case i.Solved && i.Minute != nil:
+			out = append(out, "+"+Points(i.Attempts*Scale).String()+"@"+Points(*i.Minute*Scale).String())
+		case i.Solved:
+			out = append(out, "+"+Points(i.Attempts*Scale).String())
+		case i.Attempts > 0:
+			out = append(out, "-"+Points(i.Attempts*Scale).String())
+		default:
+			out = append(out, ".")
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// Worked out by hand. A gives 100, B 200, C 300, D half a point.
+//
+//	bora   A+B+C = 600, the last one in minute 120: ahead of ada
+//	ada    A+B+C = 600, the last one in minute 150
+//	cem    B+C+D = 500.5; the rejected and the accepted run of B after its
+//	       first accepted one change nothing
+//	fulya  C = 300 and a bonus of 100; the last one in minute 2
+//	deniz  A+C = 400, the last one in 110:00
+//	ece    A+C = 400, the last one in 110:00 too: shares deniz's place, after
+//	       it by id
+//	gizem  A = 100, less a penalty of 100
+//	hakan  two rejected runs and a compile error: 0. Nothing accepted comes
+//	       after something accepted, at the same score.
+//	irem   no run: no score, not in the table
+func TestProblemsFixedGoldenTable(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "fixed"}`,
+		questions: []string{"A=100", "B=200", "C=300", "D=0.5"},
+		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya", "gizem", "hakan", "irem"},
+		runs: []string{
+			"ada A + 10:00", "ada B + 60:00", "ada C + 150:00",
+			"bora C + 30:59", "bora B - 40:00", "bora B + 90:00", "bora A + 120:00",
+			"cem B + 20:00", "cem B - 21:00", "cem B + 70:00", "cem C ! 60:00", "cem C + 75:00", "cem D + 76:00",
+			"deniz A + 5:00", "deniz C - 100:00", "deniz C + 110:00", "deniz D - 111:00",
+			"ece C + 5:00", "ece A + 110:00",
+			"fulya C + 2:00",
+			"gizem A + 1:00",
+			"hakan A - 3:00", "hakan A ! 4:00", "hakan A - 5:00",
+		},
+		bonus: map[string]Points{"fulya": 100_000, "gizem": -100_000},
+	}.want(t, []goldenRow{
+		{1, "bora", "600", "+1@120 +2@90 +1@30 ."},
+		{2, "ada", "600", "+1@10 +1@60 +1@150 ."},
+		{3, "cem", "500.5", ". +1@20 +1@75 +1@76"},
+		{4, "fulya", "400", ". . +1@2 ."},
+		{5, "deniz", "400", "+1@5 . +2@110 -1"},
+		{5, "ece", "400", "+1@110 . +1@5 ."},
+		{7, "gizem", "0", "+1@1 . . ."},
+		{8, "hakan", "0", "-2 . . ."},
+	})
+}
+
+// Without the rule equal scores share their place, whatever their times. A
+// question without points gives one, and no start leaves the minutes out.
+func TestProblemsFixedSharesWithoutTheTieRule(t *testing.T) {
+	t.Parallel()
+	contest{
+		config:    `{"preset": "fixed", "tieChain": ["shared"]}`,
+		questions: []string{"A", "B"},
+		entrants:  []string{"ada", "bora"},
+		runs:      []string{"ada A + 10:00", "bora B - 5:00", "bora B + 90:00"},
+		noStart:   true,
+	}.want(t, []goldenRow{{1, "bora", "1", ". +2"}, {1, "ada", "1", "+1 ."}}) // in a shared place by id
+}
+
+// The rejected run of the accepted one's own moment came before it; the next
+// microsecond's did not.
+func TestProblemsRejectedAtTheAcceptedMoment(t *testing.T) {
+	t.Parallel()
+	c := contest{config: `{"preset": "fixed"}`, questions: []string{"A"}, entrants: []string{"ada"}, runs: []string{"ada A + 10:00", "ada A - 10:00"}}
+	c.want(t, []goldenRow{{1, "ada", "1", "+2@10"}})
+	in := c.input(t)
+	in.Entries[1].OccurredAt = in.Entries[1].OccurredAt.Add(time.Microsecond)
+	if got := c.ranked(t, in); words(got[0].Items) != "+1@10" {
+		t.Errorf("a run after the accepted one counts: %s", words(got[0].Items))
+	}
+}
+
+// A row counts on a live question, of an active Entrant, up to AsOf; a typed
+// in score never does.
+func TestProblemsReadsItsOwnRowsOnly(t *testing.T) {
+	t.Parallel()
+	c := contest{config: `{"preset": "fixed"}`, questions: []string{"A=5"}, entrants: []string{"ada"}, runs: []string{
+		"ada A + 10:00", "ada B + 1:00", "bora A + 1:00",
+	}}
+	in := c.input(t)
+	in.Entries = append(in.Entries, Entry{EntrantID: c.id("ada"), Source: SourceManual, Value: 90_000, OccurredAt: contestStart})
+	if got := c.ranked(t, in); len(got) != 1 || got[0].Score != 5_000 {
+		t.Fatalf("standings %+v", got)
+	}
+	in.AsOf = contestStart.Add(10 * time.Minute)
+	if got := c.ranked(t, in); len(got) != 1 {
+		t.Errorf("a run of AsOf itself does not count: %+v", got)
+	}
+	in.AsOf = in.AsOf.Add(-time.Microsecond)
+	if got := c.ranked(t, in); len(got) != 0 {
+		t.Errorf("a run after AsOf counts: %+v", got)
+	}
+}
+
+func TestManualLeavesVerdictsOut(t *testing.T) {
+	t.Parallel()
+	e := ids(2)
+	got, err := Manual{}.Standings(Input{Entrants: e, Entries: []Entry{
+		{EntrantID: e[0], Source: SourceManual, Value: 30_000},
+		{EntrantID: e[1], Source: SourceManual, Verdict: Accepted, ItemID: uuid.New()},
+	}})
+	if err != nil || len(got) != 1 || got[0].EntrantID != e[0] || got[0].Items != nil {
+		t.Fatalf("standings %+v, %v", got, err)
+	}
+}
+
+func TestProblemsRefusesOverflow(t *testing.T) {
+	t.Parallel()
+	c := contest{config: `{"preset": "fixed"}`, questions: []string{"A=1000000000"}, entrants: []string{"ada"}, runs: []string{"ada A + 1:00"},
+		bonus: map[string]Points{"ada": 1<<63 - 1}}
+	if _, err := (Problems{}).Standings(c.input(t)); err == nil {
+		t.Fatal("an overflowing sum is a score")
+	}
+}
+
+func refusedSettings(t *testing.T, err error) []string {
+	t.Helper()
+	var refused *SettingError
+	if !errors.As(err, &refused) || !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("err = %v, want a SettingError", err)
+	}
+	return refused.Fields
+}
+
+func TestProblemsValidate(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{`{"preset":"fixed"}`, `{"preset":"fixed","tieChain":[]}`, `{"preset":"fixed","tieChain":["last_accepted","shared"]}`} {
+		if err := (Problems{}).Validate(json.RawMessage(ok)); err != nil {
+			t.Errorf("Validate(%s) = %v", ok, err)
+		}
+	}
+	for bad, fields := range map[string][]string{
+		``:                                   {"preset"},
+		`null`:                               {"preset"},
+		`{}`:                                 {"preset"},
+		`[]`:                                 nil,
+		`{"preset":"ioi"}`:                   {"preset"},
+		`{"preset":"Fixed"}`:                 {"preset"},
+		`{"preset":null}`:                    {"preset"},
+		`{"preset":"fixed","tieChain":null}`: {"tieChain"},
+		`{"preset":"fixed","tieChain":["higher_item"]}`:                   {"tieChain"},
+		`{"preset":"fixed","tieChain":["fewer_submissions"]}`:             {"tieChain"},
+		`{"preset":"fixed","tieChain":["shared","last_accepted"]}`:        {"tieChain"},
+		`{"preset":"fixed","tieChain":["last_accepted","last_accepted"]}`: {"tieChain"},
+		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                    {"preset", "tieChain", "a", "b"},
+	} {
+		if got := refusedSettings(t, (Problems{}).Validate(json.RawMessage(bad))); !slices.Equal(got, fields) {
+			t.Errorf("Validate(%s) names %v, want %v", bad, got, fields)
+		}
+	}
+}
+
+func TestProblemsValidateItem(t *testing.T) {
+	t.Parallel()
+	fixed := json.RawMessage(`{"preset":"fixed"}`)
+	for _, ok := range []string{``, `{}`, `{"points":100}`, `{"points":0.125}`, `{"points":1000000000}`} {
+		if err := (Problems{}).ValidateItem(fixed, json.RawMessage(ok)); err != nil {
+			t.Errorf("ValidateItem(%s) = %v", ok, err)
+		}
+	}
+	for bad, fields := range map[string][]string{
+		`{"points":0}`:          {"points"},
+		`{"points":-1}`:         {"points"},
+		`{"points":"5"}`:        {"points"},
+		`{"points":null}`:       {"points"},
+		`{"points":0.0001}`:     {"points"},
+		`{"points":1000000001}`: {"points"},
+		`{"point":5}`:           {"point"},
+		`5`:                     nil,
+	} {
+		if got := refusedSettings(t, (Problems{}).ValidateItem(fixed, json.RawMessage(bad))); !slices.Equal(got, fields) {
+			t.Errorf("ValidateItem(%s) names %v, want %v", bad, got, fields)
+		}
+	}
+}
+
+// A form is built from what a strategy says of itself, so that has to be what
+// the strategy takes: its presets, and a schema of the settings it knows.
+func TestDescriptionsMatchTheStrategies(t *testing.T) {
+	t.Parallel()
+	if got := Keys(); !slices.Equal(got, []string{"manual", "problems"}) {
+		t.Fatalf("Keys() = %v", got)
+	}
+	for _, key := range Keys() {
+		strategy, _ := Lookup(key)
+		d := strategy.Describe()
+		var schema struct {
+			Properties map[string]struct {
+				OneOf []struct {
+					Const string `json:"const"`
+				} `json:"oneOf"`
+			} `json:"properties"`
+			AdditionalProperties *bool `json:"additionalProperties"`
+		}
+		if err := json.Unmarshal(d.ConfigSchema, &schema); err != nil || d.Title == "" || schema.AdditionalProperties == nil || *schema.AdditionalProperties {
+			t.Fatalf("%s: schema %+v, title %q, %v", key, schema, d.Title, err)
+		}
+		var offered []string
+		for _, preset := range schema.Properties["preset"].OneOf {
+			offered = append(offered, preset.Const)
+		}
+		var presets []string
+		for _, p := range d.Presets {
+			presets = append(presets, p.Key)
+			var config map[string]json.RawMessage
+			if err := json.Unmarshal(p.Config, &config); err != nil {
+				t.Fatalf("%s %s: %v", key, p.Key, err)
+			}
+			for name := range config {
+				if _, ok := schema.Properties[name]; !ok {
+					t.Errorf("%s %s: %s is not in the schema", key, p.Key, name)
+				}
+			}
+			if err := strategy.Validate(p.Config); err != nil || p.Title == "" {
+				t.Errorf("%s %s: %v", key, p.Key, err)
+			}
+			// The preset spells its defaults out: the same table without them.
+			bare, _ := json.Marshal(map[string]string{"preset": p.Key})
+			want, _ := strategy.TieChain(p.Config)
+			if got, err := strategy.TieChain(bare); err != nil || !slices.Equal(got, want) {
+				t.Errorf("%s %s: tie chain %v without the setting, %v with it, %v", key, p.Key, got, want, err)
+			}
+		}
+		if !slices.Equal(offered, presets) {
+			t.Errorf("%s: the schema offers %v, the presets are %v", key, offered, presets)
+		}
+		if _, items := strategy.(ItemStrategy); items != (d.ItemSchema != nil) || items && !json.Valid(d.ItemSchema) {
+			t.Errorf("%s: takes Items %t, item schema %s", key, items, d.ItemSchema)
+		}
+	}
+}
+
+func TestRegisterRefusesAKeyTwice(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("a second strategy took the key")
+		}
+	}()
+	Register(Manual{})
+}

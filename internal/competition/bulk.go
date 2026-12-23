@@ -119,7 +119,7 @@ func (w ManualScores) one(item ScoreItem) ManualScore {
 func (w ManualScores) live(ledger []Entry) map[uuid.UUID]Entry {
 	out := map[uuid.UUID]Entry{}
 	for _, row := range ledger {
-		if row.StageID == w.StageID && row.Source == scoring.SourceManual && row.RevokedAt == nil {
+		if row.StageID == w.StageID && row.Source == scoring.SourceManual && row.Verdict == "" && row.RevokedAt == nil {
 			out[row.EntrantID] = row
 		}
 	}
@@ -168,7 +168,7 @@ func (w ManualScores) prior(ledger []Entry) ([]Entry, error) {
 	out := make([]Entry, 0, len(w.Items))
 	for _, item := range w.Items {
 		row, ok := byEntrant[item.EntrantID]
-		if !ok || row.StageID != w.StageID || *row.Points != item.Points || (row.ReplacesID == nil) != (item.ReplacesID == nil) {
+		if !ok || row.StageID != w.StageID || row.Points == nil || *row.Points != item.Points || (row.ReplacesID == nil) != (item.ReplacesID == nil) {
 			return nil, ErrIdempotencyConflict
 		}
 		if item.ReplacesID != nil && (*row.ReplacesID != *item.ReplacesID || byID[*item.ReplacesID].RevokeReason != w.Reason) {
