@@ -43,6 +43,11 @@ type Service interface {
 	SetScore(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoreInput) (Entry, error)
 	Revoke(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, reason string) (Entry, error)
 	Entries(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entry, error)
+	// Adjust writes a penalty, a bonus or a tiebreak, RevokeAdjustment
+	// takes one back; both on SetScore's terms.
+	Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error)
+	RevokeAdjustment(ctx context.Context, p authz.Principal, id, adjustmentID uuid.UUID, reason string) (Adjustment, error)
+	Adjustments(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Adjustment, error)
 	// EntrantCandidates are the Event's Tickets an organizer may add, with
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
@@ -600,57 +605,56 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 	if err != nil {
 		return Leaderboard{}, err
 	}
-	strategy, ok := scoring.Lookup(stage.Strategy)
-	if !ok {
-		return Leaderboard{}, fmt.Errorf("competition: stage %s has unknown strategy %q", stage.ID, stage.Strategy)
-	}
-	entrants, err := s.store.Entrants(ctx, c.ID)
-	if err != nil {
+	var l stageLedger
+	if l.entrants, err = s.store.Entrants(ctx, c.ID); err != nil {
 		return Leaderboard{}, err
 	}
-	ledger, err := s.store.Entries(ctx, c.ID)
-	if err != nil {
+	if l.entries, err = s.store.Entries(ctx, c.ID); err != nil {
 		return Leaderboard{}, err
 	}
-	in := scoring.Input{Config: stage.Config}
-	byID := map[uuid.UUID]Entrant{}
-	for _, e := range entrants {
-		if e.Status == EntrantActive {
-			in.Entrants = append(in.Entrants, e.ID)
-			byID[e.ID] = e
-		}
+	if l.adjustments, err = s.store.Adjustments(ctx, c.ID); err != nil {
+		return Leaderboard{}, err
+	}
+	standings, err := l.rank(stage)
+	if err != nil {
+		return Leaderboard{}, err
 	}
 	liveManual := map[uuid.UUID]uuid.UUID{}
-	for _, row := range ledger {
-		if row.StageID != stage.ID || row.RevokedAt != nil || row.Points == nil {
-			continue
-		}
-		if row.Source == scoring.SourceManual {
+	for _, row := range l.entries {
+		if row.StageID == stage.ID && row.RevokedAt == nil && row.Points != nil && row.Source == scoring.SourceManual {
 			liveManual[row.EntrantID] = row.ID
 		}
-		in.Entries = append(in.Entries, scoring.Entry{
-			EntrantID: row.EntrantID, Source: row.Source, Value: *row.Points, OccurredAt: row.OccurredAt,
-		})
 	}
-	standings, err := strategy.Standings(in)
-	if err != nil {
-		return Leaderboard{}, err
+	adjusted := map[uuid.UUID]*scoring.Points{}
+	for _, a := range l.adjustments {
+		if a.StageID != stage.ID || a.RevokedAt != nil || a.Points == nil {
+			continue
+		}
+		total := a.effect()
+		if sum := adjusted[a.EntrantID]; sum != nil {
+			total += *sum
+		}
+		adjusted[a.EntrantID] = &total
 	}
-	out := Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: strategy.Key(), Rows: []LeaderboardRow{}}
+	byID := map[uuid.UUID]Entrant{}
+	for _, e := range l.entrants {
+		byID[e.ID] = e
+	}
+	out := Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, Rows: []LeaderboardRow{}}
 	ranked := map[uuid.UUID]bool{}
-	for _, r := range scoring.Rank(standings) {
+	for _, r := range standings {
 		e := byID[r.EntrantID]
 		rank, score := r.Rank, r.Score
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, Adjustments: adjusted[e.ID]}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}
 		out.Rows = append(out.Rows, row)
 		ranked[e.ID] = true
 	}
-	for _, e := range entrants {
+	for _, e := range l.entrants {
 		if e.Status == EntrantActive && !ranked[e.ID] {
-			out.Rows = append(out.Rows, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members})
+			out.Rows = append(out.Rows, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
 		}
 	}
 	return out, nil
