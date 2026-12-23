@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS access_reviews (
     created_at TIMESTAMPTZ NOT NULL,
     -- When the items were written. NULL on a closed review: it never opened.
     opened_at TIMESTAMPTZ,
+    -- The clients of core's app catalogue the realm had none of then: their
+    -- app roles are not among the items.
+    missing_apps TEXT[] NOT NULL DEFAULT '{}',
     -- When the items were last compared with Keycloak.
     checked_at TIMESTAMPTZ,
     closed_at TIMESTAMPTZ,
@@ -42,9 +45,11 @@ CREATE TABLE IF NOT EXISTS access_reviews (
     CONSTRAINT access_reviews_closed_check CHECK ((status = 'closed') = (closed_at IS NOT NULL))
 );
 -- One review at a time, and one yearly review a season, whichever replica
--- or person starts it.
+-- or person starts it. One that closed without having opened is not the
+-- season's.
 CREATE UNIQUE INDEX IF NOT EXISTS access_reviews_one_open_idx ON access_reviews ((true)) WHERE status <> 'closed';
-CREATE UNIQUE INDEX IF NOT EXISTS access_reviews_yearly_idx ON access_reviews (season_id) WHERE kind = 'yearly';
+CREATE UNIQUE INDEX IF NOT EXISTS access_reviews_yearly_idx ON access_reviews (season_id)
+    WHERE kind = 'yearly' AND (status <> 'closed' OR opened_at IS NOT NULL);
 
 DROP TRIGGER IF EXISTS access_reviews_creator ON access_reviews;
 CREATE TRIGGER access_reviews_creator
@@ -74,7 +79,8 @@ CREATE TABLE IF NOT EXISTS access_review_items (
     -- a person added again waits for the next review.
     gone_at TIMESTAMPTZ,
     applied_at TIMESTAMPTZ,
-    apply_outcome TEXT CHECK (apply_outcome IN ('removed', 'gone', 'skipped_reviewer_lost_right', 'skipped_now_management', 'failed')),
+    apply_outcome TEXT CHECK (apply_outcome IN ('removed', 'gone', 'skipped_reviewer_lost_right', 'skipped_now_management',
+        'skipped_added_again', 'skipped_last_admin', 'failed')),
     apply_attempts SMALLINT NOT NULL DEFAULT 0 CHECK (apply_attempts >= 0),
     CONSTRAINT access_review_items_target_check CHECK (
         CASE WHEN scope = 'app_assignment'

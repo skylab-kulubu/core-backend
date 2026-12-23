@@ -210,6 +210,9 @@ type Review struct {
 	// OpenedAt is when the items were written; nil on a closed review that
 	// never opened.
 	OpenedAt *time.Time
+	// MissingApps are the clients of the catalogue's apps Keycloak had none
+	// of when the review opened.
+	MissingApps []string
 	// CheckedAt is when the items were last compared with Keycloak.
 	CheckedAt *time.Time
 	ClosedAt  *time.Time

@@ -56,13 +56,13 @@ func (s *PostgresStore) Lock(ctx context.Context) (func(), bool, error) {
 }
 
 const reviewColumns = `id, kind, season_id, scopes, dry_run, opens_at, closes_at, status, created_by, created_at,
-	opened_at, checked_at, closed_at, summary`
+	opened_at, missing_apps, checked_at, closed_at, summary`
 
 func scanReview(row pgx.Row) (Review, error) {
 	var r Review
 	var summary []byte
 	err := row.Scan(&r.ID, &r.Kind, &r.SeasonID, &r.Scopes, &r.DryRun, &r.OpensAt, &r.ClosesAt, &r.Status, &r.CreatedBy, &r.CreatedAt,
-		&r.OpenedAt, &r.CheckedAt, &r.ClosedAt, &summary)
+		&r.OpenedAt, &r.MissingApps, &r.CheckedAt, &r.ClosedAt, &summary)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Review{}, ErrNotFound
 	}
@@ -117,9 +117,9 @@ func scopeNames(scopes []Scope) []string {
 // transaction: a review never has a part of its list. Someone whose account
 // is erased or being erased is left out; their account lock, which a
 // deletion request takes too, keeps a request made meanwhile waiting, so its
-// erasure finds the item. It answers how many items were written, and false
+// erasure finds the item. missing are the apps left out. It answers how many items were written, and false
 // when the review was closed meanwhile.
-func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, now time.Time) (int, bool, error) {
+func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, missing []string, now time.Time) (int, bool, error) {
 	n := len(items)
 	people := make([]uuid.UUID, n)
 	scopes, clients, roles := make([]string, n), make([]*string, n), make([]*string, n)
@@ -138,8 +138,8 @@ func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, no
 		if err := subjectlock.LockMany(ctx, tx, people...); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE access_reviews SET status = 'open', opened_at = $2, checked_at = $2
-			WHERE id = $1 AND status = 'opening'`, id, now)
+		tag, err := tx.Exec(ctx, `UPDATE access_reviews SET status = 'open', opened_at = $2, checked_at = $2, missing_apps = $3
+			WHERE id = $1 AND status = 'opening'`, id, now, missing)
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
@@ -164,6 +164,11 @@ func (s *PostgresStore) Open(ctx context.Context, id uuid.UUID, items []Item, no
 func (s *PostgresStore) Checked(ctx context.Context, id uuid.UUID, gone []uuid.UUID, paths map[uuid.UUID]string, now time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE access_reviews SET checked_at = $2 WHERE id = $1`, id, now); err != nil {
+			return err
+		}
+		// All of them in Decide's order first, a moved Group's too.
+		if _, err := tx.Exec(ctx, `SELECT id FROM access_review_items WHERE review_id = $1 AND (id = ANY($2) OR group_id = ANY($3))
+			ORDER BY id FOR UPDATE`, id, gone, keys(paths)); err != nil {
 			return err
 		}
 		if err := markGone(ctx, tx, gone, now); err != nil {

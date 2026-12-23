@@ -744,8 +744,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// Access reviews (docs/access-reviews.md): what was asked about the
 		// person goes; an answer they gave to someone else's item stays
 		// without them, as does a review they started. The review's row
-		// before its items, as accessreview.PostgresStore locks them.
+		// before its items and those by id, as accessreview.PostgresStore
+		// locks them.
 		`UPDATE access_reviews SET created_by = NULL WHERE created_by = $1`,
+		`SELECT id FROM access_review_items WHERE user_id = $1 OR decided_by = $1 ORDER BY id FOR UPDATE`,
 		`DELETE FROM access_review_items WHERE user_id = $1`,
 		`UPDATE access_review_items SET decided_by = NULL WHERE decided_by = $1`,
 		// Management membership terms (docs/management-membership-terms.md):

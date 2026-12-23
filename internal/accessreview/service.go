@@ -97,7 +97,8 @@ type Service struct {
 	admins   adminsEntry
 	// pendingOff is until when PendingFor does not try, after it failed.
 	pendingOff time.Time
-	warned     string
+	// warned is the last warning of each topic (warnOnce).
+	warned map[string]string
 }
 
 // NewService checks config.
@@ -118,7 +119,7 @@ func NewService(config Config) (*Service, error) {
 	if config.RetryAfter <= 0 {
 		config.RetryAfter = RetryAfter
 	}
-	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1)}, nil
+	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1), warned: map[string]string{}}, nil
 }
 
 // UseMemberships gives the service the identity service's decisions, before
@@ -308,8 +309,11 @@ func (s *Service) readAdmins(ctx context.Context) ([]uuid.UUID, error) {
 func (s *Service) adminsFor(ctx context.Context) (admins, error) {
 	people, err := s.adminPeople(ctx, false)
 	if errors.Is(err, ErrDirectory) {
-		s.logf("access reviews: WARN ADMIN could not be read: %s", errorCode(err))
+		s.warnOnce(adminLabel, "ADMIN could not be read: "+errorCode(err))
 		return admins{}, nil
+	}
+	if err == nil {
+		s.warnOnce(adminLabel, "")
 	}
 	return admins{read: err == nil, people: people}, err
 }
@@ -322,6 +326,12 @@ type ReviewTarget struct {
 	// Pending is how many undecided items the caller may answer.
 	Pending int `json:"pending"`
 } //	@name	AccessReviewTargetProgress
+
+// MissingApp is an app of core's catalogue that Keycloak had no client of.
+type MissingApp struct {
+	ClientID string `json:"clientId"`
+	AppName  string `json:"appName,omitempty"`
+} //	@name	AccessReviewMissingApp
 
 // ReviewView is a review as the routes answer it.
 type ReviewView struct {
@@ -346,8 +356,14 @@ type ReviewView struct {
 	// for a reader of Groups, their own Teams for a Leader. Empty once the
 	// items are deleted.
 	Targets []ReviewTarget `json:"targets"`
-	// Summary is what stays of a closed review, for a reader of Groups;
-	// null otherwise.
+	// MissingApps are the apps left out of the review: Keycloak had no
+	// client of them when it opened, so nobody had a role to review. Empty
+	// for someone who reads no app's items.
+	MissingApps []MissingApp `json:"missingApps"`
+	// Summary is what stays of a closed review once its items are deleted,
+	// for a reader of Groups. Null before: its counts beside Counts, which
+	// take the caller's own item as undecided, would say what was answered
+	// about them.
 	Summary *Summary `json:"summary"`
 } //	@name	AccessReview
 
@@ -377,10 +393,7 @@ func (s *Service) view(ctx context.Context, r reach, review Review) (ReviewView,
 	view := ReviewView{
 		ID: review.ID, Kind: review.Kind, Status: review.StatusAt(s.now()), SeasonID: review.SeasonID, Scopes: review.Scopes,
 		DryRun: review.DryRun, OpensAt: review.OpensAt, ClosesAt: review.ClosesAt, OpenedAt: review.OpenedAt, ClosedAt: review.ClosedAt,
-		Targets: []ReviewTarget{},
-	}
-	if r.all {
-		view.Summary = review.Summary
+		Targets: []ReviewTarget{}, MissingApps: []MissingApp{},
 	}
 	targets, err := s.progress(ctx, r, review, view.Status == StatusOpen)
 	if err != nil {
@@ -390,6 +403,16 @@ func (s *Service) view(ctx context.Context, r reach, review Review) (ReviewView,
 		view.Counts.add(t.Counts)
 		view.Pending += t.Pending
 		view.Targets = append(view.Targets, t)
+	}
+	if !r.all {
+		return view, nil
+	}
+	for _, client := range review.MissingApps {
+		app, _ := authz.AppOf(s.config.Apps, client)
+		view.MissingApps = append(view.MissingApps, MissingApp{ClientID: client, AppName: app.Name})
+	}
+	if len(targets) == 0 {
+		view.Summary = review.Summary
 	}
 	return view, nil
 }
@@ -915,7 +938,7 @@ func (s *Service) writer(p authz.Principal) (reach, error) {
 
 // Close closes the review before its last day, for a Privileged writer: no
 // more answers are taken and the job does the rest. One that has no items
-// yet ends at once.
+// yet ends at once; a yearly one starts anew at the job's next hourly look.
 func (s *Service) Close(ctx context.Context, p authz.Principal, id uuid.UUID) (ReviewView, error) {
 	r, err := s.writer(p)
 	if err != nil {
@@ -931,7 +954,9 @@ func (s *Service) Close(ctx context.Context, p authz.Principal, id uuid.UUID) (R
 	case StatusOpening:
 		done, err = s.config.Store.Close(ctx, id, StatusOpening, nil, now)
 	case StatusOpen:
-		done, err = s.config.Store.StopAnswers(ctx, id, now)
+		if done, err = s.config.Store.StopAnswers(ctx, id, now); done {
+			s.Wake()
+		}
 	}
 	if err != nil {
 		return ReviewView{}, err
@@ -939,7 +964,6 @@ func (s *Service) Close(ctx context.Context, p authz.Principal, id uuid.UUID) (R
 	if !done {
 		return ReviewView{}, errClosed
 	}
-	s.Wake()
 	if review, err = s.config.Store.Get(ctx, id); err != nil {
 		return ReviewView{}, err
 	}

@@ -61,6 +61,13 @@ func TestAccessReviewsMigration(t *testing.T) {
 	if err := review(uuid.New(), "yearly", season, "{admin}", "opening", nil); err == nil || !strings.Contains(err.Error(), "access_reviews_yearly_idx") {
 		t.Fatalf("a season's second yearly review: %v", err)
 	}
+	// One that never opened leaves the season to another.
+	if _, err := pool.Exec(ctx, `UPDATE access_reviews SET opened_at = NULL WHERE id = $1`, yearly); err != nil {
+		t.Fatal(err)
+	}
+	if err := review(uuid.New(), "yearly", season, "{admin}", "closed", nil); err != nil {
+		t.Fatalf("after one that never opened: %v", err)
+	}
 	open := uuid.New()
 	if err := review(open, "manual", nil, "{team_member,app_assignment}", "open", person); err != nil {
 		t.Fatal(err)

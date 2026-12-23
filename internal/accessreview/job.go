@@ -136,8 +136,8 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // startYearly starts the active season's review from its first day on. One
-// season has one, whatever became of it, and a season whose end is less than
-// MinDays away has none.
+// season has one; one that closed without having opened does not count. A
+// season whose end is less than MinDays away has none.
 func (s *Service) startYearly(ctx context.Context) (bool, error) {
 	seasons, err := s.config.Seasons.List(ctx, true)
 	if err != nil {
@@ -151,12 +151,12 @@ func (s *Service) startYearly(ctx context.Context) (bool, error) {
 	}
 	now := s.now()
 	if len(found) != 1 {
-		s.warnOnce(fmt.Sprintf("%d active seasons with an end, not one: no yearly review opens", len(found)))
+		s.warnOnce("season", fmt.Sprintf("%d active seasons with an end, not one: no yearly review opens", len(found)))
 		return false, nil
 	}
 	opens, closes := yearlyWindow(*found[0].EndDate)
 	if now.Before(opens) || now.After(closes) {
-		s.warnOnce("")
+		s.warnOnce("season", "")
 		return false, nil
 	}
 	reviews, err := s.config.Store.List(ctx)
@@ -164,12 +164,12 @@ func (s *Service) startYearly(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	for _, r := range reviews {
-		if r.SeasonID != nil && *r.SeasonID == found[0].ID {
+		if r.SeasonID != nil && *r.SeasonID == found[0].ID && r.OpenedAt != nil {
 			return false, nil
 		}
 	}
 	if days(now, closes) < MinDays {
-		s.warnOnce(fmt.Sprintf("the season ends in less than %d days: its review does not open", MinDays))
+		s.warnOnce("season", fmt.Sprintf("the season ends in less than %d days: its review does not open", MinDays))
 		return false, nil
 	}
 	review := Review{
@@ -183,11 +183,12 @@ func (s *Service) startYearly(ctx context.Context) (bool, error) {
 	return created, err
 }
 
-// warnOnce logs a standing condition when it changes, not every hour.
-func (s *Service) warnOnce(message string) {
+// warnOnce logs a standing condition of topic when it changes, not at every
+// look and every request; an empty message says it is over.
+func (s *Service) warnOnce(topic, message string) {
 	s.mu.Lock()
-	repeated := s.warned == message
-	s.warned = message
+	repeated := s.warned[topic] == message
+	s.warned[topic] = message
 	s.mu.Unlock()
 	if !repeated && message != "" {
 		s.logf("access reviews: WARN %s", message)
@@ -196,7 +197,9 @@ func (s *Service) warnOnce(message string) {
 
 // open writes the items of a review whose first day has come. Everything is
 // read first: a Group or a role that cannot be read leaves the review
-// opening, with nothing written, for the next look.
+// opening, with nothing written, for the next look. An app Keycloak has no
+// client of has no assignment to review: the review opens without it and
+// names it.
 func (s *Service) open(ctx context.Context, review Review) error {
 	groups, err := s.groups(ctx)
 	if err != nil {
@@ -226,9 +229,14 @@ func (s *Service) open(ctx context.Context, review Review) error {
 			add(Target{Scope: scope, GroupID: &id, GroupPath: g.Path}, "", person)
 		}
 	}
+	missing := []string{}
 	if slices.Contains(review.Scopes, ScopeAppAssignment) {
 		for _, app := range s.config.Apps {
 			roles, err := s.rolePeople(ctx, app.Client, app.Roles)
+			if errors.Is(err, identity.ErrNoClient) {
+				missing = append(missing, app.Client)
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -239,9 +247,9 @@ func (s *Service) open(ctx context.Context, review Review) error {
 			}
 		}
 	}
-	written, opened, err := s.config.Store.Open(ctx, review.ID, items, s.now())
+	written, opened, err := s.config.Store.Open(ctx, review.ID, items, missing, s.now())
 	if err == nil && opened {
-		s.logf("access reviews: review=%s opened items=%d groups=%d dry_run=%t", review.ID, written, len(groups), review.DryRun)
+		s.logf("access reviews: review=%s opened items=%d groups=%d missing_apps=%d dry_run=%t", review.ID, written, len(groups), len(missing), review.DryRun)
 	}
 	return err
 }
@@ -258,14 +266,21 @@ func (s *Service) groups(ctx context.Context) ([]identity.Group, error) {
 }
 
 // rolePeople are the people clientID's roles are given to themselves, by
-// role, or an error when one of them could not be read.
+// role, or an error when one of them could not be read; identity.ErrNoClient
+// when Keycloak has no such client.
 func (s *Service) rolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error) {
 	if complete, ok := s.config.Directory.(interface {
 		ClientRolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error)
 	}); ok {
 		people, err := complete.ClientRolePeople(ctx, clientID, roles)
-		if errors.Is(err, identity.ErrIncompleteRoles) {
-			s.logf("access reviews: WARN app=%s: Keycloak did not show its client or a role's people", clientID)
+		topic := "app " + clientID
+		switch {
+		case err == nil:
+			s.warnOnce(topic, "")
+		case errors.Is(err, identity.ErrNoClient):
+			s.warnOnce(topic, fmt.Sprintf("app=%s: Keycloak has no such client, so nobody's roles in it are reviewed", clientID))
+		case errors.Is(err, identity.ErrIncompleteRoles):
+			s.warnOnce(topic, fmt.Sprintf("app=%s: Keycloak did not show its client or a role's people", clientID))
 		}
 		return people, err
 	}
@@ -299,7 +314,8 @@ func (p presence) lacks(item Item) bool {
 
 // read reads the Groups and the roles of items that are not gone. A Group
 // Keycloak does not have is left unread, for the caller to judge, and so are
-// the roles of a client it does not show.
+// the roles of a client it does not show. A client it has no more holds
+// nobody.
 func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
 	p := presence{groups: map[uuid.UUID]map[uuid.UUID]bool{}, roles: map[identity.ClientRole]map[uuid.UUID]bool{}, people: map[uuid.UUID]identity.Person{}}
 	set := func(people []identity.Person) map[uuid.UUID]bool {
@@ -339,7 +355,7 @@ func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
 		if errors.Is(err, identity.ErrIncompleteRoles) {
 			continue
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, identity.ErrNoClient) {
 			return presence{}, err
 		}
 		for _, role := range roles {
@@ -403,7 +419,7 @@ func (s *Service) close(ctx context.Context, review Review) error {
 		s.logf("access reviews: review=%s takes no more answers", review.ID)
 	}
 	if !review.DryRun {
-		s.warnOnce(fmt.Sprintf("review=%s is not a trial and waits in closing: this version takes nobody out", review.ID))
+		s.warnOnce("apply", fmt.Sprintf("review=%s is not a trial and waits in closing: this version takes nobody out", review.ID))
 		return nil
 	}
 	counts, err := s.config.Store.Progress(ctx, review.ID, uuid.Nil, nil)

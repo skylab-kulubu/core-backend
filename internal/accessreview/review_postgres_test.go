@@ -159,6 +159,33 @@ func TestReviewThatNeverOpened(t *testing.T) {
 	}
 }
 
+// A yearly review closed before it opened is not the season's: the next
+// look starts another. One that opened is.
+func TestUnopenedYearlyReviewDoesNotCount(t *testing.T) {
+	f := newFixture(t, accessreview.ModeDryRun)
+	f.dir.fail(func() { f.dir.lost = true })
+	if err := f.svc.Run(t.Context()); err == nil {
+		t.Fatal("the run is ok")
+	}
+	first := f.running(t).ID
+	if v, err := f.svc.Close(t.Context(), f.as(t, "yekta"), first); err != nil || v.Status != accessreview.StatusClosed || v.OpenedAt != nil {
+		t.Fatalf("%+v %v", v, err)
+	}
+	f.dir.fail(func() { f.dir.lost = false })
+	second := f.opened(t)
+	if second.ID == first || second.Kind != accessreview.KindYearly || second.SeasonID == nil || *second.SeasonID != f.season {
+		t.Fatalf("%+v", second)
+	}
+	if _, err := f.svc.Close(t.Context(), f.as(t, "yekta"), second.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t)
+	f.run(t)
+	if n := f.scalar(t, `SELECT count(*) FROM access_reviews`); n != 2 {
+		t.Fatalf("%d reviews", n)
+	}
+}
+
 // Who sees what: a reader everything, a Leader the Teams they manage and
 // their own membership among them, anyone else nothing.
 func TestEachReviewerSeesTheirOwn(t *testing.T) {
@@ -552,13 +579,11 @@ func TestClosing(t *testing.T) {
 		t.Fatalf("%+v %v", views, err)
 	}
 	v := views[0]
-	if v.Status != accessreview.StatusClosed || v.ClosedAt == nil || v.Pending != 0 || v.Summary == nil || !v.ClosesAt.Equal(lastMoment) ||
+	// While the items are there the summary is not shown: against the counts
+	// it would say what was answered about the caller.
+	if v.Status != accessreview.StatusClosed || v.ClosedAt == nil || v.Pending != 0 || v.Summary != nil || !v.ClosesAt.Equal(lastMoment) ||
 		v.Counts != (accessreview.Counts{Keep: 1, Remove: 1, Undecided: 7}) {
 		t.Fatalf("closed %+v", v)
-	}
-	i := slices.IndexFunc(v.Summary.Targets, func(t accessreview.TargetCounts) bool { return t.GroupPath == weblab })
-	if i < 0 || v.Summary.Targets[i].Counts != (accessreview.Counts{Keep: 1, Remove: 1, Undecided: 1}) {
-		t.Fatalf("summary %+v", v.Summary)
 	}
 	var summary string
 	if err := f.pool.QueryRow(t.Context(), `SELECT summary::text FROM access_reviews WHERE id = $1`, r.ID).Scan(&summary); err != nil {
@@ -578,6 +603,20 @@ func TestClosing(t *testing.T) {
 	refusal(t, err, 409, accessreview.CodeClosed)
 	if n := f.scalar(t, `SELECT count(*) FROM team_audit_records`); n != 0 {
 		t.Fatalf("%d Team audit rows: something was changed", n)
+	}
+	if _, err := f.pool.Exec(t.Context(), `DELETE FROM access_review_items`); err != nil {
+		t.Fatal(err)
+	}
+	if views, err = f.svc.List(t.Context(), yekta); err != nil || len(views) != 1 || views[0].Summary == nil || len(views[0].Targets) != 0 {
+		t.Fatalf("without its items %+v %v", views, err)
+	}
+	kept := views[0].Summary.Targets
+	i := slices.IndexFunc(kept, func(t accessreview.TargetCounts) bool { return t.GroupPath == weblab })
+	if i < 0 || kept[i].Counts != (accessreview.Counts{Keep: 1, Remove: 1, Undecided: 1}) {
+		t.Fatalf("summary %+v", kept)
+	}
+	if views, err := f.svc.List(t.Context(), f.as(t, "sena")); err != nil || views[0].Summary != nil {
+		t.Fatalf("sena without the items %+v %v", views, err)
 	}
 	if members, err := f.dir.Members(t.Context(), f.groups[weblab].String()); err != nil || len(members) != 3 {
 		t.Fatalf("WEBLAB has %d members, %v", len(members), err)
@@ -795,7 +834,7 @@ func TestMetrics(t *testing.T) {
 	f.svc.Refresh(t.Context())
 	text := f.svc.Prometheus()
 	for _, want := range []string{`skylab_access_reviews_mode{mode="dry-run"} 1`, `skylab_access_review_status{status="open"} 1`,
-		"skylab_access_review_undecided_items 9\n", "skylab_access_review_late_seconds 0\n", "skylab_access_review_run_failures_total 0\n"} {
+		"skylab_access_review_undecided_items 9\n", "skylab_access_review_missing_apps 0\n", "skylab_access_review_late_seconds 0\n", "skylab_access_review_run_failures_total 0\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}

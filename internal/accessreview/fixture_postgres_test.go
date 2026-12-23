@@ -32,8 +32,8 @@ var (
 // realm is the memory directory, with a Keycloak that fails on demand:
 // broken names a Group whose members cannot be read, lost a branch missing
 // from the Group list, noRoles an app whose roles cannot be read, noClient
-// one whose client is not shown, noGroup a path that answers 404 and hangs
-// one that answers nothing.
+// one whose client is not shown, absent a client the realm does not have,
+// noGroup a path that answers 404 and hangs one that answers nothing.
 type realm struct {
 	*identity.Memory
 	mu       sync.Mutex
@@ -41,6 +41,7 @@ type realm struct {
 	lost     bool
 	noRoles  bool
 	noClient bool
+	absent   string
 	noGroup  string
 	hangs    string
 }
@@ -87,10 +88,13 @@ func (r *realm) GetGroup(ctx context.Context, ref string) (identity.Group, error
 
 func (r *realm) ClientRolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error) {
 	r.mu.Lock()
-	hidden := r.noClient
+	hidden, absent := r.noClient, r.absent == clientID
 	r.mu.Unlock()
 	if hidden {
 		return nil, identity.ErrIncompleteRoles
+	}
+	if absent {
+		return nil, identity.ErrNoClient
 	}
 	out := map[string][]identity.Person{}
 	for _, role := range roles {

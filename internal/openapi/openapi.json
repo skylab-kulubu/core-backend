@@ -23,6 +23,14 @@
                     "kind": {
                         "$ref": "#/components/schemas/accessreview.Kind"
                     },
+                    "missingApps": {
+                        "description": "MissingApps are the apps left out of the review: Keycloak had no\nclient of them when it opened, so nobody had a role to review. Empty\nfor someone who reads no app's items.",
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewMissingApp"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "openedAt": {
                         "description": "OpenedAt is null while it is opening, and on a closed review that\nnever opened.",
                         "type": "string"
@@ -49,7 +57,7 @@
                     },
                     "summary": {
                         "$ref": "#/components/schemas/AccessReviewSummary",
-                        "description": "Summary is what stays of a closed review, for a reader of Groups;\nnull otherwise."
+                        "description": "Summary is what stays of a closed review once its items are deleted,\nfor a reader of Groups. Null before: its counts beside Counts, which\ntake the caller's own item as undecided, would say what was answered\nabout them."
                     },
                     "targets": {
                         "description": "Targets are the Teams, packages and apps the caller sees: every one\nfor a reader of Groups, their own Teams for a Leader. Empty once the\nitems are deleted.",
@@ -222,6 +230,17 @@
                     },
                     "nextCursor": {
                         "description": "NextCursor is the next page's cursor, null on the last page.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewMissingApp": {
+                "properties": {
+                    "appName": {
+                        "type": "string"
+                    },
+                    "clientId": {
                         "type": "string"
                     }
                 },
@@ -14647,7 +14666,7 @@
     "paths": {
         "/access-reviews": {
             "get": {
-                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.",
+                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. missingApps, açılışta Keycloak'ta istemcisi olmadığı için dışarıda kalan uygulamalardır. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary gelir (o zamana kadar null). Kişinin kendi kalemi, yanıtlanmış olsa da ona yanıtsız sayılır. Rotalar yalnız ACCESS_REVIEWS_MODE=dry-run iken vardır.",
                 "operationId": "listAccessReviews",
                 "responses": {
                     "200": {

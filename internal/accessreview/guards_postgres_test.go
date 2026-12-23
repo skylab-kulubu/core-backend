@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/accessreview"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
 // Nobody learns what was answered about them, or by whom: not from the item,
@@ -111,6 +113,53 @@ func TestUnshownAppKeepsItsItems(t *testing.T) {
 	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE gone_at IS NOT NULL`); n != 0 {
 		t.Fatalf("%d gone", n)
 	}
+	// Once Keycloak has no such client its roles are nobody's.
+	f.dir.fail(func() { f.dir.noClient, f.dir.absent = false, "forms" })
+	f.setNow(f.clock().Add(24 * time.Hour))
+	f.run(t)
+	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE gone_at IS NOT NULL`); n != 1 {
+		t.Fatalf("%d gone without the client", n)
+	}
+}
+
+// An app of the catalogue Keycloak has no client of holds the review up no
+// longer than it takes to read: the rest opens, and the review names it.
+func TestMissingAppIsLeftOut(t *testing.T) {
+	f := newFixture(t, accessreview.ModeDryRun)
+	f.config.Apps = append([]authz.App{{Client: "old-app", Name: "Old app", Roles: []string{"old-app:access"}}}, f.config.Apps...)
+	var logged []string
+	f.config.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	f.svc = f.replica(t, accessreview.ModeDryRun)
+	f.dir.fail(func() { f.dir.absent, f.dir.noRoles = "old-app", true })
+	for range 2 {
+		if err := f.svc.Run(t.Context()); err == nil {
+			t.Fatal("it opened with another app unread")
+		}
+	}
+	f.dir.fail(func() { f.dir.noRoles = false })
+	r := f.opened(t)
+	if !slices.Equal(r.MissingApps, []string{"old-app"}) {
+		t.Fatalf("missing %q", r.MissingApps)
+	}
+	if got := labels(f.items(t, "yekta", r.ID, accessreview.ItemFilter{})); !slices.Equal(got, sortedCopy(everything)) {
+		t.Fatalf("items %q", got)
+	}
+	f.setNow(f.clock().Add(24 * time.Hour))
+	f.run(t)
+	for name, want := range map[string][]accessreview.MissingApp{
+		"yekta": {{ClientID: "old-app", AppName: "Old app"}}, "deniz": {{ClientID: "old-app", AppName: "Old app"}}, "leyla": {},
+	} {
+		if views, err := f.svc.List(t.Context(), f.as(t, name)); err != nil || !slices.Equal(views[0].MissingApps, want) {
+			t.Errorf("%s: %+v %v", name, views, err)
+		}
+	}
+	f.svc.Refresh(t.Context())
+	if text := f.svc.Prometheus(); !strings.Contains(text, "skylab_access_review_missing_apps 1\n") {
+		t.Errorf("metrics\n%s", text)
+	}
+	if n := len(slices.DeleteFunc(logged, func(line string) bool { return !strings.Contains(line, "WARN app=old-app") })); n != 1 {
+		t.Errorf("%d warnings", n)
+	}
 }
 
 // The badge waits for Keycloak three seconds at most, and then not at all
@@ -206,17 +255,7 @@ func TestErasureLocksInTheAnswersOrder(t *testing.T) {
 	}
 	erased := make(chan error, 1)
 	go func() { erased <- f.users.AnonymizeAccount(t.Context(), f.people["can"], f.clock(), nil) }()
-	for deadline := time.Now().Add(30 * time.Second); f.scalar(t, `SELECT count(*) FROM pg_stat_activity
-		WHERE wait_event_type = 'Lock' AND query LIKE 'UPDATE access_reviews SET created_by%'`) == 0; time.Sleep(10 * time.Millisecond) {
-		select {
-		case err := <-erased:
-			t.Fatalf("the erasure did not wait: %v", err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the erasure does not wait for the review's row")
-		}
-	}
+	f.waitsFor(t, "UPDATE access_reviews SET created_by%", erased)
 	if _, err := answering.Exec(t.Context(), `SELECT id FROM access_review_items WHERE review_id = $1 ORDER BY id FOR UPDATE NOWAIT`, r.ID); err != nil {
 		t.Fatalf("the erasure holds an item: %v", err)
 	}
@@ -228,5 +267,61 @@ func TestErasureLocksInTheAnswersOrder(t *testing.T) {
 	}
 	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE user_id = $1`, f.people["can"]); n != 0 {
 		t.Fatalf("%d items left", n)
+	}
+}
+
+// The items it writes, those about the person and those they answered, are
+// locked by id, as an answer locks them.
+func TestErasureLocksItemsByID(t *testing.T) {
+	f := newFixture(t, accessreview.ModeDryRun)
+	r := f.opened(t)
+	// leyla is in one item and answers two.
+	all := f.items(t, "leyla", r.ID, accessreview.ItemFilter{})
+	if _, err := f.svc.Decide(t.Context(), f.as(t, "leyla"), r.ID, answer(accessreview.Keep, all[weblab+" mert"], all[weblab+" can"])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.users.RequestDeletion(t.Context(), f.people["leyla"], nil); err != nil {
+		t.Fatal(err)
+	}
+	answering, err := f.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = answering.Rollback(context.Background()) }()
+	if _, err := answering.Exec(t.Context(), `SELECT id FROM access_review_items WHERE user_id = $1 OR decided_by = $1
+		ORDER BY id LIMIT 1 FOR UPDATE`, f.people["leyla"]); err != nil {
+		t.Fatal(err)
+	}
+	erased := make(chan error, 1)
+	go func() { erased <- f.users.AnonymizeAccount(t.Context(), f.people["leyla"], f.clock(), nil) }()
+	f.waitsFor(t, "%access_review_items%", erased)
+	if _, err := answering.Exec(t.Context(), `SELECT id FROM access_review_items ORDER BY id FOR UPDATE NOWAIT`); err != nil {
+		t.Fatalf("the erasure holds a later item: %v", err)
+	}
+	if err := answering.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-erased; err != nil {
+		t.Fatal(err)
+	}
+	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE decision = 'keep' AND decided_by IS NULL`); n != 2 {
+		t.Fatalf("%d answers left", n)
+	}
+}
+
+// waitsFor returns once a query like pattern waits for a lock; done ends
+// first when whoever runs it did not wait.
+func (f *fixture) waitsFor(t *testing.T, pattern string, done <-chan error) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); f.scalar(t, `SELECT count(*) FROM pg_stat_activity
+		WHERE wait_event_type = 'Lock' AND query LIKE $1`, pattern) == 0; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("it did not wait: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("nothing waits: %s", pattern)
+		}
 	}
 }
