@@ -14,7 +14,8 @@ change made in the panel. Nothing is undone.
 - Every `KEYCLOAK_CONSOLE_AUDIT_INTERVAL` (default 1m, 15s to 10m) core asks
   `GET /admin/realms/{realm}/admin-events` (`realm-management/view-events`,
   which core's service account holds) for the events from where it stopped,
-  oldest first, 200 a page, at most 10 pages a pass. Resource types:
+  oldest first, 200 a page, at most 10 pages of new events a pass; a page
+  with only events it has handled is not counted. Resource types:
   `GROUP`, `GROUP_MEMBERSHIP`, `REALM_ROLE_MAPPING`, `CLIENT_ROLE_MAPPING`,
   `CLIENT`, `CLIENT_ROLE`, `REALM_ROLE`, and `USER` while
   `SECURITY_NOTIFICATION` is on (below).
@@ -87,8 +88,11 @@ addresses, is dropped as it is read.
   stopped does not do for that, since it may be days old.
 - The event's id goes into `consumed_events` with the notice, so an event is told
   once whichever core reads it.
-- A person who cannot be told (the database or Keycloak failing) stops the pass as
-  a row that cannot be written does. An event more than 24 hours old is passed.
+- A person who cannot be told (Keycloak not answering for their account) is asked
+  for again each pass and keeps nothing else waiting: the rows, their mail and the
+  other people go on. The pass counts as `failed` meanwhile, and the stored cursor
+  stays at that event, so that a restarted core reads it again. An event more than
+  24 hours old is passed.
 - A reconciler's change is told as well (below): none of them touches a person's
   credentials.
 
@@ -155,7 +159,9 @@ No label names a person or a path.
 `skylab_console_audit_lag_seconds` is the age of the newest event read: it
 grows in a quiet period (nobody changes anything), so it is no alarm alone.
 Alarm on `skylab_console_audit_last_success_timestamp_seconds` older than a
-few intervals, or `pass_total{outcome="failed"}` rising.
+few intervals, or `pass_total{outcome="failed"}` rising. A person who cannot be told does both; the
+log line says `account notice` and how many wait, and the record is written all
+the same.
 
 ## Guarantees
 

@@ -45,7 +45,9 @@ const (
 	MinInterval = 15 * time.Second
 	MaxInterval = 10 * time.Minute
 	// PageSize is how many events one read asks for; MaxPages bounds the
-	// reads of one pass (the next pass goes on).
+	// reads of one pass that bring an event it had not handled (the next pass
+	// goes on). One that brings none is not counted: the overlap alone may
+	// hold more than MaxPages.
 	PageSize = 200
 	MaxPages = 10
 	// Overlap is how far back of the cursor each pass reads again. Keycloak
@@ -113,9 +115,10 @@ type Store interface {
 
 // AccountNotices tells a person what an administrator changed on their
 // account in Keycloak's console (securitynotice.Notices). The same event
-// again has no second effect; on an error the event is read again.
+// again has no second effect, and is answered true; on an error it is asked
+// again.
 type AccountNotices interface {
-	ConsoleChanged(ctx context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) error
+	ConsoleChanged(ctx context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) (again bool, err error)
 }
 
 // Config is what the reader needs. Membership, Terms and Roles may be nil
@@ -147,6 +150,14 @@ type Config struct {
 	Logf              func(string, ...any)
 }
 
+// accountNotice is what a person is to be told of an event.
+type accountNotice struct {
+	event  string
+	person uuid.UUID
+	change identity.AccountChange
+	at     int64
+}
+
 // Service reads the console's changes.
 type Service struct {
 	cfg  Config
@@ -160,6 +171,12 @@ type Service struct {
 	// time: the overlap reads them again each pass, and they are skipped
 	// here without asking the database.
 	recent map[string]int64
+	// read is how far this process has read, and waiting the changes of an
+	// account read and not told yet. The stored cursor stays at the oldest
+	// of them, so that another process reads it again; this one reads on
+	// from read.
+	read    Cursor
+	waiting []accountNotice
 
 	mu      sync.Mutex
 	events  map[string]int
@@ -213,7 +230,9 @@ const (
 	compositesPathSuffix = "/composites"
 )
 
-// Pass reads what Keycloak has from the cursor on, at most MaxPages pages.
+// Pass reads what Keycloak has from the cursor on, at most MaxPages pages of
+// new events, and then tells the people whose accounts changed. It fails while
+// one of them cannot be told; what it read is recorded all the same.
 // The first pass sets the cursor to now: what came before is not read.
 func (s *Service) Pass(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, passTimeout)
@@ -243,6 +262,7 @@ func (s *Service) pass(ctx context.Context) error {
 	}
 	if !ok {
 		s.cfg.Logf("keycloak console audit: first pass; changes from now on are read (%s)", now.UTC().Format(time.RFC3339))
+		s.read, s.waiting = Cursor{}, nil
 		return s.cfg.Store.Save(ctx, Cursor{Time: now.UnixMilli(), AccountsSince: accountsSince})
 	}
 	if (cursor.AccountsSince == 0) != (accountsSince == 0) {
@@ -272,13 +292,44 @@ func (s *Service) pass(ctx context.Context) error {
 		s.count(func() { s.gaps++ })
 		s.cfg.Logf("keycloak console audit: WARN the last event read is %d days old; Keycloak keeps %d days, so changes may have been missed", int(age.Hours()/24), int(Retention.Hours()/24))
 	}
-	from := max(0, cursor.Time-Overlap.Milliseconds())
+	if cursor.Time >= s.read.Time {
+		s.read = cursor
+	}
+	s.read.AccountsSince = cursor.AccountsSince
+	if err := errors.Join(s.readEvents(ctx), s.tellAccounts(ctx)); err != nil {
+		return err
+	}
+	s.count(func() {
+		s.lastOK = now
+		s.lagSecs = max(0, now.Sub(time.UnixMilli(s.read.Time)).Seconds())
+	})
+	return nil
+}
+
+// save stores where a process that knows nothing of this one has to read from.
+func (s *Service) save(ctx context.Context) error {
+	c := s.read
+	for _, w := range s.waiting {
+		if w.at < c.Time {
+			c.Time, c.IDs = w.at, nil
+		}
+	}
+	if err := s.cfg.Store.Save(ctx, c); err != nil {
+		return fmt.Errorf("consoleaudit: cursor: %w", err)
+	}
+	return nil
+}
+
+// readEvents handles the events from s.read on.
+func (s *Service) readEvents(ctx context.Context) error {
+	from := max(0, s.read.Time-Overlap.Milliseconds())
 	handled := map[string]bool{}
-	for page := 0; page < MaxPages; page++ {
+	for pages := 0; pages < MaxPages; {
 		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, s.ResourceTypes())
 		if err != nil {
 			return fmt.Errorf("consoleaudit: read: %w", err)
 		}
+		fresh := false
 		for _, e := range events {
 			if handled[e.ID] {
 				continue
@@ -287,19 +338,20 @@ func (s *Service) pass(ctx context.Context) error {
 			if _, done := s.recent[e.ID]; done {
 				continue
 			}
-			if err := s.handle(ctx, e, cursor.AccountsSince); err != nil {
+			fresh = true
+			if err := s.handle(ctx, e); err != nil {
 				// The cursor stays at or before e: the next pass reads it
 				// again.
-				if saveErr := s.cfg.Store.Save(ctx, cursor); saveErr != nil {
-					return saveErr
-				}
-				return err
+				return errors.Join(err, s.save(ctx))
 			}
 			s.recent[e.ID] = e.Time
-			cursor = cursor.advance(e)
+			s.read = s.read.advance(e)
 		}
-		if err := s.cfg.Store.Save(ctx, cursor); err != nil {
-			return fmt.Errorf("consoleaudit: cursor: %w", err)
+		if err := s.save(ctx); err != nil {
+			return err
+		}
+		if fresh {
+			pages++
 		}
 		if len(events) < PageSize {
 			break
@@ -315,21 +367,17 @@ func (s *Service) pass(ctx context.Context) error {
 	}
 	// What the overlap can no longer reach is forgotten.
 	for id, at := range s.recent {
-		if at < cursor.Time-2*Overlap.Milliseconds() {
+		if at < s.read.Time-2*Overlap.Milliseconds() {
 			delete(s.recent, id)
 		}
 	}
-	s.count(func() {
-		s.lastOK = now
-		s.lagSecs = max(0, now.Sub(time.UnixMilli(cursor.Time)).Seconds())
-	})
 	return nil
 }
 
 // handle writes e's row and, for a new one, tells the notifiers. An error
-// is a row that could not be written, or a person who could not be told: the
-// pass stops before e.
-func (s *Service) handle(ctx context.Context, e identity.AdminEvent, accountsSince int64) error {
+// is a row that could not be written: the reading stops before e. What a
+// person is to be told waits for tellAccounts.
+func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	switch {
 	case e.Error != "":
 		s.countEvent(outcomeSkippedError)
@@ -339,7 +387,13 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent, accountsSin
 		s.countEvent(outcomeSkippedSelf)
 		return nil
 	case e.ResourceType == accountResource:
-		return s.tellAccount(ctx, e, accountsSince)
+		person, change, ok := accountChange(e)
+		if !ok || e.Time < s.read.AccountsSince {
+			s.countEvent(outcomeUnsupported)
+			return nil
+		}
+		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time})
+		return nil
 	}
 	actor, err := uuid.Parse(e.AuthUserID)
 	if err != nil || actor == uuid.Nil {
@@ -376,22 +430,41 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent, accountsSin
 	return nil
 }
 
-// tellAccount tells the person whose password e reset or whose credential it
-// removed. Any other event of an account, and one from before they were told
-// (since), is passed over. A reconciler's change is told as anybody's: none
-// touches a person's credentials, so one that does is not its work.
-func (s *Service) tellAccount(ctx context.Context, e identity.AdminEvent, since int64) error {
-	person, change, ok := accountChange(e)
-	if !ok || e.Time < since {
-		s.countEvent(outcomeUnsupported)
+// tellAccounts tells the people whose password was reset or whose credential
+// was removed. One who cannot be told keeps waiting, and nobody else does for
+// them. A reconciler's change is told as anybody's:
+// none touches a person's credentials, so one that does is not its work.
+func (s *Service) tellAccounts(ctx context.Context) error {
+	if len(s.waiting) == 0 {
 		return nil
 	}
-	if err := s.cfg.Accounts.ConsoleChanged(ctx, e.ID, person, change, time.UnixMilli(e.Time).UTC()); err != nil {
-		s.countEvent(outcomeWriteFailed)
-		return fmt.Errorf("consoleaudit: account notice: %w", err)
+	var failed error
+	var left []accountNotice
+	for i, w := range s.waiting {
+		again, err := s.cfg.Accounts.ConsoleChanged(ctx, w.event, w.person, w.change, time.UnixMilli(w.at).UTC())
+		switch {
+		case err != nil:
+			s.countEvent(outcomeWriteFailed)
+			if failed == nil {
+				failed = err
+			}
+			left = append(left, w)
+		case again:
+			s.countEvent(outcomeDuplicate)
+		default:
+			s.countEvent(outcomeAccountNotice)
+		}
+		if rest := s.waiting[i+1:]; ctx.Err() != nil && len(rest) > 0 {
+			left = append(left, rest...)
+			failed = ctx.Err()
+			break
+		}
 	}
-	s.countEvent(outcomeAccountNotice)
-	return nil
+	s.waiting = left
+	if failed != nil {
+		failed = fmt.Errorf("consoleaudit: account notice, %d waiting: %w", len(left), failed)
+	}
+	return errors.Join(failed, s.save(ctx))
 }
 
 // accountChange is whose account e changed and how: users/{user}/reset-password

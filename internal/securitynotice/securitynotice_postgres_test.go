@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -280,8 +281,8 @@ func TestCredentialEventIsTold(t *testing.T) {
 
 func (r *rig) console(event string, id uuid.UUID, what identity.AccountChange, at time.Time) {
 	r.t.Helper()
-	if err := r.notices.ConsoleChanged(r.t.Context(), event, id, what, at); err != nil {
-		r.t.Fatal(err)
+	if again, err := r.notices.ConsoleChanged(r.t.Context(), event, id, what, at); again || err != nil {
+		r.t.Fatalf("again %t, %v", again, err)
 	}
 }
 
@@ -291,14 +292,22 @@ func TestConsoleChangeIsToldOnce(t *testing.T) {
 	// Two cores read the same event at once, and one of them again after
 	// the notice has gone.
 	var both sync.WaitGroup
+	var first atomic.Int32
 	for range 2 {
 		both.Go(func() {
-			if err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err != nil {
+			again, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now)
+			if err != nil {
 				t.Error(err)
+			}
+			if !again {
+				first.Add(1)
 			}
 		})
 	}
 	both.Wait()
+	if n := first.Load(); n != 1 {
+		t.Fatalf("%d of two readings were the first", n)
+	}
 	got := r.sent()
 	if len(got) != 1 {
 		t.Fatalf("told %d times", len(got))
@@ -308,7 +317,9 @@ func TestConsoleChangeIsToldOnce(t *testing.T) {
 		t.Fatalf("told %q", detail)
 	}
 	r.exec(`DELETE FROM account_security_notices`)
-	r.console("e1", id, identity.AccountChangePassword, r.now)
+	if again, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); !again || err != nil {
+		t.Fatalf("the same event: again %t, %v", again, err)
+	}
 	r.nothing("the same event")
 
 	r.console("e2", id, identity.AccountChangeCredentialRemoved, r.now)
@@ -340,7 +351,7 @@ func TestConsoleChangeWaitsForKeycloak(t *testing.T) {
 	r := newRig(t)
 	id := r.person(oldPrimary, "")
 	r.realm.err = errors.New("GET /users/" + id.String() + ": 503")
-	if err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err == nil || strings.Contains(err.Error(), id.String()) {
+	if _, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err == nil || strings.Contains(err.Error(), id.String()) {
 		t.Fatalf("err = %v", err)
 	}
 	r.realm.err = nil

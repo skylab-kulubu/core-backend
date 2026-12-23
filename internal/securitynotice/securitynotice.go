@@ -108,12 +108,12 @@ const (
 
 // ConsoleChanged queues what an administrator changed on person's account in
 // Keycloak's console, by the admin event of at with that id. The same event
-// again changes nothing, whichever core reads it. No error names the person.
-func (n *Notices) ConsoleChanged(ctx context.Context, event string, person uuid.UUID, what identity.AccountChange, at time.Time) error {
-	_, err := events.NewPostgres(n.pool).Consume(ctx, consoleConsumer, consoleSource, event, func(tx pgx.Tx) error {
+// again changes nothing, whichever core reads it, and is answered true. No
+// error names the person.
+func (n *Notices) ConsoleChanged(ctx context.Context, event string, person uuid.UUID, what identity.AccountChange, at time.Time) (again bool, err error) {
+	return events.NewPostgres(n.pool).Consume(ctx, consoleConsumer, consoleSource, event, func(tx pgx.Tx) error {
 		return n.queueFound(ctx, tx, notice{person: person, change: change(what), at: at})
 	})
-	return err
 }
 
 // queueFound queues w, a change Keycloak told of after it was made, unless it

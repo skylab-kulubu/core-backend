@@ -115,17 +115,26 @@ func (n *notifier) GroupRolesChanged(_ context.Context, c identity.GroupRolesCha
 	n.roles = append(n.roles, c)
 }
 
-// accounts records what a person would be told, and fails while err is set.
+// accounts records what a person would be told, once an event. It fails
+// while err is set, or for the events of stuck.
 type accounts struct {
-	told []string
-	err  error
+	told  []string
+	err   error
+	stuck []string
 }
 
-func (a *accounts) ConsoleChanged(_ context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) error {
-	if a.err == nil {
-		a.told = append(a.told, fmt.Sprint(event, " ", person, " ", change, " ", at.Format(time.RFC3339)))
+func (a *accounts) ConsoleChanged(_ context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) (bool, error) {
+	if a.err != nil {
+		return false, a.err
 	}
-	return a.err
+	if slices.Contains(a.stuck, event) {
+		return false, errors.New("keycloak does not answer for this account")
+	}
+	if slices.ContainsFunc(a.told, func(told string) bool { return strings.HasPrefix(told, event+" ") }) {
+		return true, nil
+	}
+	a.told = append(a.told, fmt.Sprint(event, " ", person, " ", change, " ", at.Format(time.RFC3339)))
+	return false, nil
 }
 
 type fixture struct {
@@ -428,6 +437,128 @@ func TestAPersonWhoCannotBeToldIsReadAgain(t *testing.T) {
 	f.restart(t)
 	f.pass(t)
 	f.wantTold(t, a, "e1")
+	// The next process reads it once more.
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "e1")
+	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 0`) || !strings.Contains(metrics, `outcome="duplicate"} 1`) {
+		t.Error(metrics)
+	}
+}
+
+// ykMember is an administrator's addition of person to YK, now.
+func (f *fixture) ykMember(id string) {
+	f.src.add(event(id, f.now, "GROUP_MEMBERSHIP", "CREATE", "users/"+person.String()+"/groups/"+ykID, `{"id":"`+ykID+`","name":"YK","path":"/UYELER/YK"}`, admin, masterRealm))
+}
+
+// failingPass is a pass a minute later that must fail.
+func (f *fixture) failingPass(t *testing.T) {
+	t.Helper()
+	f.now = f.now.Add(time.Minute)
+	if err := f.svc.Pass(context.Background()); err == nil {
+		t.Fatal("the pass did not say that a person waits")
+	}
+}
+
+func (f *fixture) wantRecorded(t *testing.T, n int) {
+	t.Helper()
+	if rows := f.audit.Rows(); len(rows) != n || len(f.note.members) != n {
+		t.Fatalf("rows %d, notices %d, want %d", len(rows), len(f.note.members), n)
+	}
+}
+
+// A person who cannot be told holds back nothing but themselves: not the
+// record, not the privilege notice, not the next person. They are told when
+// they can be, by another process too.
+func TestAPersonWhoCannotBeToldDoesNotStopTheRecord(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"stuck"}}
+	f.setAccounts(t, a)
+	f.passwordReset("stuck")
+	f.ykMember("yk-1")
+	f.passwordReset("next")
+	f.failingPass(t)
+	f.wantRecorded(t, 1)
+	f.wantTold(t, a, "next")
+	for range 60 {
+		f.failingPass(t)
+	}
+	f.ykMember("yk-2")
+	f.failingPass(t)
+	f.restart(t)
+	f.failingPass(t)
+	f.wantRecorded(t, 2)
+	f.wantTold(t, a, "next")
+
+	a.stuck = nil
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "next", "stuck")
+	f.wantRecorded(t, 2)
+	// Nobody waits: the cursor is at the last event again.
+	if c, _, err := f.store.Load(t.Context()); err != nil || c.Time != f.src.events[len(f.src.events)-1].Time {
+		t.Fatalf("cursor %+v, %v", c, err)
+	}
+}
+
+// Whoever waits is told though the admin events cannot be read.
+func TestAPersonWhoWaitsIsToldWhileTheEventsCannotBeRead(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"stuck"}}
+	f.setAccounts(t, a)
+	f.passwordReset("stuck")
+	f.failingPass(t)
+	a.stuck, f.src.failAll = nil, true
+	f.failingPass(t)
+	f.wantTold(t, a, "stuck")
+}
+
+// More account events than a pass reads, after a person who waits or within
+// the overlap, do not keep the reader from what comes after them.
+func TestMoreAccountEventsThanAPassReads(t *testing.T) {
+	const many = 2*consoleaudit.MaxPages*consoleaudit.PageSize + 50
+	for name, tc := range map[string]struct {
+		apart time.Duration
+		stuck bool
+	}{
+		"within the overlap":   {apart: time.Millisecond},
+		"while a person waits": {apart: 10 * time.Second, stuck: true},
+		"both":                 {apart: time.Millisecond, stuck: true},
+	} {
+		for _, restart := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, restart %t", name, restart), func(t *testing.T) {
+				f := newFixture(t)
+				a := &accounts{}
+				f.setAccounts(t, a)
+				if tc.stuck {
+					a.stuck = []string{"stuck"}
+					f.passwordReset("stuck")
+				}
+				for i := range many {
+					f.now = f.now.Add(tc.apart)
+					f.src.add(event(fmt.Sprint("login-", i), f.now, "USER", "UPDATE", "users/"+person.String(), "", admin, clubRealm))
+				}
+				f.ykMember("yk")
+				pass := f.pass
+				if tc.stuck {
+					pass = f.failingPass
+				}
+				pass(t)
+				if restart {
+					f.restart(t)
+				}
+				for range 3 {
+					pass(t)
+				}
+				f.wantRecorded(t, 1)
+				reads := f.src.reads
+				pass(t)
+				if tc.apart > time.Second && f.src.reads != reads+1 {
+					t.Fatalf("a quiet pass read %d pages", f.src.reads-reads)
+				}
+			})
+		}
+	}
 }
 
 func TestGroupRoleMappingFromTheClubRealm(t *testing.T) {
