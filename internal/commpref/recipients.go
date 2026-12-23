@@ -198,17 +198,6 @@ func (x *addressIndex) add(raw string, id uuid.UUID, kind AddressKind) {
 	x.byAddress[address] = append(x.byAddress[address], id)
 }
 
-// personalEmailProven reports whether the proof stamp sky-account writes
-// reads as a moment (IdentityResource.isPersonalEmailVerified).
-func personalEmailProven(stamp string) bool {
-	stamp = strings.TrimSpace(stamp)
-	if stamp == "" {
-		return false
-	}
-	_, err := time.Parse(time.RFC3339Nano, stamp)
-	return err == nil
-}
-
 // noTeams is the tree of a club category's question.
 var noTeams = NewTree(nil, nil)
 
@@ -469,7 +458,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			if linked[h.ID] {
 				index.add(h.SchoolEmail, h.ID, AddressSchool)
 			}
-			if personalEmailProven(h.PersonalEmailVerifiedAt) {
+			if identity.PersonalEmailProven(h.PersonalEmailVerifiedAt) {
 				index.add(h.PersonalEmail, h.ID, AddressPersonal)
 			}
 		}
