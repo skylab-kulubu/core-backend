@@ -45,10 +45,19 @@ CREATE TABLE IF NOT EXISTS competition_award_recipients (
 
 ALTER TABLE competition_result_rows ADD COLUMN IF NOT EXISTS awards JSONB NOT NULL DEFAULT '[]'::jsonb;
 
-ALTER TABLE competition_result_rows DROP CONSTRAINT IF EXISTS competition_result_rows_awards_check;
-ALTER TABLE competition_result_rows
-    ADD CONSTRAINT competition_result_rows_awards_check CHECK (jsonb_typeof(awards) = 'array') NOT VALID;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public.competition_result_rows'::regclass AND conname = 'competition_result_rows_awards_check'
+    ) THEN
+        ALTER TABLE competition_result_rows
+            ADD CONSTRAINT competition_result_rows_awards_check CHECK (jsonb_typeof(awards) = 'array') NOT VALID;
+    END IF;
+END
+$$;
 
+-- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it
 ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_kind_check;
 ALTER TABLE competition_audit_events
     ADD CONSTRAINT competition_audit_events_kind_check CHECK (kind IN (
