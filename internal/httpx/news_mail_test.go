@@ -654,6 +654,76 @@ func TestNewsEmailWithdrawn(t *testing.T) {
 	}
 }
 
+// Taking an e-mail back is offered while it can be: whoever may restrict the
+// News, once it is published, until the e-mail is handed over.
+func TestNewsEmailWithdrawIsOffered(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	step := func(name, id, as string, can, sending, created bool, state string) {
+		t.Helper()
+		doc := newsDoc(t, e.send(as, fiber.MethodGet, "/v1/news/"+id, ""))
+		if got := doc["can"].(map[string]any)["withdrawEmail"]; got != can {
+			t.Errorf("%s: can %v", name, got)
+		}
+		m := doc["emailSends"].([]any)[0].(map[string]any)
+		if got, _ := m["sending"].(bool); got != sending || m["state"] != state || (m["createdAt"] != nil) != created {
+			t.Errorf("%s: %v", name, m)
+		}
+	}
+	later := e.submitted("")
+	if r := e.approve("yk", later, `,"email":{"approved":true},"publishAt":"`+at(newsNow.Add(time.Hour))+`"`); r.status != 200 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	step("approved for later", later, "leader", false, false, false, news.MailWaiting)
+
+	id := e.submitted("")
+	if got := newsDoc(t, e.send("leader", fiber.MethodGet, "/v1/news/"+id, ""))["can"].(map[string]any)["withdrawEmail"]; got != false {
+		t.Errorf("not approved: can %v", got)
+	}
+	e.approved(id)
+	step("published, not on the sites", id, "leader", true, false, true, news.MailWaiting)
+	e.publish(0)
+	step("on the sites", id, "leader", true, false, true, news.MailPending)
+	step("a reader", id, "dkOnly", false, false, true, news.MailPending)
+	e.notify.set(func() {
+		e.notify.lose = true
+		e.notify.during = func() { step("being handed over", id, "leader", false, true, true, news.MailPending) }
+	})
+	e.mailPass(0)
+	step("the answer lost", id, "leader", false, true, true, news.MailPending)
+	wantStatus(t, "taken back then", e.action("leader", id, "restrict", `{"withdrawEmail":true}`).rawResponse, 409, news.CodeEmailSending)
+	e.notify.set(func() { e.notify.lose = false })
+	e.mailPass(time.Hour)
+	step("gone", id, "leader", false, false, true, news.MailSent)
+}
+
+// An audience's Teams are named for whoever reads the News; one Keycloak no
+// longer has, or cannot be read, is left out.
+func TestNewsEmailAudienceIsNamed(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id, _ := e.mustCreate("yk", "", strings.TrimSuffix(fullHaber, "}")+`,`+e.asks("", newsAirlab, newsWeblab)+`}`)
+	gone := uuid.New()
+	if _, err := e.pool.Exec(context.Background(), `UPDATE news_versions SET email = jsonb_set(email, '{audience,teamIds}',
+		email #> '{audience,teamIds}' || to_jsonb($2::text)) WHERE news_id = $1`, id, gone.String()); err != nil {
+		t.Fatal(err)
+	}
+	teams, _ := e.doc(id)["emailTeams"].(map[string]any)
+	if len(teams) != 2 {
+		t.Fatalf("named %v", teams)
+	}
+	for _, path := range []string{newsAirlab, newsWeblab} {
+		if team, _ := teams[e.ids[path]].(map[string]any); team["path"] != path || team["displayName"].(map[string]any)["tr"] == "" {
+			t.Errorf("%s: %v", path, teams)
+		}
+	}
+	wantStatus(t, "whoever may not read it", e.send("leader", fiber.MethodGet, "/v1/news/"+id, "").rawResponse, 404, "")
+	e.down.Store(true)
+	if r := e.send("yk", fiber.MethodGet, "/v1/news/"+id, ""); r.status != 200 || newsDoc(t, r)["emailTeams"] != nil {
+		t.Errorf("Keycloak down: %d %s", r.status, r.body)
+	}
+}
+
 // The count and the test: whoever writes, reviews or approves asks; the test
 // goes to nobody but them.
 func TestNewsEmailCountAndTest(t *testing.T) {

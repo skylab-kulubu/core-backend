@@ -11542,11 +11542,15 @@
                         "description": "MaybeSent: cancelled or failed, though a try got no answer: SkyNotify\nmay have sent it.",
                         "type": "boolean"
                     },
+                    "sending": {
+                        "description": "Sending: a pending one that is being handed over, or whose last try got\nno answer. It cannot be taken back now (409 news_email_sending).",
+                        "type": "boolean"
+                    },
                     "sentFormat": {
                         "type": "string"
                     },
                     "state": {
-                        "description": "State is waiting (approved, the version not published yet), pending\n(being handed to the mail service), sent, failed or cancelled.",
+                        "description": "State is waiting, pending (to be handed to the mail service), sent,\nfailed or cancelled. A waiting one without createdAt is approved for\nlater and goes with its version; with it, its version is published and\nthe sites do not have it yet.",
                         "type": "string"
                     },
                     "subject": {
@@ -12644,12 +12648,19 @@
                         "type": "string"
                     },
                     "emailSends": {
-                        "description": "EmailSends are the News's e-mails, the latest first: on GET only.",
+                        "description": "EmailSends are the News's e-mails, the latest first: on GET only, as is\ncan.withdrawEmail.",
                         "items": {
                             "$ref": "#/components/schemas/news.EmailSend"
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "emailTeams": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/news.TeamRef"
+                        },
+                        "description": "EmailTeams name the Teams of the e-mails' audiences, by id. A Team\nKeycloak no longer has, or could not be read, is not in it.",
+                        "type": "object"
                     },
                     "expiredAt": {
                         "description": "ExpiredAt: the live version's end passed and the scheduler took the\nNews off the readers' surfaces.",
@@ -45028,7 +45039,7 @@
         },
         "/news/{id}": {
             "get": {
-                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), e-postalarını (emailSends, en yenisi önce: waiting onaylı ama henüz yayımlanmadı, pending gönderiliyor, sent, failed, cancelled; istenen format ve giden sentFormat, kaç kişiye gittiği, gönderimin son durumu), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin kaydı, taslağı, bekleyen ve yayındaki sürümü, sahibi ekibi (Keycloak'taki adıyla), durumu (state, pendingState), okurlardaki durumu (publication), son geri dönen sürümü notuyla (lastDecided), e-postalarını (emailSends, en yenisi önce: waiting onaylı, createdAt yoksa ileri tarihe onaylı ve sürümüyle gider, varsa yayında ama sitelere henüz yazılmadı; pending gönderim sırasında, sending ise o anda veriliyor ya da yanıtı gelmedi, geri çekilemez (409 news_email_sending); sent, failed, cancelled; istenen format ve giden sentFormat, kaç kişiye gittiği, gönderimin son durumu), kişinin yapabildikleri (can: panel düğmeleri için ipucu; her istek yeniden karar verilir; can.withdrawEmail gitmemiş e-postayı şu an geri çekebilir, yalnız bu yanıtta), e-posta kitlelerindeki ekiplerin adlarını (emailTeams: kimliğe göre; silinmiş ya da şu an okunamayan ekip haritada yok) ve andığı kişilerin core'daki adlarını (people: kaydın createdBy'ı ile taslağın, bekleyen, yayındaki ve son geri dönen sürümün createdBy, updatedBy, submittedBy, leaderReviewedBy ve decidedBy'ı; kimliğe göre displayName, engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok; haber dönen her yazma ve geçiş yanıtında da). ETag yazma isteklerinin If-Match'idir. Okuyabilenler: sahibi ekibin Liderleri ve koordinatörleri (üstündeki ekiplerinkiler de; korunan alt ekipte değil), sahibi ekipte üye kaldıkça yazarı, news:manage ve news:approve (ADMIN, YK) ve Privileged okuyucu (DK, global:read); okuyamayana ve servis hesabına 404. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNews",
                 "parameters": [
                     {

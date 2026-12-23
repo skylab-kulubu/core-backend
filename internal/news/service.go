@@ -175,8 +175,12 @@ type View struct {
 	// take off, an older version's included. Only for whoever removes
 	// (can.removeMedia).
 	Media []LinkedMediaRef `json:"media,omitempty"`
-	// EmailSends are the News's e-mails, the latest first: on GET only.
+	// EmailSends are the News's e-mails, the latest first: on GET only, as is
+	// can.withdrawEmail.
 	EmailSends []EmailSend `json:"emailSends,omitempty"`
+	// EmailTeams name the Teams of the e-mails' audiences, by id. A Team
+	// Keycloak no longer has, or could not be read, is not in it.
+	EmailTeams map[uuid.UUID]*TeamRef `json:"emailTeams,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -340,7 +344,9 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if v.EmailSends, err = s.store.mails(ctx, s.store.pool, id); err != nil {
 		return View{}, err
 	}
-	return s.named(ctx, v)
+	waits, sending := takeable(v.EmailSends)
+	v.Can["withdrawEmail"] = v.Can["restrict"] && waits && !sending
+	return s.answered(ctx, c, v)
 }
 
 // writable refuses a caller who reads n but may not write it.
@@ -429,7 +435,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		return View{}, err
 	}
 	v.Warnings = warnings
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // applyPatch merges patch (RFC 7396) over base and reads the result back
@@ -520,7 +526,7 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	if err != nil {
 		return View{}, err
 	}
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // The lists' views (GET /v1/news?view=).

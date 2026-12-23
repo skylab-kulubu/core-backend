@@ -151,7 +151,7 @@ header its row names. A News answer carries
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
-| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions' and `removeMedia`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
+| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions', `removeMedia` and, here only, `withdrawEmail`), `emailSends` and `emailTeams` ([E-mail](#e-mail)) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
@@ -798,13 +798,27 @@ A row 24 hours old is `failed` (`expired`), one whose Team is gone too
 [Notices](#notices)) and shows on the News.
 
 **What came of it.** `GET /v1/news/{id}` answers `emailSends`, the latest
-first: `state` (`waiting`: approved, its version not published yet;
-`pending`, `sent`, `failed`, `cancelled`), `audience`, `format` as asked and
-`sentFormat` as it went, `taskId`, `code`, `counts` (`total`,
+first: `state` (`waiting`, `pending`, `sent`, `failed`, `cancelled`),
+`audience`, `format` as asked and `sentFormat` as it went, `taskId`, `code`, `counts` (`total`,
 `alreadyReceived`, …) and `delivery`, which core reads from SkyNotify after a
 minute, every five minutes the first day, then hourly for a week or until the
 send is over. `maybeSent` marks a `cancelled` or `failed` one that may have
 gone all the same: a try got no answer. It is not asked about again.
+
+- `waiting` is one of two, told apart by `createdAt`. Without it the version is
+  approved for later and the e-mail goes with it: withdraw the version. With it
+  the version is published and the sites do not have it yet (inscribed was not
+  written): `restrict` with `withdrawEmail` takes the e-mail back.
+- `pending` waits for SkyNotify, and can be taken back too, unless `sending`:
+  it is being handed over right now, or its last try got no answer. Then
+  `withdrawEmail` is `409 news_email_sending`.
+- `can.withdrawEmail`: the caller may restrict the News, one of its e-mails can
+  be taken back and none is `sending`.
+- `emailTeams` names the Teams of every audience in the answer, by id (`{id,
+  code, path, displayName}`), for whoever reads the News. A Team Keycloak no
+  longer has, or could not be read just now, is not in it. Every write's and
+  transition's answer has it too; `emailSends` and `can.withdrawEmail` are
+  `GET`'s alone.
 
 | Route | What |
 |---|---|
@@ -921,8 +935,8 @@ first and turn it on in a later deployment, once SkyNotify has the types.
   `pendingState`, `lastDecided`, the history and audit routes; the
   publisher's `inscribed.failingSince` ("Yayın bekliyor") and the
   consistency check's routes ("core'u yeniden uygula": `reapply`); the
-  e-mail's `capabilities.news.email`, count, test, `emailSends` and the
-  forward's audience ([E-mail](#e-mail)). The
+  e-mail's `capabilities.news.email`, count, test, `emailSends`, `emailTeams`,
+  `can.withdrawEmail` and the forward's audience ([E-mail](#e-mail)). The
   queues read a list item's `pending` (who submitted, which Leader
   forwarded, since when it waits, the surfaces and e-mail it asks for),
   `publication` and `failingSince`; every person is named by the answer's

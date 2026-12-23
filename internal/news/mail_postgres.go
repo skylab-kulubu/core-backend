@@ -16,9 +16,14 @@ import (
 // EmailSend is one e-mail of a News.
 type EmailSend struct {
 	VersionNumber int `json:"versionNumber"`
-	// State is waiting (approved, the version not published yet), pending
-	// (being handed to the mail service), sent, failed or cancelled.
-	State    string        `json:"state"`
+	// State is waiting, pending (to be handed to the mail service), sent,
+	// failed or cancelled. A waiting one without createdAt is approved for
+	// later and goes with its version; with it, its version is published and
+	// the sites do not have it yet.
+	State string `json:"state"`
+	// Sending: a pending one that is being handed over, or whose last try got
+	// no answer. It cannot be taken back now (409 news_email_sending).
+	Sending  bool          `json:"sending,omitempty"`
 	Audience EmailAudience `json:"audience"`
 	Subject  string        `json:"subject,omitempty"`
 	// Format is what was asked for; SentFormat what went.
@@ -181,6 +186,7 @@ func (s *PostgresStore) mails(ctx context.Context, q querier, newsID uuid.UUID) 
 			&status, &recipients, &checked, &m.CreatedAt, &m.DoneAt, &m.unanswered, &m.claimedUntil); err != nil {
 			return m, err
 		}
+		m.Sending = m.State == MailPending && m.unsure()
 		m.MaybeSent = (m.State == MailCancelled || m.State == MailFailed) && m.unsure()
 		if err := json.Unmarshal(audience, &m.Audience); err != nil {
 			return m, err

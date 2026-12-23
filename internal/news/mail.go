@@ -306,6 +306,50 @@ func (s *Service) approvedMail(w *wtx, v Version, in *EmailDecision) (*Email, st
 	return e, EmailDecisionApproved, w.store.mailFree(w.ctx, w.tx, w.n.ID, e.Audience)
 }
 
+// takeable reports whether a published News has an e-mail that has not gone,
+// and whether one is on its way (EmailSend.Sending), with which none is taken
+// back.
+func takeable(mails []EmailSend) (waits, sending bool) {
+	for _, m := range mails {
+		// One approved for later goes with its version, not with the live one.
+		waits = waits || m.State == MailPending || m.State == MailWaiting && m.CreatedAt != nil
+		sending = sending || m.Sending
+	}
+	return waits, sending
+}
+
+// emailTeams names the Teams of every e-mail audience in v, for whoever reads
+// it. One Keycloak no longer has, or cannot be read now, is left out: the
+// News is answered all the same.
+func (s *Service) emailTeams(ctx context.Context, c *caller, v View) map[uuid.UUID]*TeamRef {
+	var ids []uuid.UUID
+	for _, version := range []*Version{v.Draft, v.Pending, v.Live, v.LastDecided} {
+		if version == nil {
+			continue
+		}
+		for _, e := range []*Email{version.Email, version.LeaderEmail, version.ApprovedEmail} {
+			if e != nil {
+				ids = append(ids, e.Audience.TeamIDs...)
+			}
+		}
+	}
+	for _, m := range v.EmailSends {
+		ids = append(ids, m.Audience.TeamIDs...)
+	}
+	out := map[uuid.UUID]*TeamRef{}
+	for _, id := range ids {
+		g, found, err := c.team(ctx, id)
+		if err != nil {
+			s.logf("news: the e-mail's Teams of %s are not named: %v", v.ID, err)
+			break
+		}
+		if found {
+			out[id] = refOf(g)
+		}
+	}
+	return out
+}
+
 // withdrawMail takes back a mail that has not gone (withdrawEmail) and reports
 // whether there was one. One already gone, or handed over without an answer
 // yet, cannot be taken back.
@@ -314,20 +358,13 @@ func (w *wtx) withdrawMail(live *Email, ev Event) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	waits, sent := false, false
-	for _, m := range mails {
-		switch {
-		case m.State == MailWaiting:
-			// One approved for later goes with its version, not with the live one.
-			waits = waits || m.CreatedAt != nil
-		case m.State == MailPending && m.unsure():
-			return false, fieldProblem(409, CodeEmailSending, "withdrawEmail", "the e-mail is going out")
-		case m.State == MailPending:
-			waits = true
-		case m.State == MailSent && live != nil && m.Audience.key() == live.Audience.key():
-			sent = true
-		}
+	waits, sending := takeable(mails)
+	if sending {
+		return false, fieldProblem(409, CodeEmailSending, "withdrawEmail", "the e-mail is going out")
 	}
+	sent := slices.ContainsFunc(mails, func(m EmailSend) bool {
+		return m.State == MailSent && live != nil && m.Audience.key() == live.Audience.key()
+	})
 	if !waits && sent {
 		return false, fieldProblem(409, CodeEmailAlreadySent, "withdrawEmail", "the e-mail went already")
 	}
