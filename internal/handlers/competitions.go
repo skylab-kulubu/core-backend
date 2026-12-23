@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
@@ -47,6 +48,7 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrScoreListEmpty:        "En az bir puan gönderin.",
 	competition.ErrTooManyScores:         fmt.Sprintf("Tek seferde en fazla %d puan gönderin.", competition.MaxScoresPerRequest),
 	competition.ErrAttendanceScope:       "Kimlerin ekleneceğini seçin: giriş yapanlar ya da bütün biletler.",
+	competition.ErrSlugInvalid:           fmt.Sprintf("Adres yalnız küçük harf (a-z), rakam ve kısa çizgi içerir, en fazla %d karakterdir.", competition.MaxSlugLength),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -70,6 +72,10 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
+	case errors.Is(err, competition.ErrSlugTaken):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu adresi başka bir yarışma kullanıyor. Başka bir adres seçin.", "slug_taken")
+	case errors.Is(err, competition.ErrSlugFixed):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç ilan edildikten sonra yarışmanın adresi değişmez.", "slug_fixed")
 	case errors.Is(err, competition.ErrScoreChanged):
 		fields := fiber.Map{}
 		var changed *competition.ScoreChangedError
@@ -77,6 +83,8 @@ func competitionError(c fiber.Ctx, err error) error {
 			fields["current"] = changed.Current
 		}
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
+	case errors.Is(err, event.ErrCancelled):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Etkinlik iptal edildi. İptal edilmiş etkinliğe yarışma eklenmez, arşivdeki yarışması geri alınmaz.", "event_cancelled")
 	case errors.Is(err, competition.ErrStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "the competition's status does not allow this", "competition_status")
 	case errors.Is(err, competition.ErrTieChanged):
@@ -182,7 +190,7 @@ type competitionCreateBody struct {
 // Create is POST /v1/events/{eventId}/competitions.
 //
 //	@Summary		Yarışma oluştur
-//	@Description	Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir, iptal edilmişe eklenmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				createCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -195,6 +203,7 @@ type competitionCreateBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{eventId}/competitions [post]
 func (h *CompetitionHandler) Create(c fiber.Ctx) error {
@@ -217,6 +226,64 @@ func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 		return competitionError(c, err)
 	}
 	return c.Status(fiber.StatusCreated).JSON(created)
+}
+
+// competitionCopyBody is POST /v1/events/{eventId}/competitions/copy's body.
+type competitionCopyBody struct {
+	// ID is the copy's id, which the client makes: a retried request
+	// answers the copy it made.
+	ID                  uuid.UUID `json:"id"`
+	SourceCompetitionID uuid.UUID `json:"sourceCompetitionId"`
+	// Name is the copy's name; without it the source's.
+	Name *string `json:"name" example:"AGC Hafta 2"`
+} //	@name	CompetitionCopyRequest
+
+// Copy is POST /v1/events/{eventId}/competitions/copy.
+//
+//	@Summary		Yarışmayı bu etkinliğe kopyala
+//	@Description	sourceCompetitionId yarışmasından bu etkinliğe taslak (draft) bir yarışma oluşturur. Ad (name verilirse o), açıklama, katılımcı türü, publicResults ve aşamalar (sıra, ad, puanlama ayarları) gelir; yarışmacılar, puanlar, düzeltmeler, ilan edilen sonuçlar, durum ve iptal gerekçesi gelmez. İki etkinliğin de başlangıcı varsa aşama tarihleri aradaki fark kadar kayar (İstanbul saatiyle), yoksa boş gelir. Kaynak aynı etkinlikte, başka etkinlikte ya da başka ekipte olabilir; taslak etkinliğe de kopyalanır. Kopyanın id'sini istemci üretir: aynı id, aynı kaynak ve aynı etkinlikle ikinci istek yeni yarışma oluşturmaz, ilk kopyayı şimdiki hâliyle 200 ile döner. Yetki, hem bu etkinlikte hem kaynağın etkinliğinde: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Kaynağı okuyamayan kişi 404 alır.
+//	@ID				copyCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Kopyanın etkinliği"	format(uuid)
+//	@Param			body	body		CompetitionCopyRequest	true	"Kopyanın kimliği, kaynak yarışma ve ad"
+//	@Success		200		{object}	Competition		"Aynı id ile yapılmış kopya"
+//	@Success		201		{object}	Competition		"Kopya oluşturuldu"
+//	@Failure		400		{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body) geçersiz, id ya da sourceCompetitionId yok (missing_field), ad geçersiz (competition_invalid; reason: name_required, name_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bu etkinliğin yarışmalarını yönetme yetkisi yok ya da kişi kaynağı okur ama yönetemez"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kaynak yarışma yok, arşivde ya da kişi göremiyor"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da id başka bir yarışmanın (competition_conflict)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/events/{eventId}/competitions/copy [post]
+func (h *CompetitionHandler) Copy(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	eventID, ok := pathID(c, "eventId")
+	if !ok {
+		return badID(c, "eventId")
+	}
+	var body competitionCopyBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.ID == uuid.Nil || body.SourceCompetitionID == uuid.Nil {
+		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "id and sourceCompetitionId are required", "missing_field")
+	}
+	copied, fresh, err := h.svc.Copy(c.Context(), p, eventID, competition.CopyInput{
+		ID: body.ID, SourceID: body.SourceCompetitionID, Name: body.Name,
+	})
+	if err != nil {
+		return competitionError(c, err)
+	}
+	if !fresh {
+		return c.JSON(copied)
+	}
+	return c.Status(fiber.StatusCreated).JSON(copied)
 }
 
 // ListByEvent is GET /v1/events/{eventId}/competitions.
@@ -330,12 +397,15 @@ type competitionUpdateBody struct {
 	// PublicResults is whether the public pages may show the published
 	// result.
 	PublicResults *bool `json:"publicResults"`
+	// Slug is the address of the public result; it does not change once a
+	// result is published.
+	Slug *string `json:"slug" example:"agc-hafta-1"`
 } //	@name	CompetitionUpdateRequest
 
 // Update is PATCH /v1/competitions/{id}.
 //
 //	@Summary		Yarışmayı düzenle
-//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -344,11 +414,11 @@ type competitionUpdateBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionUpdateRequest	true	"Değişecek alanlar"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da açıklama geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id} [patch]
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
@@ -358,7 +428,7 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{
-			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults,
+			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults, Slug: body.Slug,
 		})
 		return got, fiber.StatusOK, err
 	})
@@ -528,7 +598,7 @@ func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 // Restore is POST /v1/competitions/{id}/restore.
 //
 //	@Summary		Yarışmayı arşivden geri al
-//	@Description	Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması, kendisi de iptal edilmemişse geri getirilmez; iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				restoreCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -539,6 +609,7 @@ func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Geri alma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma arşivde, etkinliği iptal edilmiş ve kendisi iptal edilmemiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/restore [post]
 func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
@@ -551,7 +622,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -578,7 +649,7 @@ type entrantsBody struct {
 // AddEntrants is POST /v1/competitions/{id}/entrants.
 //
 //	@Summary		Katılımcı ekle
-//	@Description	Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionEntrants
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -763,7 +834,7 @@ func (h *CompetitionHandler) changeEntrant(c fiber.Ctx, change func(ctx context.
 // Event's Tickets an organizer may add, by name, without contact details.
 //
 //	@Summary		Eklenebilecek biletleri listele
-//	@Description	Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin katılımcı olarak eklenebilecek biletleri, en eskisi önce: yalnız ad, bilet türü, yoklama ve zaten katılımcı olup olmadığı; e-posta, telefon ya da form yanıtı yok. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti listede yoktur. q adın bir parçası (büyük/küçük harf ayrılmaz, en çok 100 karakter), checkedIn gelen/gelmeyen: canlı bir oturumda yoklaması olan, etkinliğin canlı oturumu yoksa alana girişi olan gelmiştir. Okuma değil yönetme yetkisi ister (liste eklemek içindir). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionEntrantCandidates
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1168,7 +1239,10 @@ type competitionDoc struct {
 	ID      uuid.UUID `json:"id"`
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's.
-	OwnerTeam   string `json:"ownerTeam" example:"WEBLAB"`
+	OwnerTeam string `json:"ownerTeam" example:"WEBLAB"`
+	// Slug is the address of the public result; fixed with the first
+	// publication.
+	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`
 	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
 	EntrantMode string `json:"entrantMode" example:"individual"`

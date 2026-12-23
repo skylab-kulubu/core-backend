@@ -116,7 +116,8 @@ func (s *Service) clubOverview(ctx context.Context, p authz.Principal, q ClubQue
 	ctx, cancel := context.WithTimeout(ctx, ClubTimeout)
 	defer cancel()
 	out, club, err := s.countClub(ctx, q)
-	if err != nil && !errors.Is(err, ErrUnavailable) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	// A Keycloak read the deadline cut short is the overview's time too.
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = problem(http.StatusServiceUnavailable, CodeClubTimeout, "the club's overview took too long; try again")
 	}
 	return out, club, err

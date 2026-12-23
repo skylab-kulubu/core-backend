@@ -109,11 +109,18 @@ func cloneCompetition(c Competition) Competition {
 	return c
 }
 
-func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
+func (s *MemoryStore) Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	ev, err := s.liveEvent(ctx, c.EventID)
+	if err != nil {
+		return Competition{}, err
+	}
+	if ev.Status == event.StatusCancelled {
+		return Competition{}, event.ErrCancelled
+	}
 	now := time.Now().UTC()
-	c.ID = uuid.New()
+	c.ID, c.Slug = uuid.New(), newSlug(c.Name)
 	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
 	c.PublicResults = true
 	first.ID = uuid.New()
@@ -165,7 +172,20 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if err != nil {
 		return Competition{}, err
 	}
+	if old.LatestResult == nil && in.outdatesSlug(old) {
+		in.Slug = new(newSlug(*in.Name))
+	}
 	edited, fields := in.apply(old)
+	if edited.Slug != old.Slug {
+		if old.LatestResult != nil {
+			return Competition{}, ErrSlugFixed
+		}
+		for _, c := range s.competitions {
+			if c.Slug == edited.Slug {
+				return Competition{}, ErrSlugTaken
+			}
+		}
+	}
 	if len(fields) > 0 {
 		s.record(id, audit.Updated, by, audit.Data{Fields: fields})
 	}
@@ -209,14 +229,21 @@ func (s *MemoryStore) Archive(_ context.Context, id uuid.UUID, by audit.Actor) e
 	return nil
 }
 
-func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID, by audit.Actor) error {
+func (s *MemoryStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	got, err := s.get(id, true)
 	if err != nil {
 		return err
 	}
+	ev, err := s.liveEvent(ctx, got.EventID)
+	if err != nil {
+		return err
+	}
 	if got.ArchivedAt != nil {
+		if ev.Status == event.StatusCancelled && got.Status != StatusCancelled {
+			return event.ErrCancelled
+		}
 		got.ArchivedAt, got.ArchivedBy = nil, nil
 		s.competitions[id] = got
 		s.record(id, audit.Restored, by, audit.Data{})
@@ -242,11 +269,31 @@ func (s *MemoryStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef
 	return out, nil
 }
 
-func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
+func (s *MemoryStore) AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, _ *uuid.UUID) ([]uuid.UUID, error) {
+	usable := 0
+	for _, tid := range ticketIDs {
+		t, err := s.tickets.Get(ctx, tid)
+		if errors.Is(err, ticket.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		gone, err := s.holdersGone(ctx, []ticket.Ticket{t})
+		if err != nil {
+			return nil, err
+		}
+		if t.Active() && !gone[t.ID] {
+			usable++
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
 		return nil, err
+	}
+	if usable != len(ticketIDs) {
+		return nil, ErrTicketInvalid
 	}
 	for _, tid := range ticketIDs {
 		if s.taken(competitionID, tid) {
@@ -271,17 +318,9 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 	if err != nil {
 		return nil, 0, err
 	}
-	gone := map[uuid.UUID]bool{}
-	for _, t := range tickets {
-		var state user.AccountState
-		if t.OwnerID != nil {
-			u, err := s.users.Get(ctx, *t.OwnerID)
-			if err != nil && !errors.Is(err, user.ErrNotFound) {
-				return nil, 0, err
-			}
-			state = u.AccountState
-		}
-		gone[t.ID] = holderGone(t.TicketType, state, t.GuestFirstName, t.GuestLastName)
+	gone, err := s.holdersGone(ctx, tickets)
+	if err != nil {
+		return nil, 0, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,6 +339,23 @@ func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, even
 		}
 	}
 	return s.addIndividuals(competitionID, ids), skipped, nil
+}
+
+// holdersGone is holderGone for each Ticket.
+func (s *MemoryStore) holdersGone(ctx context.Context, tickets []ticket.Ticket) (map[uuid.UUID]bool, error) {
+	gone := map[uuid.UUID]bool{}
+	for _, t := range tickets {
+		var state user.AccountState
+		if t.OwnerID != nil {
+			u, err := s.users.Get(ctx, *t.OwnerID)
+			if err != nil && !errors.Is(err, user.ErrNotFound) {
+				return nil, err
+			}
+			state = u.AccountState
+		}
+		gone[t.ID] = holderGone(t.TicketType, state, t.GuestFirstName, t.GuestLastName)
+	}
+	return gone, nil
 }
 
 // came is cameSQL for the Event's Tickets.
@@ -473,8 +529,15 @@ func (s *MemoryStore) Candidates(ctx context.Context, competitionID, eventID uui
 	if err != nil {
 		return nil, err
 	}
+	gone, err := s.holdersGone(ctx, tickets)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Candidate, 0, len(tickets))
 	for _, t := range tickets {
+		if gone[t.ID] {
+			continue
+		}
 		m, err := s.member(ctx, t.ID)
 		if err != nil {
 			return nil, err

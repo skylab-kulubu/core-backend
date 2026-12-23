@@ -72,11 +72,12 @@ type Rosters interface {
 	MemberIDs(ctx context.Context, path string) ([]uuid.UUID, error)
 }
 
-// History is the Team audit record's last adds and assignments
+// History is the Team audit record's last adds, assignments and removals
 // (teamaudit.Postgres).
 type History interface {
 	LastMemberAdds(ctx context.Context, groups, people []uuid.UUID) ([]teamaudit.MemberAdd, error)
 	LatestAppRows(ctx context.Context, client string) ([]teamaudit.Row, error)
+	LastRemovals(ctx context.Context, people []uuid.UUID, since time.Time) ([]teamaudit.Removal, error)
 }
 
 // Config is what a Service takes.
@@ -102,6 +103,9 @@ type Config struct {
 	// or found another replica at work; RetryAfter (the constant) when 0.
 	RetryAfter time.Duration
 }
+
+// mails reports whether core can mail the reviewers.
+func (c Config) mails() bool { return c.Mail != nil && c.Mail.AccessReviewConfigured() }
 
 // Service opens and closes the reviews (Run) and serves the routes.
 type Service struct {
@@ -149,6 +153,9 @@ func NewService(config Config) (*Service, error) {
 		if page, err = panelPage(config.PanelURL); err != nil {
 			return nil, err
 		}
+	}
+	if config.Mode == ModeApply && !config.mails() {
+		config.Logf("access reviews: WARN SkyNotify is not configured (SKYNOTIFY_URL): reviewers are not mailed, and people answered remove are still taken out")
 	}
 	return &Service{config: config, now: func() time.Time { return config.Now().UTC() }, logf: config.Logf, wake: make(chan struct{}, 1), page: page,
 		outcomes: map[Outcome]int64{}, mails: map[mailResult]int64{}, warned: map[string]string{}}, nil
@@ -585,7 +592,7 @@ func (s *Service) Items(ctx context.Context, p authz.Principal, id uuid.UUID, f 
 	open := review.StatusAt(s.now()) == StatusOpen
 	var known map[uuid.UUID]identity.Person
 	if open {
-		if known, err = s.refresh(ctx, id, items); err != nil {
+		if known, err = s.refresh(ctx, review, items); err != nil {
 			return ItemPage{}, err
 		}
 	}
@@ -614,23 +621,44 @@ func parseCursor(token string) (*itemKey, error) {
 // too) and answers the people it read, for the names of those core has no
 // row of. A Group or a role that is not there now is left as it was: only
 // the job, which reads every Group, calls it gone.
-func (s *Service) refresh(ctx context.Context, review uuid.UUID, items []Item) (map[uuid.UUID]identity.Person, error) {
+func (s *Service) refresh(ctx context.Context, review Review, items []Item) (map[uuid.UUID]identity.Person, error) {
 	present, err := s.read(ctx, items)
 	if err != nil {
 		return nil, directoryError(ctx, err)
 	}
-	if err := s.config.Store.AddMissing(ctx, review, present.absent); err != nil {
+	if err := s.config.Store.AddMissing(ctx, review.ID, present.absent); err != nil {
 		return nil, err
 	}
 	now := s.now()
-	var gone []uuid.UUID
+	var gone []Item
 	for i := range items {
 		if items[i].GoneAt == nil && present.lacks(items[i]) {
 			items[i].GoneAt = &now
-			gone = append(gone, items[i].ID)
+			gone = append(gone, items[i])
 		}
 	}
-	return present.people, s.config.Store.MarkGone(ctx, gone, now)
+	removed, err := s.endedByReview(ctx, review, gone)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if slices.Contains(removed, items[i].ID) {
+			items[i].Outcome = OutcomeRemoved
+		}
+	}
+	if err := s.config.Store.MarkGone(ctx, idsOf(gone), removed, now); err != nil {
+		return nil, err
+	}
+	s.applied(OutcomeRemoved, len(removed))
+	return present.people, nil
+}
+
+func idsOf(items []Item) []uuid.UUID {
+	out := make([]uuid.UUID, len(items))
+	for i, item := range items {
+		out[i] = item.ID
+	}
+	return out
 }
 
 func (s *Service) views(ctx context.Context, r reach, items []Item, known map[uuid.UUID]identity.Person, open bool) ([]ItemView, error) {
@@ -1020,6 +1048,8 @@ type Pending struct {
 	ClosesAt time.Time `json:"closesAt"`
 	// PendingItems is how many undecided items the person may answer.
 	PendingItems int `json:"pendingItems"`
+	// Trial is whether its answers take nobody out (dryRun).
+	Trial bool `json:"trial"`
 } //	@name	AccessReviewPending
 
 // PendingFor is the open review as p's capabilities show it; nil when none
@@ -1064,7 +1094,7 @@ func (s *Service) pendingFor(ctx context.Context, p authz.Principal) (*Pending, 
 	if err != nil {
 		return nil, err
 	}
-	out := &Pending{ID: review.ID, ClosesAt: review.ClosesAt}
+	out := &Pending{ID: review.ID, ClosesAt: review.ClosesAt, Trial: review.DryRun}
 	for _, t := range targets {
 		out.PendingItems += t.Pending
 	}

@@ -48,6 +48,7 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	})
 	app.Get("/v1/events/:eventId/competitions", h.ListByEvent)
 	app.Post("/v1/events/:eventId/competitions", h.Create)
+	app.Post("/v1/events/:eventId/competitions/copy", h.Copy)
 	app.Get("/v1/competitions/me", h.Mine)
 	app.Get("/v1/competitions/:id", h.Get)
 	app.Patch("/v1/competitions/:id", h.Update)
@@ -143,6 +144,7 @@ func TestCompetitionInvalidReasons(t *testing.T) {
 		{competition.ErrScoreListEmpty, "score_list_empty", "En az bir puan"},
 		{competition.ErrTooManyScores, "too_many_scores", "500 puan"},
 		{competition.ErrAttendanceScope, "attendance_scope_invalid", "giriş yapanlar"},
+		{competition.ErrSlugInvalid, "slug_invalid", "kısa çizgi"},
 		{competition.ErrCandidateQueryTooLong, "candidate_query_too_long", "100 karakter"},
 		{competition.ErrInvalid, "invalid_input", "Yarışma bilgilerini"},
 		{competition.InvalidReason("private-value"), "invalid_input", "Yarışma bilgilerini"},
@@ -193,6 +195,10 @@ func TestCompetitionRequestProblems(t *testing.T) {
 		{"GET", create + "?lifecycle=private-value", "", "invalid_query", "lifecycle"},
 		{"GET", base + "/entrant-candidates?checkedIn=private-value", "", "invalid_query", "checkedIn"},
 		{"POST", create, "{", "invalid_body", ""},
+		{"POST", create + "/copy", "{", "invalid_body", ""},
+		{"POST", create + "/copy", `{"id":"private-value"}`, "invalid_body", ""},
+		{"POST", create + "/copy", `{"id":"` + uuid.NewString() + `"}`, "missing_field", ""},
+		{"POST", create + "/copy", `{"sourceCompetitionId":"` + uuid.NewString() + `"}`, "missing_field", ""},
 		{"PATCH", base, "{", "invalid_body", ""},
 		{"POST", base + "/cancel", "{", "invalid_body", ""},
 		{"POST", base + "/entrants", "{", "invalid_body", ""},
@@ -413,6 +419,9 @@ func TestCompetitionHTTPOwnEntrantAndCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	leader := &authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
+	if _, _, err := env.users.Upsert(t.Context(), user.User{ID: leader.ID, Email: "lider@example.test", FirstName: "Lider"}); err != nil {
+		t.Fatal(err)
+	}
 	own, err := env.tickets.Create(t.Context(), ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &leader.ID})
 	if err != nil {
 		t.Fatal(err)
@@ -450,6 +459,9 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	me := uuid.New()
+	if _, _, err := e.users.Upsert(t.Context(), user.User{ID: me, Email: "ada@example.test", FirstName: "Ada"}); err != nil {
+		t.Fatal(err)
+	}
 	tk, err := e.tickets.Create(t.Context(), ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &me})
 	if err != nil {
 		t.Fatal(err)
@@ -638,6 +650,56 @@ func TestCompetitionBulkScoresHTTP(t *testing.T) {
 	for path, body := range map[string]string{"/scores/bulk": bulk(item(ada, "1", "")), "/entrants/from-attendance": `{"scope":"all"}`} {
 		if got := competitionCall(t, env.app(&member), fiber.MethodPost, base+path, body); got.status != fiber.StatusForbidden {
 			t.Errorf("a member: %s %d %s", path, got.status, got.raw)
+		}
+	}
+}
+
+func TestCompetitionCopyHTTP(t *testing.T) {
+	t.Parallel()
+	env := newCompetitionEnv()
+	leader := &authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
+	app := env.app(leader)
+	created := func(name string) event.Event {
+		ev, err := env.events.Create(t.Context(), event.Event{Name: name, Location: "YTÜ", OwnerTeam: "AGC"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	from, target, cancelled := created("Hafta 1"), created("Hafta 2"), created("İptal")
+	if ok, err := env.events.Cancel(t.Context(), cancelled.ID, nil, "", false); err != nil || !ok {
+		t.Fatalf("cancel: %v %v", ok, err)
+	}
+	if got := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+cancelled.ID.String()+"/competitions", `{"name":"x"}`); got.status != fiber.StatusConflict || got.body["code"] != "event_cancelled" {
+		t.Errorf("create in a cancelled Event: %d %s", got.status, got.raw)
+	}
+	source := competitionCall(t, app, fiber.MethodPost, "/v1/events/"+from.ID.String()+"/competitions", `{"name":"AGC"}`).body["id"].(string)
+	path := func(ev event.Event) string { return "/v1/events/" + ev.ID.String() + "/competitions/copy" }
+	body := func(id, source string) string { return `{"id":"` + id + `","sourceCompetitionId":"` + source + `"}` }
+	id := uuid.NewString()
+	for _, tc := range []struct {
+		name   string
+		app    *fiber.App
+		event  event.Event
+		body   string
+		status int
+		code   any
+	}{
+		{"new", app, target, body(id, source), fiber.StatusCreated, nil},
+		{"again", app, target, body(id, source), fiber.StatusOK, nil},
+		{"id taken", app, target, body(source, source), fiber.StatusConflict, "competition_conflict"},
+		{"cancelled Event", app, cancelled, body(uuid.NewString(), source), fiber.StatusConflict, "event_cancelled"},
+		{"no source", app, target, body(uuid.NewString(), uuid.NewString()), fiber.StatusNotFound, "not_found"},
+		{"blank name", app, target, `{"id":"` + uuid.NewString() + `","sourceCompetitionId":"` + source + `","name":" "}`, fiber.StatusBadRequest, "competition_invalid"},
+		{"no right", env.app(&authn.Identity{ID: uuid.New()}), target, body(uuid.NewString(), source), fiber.StatusForbidden, "forbidden"},
+		{"anonymous", env.app(nil), target, body(uuid.NewString(), source), fiber.StatusUnauthorized, "unauthorized"},
+	} {
+		got := competitionCall(t, tc.app, fiber.MethodPost, path(tc.event), tc.body)
+		if got.status != tc.status || got.body["code"] != tc.code {
+			t.Errorf("%s: %d %s", tc.name, got.status, got.raw)
+		}
+		if tc.code == nil && (got.body["id"] != id || got.body["name"] != "AGC" || got.body["status"] != "draft") {
+			t.Errorf("%s: %s", tc.name, got.raw)
 		}
 	}
 }

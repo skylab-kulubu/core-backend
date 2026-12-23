@@ -2,6 +2,8 @@ package httpx_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
@@ -96,7 +99,18 @@ func TestWorkspaceStatusUpdates(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now(), updated_at = now() WHERE id = $1`, e.people["leader"]); err != nil {
 		t.Fatal(err)
 	}
-	if list := decode[[]statusAnswer](t, e.send("dk", fiber.MethodGet, path, "")); list[0].Author != nil || list[0].Note == "" || list[2].Author == nil {
+	list = decode[[]statusAnswer](t, e.send("dk", fiber.MethodGet, path, ""))
+	named := 0
+	for _, u := range list {
+		if u.Author != nil && u.Author.UserID == e.people["leader"] {
+			t.Errorf("still names who is being erased: %+v", u)
+		}
+		if u.Author != nil {
+			named++
+		}
+	}
+	// The other two wrote theirs in the same instant as the leader's first, in any order.
+	if len(list) != 5 || list[0].Author != nil || list[0].Note == "" || named != 2 {
 		t.Errorf("after the erasure began %+v", list)
 	}
 }
@@ -273,12 +287,124 @@ func TestClubOverview(t *testing.T) {
 	old := uuid.New()
 	s.exec(`INSERT INTO seasons (id, name, start_date, end_date) VALUES ($1, '2025-2026', '2025-09-01', '2026-06-30')`, old)
 	c := ask("dk", "?season="+old.String())
-	if c.Teams[0].Meetings != 0 || c.Teams[0].LastMeetingAt == nil || len(c.Teams[0].Alerts) != 4 || c.Period.AsOf.Format(time.DateOnly) != "2026-07-01" {
+	if c.Teams[0].Meetings != 0 || c.Teams[0].LastMeetingAt == nil || len(c.Teams[0].Alerts) != 4 || c.Period.AsOf.Format(time.RFC3339) != "2026-06-30T21:00:00Z" {
 		t.Errorf("another Season %+v", c)
 	}
+	// One that ended on a Sunday closes with that Sunday's week.
+	s.exec(`UPDATE seasons SET end_date = '2026-06-28' WHERE id = $1`, old)
+	wantEqual(t, "a Season ended on a Sunday", ask("dk", "?weeks=2&season="+old.String()).Club.Attendance.weeks(), "2026-06-15:0:- 2026-06-22:0:-")
 	s.exec(`UPDATE seasons SET archived_at = now()`)
 	if c := ask("dk", ""); !c.Period.NoSeason || c.Club.Meetings != 0 || len(c.Teams[0].Alerts) != 4 {
 		t.Errorf("without a Season %+v", c)
+	}
+}
+
+// A Team's report has the club's rates beside its own once five Teams,
+// its own among them, have a record: neither their names nor how many they are, and no narrower
+// than a Season.
+func TestReportClubAverage(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	s := seedReport(t, e)
+	average := func(as, query string) string {
+		t.Helper()
+		got := e.send(as, fiber.MethodGet, e.ws(airlab)+"/report"+query, "")
+		wantStatus(t, as+query, got, fiber.StatusOK, "")
+		return string(decode[struct {
+			ClubAverage json.RawMessage `json:"clubAverage"`
+		}](t, got).ClubAverage)
+	}
+	wantEqual(t, "with two Teams", average("leader", ""), "null")
+
+	codes := []string{"GEZI", "MUZIK", "RESIM", "TIYATRO"}
+	for _, path := range []string{"/UYELER/SOSYAL", "/UYELER/SOSYAL/GEZI", "/UYELER/SOSYAL/MUZIK", "/UYELER/SOSYAL/RESIM", "/UYELER/SOSYAL/TIYATRO"} {
+		g := identity.Group{ID: uuid.NewString(), Name: path[strings.LastIndex(path, "/")+1:], Path: path}
+		e.ids[path] = g.ID
+		e.dir.PutGroup(g)
+	}
+	e.delegation.ForgetAll()
+	wantEqual(t, "with no record of the others", average("leader", ""), "null")
+	meets := func(code string) {
+		id := uuid.New()
+		s.exec(`INSERT INTO team_meetings (id, team_group_id, season_id, title, starts_at, ends_at, status, opened_at, code_secret, closed_at)
+			VALUES ($1, $2, $3, 'Toplantı', '2026-10-05T15:00:00Z', '2026-10-05T16:00:00Z', 'closed', '2026-10-05T15:00:00Z', '\x00'::bytea, '2026-10-05T16:00:00Z')`,
+			id, e.ids["/UYELER/SOSYAL/"+code], reportSeason)
+		s.exec(`INSERT INTO team_meeting_attendance (id, meeting_id, status, source, marked_at) VALUES
+			(gen_random_uuid(), $1, 'present', 'close', '2026-10-05T16:00:00Z'), (gen_random_uuid(), $1, 'absent', 'close', '2026-10-05T16:00:00Z')`, id)
+	}
+	submits := func(code string) {
+		id := uuid.New()
+		s.exec(`INSERT INTO team_tasks (id, team_group_id, season_id, title, due_at, submission_type, status, published_at, created_at, updated_at)
+			VALUES ($1, $2, $3, 'Görev', '2026-10-09T20:59:00Z', 'text', 'published', now(), now(), now())`, id, e.ids["/UYELER/SOSYAL/"+code], reportSeason)
+		s.exec(`INSERT INTO team_task_assignments (id, task_id, status, submitted_at, created_at, updated_at)
+			VALUES (gen_random_uuid(), $1, 'submitted', '2026-10-08T12:00:00Z', now(), now())`, id)
+	}
+	for _, code := range codes[:3] {
+		meets(code)
+		submits(code)
+	}
+	wantEqual(t, "with four Teams' records", average("leader", ""), "null")
+	// 10 of 16 of AIRLAB and 1 of 2 of each other.
+	meets(codes[3])
+	wantEqual(t, "with a fifth's meeting", average("leader", ""), `{"attendance":0.58,"onTime":null}`)
+	// 3 of 6 and 1 of 1 of each other.
+	submits(codes[3])
+	const both = `{"attendance":0.58,"onTime":0.7}`
+	wantEqual(t, "with a fifth's task too", average("leader", ""), both)
+	wantEqual(t, "the Season by its id, to DK", average("dk", "?season="+reportSeason), both)
+	wantEqual(t, "a part of the Season", average("leader", "?season="+reportSeason+"&from=2026-10-01T00:00:00Z"), "null")
+	wantEqual(t, "a Sub-team", average("leader", "?scope="+e.ids[airlab+"/CV"]), "null")
+
+	body := string(e.send("leader", fiber.MethodGet, e.ws(airlab)+"/report", "").body)
+	for _, path := range []string{"/UYELER/SOSYAL/GEZI", "/UYELER/SOSYAL/MUZIK", "/UYELER/SOSYAL/RESIM", "/UYELER/SOSYAL/TIYATRO", weblab} {
+		if strings.Contains(body, e.ids[path]) || strings.Contains(body, path) {
+			t.Errorf("a Leader's report names %s", path)
+		}
+	}
+}
+
+// clubUnread is a directory whose club cannot be read; before runs first.
+type clubUnread struct {
+	workspace.Directory
+	before func()
+}
+
+func (d clubUnread) WorkspaceClub(context.Context) (identity.WorkspaceClub, error) {
+	d.before()
+	return identity.WorkspaceClub{}, errors.New("GET /UYELER/ARGE/WEBLAB: refused")
+}
+
+// The Team's own numbers do not fail with the other Teams'; the log says so
+// without what was read. A request that is over is still an error.
+func TestReportWithoutClubAverage(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "on")
+	seedReport(t, e)
+	dk := authz.Principal{ID: e.people["dk"].String(), Groups: []string{"/UYELER/DK"}}
+	report := func(ctx context.Context, before func()) (workspace.Report, []string, error) {
+		t.Helper()
+		var lines []string
+		svc, err := workspace.NewService(workspace.Options{
+			Config: e.svc.Config(), Store: e.store, Dir: clubUnread{Directory: e.delegation, before: before}, Authz: e.az,
+			Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
+			Logf: func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := svc.Report(ctx, dk, e.ids[airlab], workspace.ReportQuery{})
+		return out, lines, err
+	}
+	got, lines, err := report(context.Background(), func() {})
+	if err != nil || got.ClubAverage != nil || len(got.Meetings) == 0 || got.Alerts == nil {
+		t.Errorf("the club unread: %v %+v", err, got)
+	}
+	wantEqual(t, "the log", strings.Join(lines, "\n"), "team workspace: report without the club's average: directory not read")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, _, err := report(ctx, cancel); err == nil {
+		t.Error("a caller gone has a report")
 	}
 }
 

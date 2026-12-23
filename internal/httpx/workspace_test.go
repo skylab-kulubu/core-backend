@@ -586,6 +586,9 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	}
 	type caps struct {
 		Workspace workspace.Capabilities `json:"workspace"`
+		Features  struct {
+			ClubOverview bool `json:"clubOverview"`
+		} `json:"features"`
 	}
 	for _, c := range []struct {
 		as   string
@@ -594,9 +597,14 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	}{{"member", false, 1}, {"yk", true, 0}, {"dk", true, 1}, {"outsider", false, 0}} {
 		got := e.send(c.as, fiber.MethodGet, "/v1/users/me/capabilities", "")
 		wantStatus(t, c.as+" capabilities", got, fiber.StatusOK, "")
-		w := decode[caps](t, got).Workspace
+		answer := decode[caps](t, got)
+		w := answer.Workspace
 		if w.Mode != workspace.ModePilot || w.ClubOverview != c.club || len(w.Teams) != c.n {
 			t.Errorf("%s capabilities workspace %+v", c.as, w)
+		}
+		// Whether core serves the overview is the same for everyone.
+		if !answer.Features.ClubOverview {
+			t.Errorf("%s capabilities features %s", c.as, got.body)
 		}
 	}
 
@@ -606,7 +614,7 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	wantStatus(t, "off create", off.send("yk", fiber.MethodPost, off.ws(airlab)+"/meetings", `{"title":"X","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`), fiber.StatusNotFound, "")
 	wantStatus(t, "off check-in", off.checkIn("member", "123456"), fiber.StatusNotFound, "")
 	got := off.send("member", fiber.MethodGet, "/v1/users/me/capabilities", "")
-	if w := decode[caps](t, got).Workspace; w.Mode != workspace.ModeOff || len(w.Teams) != 0 || w.ClubOverview {
+	if c := decode[caps](t, got); c.Workspace.Mode != workspace.ModeOff || len(c.Workspace.Teams) != 0 || c.Workspace.ClubOverview || c.Features.ClubOverview {
 		t.Errorf("off capabilities %s", got.body)
 	}
 }

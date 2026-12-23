@@ -280,6 +280,11 @@ type Deps struct {
 	// (docs/subject-requests.md). Nil leaves /v1/subject-requests unserved.
 	SubjectRequests subjectrequest.Service
 
+	// PublicCompetitions serves the published competition results to anyone
+	// (docs/public-competitions.md). Nil (PUBLIC_COMPETITIONS off) answers
+	// both routes 404.
+	PublicCompetitions *competition.Public
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -681,6 +686,12 @@ func New(deps Deps) *fiber.App {
 	// anyone. A budget per client address, and an ETag a subscriber's
 	// client revalidates with.
 	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
+	// The published competition results (docs/public-competitions.md), the
+	// same to anyone too: one budget per client address for both.
+	publicResults := handlers.NewPublicCompetitionHandler(deps.PublicCompetitions)
+	publicResultsLimit, publicResultsETag := perClientLimit(trustedProxies), etag.New(etag.Config{Weak: true})
+	app.Get("/v1/public/competitions", publicResultsLimit, publicResultsETag, publicResults.List)
+	app.Get("/v1/public/competitions/:slug", publicResultsLimit, publicResultsETag, publicResults.Get)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
@@ -918,8 +929,15 @@ func New(deps Deps) *fiber.App {
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
+		if deps.Competitions != nil {
+			capabilities.WithCompetitionCopy()
+		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
+			// Mounted with the workspace's routes below.
+			if deps.Workspace.Config().Enabled() {
+				capabilities.WithClubOverview()
+			}
 		}
 		if deps.News != nil {
 			capabilities.WithNews(deps.News)
@@ -1459,6 +1477,7 @@ func New(deps Deps) *fiber.App {
 		comps := handlers.NewCompetitionHandler(deps.Competitions)
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
 		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
+		app.Post("/v1/events/:eventId/competitions/copy", body16K, comps.Copy)
 		// Ahead of /:id, which would read "me" as an id.
 		app.Get("/v1/competitions/me", comps.Mine)
 		app.Get("/v1/competitions/:id", comps.Get)

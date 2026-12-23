@@ -23,6 +23,11 @@ import (
 // (authz.TypeCompetition): a Leader of that team, or competition:manage.
 type Service interface {
 	Create(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CreateInput) (Competition, error)
+	// Copy copies one Competition into the Event, for who may manage both
+	// Events' Competitions. The same id from the same source into the same
+	// Event answers the copy made already (fresh false); an id any other
+	// Competition has is ErrConflict.
+	Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CopyInput) (c Competition, fresh bool, err error)
 	ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error)
 	Update(ctx context.Context, p authz.Principal, id uuid.UUID, in UpdateInput) (Competition, error)
@@ -308,6 +313,77 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	return s.answer(ctx, s.of(p, ev, Competition{}), created, err)
 }
 
+func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CopyInput) (Competition, bool, error) {
+	target, err := s.eventFor(ctx, p, eventID)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if err := s.allow(p, target, authz.Create); err != nil {
+		return Competition{}, false, err
+	}
+	if in.ID == uuid.Nil || in.SourceID == uuid.Nil {
+		return Competition{}, false, ErrInvalid
+	}
+	if in.Name != nil {
+		name, err := cleanName(*in.Name)
+		if err != nil {
+			return Competition{}, false, err
+		}
+		in.Name = &name
+	}
+	// A retried request finds its copy whatever became of the source or of
+	// the Event since.
+	if made, ok, err := s.madeCopy(ctx, p, target, in); ok || err != nil {
+		return made, false, err
+	}
+	// Whoever may not even read the source is not told that it is there.
+	_, source, err := s.fetch(ctx, p, in.SourceID, false)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if s.allow(p, source, authz.Read) != nil {
+		return Competition{}, false, ErrNotFound
+	}
+	if err := s.allow(p, source, authz.Update); err != nil {
+		return Competition{}, false, err
+	}
+	copied, err := s.store.Copy(ctx, CopyWrite{
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target),
+	})
+	if errors.Is(err, ErrConflict) {
+		// Another request took the id meanwhile: the same copy, or not.
+		if made, ok, err := s.madeCopy(ctx, p, target, in); ok || err != nil {
+			return made, false, err
+		}
+	}
+	copied, err = s.answer(ctx, s.of(p, target, Competition{}), copied, err)
+	return copied, err == nil, err
+}
+
+// madeCopy finds the copy a request with the id made already: ok when the id
+// is a current Competition of the target copied from the same source,
+// ErrConflict when it is any other, nothing when the id is free.
+func (s *service) madeCopy(ctx context.Context, p authz.Principal, target event.Event, in CopyInput) (Competition, bool, error) {
+	existing, err := s.store.GetIncludingArchived(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return Competition{}, false, nil
+	}
+	if err != nil {
+		return Competition{}, false, err
+	}
+	history, err := s.store.History(ctx, in.ID)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if existing.ArchivedAt != nil || existing.EventID != target.ID || !slices.ContainsFunc(history, func(e HistoryEvent) bool {
+		return e.Kind == audit.CopiedFrom && e.Data.CompetitionID != nil && *e.Data.CompetitionID == in.SourceID
+	}) {
+		return Competition{}, false, ErrConflict
+	}
+	existing, err = s.answer(ctx, s.of(p, target, Competition{}), existing, nil)
+	return existing, err == nil, err
+}
+
 func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error) {
 	ev, err := s.eventFor(ctx, p, eventID)
 	if err != nil {
@@ -354,6 +430,9 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			return Competition{}, err
 		}
 		in.Description = &desc
+	}
+	if in.Slug != nil && !validSlug(*in.Slug) {
+		return Competition{}, ErrSlugInvalid
 	}
 	updated, err := s.store.Update(ctx, c.ID, in, by)
 	return s.answer(ctx, c, updated, err)

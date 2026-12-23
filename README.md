@@ -303,7 +303,7 @@ most:
 | Consents and audiences | `/v1/consents`, `/v1/audiences`, `/v1/members` | [contact-consents](docs/contact-consents.md), [news-audience](docs/news-audience.md), [club-members](docs/club-members.md) |
 | Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md), [shell](docs/shell.md) (apps launcher, `/v1/users/me/shell`) |
 | Dashboard | `/v1/dashboard` | [dashboard-summary](docs/dashboard-summary.md), [github-activity](docs/github-activity.md) |
-| Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md) |
+| Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md), [public-competitions](docs/public-competitions.md) |
 
 ## Events
 
@@ -367,6 +367,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
 | `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
+| `PUBLIC_COMPETITIONS`, `PUBLIC_COMPETITIONS_CACHE_TTL` | off, 60s | The published competition results for anyone, and how long an answer is kept in memory | [public-competitions](docs/public-competitions.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |

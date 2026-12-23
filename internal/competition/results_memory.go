@@ -87,7 +87,22 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 	}
 	out := list[version-1]
 	out.Rows = append([]ResultRow{}, out.Rows...)
+	entrants := slices.Clone(s.entrants[competitionID])
 	s.mu.Unlock()
+	now, err := s.named(ctx, entrants)
+	if err != nil {
+		return Result{}, err
+	}
+	gone := map[uuid.UUID]bool{}
+	for _, e := range now {
+		gone[e.ID] = e.Kind == KindIndividual && e.DisplayName == user.DeletedDisplayName
+	}
+	for i := range out.Rows {
+		if row := &out.Rows[i]; row.NameState == NameShown && gone[row.EntrantID] {
+			row.NameState = NameErased
+			row.showName("")
+		}
+	}
 	return out, s.namePublisher(ctx, &out.ResultVersion)
 }
 

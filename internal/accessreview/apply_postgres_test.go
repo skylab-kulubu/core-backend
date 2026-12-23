@@ -3,6 +3,7 @@ package accessreview_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -231,8 +232,11 @@ func TestAnswersOvertakenByAChange(t *testing.T) {
 	f.setNow(f.clock().Add(time.Hour))
 	yekta := f.as(t, "yekta")
 	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["yekta"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	if err := f.members.RemoveMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]); err != nil {
+		t.Fatal(err)
+	}
+	f.setNow(f.clock().Add(time.Minute))
 	if err := errors.Join(
-		f.members.RemoveMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]),
 		f.members.AddMember(ctx, yekta, f.groups[weblab].String(), f.people["mert"]),
 		f.members.AddMember(ctx, yekta, f.groups["/UYELER/YK"].String(), f.people["can"]),
 	); err != nil {
@@ -367,5 +371,189 @@ func TestEarlyApply(t *testing.T) {
 	f.run(t)
 	if f.isIn(t, "can", weblab) || f.isIn(t, "can", haber) || f.isIn(t, "mert", ai) || !f.closed(t, r.ID) {
 		t.Fatal("the close left answers")
+	}
+}
+
+// An early apply never overrides an answer given since it read its own: one
+// written before the person is taken out stands, one written while they are
+// waits and finds the item gone.
+func TestAnAnswerGivenMeanwhileStands(t *testing.T) {
+	f := newFixture(t, accessreview.ModeApply)
+	r := f.opened(t)
+	f.say(t, "leyla", r.ID, accessreview.Remove, weblab+" mert")
+	leyla, yekta := f.as(t, "leyla"), f.as(t, "yekta")
+	all := f.items(t, "yekta", r.ID, accessreview.ItemFilter{})
+	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["leyla"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+
+	answering, err := f.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = answering.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := answering.Exec(t.Context(), `UPDATE access_review_items SET decision = 'keep', decided_by = $2 WHERE id = $1`,
+		all[weblab+" mert"].ID, f.people["yekta"]); err != nil {
+		t.Fatal(err)
+	}
+	var receipt accessreview.ApplyReceipt
+	applied := make(chan error, 1)
+	go func() {
+		var err error
+		receipt, err = f.svc.Apply(ctx, leyla, r.ID)
+		applied <- err
+	}()
+	f.waitsFor(t, "SELECT FROM access_review_items%", applied)
+	if err := answering.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-applied; err != nil || receipt.Removed != 0 || len(receipt.NotApplied) != 0 || !f.isIn(t, "mert", weblab) {
+		t.Fatalf("%+v %v", receipt, err)
+	}
+
+	f.say(t, "leyla", r.ID, accessreview.Remove, weblab+" can")
+	var late accessreview.Receipt
+	answered := make(chan error, 1)
+	f.dir.fail(func() {
+		f.dir.removing = func(uuid.UUID) error {
+			go func() {
+				var err error
+				late, err = f.svc.Decide(context.WithoutCancel(ctx), yekta, r.ID, answer(accessreview.Keep, all[weblab+" can"]))
+				answered <- err
+			}()
+			f.waitsFor(t, "SELECT id FROM access_review_items%", answered)
+			return nil
+		}
+	})
+	if receipt, err = f.svc.Apply(ctx, leyla, r.ID); err != nil || receipt.Removed != 1 || f.isIn(t, "can", weblab) {
+		t.Fatalf("%+v %v", receipt, err)
+	}
+	if err := <-answered; err != nil || late.Saved != 0 || !slices.Equal(late.Gone, []uuid.UUID{all[weblab+" can"].ID}) {
+		t.Fatalf("%+v %v", late, err)
+	}
+	if n := f.scalar(t, `SELECT count(*) FROM access_review_items WHERE id = $1 AND decision = 'remove' AND apply_outcome = 'removed'`, all[weblab+" can"].ID); n != 1 {
+		t.Fatal("the late answer was written")
+	}
+}
+
+// Keycloak may take someone out and its answer be lost: they count as taken
+// out when the last removal in the Team audit record is the review's, not
+// when someone else took them out.
+func TestLostAnswersCountAsRemoved(t *testing.T) {
+	f := newFixture(t, accessreview.ModeApply)
+	f.reader(t)
+	r := f.opened(t)
+	lost := errors.New("timeout")
+	f.dir.fail(func() { f.dir.removing = func(uuid.UUID) error { return lost } })
+
+	// Before the close, found by whoever reads the item next.
+	f.say(t, "sena", r.ID, accessreview.Remove, ai+" mert")
+	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["sena"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	if receipt, err := f.svc.Apply(ctx, f.as(t, "sena"), r.ID); err != nil || len(receipt.NotApplied) != 1 {
+		t.Fatalf("%+v %v", receipt, err)
+	}
+	if err := f.dir.Memory.RemoveMember(t.Context(), f.groups[ai].String(), f.people["mert"]); err != nil {
+		t.Fatal(err)
+	}
+	if item := f.items(t, "nur", r.ID, accessreview.ItemFilter{})[ai+" mert"]; !item.Gone || item.Outcome == nil || *item.Outcome != accessreview.OutcomeRemoved {
+		t.Fatalf("%+v", item)
+	}
+
+	f.say(t, "leyla", r.ID, accessreview.Remove, weblab+" mert", weblab+" can")
+	f.say(t, "deniz", r.ID, accessreview.Remove, gamelab+" gul")
+	f.dir.fail(func() {
+		f.dir.removing = func(person uuid.UUID) error {
+			if person == f.people["mert"] {
+				return errors.Join(f.dir.Memory.RemoveMember(context.Background(), f.groups[weblab].String(), person), lost)
+			}
+			return lost
+		}
+	})
+	f.setNow(lastMoment.Add(time.Hour))
+	f.run(t)
+	got := f.outcomes(t, r.ID)
+	if got[weblab+" mert"] != accessreview.OutcomeRemoved || got[weblab+" can"] != accessreview.OutcomeFailed || got[gamelab+" gul"] != accessreview.OutcomeFailed {
+		t.Fatalf("outcomes %v", got)
+	}
+	// can's removal reached Keycloak late; gul was taken out from the panel.
+	f.dir.fail(func() { f.dir.removing = nil })
+	f.leave(t, f.people["can"], weblab)
+	f.setNow(f.clock().Add(time.Hour))
+	ctx = teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["yekta"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	if err := f.members.RemoveMember(ctx, f.as(t, "yekta"), f.groups[gamelab].String(), f.people["gul"]); err != nil {
+		t.Fatal(err)
+	}
+	f.setNow(f.clock().Add(24 * time.Hour))
+	f.run(t)
+	if !f.closed(t, r.ID) {
+		t.Fatal("it did not close")
+	}
+	views, err := f.svc.List(t.Context(), f.as(t, "nur"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := views[0].Counts; c.Removed != 3 || c.Gone != 1 || c.Failed != 0 {
+		t.Fatalf("counts %+v", c)
+	}
+	if n := f.scalar(t, `SELECT sum((target->>'removed')::int) FROM access_reviews, jsonb_array_elements(summary->'targets') AS target`); n != 3 {
+		t.Fatalf("the summary counts %d", n)
+	}
+}
+
+// A removal is not tried again before its time, whatever a list read earlier
+// says, and only twice.
+func TestTriesKeepTheirDistance(t *testing.T) {
+	f := newFixture(t, accessreview.ModeApply)
+	r := f.opened(t)
+	f.say(t, "leyla", r.ID, accessreview.Remove, weblab+" mert")
+	item := f.items(t, "yekta", r.ID, accessreview.ItemFilter{})[weblab+" mert"].ID
+	for i, c := range []struct {
+		after time.Duration
+		want  bool
+	}{{0, true}, {time.Minute, false}, {24 * time.Hour, true}, {48 * time.Hour, false}} {
+		now := lastMoment.Add(c.after)
+		if tried, err := f.config.Store.Try(t.Context(), item, now.Add(-23*time.Hour), now); err != nil || tried != c.want {
+			t.Fatalf("try %d: %v %v", i, tried, err)
+		}
+	}
+}
+
+// A request takes the answers nobody tried yet first: fifty that are refused
+// do not keep the rest from their turn, and are tried again once every
+// answer had one.
+func TestRefusedAnswersGoLast(t *testing.T) {
+	f := newFixture(t, accessreview.ModeApply)
+	for i := range accessreview.MaxApply + 2 {
+		f.addPerson(t, fmt.Sprintf("p%d", i), gamelab)
+	}
+	r := f.opened(t)
+	yekta := f.as(t, "yekta")
+	group := f.groups[gamelab]
+	page, err := f.svc.Items(t.Context(), yekta, r.ID, accessreview.ItemFilter{GroupID: &group, Limit: 200})
+	if err != nil || len(page.Items) != accessreview.MaxApply+3 {
+		t.Fatalf("%d items, %v", len(page.Items), err)
+	}
+	if _, err := f.svc.Decide(t.Context(), yekta, r.ID, answer(accessreview.Remove, page.Items...)); err != nil {
+		t.Fatal(err)
+	}
+	tried := map[uuid.UUID]bool{}
+	f.dir.fail(func() {
+		f.dir.removing = func(person uuid.UUID) error {
+			if tried[person] = true; len(tried) <= accessreview.MaxApply {
+				return errors.New("keycloak is down")
+			}
+			return nil
+		}
+	})
+	ctx := teamaudit.WithActor(t.Context(), teamaudit.Actor{ID: f.people["yekta"], Basis: teamaudit.BasisPrivileged, Client: "panel"})
+	for i, want := range []accessreview.ApplyReceipt{
+		{NotApplied: make([]accessreview.NotApplied, accessreview.MaxApply), Remaining: 3},
+		{Removed: 3},
+		{Removed: accessreview.MaxApply},
+		{},
+	} {
+		f.setNow(f.clock().Add(time.Second))
+		got, err := f.svc.Apply(ctx, yekta, r.ID)
+		if err != nil || got.Removed != want.Removed || len(got.NotApplied) != len(want.NotApplied) || got.Remaining != want.Remaining {
+			t.Fatalf("request %d: removed %d, not applied %d, remaining %d, %v", i+1, got.Removed, len(got.NotApplied), got.Remaining, err)
+		}
 	}
 }

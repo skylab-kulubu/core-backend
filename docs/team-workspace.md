@@ -141,7 +141,8 @@ A meeting of a series, or one on its own (`POST …/meetings`). Fields:
 `title` (1–120), `startsAt`, `endsAt` or `durationMinutes` (5–720 minutes),
 `location`, `onlineUrl`, `agenda` (Markdown text the panel renders without
 HTML, ≤ 10 000), `leadersIncluded`, `scope`. Its **Season** is the one its
-start falls in (its last day included), else the one active Season, else
+start falls in (from Istanbul's midnight its first day begins to the one
+its last day ends), else the one active Season, else
 none. `status` is `scheduled`, `open`, `closed` ([attendance](#attendance)) or
 `cancelled`.
 
@@ -975,7 +976,7 @@ none is the Season of now. When no Season holds today, `period.noSeason` is
 `true` and no meeting and no task is counted (the files then have none
 either): give a `season`, `from` or `to`. An archived Season is read by its
 id as any other. `period.asOf` is now, or the period's end once it
-is over: the "last four weeks" are the 28 days before it.
+is over (a Season's is Istanbul's midnight after its last day): the "last four weeks" are the 28 days before it.
 
 **What counts.** The closed meetings that are not archived, and the
 published tasks, archived ones too (an archived task was still done).
@@ -993,6 +994,7 @@ nobody of another Sub-team shows in it.
 | `meetings` | each meeting's counts, by start: the columns of the member × meeting matrix |
 | `people` | its rows: each person's counts, `meetings` (their status by meeting id; none where they were not expected) and `tasks`. `former: true` (who has a record but is no longer in the scope) come last. An erased person has no row; their records count above |
 | `alerts` | the Team's [alerts](#alerts) of now, whatever period is asked for; `null` in a Sub-team's report |
+| `clubAverage` | what the whole Team is compared with: `attendance` and `onTime`, the club's rates of the Season over every open Team ([club overview](#club-overview)), in whole percents (0.71). It names no Team and does not say how many it counts. A rate is `null` unless at least five Teams have a record for it: a Leader knows their own Team's numbers, and from few Teams would work out another's. The whole field is `null` without either rate, in a Sub-team's report, when the other Teams could not be read (the report itself does not fail for them), and with `from` or `to`: the difference of two narrow averages would tell of the few Teams that met in between |
 | `people[].attention` | why a member needs their Leader: `absent_in_a_row` (Absent at their last three meetings or more; any other status, Excused too, ends the run) and `missing_tasks` (two or more missing among the tasks due in the last four weeks), each with its `count`; `[]` for none and for a former member. The person's own card does not carry it |
 
 ```
@@ -1009,7 +1011,8 @@ GET /v1/workspaces/7d1c…/report?scope=1a2b…
    "meetings": [{"id": "9f0e…", "title": "Haftalık toplantı", "startsAt": "…", "scope": [], "present": 9, …}],
    "people": [{"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true,
                "attendance": {"present": 5, …, "rate": 1, "recent": {…}, "previous": {…}, "change": 0},
-               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "learning": {"completed": 3, "total": 4, "rate": 0.75}, "attention": []}]}
+               "meetings": {"9f0e…": "present"}, "tasks": {"onTime": 2, …}, "learning": {"completed": 3, "total": 4, "rate": 0.75}, "attention": []}],
+   "alerts": null, "clubAverage": null}
 
 GET /v1/workspaces/7d1c…/members/{userId}/progress
 → {"team": {…}, "period": {…}, "person": {"userId": "…", "firstName": "Ayşe", "lastName": "Y", "former": false, "active": true},
@@ -1069,7 +1072,7 @@ this order:
 | `low_attendance` | the rate of the last four weeks, as the report counts it, is under 60 % | the rate, 0.6 | `null` |
 | `attendance_drop` | that rate is 15 points or more under the four weeks' before | how far it fell (0.2: twenty points), 0.15 | `null` |
 | `low_on_time` | under 50 % of the assignments whose due (the person's own) fell in the last four weeks were submitted on time | the rate, 0.5 | `null` |
-| `no_leader` | nobody is in the Team's own Leader groups, or the [management membership term](management-membership-terms.md) of each who is there is over; a person without a term serves | `null`, `null` | the latest end of those terms |
+| `no_leader` | nobody in the Team's own Leader groups serves: each who is there has a disabled account, or a [management membership term](management-membership-terms.md) that is over; a person without a term serves | `null`, `null` | the latest end of those terms |
 | `no_status` | the last status update is 30 days old or more, or there is none | whole days (`null` for none), 30 | that update |
 
 A rate with nothing to divide by raises nothing: a Team without a closed
@@ -1080,7 +1083,7 @@ meeting in four weeks has `no_recent_meeting`, not a low rate.
 `GET /v1/club/workspaces?season=&weeks=&area=` puts every open Team side by
 side (`internal/workspace/club.go`). **Who.** Privileged and Privileged
 readers (ADMIN, YK, DK). A Leader is 403: another Team's numbers are not
-theirs.
+theirs; their own report has the nameless `clubAverage`.
 
 `season` is an id (none: the Season of now, with `period.noSeason` as in the
 report); `weeks` the length of the weekly series, 1 to 53, 12 unless given;
@@ -1106,16 +1109,17 @@ GET /v1/club/workspaces?weeks=12
 ```
 
 `GET /v1/club/workspaces.csv`, with the same query, is the same lines and
-the club's as a file, without a person's name, written as the report's files
-are. Each download is a `workspace.export` row of the Team audit record on
-`/UYELER` (`503 audit_unavailable`: no file).
+the club's as a file, with no column of people's names (a status note is as
+its writer wrote it), written as the report's files are. Each download is a
+`workspace.export` row of the Team audit record on `/UYELER`
+(`503 audit_unavailable`: no file).
 
 **Cost.** The database is read in a number of statements that does not grow
 with the Teams (a test counts them). Keycloak gives a Team's people Group by
 Group: eight Teams at a time, each answer kept a minute. The whole answer
-has 15 seconds; past them it is `503 club_overview_timeout` with
-`Retry-After: 30`, and a Team that cannot be read fails it
-(`503 directory_unavailable`) rather than going missing.
+has 15 seconds; past them, in the middle of a Keycloak read too, it is
+`503 club_overview_timeout` with `Retry-After: 30`, and a Team that cannot
+be read fails it (`503 directory_unavailable`) rather than going missing.
 
 ## Routes
 
@@ -1280,7 +1284,9 @@ days, the pinned ones first, then the newest, ten at most.
 Keycloak cannot be read: logged as `{"event":"workspace_teams",…}`);
 `clubOverview` is the Privileged read decision (ADMIN, YK, DK). ADMIN and
 YK are no Team's members by being Privileged: they reach a Team's workspace
-from the club overview, as before from Gruplar.
+from the club overview, as before from Gruplar. `clubOverview` was true
+before core served the overview; `features.clubOverview` beside it says
+whether `GET /v1/club/workspaces` is there (false with the workspace off).
 
 ## Data
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
@@ -44,12 +45,13 @@ func (s *PostgresStore) GiveUp(ctx context.Context, review uuid.UUID, now time.T
 }
 
 // Try records a try of one removal before it is made; false when there is
-// none to make (its person's account was erased meanwhile).
-func (s *PostgresStore) Try(ctx context.Context, item uuid.UUID, now time.Time) (bool, error) {
+// none to make: its person's account was erased meanwhile, or it was tried
+// after before, which Due's list, read earlier, may not know.
+func (s *PostgresStore) Try(ctx context.Context, item uuid.UUID, before, now time.Time) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE access_review_items
 		SET apply_outcome = 'failed', apply_attempts = apply_attempts + 1, applied_at = $3
 		WHERE id = $1 AND decision = 'remove' AND gone_at IS NULL
-		  AND (apply_outcome IS NULL OR (apply_outcome = 'failed' AND apply_attempts < $2))`, item, maxTries, now)
+		  AND (apply_outcome IS NULL OR (apply_outcome = 'failed' AND apply_attempts < $2 AND applied_at <= $4))`, item, maxTries, now, before)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -63,22 +65,86 @@ func (s *PostgresStore) Untry(ctx context.Context, item Item) error {
 // Applied records what became of a removal. A person taken out, or found
 // out, is gone from the review.
 func (s *PostgresStore) Applied(ctx context.Context, item uuid.UUID, outcome Outcome, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE access_review_items SET apply_outcome = $2, applied_at = $3,
+	return applied(ctx, s.pool, item, outcome, now)
+}
+
+func applied(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, item uuid.UUID, outcome Outcome, now time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE access_review_items SET apply_outcome = $2, applied_at = $3,
 			gone_at = CASE WHEN $2 IN ('removed', 'gone') THEN COALESCE(gone_at, $3) ELSE gone_at END
 		WHERE id = $1`, item, string(outcome), now)
 	return err
 }
 
-// RemovalsBy are the items by answered remove, in itemOrder, that nobody
-// acted on yet.
-func (s *PostgresStore) RemovalsBy(ctx context.Context, review, by uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id FROM access_review_items
-		WHERE review_id = $1 AND decided_by = $2 AND decision = 'remove' AND gone_at IS NULL AND apply_outcome IS NULL
-		ORDER BY `+itemOrder, review, by)
+// Held is an item locked while its person is taken out, in a transaction of
+// its own: an answer to it waits, and then finds the item gone or answers it.
+type Held struct {
+	tx   pgx.Tx
+	item uuid.UUID
+}
+
+// Hold locks an item for the removal by answered. nil when that is not the
+// item's answer any more, or the item is gone.
+func (s *PostgresStore) Hold(ctx context.Context, item, by uuid.UUID) (*Held, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	held := &Held{tx: tx, item: item}
+	tag, err := tx.Exec(ctx, `SELECT FROM access_review_items
+		WHERE id = $1 AND decision = 'remove' AND decided_by = $2 AND gone_at IS NULL FOR UPDATE`, item, by)
+	if err != nil || tag.RowsAffected() == 0 {
+		held.Release()
+		return nil, err
+	}
+	return held, nil
+}
+
+// Applied records what became of the removal and lets the item go.
+func (h *Held) Applied(ctx context.Context, outcome Outcome, now time.Time) error {
+	if err := applied(ctx, h.tx, h.item, outcome, now); err != nil {
+		return err
+	}
+	return h.tx.Commit(ctx)
+}
+
+// Release lets the item go as it was; nothing after Applied.
+func (h *Held) Release() {
+	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
+	defer cancel()
+	_ = h.tx.Rollback(ctx)
+}
+
+// RemovalsBy are the items by answered remove that are not carried out:
+// fresh, in itemOrder, were not tried since they were answered; refused were,
+// by an early apply, the one tried longest ago first.
+func (s *PostgresStore) RemovalsBy(ctx context.Context, review, by uuid.UUID) (fresh, refused []uuid.UUID, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT id, applied_at >= decided_at IS TRUE AS tried FROM access_review_items
+		WHERE review_id = $1 AND decided_by = $2 AND decision = 'remove' AND gone_at IS NULL AND apply_outcome IS NULL
+		ORDER BY tried, CASE WHEN applied_at >= decided_at THEN applied_at END, `+itemOrder, review, by)
+	if err != nil {
+		return nil, nil, err
+	}
+	var id uuid.UUID
+	var tried bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &tried}, func() error {
+		if tried {
+			refused = append(refused, id)
+		} else {
+			fresh = append(fresh, id)
+		}
+		return nil
+	})
+	return fresh, refused, err
+}
+
+// Refused records when an early apply tried item in vain. It has no outcome:
+// the close tries it as if nobody had. An answer given since is left alone.
+func (s *PostgresStore) Refused(ctx context.Context, item Item, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE access_review_items SET applied_at = $3
+		WHERE id = $1 AND decided_at = $2 AND gone_at IS NULL AND apply_outcome IS NULL`, item.ID, item.DecidedAt, now)
+	return err
 }
 
 // Notify writes a notice's mails and records it as the review's last one, in

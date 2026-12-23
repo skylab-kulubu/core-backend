@@ -57,7 +57,7 @@ type Person struct {
 	// memory directory reports a person enabled until its DisableUser).
 	// Read-link issuance uses it to decide whether to ensure a core row for
 	// a person core has none for, and the group count report to leave out
-	// users who get no token. Nothing else branches on it, and it is never
+	// users who get no token, and a Team's Leaders to tell who still serves. Nothing else branches on it, and it is never
 	// part of an answer.
 	Enabled bool `json:"-"`
 	// ServiceAccount is whether the account is a client's service account

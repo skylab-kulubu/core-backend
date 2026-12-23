@@ -278,15 +278,21 @@ func (m Mail) giveTurn(ctx context.Context, tx pgx.Tx, quiet, claimed time.Time)
 }
 
 // CompleteMail deletes m and writes what out has: a row for each approver
-// found, but for those found before; the moved rows without a recipient; and
-// no other row about a request the approver was told of. An approver who was
-// written to is left alone until quiet.
+// found, but for those found before and those who have one; the moved rows
+// without a recipient, one for a notice of a request but for one a worker has
+// already; and no other row about a request the approver was told of. An
+// approver who was written to is left alone until quiet.
 func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, now, quiet time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if held, err := m.giveTurn(ctx, tx, quiet, now); err != nil || !held {
 			return err
 		}
 		if len(out.moved) > 0 {
+			// Two approvers' mails about one request may move at the same time.
+			if _, err := tx.Exec(ctx, `SELECT FROM access_request_mails
+				WHERE request_id IN (SELECT request_id FROM access_request_mails WHERE id = ANY($1)) ORDER BY id FOR UPDATE`, out.moved); err != nil {
+				return err
+			}
 			// One who may not decide any more has not been told, so no mail about
 			// the same request takes them for one who has: they may lead again
 			// by the time it goes.
@@ -295,11 +301,24 @@ func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, n
 				out.moved, m.RecipientID, out.unreachable); err != nil {
 				return err
 			}
-			// The 72 hours go on from when it could go to them, so moving never
-			// starts them again.
+			// The 72 hours go on from when it could go to them, which is not after
+			// now: a mail sent in this very step has set quiet_until ahead.
 			if _, err := tx.Exec(ctx, `UPDATE access_request_mails SET recipient_id = NULL, next_attempt_at = $3, attempts = 0, claimed_at = NULL,
-					occurred_at = GREATEST(occurred_at, (SELECT quiet_until FROM access_request_approvers WHERE recipient_id = $4))
-				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now.Add(out.wait), m.RecipientID); err != nil {
+					occurred_at = GREATEST(occurred_at, LEAST((SELECT quiet_until FROM access_request_approvers WHERE recipient_id = $4), $5))
+				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now.Add(out.wait), m.RecipientID, now); err != nil {
+				return err
+			}
+			// One waiting row at most looks for the approvers of a notice: it takes
+			// over what this one knows. Not one a worker has, which may have read
+			// the approvers before they changed.
+			if _, err := tx.Exec(ctx, `WITH doubled AS (
+					DELETE FROM access_request_mails m USING access_request_mails k
+					WHERE m.id = ANY($1) AND m.recipient_id IS NULL AND k.id <> ALL($1)
+						AND k.request_id = m.request_id AND k.notice = m.notice AND k.recipient_id IS NULL AND k.claimed_at IS NULL
+					RETURNING k.id, m.occurred_at, m.found
+				)
+				UPDATE access_request_mails k SET found = k.found || d.found, occurred_at = LEAST(k.occurred_at, d.occurred_at)
+				FROM doubled d WHERE k.id = d.id`, out.moved); err != nil {
 				return err
 			}
 		}
@@ -314,7 +333,8 @@ func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, n
 			)
 			INSERT INTO access_request_mails (id, request_id, recipient_id, notice, occurred_at, next_attempt_at, found)
 			SELECT gen_random_uuid(), request_id, approver, notice, occurred_at, $4, found || $3::uuid[]
-			FROM done, unnest($3::uuid[]) approver WHERE approver <> ALL (found)`,
+			FROM done, unnest($3::uuid[]) approver WHERE approver <> ALL (found) AND NOT EXISTS (
+				SELECT 1 FROM access_request_mails m WHERE m.request_id = done.request_id AND m.notice = done.notice AND m.recipient_id = approver)`,
 			m.ids(), m.ClaimedAt, out.approvers, now)
 		return err
 	})

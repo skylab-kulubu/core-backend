@@ -112,6 +112,27 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 	competitionsSampleStatus(t, get, "/events/{eventId}/competitions",
 		call(groupToken(t, keys, uuid.NewString()), get, byEvent, ""), fiber.StatusForbidden)
 
+	copyBody := `{"id":"` + uuid.NewString() + `","sourceCompetitionId":"` + id + `","name":"AGC Hafta 2"}`
+	// The panel reads whether core serves the copy from the capabilities.
+	var caps struct {
+		Features struct {
+			CompetitionCopy bool `json:"competitionCopy"`
+		} `json:"features"`
+	}
+	answered := competitionsSampleStatus(t, get, "/users/me/capabilities", call(yk, get, "/v1/users/me/capabilities", ""), fiber.StatusOK)
+	if err := json.Unmarshal(answered, &caps); err != nil || !caps.Features.CompetitionCopy {
+		t.Fatalf("features.competitionCopy: %v %s", err, answered)
+	}
+	const copyPath = "/events/{eventId}/competitions/copy"
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusCreated)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", copyBody), fiber.StatusOK)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy",
+		`{"id":"`+id+`","sourceCompetitionId":"`+id+`"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy", `{}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, copyPath, call("", post, byEvent+"/copy", copyBody), fiber.StatusUnauthorized)
+	competitionsSampleStatus(t, post, copyPath, call(yk, post, byEvent+"/copy",
+		`{"id":"`+uuid.NewString()+`","sourceCompetitionId":"`+uuid.NewString()+`"}`), fiber.StatusNotFound)
+
 	one := "/v1/competitions/" + id
 	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, one, ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, "/competitions/{id}", call(yk, get, "/v1/competitions/"+uuid.NewString(), ""), fiber.StatusNotFound)
