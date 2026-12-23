@@ -3494,6 +3494,8 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
+	// The names hidden in a whole Series, by Ticket.
+	20261224760000: `SELECT 1 WHERE to_regclass('public.competition_series_hidden_tickets') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

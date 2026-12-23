@@ -263,7 +263,7 @@ func resultMembers(e Entrant) []ResultMember {
 	}
 	out := make([]ResultMember, len(e.Members))
 	for i, m := range e.Members {
-		out[i] = ResultMember{TicketID: m.TicketID, NameState: NameShown}
+		out[i] = ResultMember{TicketID: m.TicketID, NameState: NameShown, NameHiddenInSeries: m.NameHiddenInSeries}
 		switch {
 		case m.NameHidden:
 			out[i].NameState = NameHidden

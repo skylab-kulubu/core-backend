@@ -4609,6 +4609,15 @@
                 },
                 "type": "object"
             },
+            "SeriesNameRequest": {
+                "properties": {
+                    "ticketId": {
+                        "description": "TicketID is the member of a team whose name it is; without it the\nEntrant's own person's.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "SeriesPeriodsRequest": {
                 "properties": {
                     "basedOn": {
@@ -5823,7 +5832,7 @@
                         "type": "string"
                     },
                     "ticketId": {
-                        "description": "TicketID is the member's (member_joined, member_left, and name_hidden\nfor one member of a team).",
+                        "description": "TicketID is the member's (member_joined, member_left, and name_hidden\nand name_shown for one member of a team).",
                         "type": "string"
                     },
                     "to": {
@@ -7822,6 +7831,10 @@
                         "description": "NameHidden is whether the published results do not show this member of\na team by name, on their objection (Service.HideMemberName).",
                         "type": "boolean"
                     },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public results do not show this\nmember of a team by name, because the person's is hidden in the Series\n(Service.HideSeriesName).",
+                        "type": "boolean"
+                    },
                     "ticketId": {
                         "type": "string"
                     },
@@ -8341,6 +8354,10 @@
                     "displayName": {
                         "example": "Ayşe Işık",
                         "type": "string"
+                    },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public result shows \"Gizli\nyarışmacı\" in place of DisplayName, as ResultRow's.",
+                        "type": "boolean"
                     },
                     "nameState": {
                         "enum": [
@@ -56316,7 +56333,7 @@
         },
         "/series/{id}/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
+                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda, kendi başına da takımda da, yerine 'Gizli yarışmacı' görünür. Takım üyesi ticketId ile verilir; takımın adı ve öteki üyeler durur. Gövde isteğe bağlıdır, bireysel yarışmacıda gerekmez. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler, takımda üyenin kendi satırında. Yarışma seriden çıksa da ad orada gizli kalır. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId, takım üyesinde data.ticketId de); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
                 "operationId": "hideSeriesName",
                 "parameters": [
                     {
@@ -56330,7 +56347,7 @@
                         }
                     },
                     {
-                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "description": "Kişinin ya da takımının serideki bir yarışmacı kaydı",
                         "in": "path",
                         "name": "entrantId",
                         "required": true,
@@ -56340,6 +56357,17 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesNameRequest",
+                                "description": "Takım üyesinde bileti"
+                            }
+                        }
+                    },
+                    "description": "Takım üyesinde bileti"
+                },
                 "responses": {
                     "204": {
                         "description": "Ad gizlendi"
@@ -56352,7 +56380,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
+                        "description": "id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz ya da kişi başka kayıtlarla eşlenemiyor: ticketId verilmeyen takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
                     },
                     "401": {
                         "content": {
@@ -56382,7 +56410,7 @@
                                 }
                             }
                         },
-                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                        "description": "Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
                     },
                     "413": {
                         "content": {
@@ -56408,7 +56436,7 @@
         },
         "/series/{id}/names/{entrantId}/show": {
             "post": {
-                "description": "hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId). Yetki: hide ile aynı.",
+                "description": "hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Takım üyesi ticketId ile verilir; ticketId verilmeyen takımda değişiklik olmadan 204. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId, takım üyesinde data.ticketId de). Yetki: hide ile aynı.",
                 "operationId": "showSeriesName",
                 "parameters": [
                     {
@@ -56422,7 +56450,7 @@
                         }
                     },
                     {
-                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "description": "Kişinin ya da takımının serideki bir yarışmacı kaydı",
                         "in": "path",
                         "name": "entrantId",
                         "required": true,
@@ -56432,6 +56460,17 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesNameRequest",
+                                "description": "Takım üyesinde bileti"
+                            }
+                        }
+                    },
+                    "description": "Takım üyesinde bileti"
+                },
                 "responses": {
                     "204": {
                         "description": "Ad yeniden görünüyor"
@@ -56444,7 +56483,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da entrantId geçersiz (invalid_id)"
+                        "description": "id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -56474,7 +56513,7 @@
                                 }
                             }
                         },
-                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                        "description": "Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
                     },
                     "413": {
                         "content": {

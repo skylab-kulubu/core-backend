@@ -665,17 +665,14 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	ids := make([]uuid.UUID, len(out))
 	for i := range out {
-		out[i].DisplayName, ids[i] = entrantName(out[i]), out[i].ID
+		out[i].DisplayName = entrantName(out[i])
 	}
-	hidden, err := hiddenInSeries(ctx, q, ids)
+	hidden, err := hiddenInSeries(ctx, q, competitionID)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].NameHiddenInSeries = hidden[out[i].ID]
-	}
+	hidden.markEntrants(out)
 	return out, nil
 }
 

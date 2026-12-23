@@ -198,11 +198,11 @@ func runPublicQuestionsHiddenInSeries(t *testing.T, f fixture) {
 	}
 	slug, named := f.get(t, pr.id).Slug, `{"rank":1,"displayName":"Yarışmacı A","score":100,"awards":[],"solved":1,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`
 	wantPublicRows(t, f, slug, named)
-	if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0]); err != nil {
+	if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0], nil); err != nil {
 		t.Fatal(err)
 	}
 	wantPublicRows(t, f, slug, `{"rank":1,"displayName":"Gizli yarışmacı","score":100,"awards":[],"solved":1}`)
-	if err := f.svc.ShowSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0]); err != nil {
+	if err := f.svc.ShowSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0], nil); err != nil {
 		t.Fatal(err)
 	}
 	wantPublicRows(t, f, slug, named)
