@@ -490,8 +490,10 @@ through SkyNotify (`POST /v1/notifications`, inbox and e-mail):
   person sent a newer version, was excused, left the Team, or, returned,
   the task was archived. A closed workspace and an account being erased or
   erased get nothing. What was skipped is not told later (an archived task
-  restored, an excuse taken back). Keycloak or SkyNotify not answering is
-  tried again.
+  restored, an excuse taken back). A Team moved or renamed meanwhile is no
+  person who left: "not in the Team" is read from Keycloak once more before
+  the row is settled. Keycloak or SkyNotify not answering, or a Group tree
+  changing while it is read, is tried again.
 - **E-mail** follows the person's choice for the Team,
   `team:<groupId>:calisma`, on until turned off
   ([communication-preferences.md](communication-preferences.md#team-work)).
