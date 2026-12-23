@@ -3,6 +3,7 @@ package httpx_test
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -128,7 +129,13 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 	if resp, page := get(list + "?series=agc"); resp.StatusCode != fiber.StatusOK || !strings.Contains(page, `"items":[]`) {
 		t.Errorf("a series: %d %s", resp.StatusCode, page)
 	}
-	for _, query := range []string{"eventId=x", "limit=0", "limit=x", "cursor=x"} {
+	for _, code := range []string{"%FF", "%00"} {
+		if resp, page := get(list + "?ownerTeam=" + code); resp.StatusCode != fiber.StatusOK || !strings.Contains(page, `"items":[]`) {
+			t.Errorf("ownerTeam=%s: %d %s", code, resp.StatusCode, page)
+		}
+	}
+	far := competition.PublicCursor{At: time.UnixMicro(math.MaxInt64), Slug: slug}.String()
+	for _, query := range []string{"eventId=x", "limit=0", "limit=x", "cursor=x", "cursor=" + far} {
 		if resp, body := get(list + "?" + query); resp.StatusCode != fiber.StatusBadRequest || !strings.Contains(body, `"invalid_query"`) {
 			t.Errorf("%s: %d %s", query, resp.StatusCode, body)
 		}

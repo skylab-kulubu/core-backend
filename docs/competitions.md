@@ -156,7 +156,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters: `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
@@ -429,7 +429,7 @@ A name goes from every version at once and for good; the place and score stay:
 | `nameState` | `displayName` | When |
 |---|---|---|
 | `shown` | the name at the publication | |
-| `erased` | `Silinmiş kullanıcı` | the person's account was erased ([account-lifecycle.md](account-lifecycle.md)), or the guest's identity was (`competition_result_names`, [retention-sweep.md](retention-sweep.md)) |
+| `erased` | `Silinmiş kullanıcı` | the person's account was erased, or its deletion was asked for ([account-lifecycle.md](account-lifecycle.md)), or the guest's identity was (`competition_result_names`, [retention-sweep.md](retention-sweep.md)) |
 | `hidden` | `Gizli yarışmacı` | an organizer took it off on the person's objection: `POST …/results/names/{entrantId}/hide` with a `reason` |
 
 Only the organizers hide a name (as they archive), never a member through the

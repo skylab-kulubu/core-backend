@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
@@ -89,18 +88,5 @@ func (s *MemoryStore) PublicResult(ctx context.Context, slug string) (PublicResu
 	return PublicResult{}, ErrNotFound
 }
 
-var plainLetters = strings.NewReplacer("ç", "c", "Ç", "c", "ğ", "g", "Ğ", "g", "ı", "i", "I", "i", "İ", "i",
-	"ö", "o", "Ö", "o", "ş", "s", "Ş", "s", "ü", "u", "Ü", "u", "â", "a", "Â", "a", "î", "i", "Î", "i", "û", "u", "Û", "u")
-
 // newSlug is what the database's competition_new_slug makes of a name.
-func newSlug(name string) string {
-	words := strings.FieldsFunc(strings.ToLower(plainLetters.Replace(name)), func(r rune) bool {
-		return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	base := strings.Join(words, "-")
-	base = strings.Trim(base[:min(len(base), 48)], "-")
-	if base == "" {
-		base = "yarisma"
-	}
-	return base + "-" + uuid.NewString()[:6]
-}
+func newSlug(name string) string { return slugBase(name) + "-" + uuid.NewString()[:6] }

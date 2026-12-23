@@ -343,7 +343,7 @@ type competitionUpdateBody struct {
 // Update is PATCH /v1/competitions/{id}.
 //
 //	@Summary		Yarışmayı düzenle
-//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter; ilk ilandan sonra değişmez). İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak

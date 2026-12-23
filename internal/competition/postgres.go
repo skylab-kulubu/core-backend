@@ -269,17 +269,22 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 		if old.ArchivedAt != nil {
 			return ErrNotFound
 		}
-		edited, fields := in.apply(old)
-		if edited.Slug != old.Slug {
+		if outdated := in.outdatesSlug(old); outdated || in.Slug != nil && *in.Slug != old.Slug {
 			// A publication holds the same row, so this sees it.
 			var published bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, id).Scan(&published); err != nil {
 				return err
 			}
-			if published {
+			if published && !outdated {
 				return ErrSlugFixed
 			}
+			if !published && outdated {
+				if err := tx.QueryRow(ctx, `SELECT public.competition_new_slug($1)`, *in.Name).Scan(&in.Slug); err != nil {
+					return err
+				}
+			}
 		}
+		edited, fields := in.apply(old)
 		if _, err := tx.Exec(ctx, `
 			UPDATE competitions SET name = $2, description = $3, public_results = $4, slug = $5, updated_at = now()
 			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults, edited.Slug); err != nil {

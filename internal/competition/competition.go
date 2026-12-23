@@ -228,7 +228,8 @@ type UpdateInput struct {
 	Name          *string
 	Description   *string
 	PublicResults *bool
-	// Slug changes only until the first publication (ErrSlugFixed).
+	// Slug changes only until the first publication (ErrSlugFixed). Until
+	// then a new Name alone also changes a slug core made of the old one.
 	Slug *string
 }
 

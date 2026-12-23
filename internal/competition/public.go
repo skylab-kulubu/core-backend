@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
@@ -52,11 +54,13 @@ func ParsePublicCursor(token string) (PublicCursor, error) {
 		return PublicCursor{}, ErrInvalid
 	}
 	micros, slug, _ := strings.Cut(string(raw), ".")
-	at, err := strconv.ParseInt(micros, 10, 64)
-	if err != nil || !validSlug(slug) {
+	n, err := strconv.ParseInt(micros, 10, 64)
+	at := time.UnixMicro(n).UTC()
+	// The database reads no year far beyond these.
+	if err != nil || at.Year() < 2000 || at.Year() > 9999 || !validSlug(slug) {
 		return PublicCursor{}, ErrInvalid
 	}
-	return PublicCursor{At: time.UnixMicro(at).UTC(), Slug: slug}, nil
+	return PublicCursor{At: at, Slug: slug}, nil
 }
 
 // PublicEvent is the Competition's Event on the public pages.
@@ -148,7 +152,8 @@ func NewPublic(store PublicStore, ttl time.Duration) *Public {
 // List is a page of the public results.
 func (p *Public) List(ctx context.Context, f PublicFilter) (PublicPage, error) {
 	page := PublicPage{Items: []PublicCompetition{}}
-	if f.Series != "" {
+	// A code the database cannot read as text is no Team's.
+	if f.Series != "" || !utf8.ValidString(f.OwnerTeam) || strings.ContainsRune(f.OwnerTeam, 0) {
 		return page, nil
 	}
 	if f.Limit < 1 {
@@ -246,3 +251,35 @@ const MaxSlugLength = 100
 var slugShape = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func validSlug(slug string) bool { return len(slug) <= MaxSlugLength && slugShape.MatchString(slug) }
+
+var plainLetters = strings.NewReplacer("ç", "c", "Ç", "c", "ğ", "g", "Ğ", "g", "ı", "i", "I", "i", "İ", "i",
+	"ö", "o", "Ö", "o", "ş", "s", "Ş", "s", "ü", "u", "Ü", "u", "â", "a", "Â", "a", "î", "i", "Î", "i", "û", "u", "Û", "u")
+
+// slugBase is what the database's competition_new_slug puts before the six
+// random characters.
+func slugBase(name string) string {
+	words := strings.FieldsFunc(strings.ToLower(plainLetters.Replace(name)), func(r rune) bool {
+		return r > unicode.MaxASCII || !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	base := strings.Join(words, "-")
+	base = strings.Trim(base[:min(len(base), 48)], "-")
+	if base == "" {
+		base = "yarisma"
+	}
+	return base
+}
+
+var slugEnd = regexp.MustCompile(`^-[0-9a-f]{6}$`)
+
+// madeSlug reports whether slug is one core made of that name, not one an
+// organizer gave.
+func madeSlug(slug, name string) bool {
+	end, ok := strings.CutPrefix(slug, slugBase(name))
+	return ok && slugEnd.MatchString(end)
+}
+
+// outdatesSlug reports whether the edit renames c and leaves the address core
+// made of its old name: a new one is made then, until the first publication.
+func (in UpdateInput) outdatesSlug(c Competition) bool {
+	return in.Slug == nil && in.Name != nil && madeSlug(c.Slug, c.Name) && !madeSlug(c.Slug, *in.Name)
+}

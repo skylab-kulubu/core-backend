@@ -10,6 +10,7 @@ ALTER TABLE competitions
         CONSTRAINT competitions_slug_check
         CHECK (char_length(slug) <= 100 AND slug COLLATE "C" ~ '^[a-z0-9]+(-[a-z0-9]+)*$');
 
+-- squawk-ignore require-concurrent-index-creation -- the table holds the few competitions opened by hand, and the ALTER above already locks it in this transaction
 CREATE UNIQUE INDEX IF NOT EXISTS competitions_slug_key ON competitions (slug);
 
 CREATE OR REPLACE FUNCTION public.competition_new_slug(title TEXT)
@@ -62,4 +63,5 @@ BEGIN
 END
 $$;
 
+-- squawk-ignore adding-not-nullable-field -- the scan reads the few competitions opened by hand, and the ALTER above already locks the table in this transaction
 ALTER TABLE competitions ALTER COLUMN slug SET NOT NULL;

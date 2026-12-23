@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +44,56 @@ func TestServicePublicSlug(t *testing.T) {
 func TestPostgresPublicSlug(t *testing.T) {
 	f, _ := postgresFixture(t)
 	runPublicSlug(t, f)
+}
+
+func TestServicePublicNameOfADeletionPending(t *testing.T) {
+	t.Parallel()
+	runPublicNameOfADeletionPending(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublicNameOfADeletionPending(t *testing.T) {
+	f, pool := postgresFixture(t)
+	runPublicNameOfADeletionPending(t, f)
+	// The name is still in the row: it goes when the account is anonymized.
+	var shown int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM competition_result_rows WHERE name_state = 'shown' AND display_name = 'Ada Lovelace'`).Scan(&shown); err != nil || shown != 1 {
+		t.Errorf("shown rows %d, %v", shown, err)
+	}
+}
+
+// A person whose account is being deleted has no name in a published result,
+// on the public page or in the panel, before the deletion ends.
+func runPublicNameOfADeletionPending(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	ada, linus := f.registered(t, "Ada", "Lovelace"), f.registered(t, "Linus", "Torvalds")
+	c := f.create(t)
+	added, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{ada.ID, linus.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, points := range []float64{80, 60} {
+		if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: added[i].ID, Points: pts(points)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+	if _, err := f.users.RequestDeletion(ctx, *ada.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.public().Result(ctx, c.Slug)
+	if err != nil || len(got.Rows) != 2 || got.Rows[0].DisplayName != user.DeletedDisplayName || got.Rows[0].Rank != 1 || got.Rows[0].Score != pts(80) ||
+		got.Rows[1].DisplayName != "Linus Torvalds" {
+		t.Errorf("public %+v %v", got.Rows, err)
+	}
+	rows := f.result(t, c.ID, 1).Rows
+	if rows[0].NameState != competition.NameErased || rows[0].DisplayName != user.DeletedDisplayName || rows[1].NameState != competition.NameShown {
+		t.Errorf("panel %+v", rows)
+	}
+	if f.get(t, c.ID).UnpublishedChanges {
+		t.Error("a requested deletion is an unpublished change")
+	}
 }
 
 // An erased name reads as the panel shows it, on the public page too.
@@ -233,6 +284,8 @@ func runPublicList(t *testing.T, f fixture) {
 		"an Event":       {competition.PublicFilter{EventID: &f.event.ID}, slugs[1:]},
 		"another Event":  {competition.PublicFilter{EventID: new(uuid.New())}, nil},
 		"team and Event": {competition.PublicFilter{OwnerTeam: "WEBLAB", EventID: &f.event.ID}, nil},
+		"no text":        {competition.PublicFilter{OwnerTeam: "\xff"}, nil},
+		"a NUL":          {competition.PublicFilter{OwnerTeam: "WEB\x00LAB"}, nil},
 		"a Series":       {competition.PublicFilter{Series: "agc"}, nil},
 	} {
 		if got := list(tc.filter); !slices.Equal(got, tc.want) && len(got)+len(tc.want) > 0 {
@@ -270,7 +323,8 @@ func runPublicList(t *testing.T, f fixture) {
 	if !slices.Equal(paged, slugs) {
 		t.Errorf("paged %v, want %v", paged, slugs)
 	}
-	for _, token := range []string{"x", "!", competition.PublicCursor{At: startsAt}.String()} {
+	for _, token := range []string{"x", "!", competition.PublicCursor{At: startsAt}.String(),
+		competition.PublicCursor{At: time.UnixMicro(math.MaxInt64), Slug: "agc"}.String(), competition.PublicCursor{At: time.UnixMicro(math.MinInt64), Slug: "agc"}.String()} {
 		if _, err := competition.ParsePublicCursor(token); !errors.Is(err, competition.ErrInvalid) {
 			t.Errorf("cursor %q: %v", token, err)
 		}
@@ -300,7 +354,27 @@ func runPublicSlug(t *testing.T, f fixture) {
 		_, err := set(other.ID, bad)
 		wantInvalidReason(t, err, competition.ErrSlugInvalid)
 	}
+	rename := func(id uuid.UUID, name string) string {
+		t.Helper()
+		got, err := f.svc.Update(ctx, agcLeader, id, competition.UpdateInput{Name: &name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Slug
+	}
+	if got := rename(c.ID, "Final"); got != "agc-3" {
+		t.Errorf("a new name changed a given address: %q", got)
+	}
+	if got := rename(other.ID, "AGC hafta 3!"); got != other.Slug {
+		t.Errorf("a name of the same address made another: %q", got)
+	}
+	if got := rename(other.ID, "Güz Finali"); !strings.HasPrefix(got, "guz-finali-") || len(got) != len("guz-finali-")+6 {
+		t.Errorf("a new name left the old one's address: %q", got)
+	}
 	published, _ := f.published(t, "Ada")
+	if got := rename(published.ID, "Güz Finali"); got != published.Slug {
+		t.Errorf("a new name after a publication changed the address: %q", got)
+	}
 	if _, err := set(published.ID, "yeni"); !errors.Is(err, competition.ErrSlugFixed) {
 		t.Errorf("after a publication: %v", err)
 	}

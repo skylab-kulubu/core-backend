@@ -42,7 +42,7 @@ Query (each optional):
 
 | Parameter | |
 |---|---|
-| `ownerTeam` | the code of the Event's Owner team. An unknown one is an empty page. |
+| `ownerTeam` | the code of the Event's Owner team. An unknown one, or one that is no text, is an empty page. |
 | `eventId` | the Event. An unknown one is an empty page; not a UUID is `400`. |
 | `series` | the Series. None exists yet, so any value is an empty page. |
 | `limit` | 1 or more, 20 by default; more than 100 is 100. |
@@ -84,7 +84,7 @@ The same fields and `rows`, in the order of the result:
 | Field | |
 |---|---|
 | `rank` | the place; equal ones share it |
-| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted, `Gizli yarışmacı` once the person objected. The place and score stay. |
+| `displayName` | the name as it was when the version was published; `Silinmiş kullanıcı` once the account is deleted or its deletion is asked for, `Gizli yarışmacı` once the person objected. The place and score stay. |
 | `score` | the points, penalties and bonuses in them |
 | `awards` | the names of the awards won; always empty for now |
 | `teamName` | the team's, absent for a person |
@@ -92,9 +92,10 @@ The same fields and `rows`, in the order of the result:
 ## The slug
 
 core makes it with the Competition: the name in plain letters and six random
-characters. An organizer may change it (`PATCH /v1/competitions/{id}` with
-`slug`; [competitions.md](competitions.md)) until the first publication, never
-after: `409 slug_fixed`.
+characters. Until the first publication a new name makes a new slug, and an
+organizer may give one of their own (`PATCH /v1/competitions/{id}` with
+`slug`; [competitions.md](competitions.md)), which a new name then keeps.
+After it the slug never changes: `409 slug_fixed`.
 
 ## Cache
 
@@ -102,10 +103,13 @@ after: `409 slug_fixed`.
   (`PUBLIC_COMPETITIONS_CACHE_TTL`, 1s to 10m) and at most 256 of them. A
   publication, a hidden name, an edited, cancelled, archived or restored
   Competition and a deleted account drop them all at once. A change of the
-  Event, and a guest's name erased by the retention sweep, show within that
-  time.
-- `Cache-Control: public, max-age=60, stale-while-revalidate=300`: a cache in
-  front may show an answer up to six minutes old, a name just hidden included.
+  Event, an account whose deletion was just asked for, and a guest's name
+  erased by the retention sweep show within that time.
+- `Cache-Control: public, max-age=60, stale-while-revalidate=300`: a cache that
+  keeps to it answers with a copy up to six minutes old, a name just hidden
+  included, on top of core's own minute. Each cache on the way adds its own,
+  and a site that keeps the answer itself is not bound by it: see **Reading it
+  from a site**. A `404` carries no `Cache-Control`.
 - A weak `ETag` over the whole answer; `If-None-Match` answers `304` until a
   new version or a gone name changes it.
 
@@ -118,14 +122,42 @@ same to anyone.
 
 ## Reading it from a site
 
-On the server, so that visitors share one request a minute:
+On the server, so that visitors share one request a minute. **Keep the `404`
+too, and never answer it with the copy from before**: it is how a result that
+was withdrawn, archived or cancelled goes from the site. Next's
+`fetch(url, { next: { revalidate: 60 } })` does the opposite: it stores only a
+`200`, so after a `404` it goes on showing the old result, names included. Keep
+the value instead, with the `404` as `null`:
 
 ```ts
-const res = await fetch(
-  "https://api.yildizskylab.com/v1/public/competitions?ownerTeam=AGC",
-  { next: { revalidate: 60 } },
+import { unstable_cache } from "next/cache";
+import { notFound } from "next/navigation";
+
+const readResult = unstable_cache(
+  async (slug: string) => {
+    const res = await fetch(
+      `https://api.yildizskylab.com/v1/public/competitions/${encodeURIComponent(slug)}`,
+      { cache: "no-store" },
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`core answered ${res.status}`);
+    return res.json();
+  },
+  ["public-competition"],
+  { revalidate: 60 },
 );
+
+const result = await readResult(slug);
+if (!result) notFound();
 ```
+
+- Any other failure is thrown, not returned: Next then keeps the last answer
+  and asks again.
+- Next answers the first request after the minute with the copy it has and
+  reads the new one behind it. So a page nobody opened for a day shows its
+  first visitor what it was a day ago, and the next one what it is. Where that
+  is too long, read core on every request: its own memory and the limit below
+  are made for it.
 
 A page that reads it in the browser needs its origin in the edge's CORS list;
 core sends no CORS header.

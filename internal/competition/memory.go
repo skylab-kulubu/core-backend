@@ -165,6 +165,9 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if err != nil {
 		return Competition{}, err
 	}
+	if old.LatestResult == nil && in.outdatesSlug(old) {
+		in.Slug = new(newSlug(*in.Name))
+	}
 	edited, fields := in.apply(old)
 	if edited.Slug != old.Slug {
 		if old.LatestResult != nil {
