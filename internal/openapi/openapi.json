@@ -1114,7 +1114,7 @@
                         "type": "string"
                     },
                     "occurredAt": {
-                        "description": "OccurredAt is when the submission was made, now without it.",
+                        "description": "OccurredAt is when the submission was made, now without it. It is\nrequired in a Stage without an endsAt and once the Competition is\nclosed.",
                         "type": "string"
                     },
                     "verdict": {
@@ -4214,8 +4214,27 @@
                     "SelfDeletionManualIntervention"
                 ]
             },
+            "audit.Change": {
+                "properties": {
+                    "field": {
+                        "example": "items.config",
+                        "type": "string"
+                    },
+                    "from": {},
+                    "to": {}
+                },
+                "type": "object"
+            },
             "audit.Data": {
                 "properties": {
+                    "changes": {
+                        "description": "Changes are the values of those of Fields that decide how a Stage is\nscored, so that who changed a result by them can be seen and undone.\nOf any other field there is only the name: what a person typed is not\nkept here.",
+                        "items": {
+                            "$ref": "#/components/schemas/audit.Change"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "competitionId": {
                         "description": "CompetitionID and EventID are the source of a copy (copied_from).",
                         "type": "string"
@@ -4232,7 +4251,7 @@
                         "type": "string"
                     },
                     "fields": {
-                        "description": "Fields are the names of the fields an edit changed, never their\nvalues (updated).",
+                        "description": "Fields are the names of the fields an edit changed (updated).",
                         "example": [
                             "name"
                         ],
@@ -23261,7 +23280,7 @@
         },
         "/competitions/{id}/stages/{stageId}/verdicts": {
             "post": {
-                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionVerdict",
                 "parameters": [
                     {
@@ -23324,7 +23343,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, stage_start_required)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
                     },
                     "401": {
                         "content": {

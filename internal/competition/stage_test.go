@@ -346,9 +346,177 @@ func runRescore(t *testing.T, f fixture) {
 		t.Errorf("history %q", got)
 	}
 	history, _ := f.svc.History(ctx, agcLeader, pr.id)
+	wantChanges(t, history, `strategy: "manual" > "problems"`, `config: {} > {"preset":"fixed"}`)
+	wantChanges(t, history[1:], `strategy: "problems" > "manual"`, `config: {"preset":"fixed"} > {}`)
+	wantChanges(t, history[2:]) // a new question
+	wantChanges(t, history[3:]) // a name and a place in the list
+	for i, d := range history {
+		switch strings.Join(d.Data.Fields, ",") {
+		case "endsAt":
+			wantChanges(t, history[i:], `endsAt: null > "2026-12-01T15:00:00Z"`)
+		case "items.config":
+			wantChanges(t, history[i:], `items.config: {"points":100} > {"points":50}`)
+		case "items.archived":
+			wantChanges(t, history[i:], `items.archived: false > true`)
+		}
+	}
 	if d := history[3].Data; *d.StageID != pr.stage || *d.ItemID != pr.a.ID || d.ConfigVersion != version()-3 {
 		t.Errorf("a question's change: %+v", d)
 	}
+}
+
+// wantChanges are the first row's "field: from > to".
+func wantChanges(t *testing.T, history []competition.HistoryEvent, want ...string) {
+	t.Helper()
+	var got []string
+	for _, c := range history[0].Data.Changes {
+		from, _ := json.Marshal(c.From)
+		to, _ := json.Marshal(c.To)
+		got = append(got, fmt.Sprintf("%s: %s > %s", c.Field, from, to))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("changes %q, want %q", got, want)
+	}
+}
+
+func TestServiceVerdictComesBackOnce(t *testing.T) {
+	t.Parallel()
+	runVerdictComesBackOnce(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresVerdictComesBackOnce(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runVerdictComesBackOnce(t, f)
+}
+
+// However often a submission is revoked and brought back, one row of it
+// counts at most.
+func runVerdictComesBackOnce(t *testing.T, f fixture) {
+	pr := f.problems(t, 1)
+	revoke := func(row competition.Entry) {
+		t.Helper()
+		if _, err := f.svc.Revoke(t.Context(), agcLeader, pr.id, row.ID, "Yanlış"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore := func(row competition.Entry, want error) competition.Entry {
+		t.Helper()
+		back, err := f.svc.RestoreEntry(t.Context(), agcLeader, pr.id, row.ID, nil, "Doğruymuş")
+		if !errors.Is(err, want) {
+			t.Fatalf("restore: %v, want %v", err, want)
+		}
+		return back
+	}
+	other := pr.verdict(t, 0, pr.a, scoring.Rejected, 5)
+	first := pr.verdict(t, 0, pr.a, scoring.Rejected, 5)
+	revoke(first)
+	second := restore(first, nil)
+	revoke(second)
+	third := restore(second, nil)
+	restore(first, competition.ErrConflict) // two rows away from the live one
+	revoke(third)
+	fourth := restore(first, nil)
+	for _, row := range []competition.Entry{first, second, third} {
+		restore(row, competition.ErrConflict)
+	}
+	wantTable(t, "one of its rows", pr.table(t), "1 0 a2")
+	// Another submission of the same moment is its own.
+	revoke(other)
+	restore(other, nil)
+	revoke(fourth)
+	wantTable(t, "the other one", pr.table(t), "1 0 a1")
+}
+
+func TestServiceVerdictTime(t *testing.T) {
+	t.Parallel()
+	runVerdictTime(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresVerdictTime(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runVerdictTime(t, f)
+}
+
+// A verdict without its time is one of now only while the Stage has an end
+// and the Competition is open; none is of a time to come.
+func runVerdictTime(t *testing.T, f fixture) {
+	pr := f.problems(t, 1)
+	add := func(at *time.Time) error {
+		_, err := f.svc.AddVerdict(t.Context(), agcLeader, pr.id, pr.stage, competition.VerdictInput{
+			EntrantID: pr.entrants[0], ItemID: pr.a.ID, Verdict: scoring.Rejected, OccurredAt: at,
+		})
+		return err
+	}
+	ahead := func(d time.Duration) *time.Time { return new(time.Now().Add(d)) }
+	wantInvalidReason(t, add(nil), competition.ErrVerdictUntimed)
+	wantInvalidReason(t, add(ahead(10*time.Minute)), competition.ErrVerdictFuture)
+	wantInvalidReason(t, add(ahead(365*24*time.Hour)), competition.ErrVerdictFuture)
+	if err := add(ahead(2 * time.Minute)); err != nil {
+		t.Errorf("a clock two minutes ahead: %v", err)
+	}
+	if _, err := pr.set(t, competition.StageInput{EndsAt: sent(ahead(24 * time.Hour)), Reason: "Bitiş"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(nil); err != nil {
+		t.Errorf("now, during the Stage: %v", err)
+	}
+	wantInvalidReason(t, add(ahead(time.Hour)), competition.ErrVerdictFuture)
+	f.run(t, f.get(t, pr.id))
+	if _, err := f.svc.Close(t.Context(), agcLeader, pr.id); err != nil {
+		t.Fatal(err)
+	}
+	wantInvalidReason(t, add(nil), competition.ErrVerdictUntimed)
+	if err := add(minute(5)); err != nil {
+		t.Errorf("a time, once closed: %v", err)
+	}
+}
+
+func TestServicePublishedQuestions(t *testing.T) {
+	t.Parallel()
+	runPublishedQuestions(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublishedQuestions(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runPublishedQuestions(t, f)
+}
+
+// A new start is news of a published result though nobody moves: its minutes
+// are other ones. And a score that is more than one value may be is read back
+// as it was published.
+func runPublishedQuestions(t *testing.T, f fixture) {
+	pr := f.problems(t, 1)
+	for _, item := range []competition.Item{pr.a, pr.b} {
+		if _, err := pr.edit(t, item.ID, competition.ItemInput{Config: json.RawMessage(`{"points":1000000000}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 47)
+	pr.verdict(t, 0, pr.b, scoring.Accepted, 47)
+	for range 2 {
+		if _, err := f.svc.Adjust(t.Context(), agcLeader, pr.id, competition.AdjustmentInput{EntrantID: pr.entrants[0], Kind: competition.AdjustmentBonus, Points: new(scoring.MaxPoints), Reason: "Ek"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	check := func(version int, minute int64) {
+		t.Helper()
+		row := f.result(t, pr.id, version).Rows[0]
+		if row.Score != 4*scoring.MaxPoints || row.RawScore != 2*scoring.MaxPoints || *row.Adjustments != 2*scoring.MaxPoints || *row.Items[0].Minute != minute {
+			t.Errorf("version %d: %+v", version, row)
+		}
+	}
+	check(1, 47)
+	if _, err := pr.set(t, competition.StageInput{StartsAt: sent(minute(30)), Reason: "Geç başladı"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.get(t, pr.id); !c.UnpublishedChanges || f.preview(t, pr.id).NothingToPublish {
+		t.Error("other minutes are no change")
+	}
+	f.publish(t, pr.id, "Başlangıç düzeltildi")
+	check(2, 17)
+	check(1, 47)
 }
 
 func TestServiceICPC(t *testing.T) {

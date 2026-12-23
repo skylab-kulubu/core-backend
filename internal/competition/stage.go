@@ -54,7 +54,17 @@ const (
 	ErrVerdict     InvalidReason = "verdict_invalid"
 	// ErrVerdictTime is a verdict from outside the Stage's dates.
 	ErrVerdictTime InvalidReason = "verdict_outside_stage"
+	// ErrVerdictFuture is a verdict on a submission that is not made yet
+	// (verdictClockSkew).
+	ErrVerdictFuture InvalidReason = "verdict_in_future"
+	// ErrVerdictUntimed is a verdict without its time where now may be long
+	// after the contest.
+	ErrVerdictUntimed InvalidReason = "verdict_time_required"
 )
+
+// verdictClockSkew is how far ahead of ours the clock may be that a
+// submission's time was read from.
+const verdictClockSkew = 5 * time.Minute
 
 var (
 	// ErrStageNotFound is a Stage that is not the Competition's.
@@ -146,7 +156,8 @@ type VerdictInput struct {
 	EntrantID uuid.UUID
 	ItemID    uuid.UUID
 	Verdict   scoring.Verdict
-	// OccurredAt is when it was submitted; nil is now.
+	// OccurredAt is when it was submitted; nil is now, while the Stage has an
+	// end and the Competition is not closed.
 	OccurredAt *time.Time
 	// RequestKey is the request's Idempotency-Key: the same author's second
 	// verdict with it in the Competition is the first one.
@@ -162,7 +173,7 @@ type VerdictWrite struct {
 	ItemID        uuid.UUID
 	Verdict       scoring.Verdict
 	OccurredAt    time.Time
-	// Timed is whether the caller gave OccurredAt.
+	// Timed is whether OccurredAt is the submission's own, not now.
 	Timed bool
 	Actor *uuid.UUID
 	Basis string
@@ -196,6 +207,14 @@ func sameConfig(a, b json.RawMessage) bool {
 
 // momentOf is t as the database keeps it.
 func momentOf(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
+// inUTC is t as momentOf writes it, whatever the zone it was read in.
+func inUTC(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	return new(t.UTC())
+}
 
 func sameMoment(a, b *time.Time) bool { return a == b || a != nil && b != nil && a.Equal(*b) }
 
@@ -322,6 +341,9 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 		accepted = r.AcceptedAt.UnixMicro()
 	}
 	fmt.Fprintf(w, "item %s %s %t %d %d %d\n", r.ItemID, r.Key, r.Solved, r.Attempts, int64(r.Points), accepted)
+	if r.Minute != nil {
+		fmt.Fprintf(w, "minute %d\n", *r.Minute)
+	}
 }
 
 // changeStage writes change to the Stage with the caller's right to the
@@ -362,13 +384,13 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 		old := *stage
 		if in.Strategy != nil && *in.Strategy != old.Strategy {
 			stage.Strategy, stage.Config = *in.Strategy, emptyConfig
-			data.Fields = append(data.Fields, "strategy")
+			data.Changed("strategy", old.Strategy, stage.Strategy)
 		}
 		if in.Config != nil {
 			stage.Config = configOf(in.Config)
 		}
 		if !sameConfig(stage.Config, old.Config) {
-			data.Fields = append(data.Fields, "config")
+			data.Changed("config", old.Config, stage.Config)
 		}
 		for _, date := range []struct {
 			field string
@@ -383,8 +405,8 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 				at = new(momentOf(date.in.Value))
 			}
 			if !sameMoment(at, *date.at) {
+				data.Changed(date.field, inUTC(*date.at), at)
 				*date.at = at
-				data.Fields = append(data.Fields, date.field)
 			}
 		}
 		return true, stage.check(ledger)
@@ -467,7 +489,7 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 			if *in.Archived {
 				item.ArchivedAt = new(momentOf(time.Now()))
 			}
-			data.Fields = append(data.Fields, "items.archived")
+			data.Changed("items.archived", old.ArchivedAt != nil, *in.Archived)
 		}
 		if old.ArchivedAt != nil && item.ArchivedAt != nil {
 			if in.Key != nil || in.Name != nil || in.Config != nil || in.Position != nil {
@@ -495,7 +517,7 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 		}
 		rescore := (item.ArchivedAt == nil) != (old.ArchivedAt == nil)
 		if !sameConfig(item.Config, old.Config) {
-			data.Fields = append(data.Fields, "items.config")
+			data.Changed("items.config", old.Config, item.Config)
 			rescore = true
 		}
 		if in.Position != nil && *in.Position != at+1 {
@@ -507,8 +529,9 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 	})
 }
 
-// check is whether the verdict may be written to the Stage now.
-func (w VerdictWrite) check(stage Stage) error {
+// check is whether the verdict may be written to the Stage, the
+// Competition's status being what it is.
+func (w VerdictWrite) check(status Status, stage Stage) error {
 	strategy, ok := stage.itemStrategy()
 	if !ok {
 		return ErrStageTakesNoItems
@@ -519,8 +542,13 @@ func (w VerdictWrite) check(stage Stage) error {
 	if at := itemIndex(stage.items, w.ItemID); at < 0 || stage.items[at].ArchivedAt != nil {
 		return ErrUnknownItem
 	}
-	if !stage.during(w.OccurredAt) {
+	switch {
+	case !w.Timed && (stage.EndsAt == nil || status == StatusClosed):
+		return ErrVerdictUntimed
+	case !stage.during(w.OccurredAt):
 		return ErrVerdictTime
+	case w.OccurredAt.After(time.Now().Add(verdictClockSkew)):
+		return ErrVerdictFuture
 	}
 	return nil
 }
@@ -573,6 +601,26 @@ func (s *service) AddVerdict(ctx context.Context, p authz.Principal, id, stageID
 	return s.store.AddVerdict(ctx, w)
 }
 
+// isBack reports whether the submission of the revoked row counts again: a
+// verdict that came back may be revoked and brought back itself, so any live
+// row of the ones that came from the same first one is it.
+func isBack(rows []Entry, revoked uuid.UUID) bool {
+	restores := map[uuid.UUID]uuid.UUID{}
+	for _, row := range rows {
+		if row.RestoresID != nil {
+			restores[row.ID] = *row.RestoresID
+		}
+	}
+	first := func(id uuid.UUID) uuid.UUID {
+		for before, ok := restores[id]; ok; before, ok = restores[id] {
+			id = before
+		}
+		return id
+	}
+	submission := first(revoked)
+	return slices.ContainsFunc(rows, func(row Entry) bool { return row.RevokedAt == nil && first(row.ID) == submission })
+}
+
 // restoreVerdict writes the revoked verdict row again.
 func (s *service) restoreVerdict(ctx context.Context, row Entry, replacesID *uuid.UUID, reason string, actor *uuid.UUID, basis string) (Entry, error) {
 	if replacesID != nil {
@@ -581,6 +629,6 @@ func (s *service) restoreVerdict(ctx context.Context, row Entry, replacesID *uui
 	}
 	return s.store.AddVerdict(ctx, VerdictWrite{
 		CompetitionID: row.CompetitionID, StageID: row.StageID, EntrantID: row.EntrantID, ItemID: *row.ItemID, Verdict: row.Verdict,
-		OccurredAt: row.OccurredAt, Actor: actor, Basis: basis, RestoresID: &row.ID, Reason: reason,
+		OccurredAt: row.OccurredAt, Timed: true, Actor: actor, Basis: basis, RestoresID: &row.ID, Reason: reason,
 	})
 }

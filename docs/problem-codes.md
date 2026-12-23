@@ -268,6 +268,8 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |
 | `verdict_invalid` | verdict | `verdict` is not `accepted`, `rejected` or `compile_error`. |
 | `verdict_outside_stage` | verdict, restore | `occurredAt` is before the Stage's `startsAt` or after its `endsAt`. |
+| `verdict_in_future` | verdict | `occurredAt` is more than 5 minutes ahead. |
+| `verdict_time_required` | verdict | No `occurredAt`, in a Stage without an `endsAt` or a closed Competition. |
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
 | `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |

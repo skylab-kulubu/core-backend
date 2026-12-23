@@ -86,6 +86,8 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 		`"points":null`, `"verdict":"accepted"`, `"itemId":"`+item+`"`)
 	sample(yk, post, verdictsPath, stage+"/verdicts", verdict(item, "ok", "2026-12-01T10:47:59+03:00"), fiber.StatusBadRequest, "verdict_invalid")
 	sample(yk, post, verdictsPath, stage+"/verdicts", verdict(item, "accepted", "2026-12-01T09:00:00+03:00"), fiber.StatusBadRequest, "verdict_outside_stage")
+	sample(yk, post, verdictsPath, stage+"/verdicts", verdict(item, "accepted", "2126-12-01T09:00:00+03:00"), fiber.StatusBadRequest, "verdict_in_future")
+	sample(yk, post, verdictsPath, stage+"/verdicts", `{"entrantId":"`+entrant+`","itemId":"`+item+`","verdict":"accepted"}`, fiber.StatusBadRequest, "verdict_time_required")
 	sample(yk, post, verdictsPath, stage+"/verdicts", verdict(uuid.NewString(), "accepted", "2026-12-01T10:47:59+03:00"), fiber.StatusBadRequest, "unknown_item")
 	sample(yk, post, verdictsPath, stage+"/verdicts", `{"verdict":"accepted"}`, fiber.StatusBadRequest, "missing_field")
 	sample(nobody, post, verdictsPath, stage+"/verdicts", verdict(item, "accepted", "2026-12-01T10:47:59+03:00"), fiber.StatusForbidden)
@@ -105,7 +107,8 @@ func TestOpenAPISampleCompetitionStages(t *testing.T) {
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/revoke", entry+"/revoke", `{"reason":"Yanlış"}`, fiber.StatusOK)
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/restore", entry+"/restore", `{"reason":"Doğruymuş"}`, fiber.StatusCreated, `"verdict":"accepted"`)
 	sample(yk, post, "/competitions/{id}/entries/{entryId}/restore", entry+"/restore", `{"reason":"Yine"}`, fiber.StatusConflict, "competition_conflict")
-	sample(yk, get, "/competitions/{id}/history", comp+"/history", "", fiber.StatusOK, `"stageId":`, `"itemId":`, `"configVersion":`)
+	sample(yk, get, "/competitions/{id}/history", comp+"/history", "", fiber.StatusOK, `"stageId":`, `"itemId":`, `"configVersion":`,
+		`{"field":"items.config","from":{"points":2.5},"to":{}}`, `{"field":"startsAt","from":null,"to":"2026-12-01T07:00:00Z"}`)
 	sample(yk, post, "/competitions/{id}/cancel", comp+"/cancel", `{"reason":"Ertelendi"}`, fiber.StatusOK)
 	sample(yk, patch, stagePath, stage, `{"config":{}}`, fiber.StatusConflict, "competition_status")
 }

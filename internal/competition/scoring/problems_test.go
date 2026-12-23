@@ -231,6 +231,9 @@ func TestProblemsFixedSharesWithoutTheTieRule(t *testing.T) {
 //	       solved, and a compile error cost nothing.
 //	fulya  2 solved: 1 and 2 = 3; what it sent to A after it was accepted
 //	       changes nothing. A tie with ece.
+//	leyla  1 solved in minute 250 after a rejected run: 270
+//	kerem  nothing solved and a bonus of 1: after leyla, who solved one,
+//	       though it has no penalty
 //	gizem  nothing solved: 0, and no penalty for its rejected runs
 //	hakan  nothing solved, a compile error only: 0 as well
 //	irem   no run: no score, not in the table
@@ -239,7 +242,7 @@ func TestProblemsICPCGoldenTable(t *testing.T) {
 	contest{
 		config:    `{"preset": "icpc"}`,
 		questions: []string{"A", "B", "C"},
-		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya", "gizem", "hakan", "irem", "jale"},
+		entrants:  []string{"ada", "bora", "cem", "deniz", "ece", "fulya", "gizem", "hakan", "irem", "jale", "kerem", "leyla"},
 		runs: []string{
 			"ada A + 10:59", "ada B - 20:00", "ada B + 30:00", "ada C + 100:00",
 			"bora A + 20:00", "bora B + 40:00", "bora C + 100:30",
@@ -250,8 +253,10 @@ func TestProblemsICPCGoldenTable(t *testing.T) {
 			"gizem A - 1:00", "gizem A - 2:00", "gizem B ! 3:00",
 			"hakan A ! 299:00",
 			"jale A + 0:59",
+			"kerem A - 5:00",
+			"leyla B - 249:00", "leyla B + 250:00",
 		},
-		bonus: map[string]Points{"jale": 1_000},
+		bonus: map[string]Points{"jale": 1_000, "kerem": 1_000},
 	}.want(t, []goldenRow{
 		{1, "cem", "3 160", "+1@6 +3@15 +1@99"},
 		{2, "ada", "3 160", "+1@10 +2@30 +1@100"},
@@ -260,8 +265,10 @@ func TestProblemsICPCGoldenTable(t *testing.T) {
 		{5, "jale", "2 0", "+1@0 . ."},
 		{6, "ece", "2 3", "+1@1 +1@2 -5"},
 		{6, "fulya", "2 3", "+1@1 +1@2 ."},
-		{8, "gizem", "0 0", "-2 . ."},
-		{8, "hakan", "0 0", ". . ."},
+		{8, "leyla", "1 270", ". +2@250 ."},
+		{9, "kerem", "1 0", "-1 . ."},
+		{10, "gizem", "0 0", "-2 . ."},
+		{10, "hakan", "0 0", ". . ."},
 	})
 }
 

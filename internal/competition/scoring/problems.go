@@ -290,6 +290,9 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 		s.TieKeys = map[TieRule]int64{LastAccepted: last}
 		if icpc {
 			s.TieKeys[PenaltyTime], s.PenaltyTime = penalty, &penalty
+			if last == math.MaxInt64 {
+				s.TieKeys[PenaltyTime] = last // a bonus is no solved Item
+			}
 		}
 		scores[entrant] = s.Score
 		out = append(out, s)
