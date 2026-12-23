@@ -133,7 +133,7 @@ func newRig(t *testing.T) *rig {
 	r := &rig{t: t, pool: pool, realm: &realm{accounts: map[uuid.UUID]identity.AccountUser{}}, sky: &skyNotify{status: http.StatusCreated},
 		store: mailoutbox.NewPostgresStore(pool), now: time.Date(2026, 12, 22, 13, 20, 0, 0, time.UTC)}
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}
-	notices, err := New(pool, r.realm, sky, func(format string, args ...any) { r.logs = append(r.logs, fmt.Sprintf(format, args...)) })
+	notices, err := New(pool, r.realm, sky, true, func(format string, args ...any) { r.logs = append(r.logs, fmt.Sprintf(format, args...)) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +223,18 @@ func (r *rig) nothing(why string) {
 	r.t.Helper()
 	if got := r.sent(); len(got) != 0 {
 		r.t.Fatalf("%s: told %+v", why, got)
+	}
+}
+
+// waitForLock returns once what (done when it ends) waits for a lock.
+func (r *rig) waitForLock(what string, done <-chan struct{}) {
+	r.t.Helper()
+	for r.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
+		select {
+		case <-done:
+			r.t.Fatalf("%s did not wait", what)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
@@ -436,17 +448,21 @@ func TestAddressChangesRecordedNotTold(t *testing.T) {
 	r.notices.TellAddressChanges(t.Context())
 	r.metric(`skylab_security_notices_not_told_total{reason="too_old"} 1`)
 
+	// A sign-up, its account open or not: neither the person nor the
+	// address they first gave.
 	opened := r.now.Add(-10 * time.Minute)
 	r.change(id, func(u *identity.AccountUser) { u.CreatedAt = &opened })
 	r.setAddresses(id, newPrimary, "kisisel@example.test")
 	r.notices.TellAddressChanges(t.Context())
-	old := r.now.AddDate(-1, 0, 0)
-	r.change(id, func(u *identity.AccountUser) { u.CreatedAt, u.Enabled = &old, false })
-	r.setAddresses(id, newPrimary, "")
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.setAddresses(id, "ucuncu@example.test", "kisisel@example.test")
 	r.notices.TellAddressChanges(t.Context())
-	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
-	r.metric(`skylab_security_notices_not_told_total{reason="disabled"} 1`)
-	r.change(id, func(u *identity.AccountUser) { u.Enabled = true })
+	r.setAddresses(id, newPrimary, "kisisel@example.test")
+	r.notices.TellAddressChanges(t.Context())
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 3`)
+	r.nothing("too long ago, or signing up")
+	old := r.now.AddDate(-1, 0, 0)
+	r.change(id, func(u *identity.AccountUser) { u.CreatedAt, u.Enabled = &old, true })
 
 	// Keycloak unreadable: nothing is recorded, the next comparison tells.
 	r.setAddresses(id, oldPrimary, "")
@@ -460,30 +476,128 @@ func TestAddressChangesRecordedNotTold(t *testing.T) {
 	}
 }
 
-func TestMassAddressChangeTellsNobody(t *testing.T) {
+// A disabled account's person is not told, but the address its Primary
+// e-mail was is: somebody who closes an account and takes its address over
+// must not go unseen.
+func TestDisabledAccountsOldAddressIsTold(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.notices.TellAddressChanges(t.Context())
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.setAddresses(id, newPrimary, "kisisel@example.test")
+	r.notices.TellAddressChanges(t.Context())
+	r.notices.TellAddressChanges(t.Context())
+	got := r.sent()
+	if len(got) != 1 || got[0].path != "/v1/mail_tasks/single" || got[0].Template != "account.primary-email-changed" || got[0].To != oldPrimary ||
+		got[0].BodyVariables["OldEmail"] != oldPrimary || strings.Contains(got[0].body, newPrimary) {
+		t.Fatalf("mailed %+v", got)
+	}
+
+	r.metric(`skylab_security_notices_not_told_total{reason="disabled"} 1`)
+
+	// The Personal e-mail changed with it is told once the account is open.
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = true })
+	r.notices.TellAddressChanges(t.Context())
+	got = r.sent()
+	if len(got) != 1 {
+		t.Fatalf("told %+v", got)
+	}
+	r.alert(got[0], id, "Kişisel e-postan eklendi")
+
+	// So is one changed alone.
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.setAddresses(id, newPrimary, "baska@example.test")
+	r.notices.TellAddressChanges(t.Context())
+	r.nothing("closed")
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = true })
+	r.notices.TellAddressChanges(t.Context())
+	got = r.sent()
+	if len(got) != 1 {
+		t.Fatalf("told %+v", got)
+	}
+	r.alert(got[0], id, "Kişisel e-postan değişti")
+	r.metric(`skylab_security_notices_not_told_total{reason="disabled"} 1`)
+
+	// After a day without a whole comparison nobody is told, then or later.
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.exec(`UPDATE account_security_comparison SET finished_at = now() - interval '25 hours'`)
+	r.setAddresses(id, oldPrimary, "kisisel@example.test")
+	r.notices.TellAddressChanges(t.Context())
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = true })
+	r.notices.TellAddressChanges(t.Context())
+	r.nothing("too old")
+	r.metric(`skylab_security_notices_not_told_total{reason="too_old"} 1`)
+}
+
+func TestMassAddressChange(t *testing.T) {
 	r := newRig(t)
 	var people []uuid.UUID
 	for i := range maxTold + 1 {
 		people = append(people, r.person(fmt.Sprintf("kisi%d@example.test", i), "kisisel@example.test"))
 	}
 	r.notices.TellAddressChanges(t.Context())
-	// Keycloak answers no Personal e-mail any more.
+	// Keycloak answers no Personal e-mail any more. One account is disabled:
+	// it counts for its old address, which would be told.
 	for i, id := range people {
 		r.setAddresses(id, fmt.Sprintf("kisi%d@example.test", i), "")
 	}
+	r.change(people[0], func(u *identity.AccountUser) { u.Enabled = false })
+	r.setAddresses(people[0], newPrimary, "")
 	r.notices.TellAddressChanges(t.Context())
-	r.nothing("a change of the realm")
+	if told := previousOf(r.sent()); !slices.Equal(told, []string{"kisi0@example.test"}) {
+		t.Fatalf("told the old addresses %q", told)
+	}
 	r.metric(`skylab_security_notices_not_told_total{reason="mass_change"} 51`)
 	if !slices.ContainsFunc(r.logs, func(line string) bool { return strings.Contains(line, "51 people") }) {
 		t.Fatalf("logged %q", r.logs)
 	}
-	// One fewer is told.
+	// One fewer is told: the disabled account's Personal e-mail is not.
+	r.setAddresses(people[0], newPrimary, "kisisel@example.test")
 	for i, id := range people[1:] {
 		r.setAddresses(id, fmt.Sprintf("kisi%d@example.test", i+1), "kisisel@example.test")
 	}
 	r.notices.TellAddressChanges(t.Context())
 	if got := r.sent(); len(got) != maxTold {
 		t.Fatalf("told %d", len(got))
+	}
+}
+
+// Many changes at once do not hide one of them: the old addresses are told,
+// the oldest accounts' first, up to a bound.
+func TestMassAddressChangeTellsTheOldAddresses(t *testing.T) {
+	r := newRig(t)
+	var people []uuid.UUID
+	for i := range maxOldTold + 1 {
+		people = append(people, r.person(fmt.Sprintf("kisi%d@example.test", i), ""))
+	}
+	// One that Keycloak does not date counts as old, one signing up not at
+	// all.
+	r.change(people[0], func(u *identity.AccountUser) { u.CreatedAt = nil })
+	newest := r.now.Add(-time.Hour)
+	r.change(people[1], func(u *identity.AccountUser) { u.CreatedAt = &newest })
+	signing, opened := r.person("kaydolan@example.test", ""), r.now.Add(-time.Minute)
+	r.change(signing, func(u *identity.AccountUser) { u.CreatedAt = &opened })
+	r.notices.TellAddressChanges(t.Context())
+	r.setAddresses(signing, "kaydolan2@example.test", "")
+	for i, id := range people {
+		r.setAddresses(id, fmt.Sprintf("yeni%d@example.test", i), "")
+	}
+	r.notices.TellAddressChanges(t.Context())
+	r.metric(fmt.Sprintf(`skylab_security_notices_not_told_total{reason="mass_change"} %d`, maxOldTold+1))
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
+	if n := r.count(`SELECT count(*) FROM account_security_notices WHERE previous_email IS NULL`); n != 0 {
+		t.Fatalf("%d people told", n)
+	}
+	if n := r.count(`SELECT count(DISTINCT previous_email) FROM account_security_notices`); n != maxOldTold {
+		t.Fatalf("%d old addresses told", n)
+	}
+	if n := r.count(`SELECT count(*) FROM account_security_notices WHERE user_id = ANY($1)`, []uuid.UUID{people[1], signing}); n != 0 {
+		t.Fatal("the newest account's old address is told before an older one's")
+	}
+	// Recorded all the same: the next comparison finds nothing.
+	r.notices.TellAddressChanges(t.Context())
+	if n := r.count(`SELECT count(*) FROM account_security_notices`); n != maxOldTold {
+		t.Fatalf("%d notices after a second comparison", n)
 	}
 }
 
@@ -527,6 +641,132 @@ func TestAdministratorsAddressChangeIsToldOnce(t *testing.T) {
 	r.notices.TellAddressChanges(t.Context())
 	if got := r.sent(); len(got) != 2 || got[0].Variables["EventTitle"] != "Birincil e-postan değişti" {
 		t.Fatalf("told %+v", got)
+	}
+}
+
+// The person changed their addresses, and an administrator changed them again
+// before the comparison saw it: nothing of the first change is lost.
+func TestAdministratorsChangeOverAnUntoldOne(t *testing.T) {
+	const between = "ara@example.test"
+	for name, c := range map[string]struct {
+		own, admin identity.AccountAddresses
+		// toOld are the old addresses told at once, and then the title and
+		// the old address the comparison tells.
+		toOld              []string
+		title, comparedOld string
+	}{
+		"the Primary e-mail": {
+			own:   identity.AccountAddresses{Primary: between},
+			admin: identity.AccountAddresses{Primary: newPrimary},
+			toOld: []string{between, oldPrimary},
+		},
+		"the Primary e-mail, back to the recorded one": {
+			own:   identity.AccountAddresses{Primary: between},
+			admin: identity.AccountAddresses{Primary: oldPrimary},
+			toOld: []string{between},
+		},
+		"the Personal e-mail": {
+			own:   identity.AccountAddresses{Primary: between},
+			admin: identity.AccountAddresses{Primary: between, Personal: "kisisel@example.test"},
+			title: "Birincil e-postan değişti", comparedOld: oldPrimary,
+		},
+		"the Primary e-mail, the Personal one the person's": {
+			own:   identity.AccountAddresses{Primary: oldPrimary, Personal: "kisisel@example.test"},
+			admin: identity.AccountAddresses{Primary: newPrimary, Personal: "kisisel@example.test"},
+			toOld: []string{oldPrimary}, title: "Kişisel e-postan eklendi",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			id := r.person(oldPrimary, "")
+			r.notices.TellAddressChanges(t.Context())
+			r.setAddresses(id, c.own.Primary, c.own.Personal)
+			r.notices.HoldAddresses(t.Context(), id, c.own)
+			r.setAddresses(id, c.admin.Primary, c.admin.Personal)
+			r.notices.AccountChanged(t.Context(), id, identity.AccountChangeBothEmails, &identity.AddressChange{Before: c.own, After: c.admin})
+			got := r.sent()
+			r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+			if told := previousOf(got[1:]); !slices.Equal(told, c.toOld) {
+				t.Fatalf("told the old addresses %q, want %q", told, c.toOld)
+			}
+			r.notices.TellAddressChanges(t.Context())
+			r.notices.TellAddressChanges(t.Context())
+			got = r.sent()
+			if c.title == "" {
+				if len(got) != 0 {
+					t.Fatalf("told again %+v", got)
+				}
+				return
+			}
+			r.alert(got[0], id, c.title)
+			if told := strings.Join(previousOf(got[1:]), " "); told != c.comparedOld {
+				t.Fatalf("the comparison told the old addresses %q, want %q", told, c.comparedOld)
+			}
+		})
+	}
+}
+
+// previousOf is the old addresses told, sorted.
+func previousOf(sent []request) []string {
+	var told []string
+	for _, q := range sent {
+		told = append(told, q.Variables["OldEmail"]+q.BodyVariables["OldEmail"])
+	}
+	slices.Sort(told)
+	return told
+}
+
+// Without a record the administrator's change is all there is to tell, and
+// the record is what Keycloak now holds.
+func TestAdministratorsChangeWithoutARecord(t *testing.T) {
+	r := newRig(t)
+	r.notices.TellAddressChanges(t.Context())
+	id := r.person(newPrimary, "kisisel@example.test")
+	r.notices.AccountChanged(t.Context(), id, identity.AccountChangePrimaryEmail, &identity.AddressChange{
+		Before: identity.AccountAddresses{Primary: oldPrimary, Personal: "kisisel@example.test"},
+		After:  identity.AccountAddresses{Primary: newPrimary, Personal: "kisisel@example.test"}})
+	got := r.sent()
+	if len(got) != 2 {
+		t.Fatalf("told %+v", got)
+	}
+	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+	if told := previousOf(got[1:]); !slices.Equal(told, []string{oldPrimary}) {
+		t.Fatalf("told the old addresses %q", told)
+	}
+	r.notices.TellAddressChanges(t.Context())
+	r.nothing("the comparison finds the same addresses")
+}
+
+// The comparison is telling the person's own change while the administrator's
+// is written: the old address is told once.
+func TestAdministratorsChangeWaitsForTheComparison(t *testing.T) {
+	const between = "ara@example.test"
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.notices.TellAddressChanges(t.Context())
+	comparison, err := r.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = comparison.Rollback(context.Background()) }()
+	if _, err := comparison.Exec(t.Context(), `UPDATE account_security_addresses SET primary_email = $2 WHERE user_id = $1`, id, between); err != nil {
+		t.Fatal(err)
+	}
+	r.setAddresses(id, newPrimary, "")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.notices.AccountChanged(t.Context(), id, identity.AccountChangePrimaryEmail, &identity.AddressChange{
+			Before: identity.AccountAddresses{Primary: between}, After: identity.AccountAddresses{Primary: newPrimary}})
+	}()
+	r.waitForLock("an administrator's change", done)
+	if err := comparison.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	got := r.sent()
+	if told := previousOf(got[1:]); !slices.Equal(told, []string{between}) {
+		t.Fatalf("told the old addresses %q", told)
 	}
 }
 
@@ -629,13 +869,60 @@ func TestNoticesThatNoLongerGo(t *testing.T) {
 	}
 }
 
+// A core of before these tables erases a person and leaves their addresses:
+// the clean-up of the next one deletes them, on or off.
+func TestNoAddressOfAnErasedPersonIsKept(t *testing.T) {
+	r := newRig(t)
+	active, pending, erased := r.person("acik@example.test", ""), r.person("bekleyen@example.test", ""), r.person("silinen@example.test", "")
+	r.notices.TellAddressChanges(t.Context())
+	r.exec(`UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now() WHERE id IN ($1, $2)`, pending, erased)
+	r.exec(`UPDATE users SET account_state = 'anonymized', anonymized_at = now() WHERE id = $1`, erased)
+	if _, _, err := r.store.Purge(t.Context(), mailoutbox.Retention); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.count(`SELECT count(*) FROM account_security_addresses WHERE user_id = ANY($1)`, []uuid.UUID{pending, erased}); n != 0 {
+		t.Fatalf("%d erased people's addresses kept", n)
+	}
+	if n := r.count(`SELECT count(*) FROM account_security_addresses WHERE user_id = $1`, active); n != 1 {
+		t.Fatal("an active person's addresses are gone")
+	}
+}
+
+// The comparison standing still shows, whatever stops it.
+func TestComparisonMetrics(t *testing.T) {
+	r := newRig(t)
+	r.metric(`skylab_security_notices_enabled 1`)
+	r.metric(`skylab_security_notices_last_comparison_timestamp_seconds 0`)
+	r.metric(`skylab_security_notices_comparison_failures_total 0`)
+	r.person(oldPrimary, "")
+	r.notices.TellAddressChanges(t.Context())
+	r.metric(fmt.Sprintf(`skylab_security_notices_last_comparison_timestamp_seconds %d`, r.count(`SELECT floor(extract(epoch FROM finished_at))::bigint FROM account_security_comparison`)))
+
+	// The time is the database's, so it is known however long ago the last
+	// one was and whichever core ended it, also while Keycloak cannot be read.
+	r.exec(`UPDATE account_security_comparison SET finished_at = to_timestamp(1766409600)`)
+	r.realm.err = errors.New("503")
+	r.notices.TellAddressChanges(t.Context())
+	r.metric(`skylab_security_notices_last_comparison_timestamp_seconds 1766409600`)
+	r.metric(`skylab_security_notices_comparison_failures_total 1`)
+	if len(r.logs) != 1 || !strings.Contains(r.logs[0], "were not compared") {
+		t.Fatalf("logged %q", r.logs)
+	}
+
+	// Core stopping is no failure.
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	r.notices.TellAddressChanges(stopped)
+	r.metric(`skylab_security_notices_comparison_failures_total 1`)
+}
+
 func TestNewNeedsKeycloakAndSkyNotify(t *testing.T) {
 	pool := &pgxpool.Pool{}
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test")}
 	for name, make := range map[string]func() (*Notices, error){
-		"no Keycloak":  func() (*Notices, error) { return New(pool, nil, sky, nil) },
-		"no SkyNotify": func() (*Notices, error) { return New(pool, &realm{}, nil, nil) },
-		"no address":   func() (*Notices, error) { return New(pool, &realm{}, &mail.SkyNotify{URLMissing: true}, nil) },
+		"no Keycloak":  func() (*Notices, error) { return New(pool, nil, sky, true, nil) },
+		"no SkyNotify": func() (*Notices, error) { return New(pool, &realm{}, nil, true, nil) },
+		"no address":   func() (*Notices, error) { return New(pool, &realm{}, &mail.SkyNotify{URLMissing: true}, true, nil) },
 	} {
 		if n, err := make(); err == nil || n != nil {
 			t.Errorf("%s: %v", name, err)
@@ -648,9 +935,12 @@ func TestNewNeedsKeycloakAndSkyNotify(t *testing.T) {
 }
 
 // An address written while the person's account is being erased waits for the
-// erasure and is then not written.
+// erasure and is then not written, whether core had a record of it or not. It
+// waits for the account's row before it takes the record's, as the erasure
+// does, so the two never wait for each other.
 func TestNoAddressOutlivesAnErasure(t *testing.T) {
 	r := newRig(t)
+	r.notices.TellAddressChanges(t.Context())
 	addresses := identity.AccountAddresses{Primary: oldPrimary}
 	for name, write := range map[string]func(uuid.UUID){
 		"an administrator's hold": func(id uuid.UUID) { r.notices.HoldAddresses(t.Context(), id, addresses) },
@@ -659,33 +949,39 @@ func TestNoAddressOutlivesAnErasure(t *testing.T) {
 		},
 		"the comparison": func(uuid.UUID) { r.notices.TellAddressChanges(t.Context()) },
 	} {
-		id := r.person(uuid.NewString()+"@example.test", "")
-		erasure, err := r.pool.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = erasure.Rollback(context.Background()) }()
-		if _, err := erasure.Exec(t.Context(), `UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now() WHERE id = $1`, id); err != nil {
-			t.Fatal(err)
-		}
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			write(id)
-		}()
-		for r.count(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
-			select {
-			case <-done:
-				t.Fatalf("%s did not wait for the erasure", name)
-			case <-time.After(10 * time.Millisecond):
+		for _, recorded := range []bool{false, true} {
+			id := r.person(uuid.NewString()+"@example.test", "")
+			if recorded {
+				r.notices.TellAddressChanges(t.Context())
+				r.setAddresses(id, uuid.NewString()+"@example.test", "")
 			}
-		}
-		if err := erasure.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		<-done
-		if n := r.count(`SELECT (SELECT count(*) FROM account_security_addresses WHERE user_id = $1) + (SELECT count(*) FROM account_security_notices WHERE user_id = $1)`, id); n != 0 {
-			t.Fatalf("%s left %d rows of the erased person", name, n)
+			erasure, err := r.pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = erasure.Rollback(context.Background()) }()
+			if _, err := erasure.Exec(t.Context(), `UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now() WHERE id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				write(id)
+			}()
+			r.waitForLock(name, done)
+			if _, err := erasure.Exec(t.Context(), `SET LOCAL lock_timeout = '200ms'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := erasure.Exec(t.Context(), `DELETE FROM account_security_addresses WHERE user_id = $1`, id); err != nil {
+				t.Fatalf("%s, recorded %v: holds the record while it waits for the account: %v", name, recorded, err)
+			}
+			if err := erasure.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if n := r.count(`SELECT (SELECT count(*) FROM account_security_addresses WHERE user_id = $1) + (SELECT count(*) FROM account_security_notices WHERE user_id = $1)`, id); n != 0 {
+				t.Fatalf("%s, recorded %v: left %d rows of the erased person", name, recorded, n)
+			}
 		}
 	}
 }

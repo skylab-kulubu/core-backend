@@ -82,7 +82,8 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	sky := &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("test"), HTTP: srv.Client()}
 	var logs []string
 	notices, on := prepareSecurityNotices(true, pool, accountsOf{now}, sky, func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) })
-	if notices == nil || !on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: on ") {
+	if notices == nil || !on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: on ") ||
+		!strings.Contains(notices.Prometheus(), "\nskylab_security_notices_enabled 1\n") {
 		t.Fatalf("on %v, logs %q", on, logs)
 	}
 	deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
@@ -148,7 +149,8 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	}
 	logs = nil
 	notices, on = prepareSecurityNotices(false, pool, accountsOf{now}, sky, func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) })
-	if on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: off ") {
+	if on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: off ") ||
+		!strings.Contains(notices.Prometheus(), "\nskylab_security_notices_enabled 0\n") {
 		t.Fatalf("on %v, logs %q", on, logs)
 	}
 	registerSecurityNotices(notices, deliverers)
