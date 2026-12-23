@@ -449,6 +449,9 @@ func runSeriesTeamsAndAuthority(t *testing.T, f fixture) {
 	f = f.withTeams()
 	sr := f.series(t)
 	weblab := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
+	if _, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(weblab.ID), Email: weblab.ID + "@example.test", FirstName: "Org"}); err != nil {
+		t.Fatal(err)
+	}
 	forbidden := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, competition.ErrForbidden) {
