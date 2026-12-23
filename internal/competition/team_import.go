@@ -159,8 +159,8 @@ func (s *service) ImportTeams(ctx context.Context, p authz.Principal, id uuid.UU
 	return out, nil
 }
 
-// resolveTeams finds each row's team and Ticket. Rows of one name, case
-// aside, are one team, called as the first of them is.
+// resolveTeams finds each row's team and Ticket. Rows of one name, as
+// teamNameKey compares, are one team, called as the first of them is.
 func (s *service) resolveTeams(ctx context.Context, c Competition, rows []teamRow, byEmail bool) (TeamImport, error) {
 	candidates, err := s.store.Candidates(ctx, c.ID, c.EventID)
 	if err != nil {
@@ -208,7 +208,7 @@ func (s *service) resolveTeams(ctx context.Context, c Competition, rows []teamRo
 	taken := map[string]bool{}
 	for _, e := range entrants {
 		if e.Kind == KindTeam {
-			taken[strings.ToLower(e.TeamName)] = true
+			taken[teamNameKey(e.TeamName)] = true
 		}
 	}
 	out := TeamImport{Teams: []ImportedTeam{}, Errors: []TeamImportError{}}
@@ -220,7 +220,7 @@ func (s *service) resolveTeams(ctx context.Context, c Competition, rows []teamRo
 			refuse(string(reason))
 			continue
 		}
-		key := strings.ToLower(name)
+		key := teamNameKey(name)
 		t, code := find(row.member)
 		switch {
 		case taken[key]:

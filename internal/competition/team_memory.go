@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -43,10 +44,10 @@ func (s *MemoryStore) takesTickets(ctx context.Context, competitionID uuid.UUID,
 }
 
 // teamNamed reports whether another Entrant of the Competition has the name,
-// case aside; the caller holds mu.
+// as teamNameKey compares; the caller holds mu.
 func (s *MemoryStore) teamNamed(competitionID, except uuid.UUID, name string) bool {
 	return slices.ContainsFunc(s.entrants[competitionID], func(e memoryEntrant) bool {
-		return e.ID != except && e.Kind == KindTeam && strings.EqualFold(e.TeamName, name)
+		return e.ID != except && e.Kind == KindTeam && teamNameKey(e.TeamName) == teamNameKey(name)
 	})
 }
 
@@ -88,18 +89,24 @@ func (s *MemoryStore) TicketsByEmail(ctx context.Context, eventID uuid.UUID, ema
 	}
 	out := map[string][]uuid.UUID{}
 	for _, t := range tickets {
-		email := t.GuestEmail
+		addresses := []string{}
+		if t.TicketType == ticket.Guest {
+			addresses = append(addresses, t.GuestEmail)
+		}
 		if t.OwnerID != nil {
 			u, err := s.users.Get(ctx, *t.OwnerID)
 			if err != nil && !errors.Is(err, user.ErrNotFound) {
 				return nil, err
 			}
-			if email = u.Email; u.AccountState != user.AccountActive {
-				email = ""
+			if u.AccountState == user.AccountActive {
+				addresses = append(addresses, u.Email, u.SchoolEmail)
 			}
 		}
-		if email = strings.ToLower(strings.TrimSpace(email)); email != "" && slices.Contains(emails, email) {
-			out[email] = append(out[email], t.ID)
+		for _, email := range addresses {
+			email = strings.ToLower(strings.TrimSpace(email))
+			if email != "" && slices.Contains(emails, email) && !slices.Contains(out[email], t.ID) {
+				out[email] = append(out[email], t.ID)
+			}
 		}
 	}
 	return out, nil
@@ -139,7 +146,7 @@ func (s *MemoryStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 		return err
 	}
 	team.ticketIDs = append(team.ticketIDs, in.AddTicketIDs...)
-	if len(team.ticketIDs) == 0 {
+	if len(team.ticketIDs) == 0 && team.Status != EntrantWithdrawn {
 		return ErrTeamEmpty
 	}
 	list[at] = team

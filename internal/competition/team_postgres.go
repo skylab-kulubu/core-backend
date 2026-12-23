@@ -35,6 +35,32 @@ func checkKind(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, kind str
 	return takesKind(mode, kind)
 }
 
+// freeTeamNames refuses a name another team of the Competition than except
+// has (teamNameKey). The caller holds the Competition's row alone, so no
+// other team comes before it writes; the unique index alone would let the
+// cases of a Turkish i through.
+func freeTeamNames(ctx context.Context, tx pgx.Tx, competitionID, except uuid.UUID, names ...string) error {
+	rows, err := tx.Query(ctx, `SELECT team_name FROM competition_entrants
+		WHERE competition_id = $1 AND kind = 'team' AND id <> $2`, competitionID, except)
+	if err != nil {
+		return err
+	}
+	others, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	taken := make(map[string]bool, len(others))
+	for _, name := range others {
+		taken[teamNameKey(name)] = true
+	}
+	for _, name := range names {
+		if taken[teamNameKey(name)] {
+			return ErrTeamNameTaken
+		}
+	}
+	return nil
+}
+
 func insertMembers(ctx context.Context, tx pgx.Tx, competitionID, entrantID uuid.UUID, ticketIDs []uuid.UUID) error {
 	batch := &pgx.Batch{}
 	for _, id := range ticketIDs {
@@ -48,14 +74,18 @@ func insertMembers(ctx context.Context, tx pgx.Tx, competitionID, entrantID uuid
 func (s *PostgresStore) AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, actor *uuid.UUID) ([]uuid.UUID, error) {
 	ids := make([]uuid.UUID, len(teams))
 	var tickets []uuid.UUID
+	var names []string
 	for _, team := range teams {
-		tickets = append(tickets, team.TicketIDs...)
+		tickets, names = append(tickets, team.TicketIDs...), append(names, team.Name)
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockToWrite(ctx, tx, competitionID, entrantStatuses, nil); err != nil {
+		if err := lockAlone(ctx, tx, competitionID, entrantStatuses); err != nil {
 			return err
 		}
 		if err := checkKind(ctx, tx, competitionID, KindTeam); err != nil {
+			return err
+		}
+		if err := freeTeamNames(ctx, tx, competitionID, uuid.Nil, names...); err != nil {
 			return err
 		}
 		if err := holdTickets(ctx, tx, tickets); err != nil {
@@ -83,13 +113,17 @@ func (s *PostgresStore) AddTeams(ctx context.Context, competitionID uuid.UUID, t
 
 func (s *PostgresStore) TicketsByEmail(ctx context.Context, eventID uuid.UUID, emails []string) (map[string][]uuid.UUID, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT i.email, t.id
-		FROM (SELECT DISTINCT unnest($2::text[]) AS email) i
-		JOIN tickets t ON t.event_id = $1 AND t.status = 'active' AND (
-			(t.ticket_type = 'GUEST' AND lower(btrim(t.guest_email)) = i.email)
-			OR t.owner_id IN (SELECT u.id FROM users u WHERE u.account_state = 'active' AND lower(u.email) = i.email))
-		WHERE i.email <> ''
-		ORDER BY t.created_at, t.id`, eventID, emails)
+		WITH held AS (
+			SELECT id, owner_id, CASE WHEN ticket_type = 'GUEST' THEN lower(btrim(guest_email)) END AS guest_email
+			FROM tickets WHERE event_id = $1 AND status = 'active'
+		), addresses AS (
+			SELECT id, guest_email AS email FROM held
+			UNION
+			SELECT h.id, lower(btrim(address)) FROM held h
+			JOIN users u ON u.id = h.owner_id AND u.account_state = 'active'
+			CROSS JOIN LATERAL unnest(ARRAY[u.email, u.school_email]) AS address
+		)
+		SELECT email, id FROM addresses WHERE email <> '' AND email = ANY($2) ORDER BY email, id`, eventID, emails)
 	if err != nil {
 		return nil, err
 	}
@@ -115,9 +149,9 @@ func (s *PostgresStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 		if !allowed(c.Status, in.statuses()) {
 			return ErrStatus
 		}
-		var kind, name string
-		err = tx.QueryRow(ctx, `SELECT kind, team_name FROM competition_entrants
-			WHERE id = $2 AND competition_id = $1 FOR NO KEY UPDATE`, in.CompetitionID, in.EntrantID).Scan(&kind, &name)
+		var kind, name, status string
+		err = tx.QueryRow(ctx, `SELECT kind, team_name, status FROM competition_entrants
+			WHERE id = $2 AND competition_id = $1 FOR NO KEY UPDATE`, in.CompetitionID, in.EntrantID).Scan(&kind, &name, &status)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -132,6 +166,9 @@ func (s *PostgresStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 				audit.Data{EntrantID: &in.EntrantID, TicketID: ticketID, Reason: in.Reason})
 		}
 		if in.Name != nil && *in.Name != name {
+			if err := freeTeamNames(ctx, tx, in.CompetitionID, in.EntrantID, *in.Name); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE competition_entrants SET team_name = $2, updated_at = clock_timestamp()
 				WHERE id = $1`, in.EntrantID, *in.Name); err != nil {
 				return err
@@ -169,6 +206,10 @@ func (s *PostgresStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 					return err
 				}
 			}
+			return nil
+		}
+		// A withdrawn team lets its last member go to another one.
+		if status == EntrantWithdrawn {
 			return nil
 		}
 		var left bool

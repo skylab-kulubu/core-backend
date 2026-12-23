@@ -80,6 +80,17 @@ func cleanTeamName(raw string) (string, error) {
 	return name, nil
 }
 
+// teamNameKey is what two team names are compared by: case aside, with the
+// Turkish i's as one, since "KEDİLER" and "KEDILER" are both written for
+// "Kediler". Other letters stay apart: "Şahin" is not "Sahin".
+func teamNameKey(name string) string {
+	return strings.ToLower(turkishI.Replace(name))
+}
+
+// turkishI makes every i one; the combining dot is what is left of a
+// decomposed İ.
+var turkishI = strings.NewReplacer("İ", "i", "I", "i", "ı", "i", "\u0307", "")
+
 func cleanEntrantMode(raw string) (string, error) {
 	switch raw {
 	case ModeIndividual, ModeTeam, ModeBoth:

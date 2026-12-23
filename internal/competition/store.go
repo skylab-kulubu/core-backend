@@ -170,17 +170,18 @@ type Store interface {
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
 	// AddTeams writes the teams with their members, all or none, on
 	// AddIndividuals' terms for each Ticket; ErrTeamNameTaken when another team of the
-	// Competition has the name, case aside. Both, and AddFromAttendance, are
+	// Competition has the name, as teamNameKey compares. Both, and AddFromAttendance, are
 	// ErrEntrantMode when the Competition does not take the kind.
 	AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, actor *uuid.UUID) ([]uuid.UUID, error)
 	// TicketsByEmail are the Event's active Tickets by the e-mails, in lower
-	// case, that a guest or an active account of theirs holds; one without a
+	// case, that a guest or an active account of theirs holds, the school
+	// address too; one without a
 	// Ticket is absent.
 	TicketsByEmail(ctx context.Context, eventID uuid.UUID, emails []string) (map[string][]uuid.UUID, error)
 	// ChangeTeam renames a team and takes members out and in, all or none,
 	// each change with its row in the lifecycle record: ErrNotTeam for a
 	// person, ErrTicketNotMember for one to take out that is not in it,
-	// ErrTeamEmpty when nobody would be left.
+	// ErrTeamEmpty when nobody would be left in one that is not withdrawn.
 	ChangeTeam(ctx context.Context, in TeamChange) error
 	// AddFromAttendance writes one individual Entrant per active Ticket of
 	// the Event in scope that is in none, oldest Ticket first, and returns

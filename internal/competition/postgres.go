@@ -535,6 +535,10 @@ func (s *PostgresStore) SetEntrantStatus(ctx context.Context, in EntrantStatusCh
 			if err != nil {
 				return err
 			}
+			// A team whose last member left while it was out.
+			if len(active) == 0 {
+				return ErrTeamEmpty
+			}
 			if slices.Contains(active, false) {
 				return ErrEntrantTicket
 			}
@@ -649,6 +653,7 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 
 func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error) {
 	rows, err := s.pool.Query(ctx, `
+		WITH own AS MATERIALIZED (SELECT id FROM tickets WHERE owner_id = $1 AND status = 'active')
 		SELECT c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
 			e.id, e.kind, NULLIF(e.team_name, ''),
 			w.rank, w.score, r.version, r.published_at,
@@ -661,11 +666,23 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 			WHERE v.competition_id = c.id AND c.status <> 'cancelled'
 			ORDER BY v.version DESC LIMIT 1) r ON true
 		LEFT JOIN competition_result_rows w ON w.result_id = r.id AND w.entrant_id = e.id
+			AND (e.kind <> 'team' OR EXISTS (SELECT 1 FROM competition_result_members p JOIN own ON own.id = p.ticket_id
+				WHERE p.result_id = r.id AND p.entrant_id = e.id))
 		WHERE e.status = 'active'
+		  -- Whose team is published is in that team, wherever they went since.
 		  AND e.id IN (
-			SELECT m.entrant_id FROM competition_entrant_members m
-			JOIN tickets t ON t.id = m.ticket_id
-			WHERE t.owner_id = $1 AND t.status = 'active')
+			SELECT p.entrant_id FROM competition_result_members p JOIN own ON own.id = p.ticket_id
+			WHERE p.result_id = r.id
+			UNION ALL
+			SELECT m.entrant_id FROM competition_entrant_members m JOIN own ON own.id = m.ticket_id
+			WHERE m.competition_id = c.id AND NOT EXISTS (
+				SELECT 1 FROM competition_result_members p JOIN competition_entrants pe ON pe.id = p.entrant_id
+				WHERE p.result_id = r.id AND p.ticket_id = m.ticket_id AND pe.status = 'active'))
+		  -- The few rows that can be theirs, by Ticket.
+		  AND e.id IN (
+			SELECT entrant_id FROM competition_entrant_members WHERE ticket_id IN (SELECT id FROM own)
+			UNION ALL
+			SELECT entrant_id FROM competition_result_members WHERE ticket_id IN (SELECT id FROM own))
 		  AND c.status <> 'draft' AND c.archived_at IS NULL
 		  AND c.status_before_event_cancel IS DISTINCT FROM 'draft'
 		  AND ev.status <> 'draft' AND ev.archived_at IS NULL

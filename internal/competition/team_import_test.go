@@ -32,6 +32,10 @@ func runTeamImport(t *testing.T, f fixture) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner.SchoolEmail = uuid.NewString() + "@std.example.test"
+	if _, _, err := f.users.Upsert(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
 	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
 	f.team(t, c.ID, "Eski", alan.ID)
 	before, err := f.svc.Entrants(ctx, agcLeader, c.ID)
@@ -42,7 +46,7 @@ func runTeamImport(t *testing.T, f fixture) {
 	bad := strings.Join([]string{
 		"Takım Adı;E-posta;Not",
 		"Kediler;" + strings.ToUpper(ada.GuestEmail) + ";kaptan",
-		"kediler;" + owner.Email,
+		"KEDİLER;" + owner.SchoolEmail,
 		"Kediler;kimse@example.test",
 		";" + grace.GuestEmail,
 		"ESKI;" + grace.GuestEmail,

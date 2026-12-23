@@ -444,6 +444,9 @@ func (s *MemoryStore) SetEntrantStatus(ctx context.Context, in EntrantStatusChan
 		return ErrEntrantStatus
 	}
 	if in.To == EntrantActive {
+		if len(list[at].ticketIDs) == 0 {
+			return ErrTeamEmpty
+		}
 		for _, tid := range list[at].ticketIDs {
 			t, err := s.tickets.Get(ctx, tid)
 			if err != nil {
@@ -549,11 +552,14 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 	}
 	s.mu.Lock()
 	entries := []entry{}
+	// published is each member's team in the last version, by Competition.
+	published := map[uuid.UUID]map[uuid.UUID]uuid.UUID{}
 	for id, list := range s.entrants {
 		c := s.competitions[id]
 		if c.Status == StatusDraft || c.ArchivedAt != nil {
 			continue
 		}
+		published[id] = s.publishedTeams(c)
 		for _, e := range list {
 			if e.Status == EntrantActive {
 				entries = append(entries, entry{cloneCompetition(c), e, s.myResult(c, e.ID)})
@@ -566,16 +572,31 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 	})
 	out := []MyCompetition{}
 	for _, e := range entries {
-		own := false
-		for _, tid := range e.entrant.ticketIDs {
+		own, inResult := false, e.entrant.Kind != KindTeam
+		teams := published[e.competition.ID]
+		tickets := slices.DeleteFunc(slices.Clone(e.entrant.ticketIDs), func(id uuid.UUID) bool {
+			_, elsewhere := teams[id]
+			return elsewhere
+		})
+		for id, team := range teams {
+			if team == e.entrant.ID {
+				tickets = append(tickets, id)
+			}
+		}
+		for _, tid := range tickets {
 			t, err := s.tickets.Get(ctx, tid)
 			if err != nil && !errors.Is(err, ticket.ErrNotFound) {
 				return nil, err
 			}
-			own = own || (err == nil && t.Active() && t.OwnerID != nil && *t.OwnerID == owner)
+			if err == nil && t.Active() && t.OwnerID != nil && *t.OwnerID == owner {
+				own, inResult = true, inResult || teams[tid] == e.entrant.ID
+			}
 		}
 		if !own {
 			continue
+		}
+		if !inResult {
+			e.result = nil
 		}
 		ev, err := s.events.Get(ctx, e.competition.EventID)
 		if errors.Is(err, event.ErrNotFound) || (err == nil && ev.Status == event.StatusDraft) {
@@ -624,6 +645,25 @@ func (s *MemoryStore) myResult(c Competition, entrantID uuid.UUID) *MyResult {
 	}
 	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Entrants: last.Entrants,
 		Version: last.Version, PublishedAt: last.PublishedAt}
+}
+
+// publishedTeams are the members' teams, by Ticket, in c's last published
+// version, those that are out left out; the caller holds mu.
+func (s *MemoryStore) publishedTeams(c Competition) map[uuid.UUID]uuid.UUID {
+	list := s.results[c.ID]
+	if len(list) == 0 || c.Status == StatusCancelled {
+		return nil
+	}
+	out := map[uuid.UUID]uuid.UUID{}
+	for _, row := range list[len(list)-1].Rows {
+		if !slices.ContainsFunc(s.entrants[c.ID], func(e memoryEntrant) bool { return e.ID == row.EntrantID && e.Status == EntrantActive }) {
+			continue
+		}
+		for _, m := range row.Members {
+			out[m.TicketID] = row.EntrantID
+		}
+	}
+	return out
 }
 
 // entrantName is a team's name, or its one member's.
