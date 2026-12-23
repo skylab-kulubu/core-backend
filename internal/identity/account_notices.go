@@ -20,6 +20,7 @@ const (
 	AccountChangeAuthenticatorRemoved AccountChange = "admin_authenticator_removed"
 	AccountChangePasskeyRemoved       AccountChange = "admin_passkey_removed"
 	AccountChangeSecurityKeyRemoved   AccountChange = "admin_security_key_removed"
+	AccountChangeCredentialRemoved    AccountChange = "admin_credential_removed"
 	AccountChangeIdentityRemoved      AccountChange = "admin_identity_removed"
 	AccountChangeClosed               AccountChange = "admin_account_closed"
 	AccountChangeOpened               AccountChange = "admin_account_opened"
@@ -32,6 +33,16 @@ var removedCredentialChanges = map[string]AccountChange{
 	"otp":                   AccountChangeAuthenticatorRemoved,
 	"webauthn":              AccountChangeSecurityKeyRemoved,
 	"webauthn-passwordless": AccountChangePasskeyRemoved,
+}
+
+// RemovedCredentialChange is what the removal of a credential of Keycloak's
+// type is told as: AccountChangeCredentialRemoved, which names none, for a
+// type core has no word for or does not know.
+func RemovedCredentialChange(credentialType string) AccountChange {
+	if change, ok := removedCredentialChanges[credentialType]; ok {
+		return change
+	}
+	return AccountChangeCredentialRemoved
 }
 
 // AccountAddresses are an account's Primary and Personal e-mail.

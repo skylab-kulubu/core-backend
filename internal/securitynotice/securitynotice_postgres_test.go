@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -276,6 +277,100 @@ func TestCredentialEventIsTold(t *testing.T) {
 	r.metric(`skylab_security_notices_total{type="account.security-alert",result="queued"} 3`)
 	r.metric(`skylab_security_notices_total{type="account.security-alert",result="sent"} 3`)
 	r.nothing("a second pass")
+}
+
+func (r *rig) console(event string, id uuid.UUID, what identity.AccountChange, at time.Time) {
+	r.t.Helper()
+	if again, err := r.notices.ConsoleChanged(r.t.Context(), event, id, what, at); again || err != nil {
+		r.t.Fatalf("again %t, %v", again, err)
+	}
+}
+
+func TestConsoleChangeIsToldOnce(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	// Two cores read the same event at once, and one of them again after
+	// the notice has gone.
+	var both sync.WaitGroup
+	var first atomic.Int32
+	for range 2 {
+		both.Go(func() {
+			again, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now)
+			if err != nil {
+				t.Error(err)
+			}
+			if !again {
+				first.Add(1)
+			}
+		})
+	}
+	both.Wait()
+	if n := first.Load(); n != 1 {
+		t.Fatalf("%d of two readings were the first", n)
+	}
+	got := r.sent()
+	if len(got) != 1 {
+		t.Fatalf("told %d times", len(got))
+	}
+	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+	if detail := got[0].Variables["EventDetail"]; detail != "Parolan yönetici tarafından yenilendi." {
+		t.Fatalf("told %q", detail)
+	}
+	r.exec(`DELETE FROM account_security_notices`)
+	if again, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); !again || err != nil {
+		t.Fatalf("the same event: again %t, %v", again, err)
+	}
+	r.nothing("the same event")
+
+	r.console("e2", id, identity.AccountChangeCredentialRemoved, r.now)
+	got = r.sent()
+	if len(got) != 1 || got[0].Variables["EventDetail"] != "Giriş yöntemlerinden biri yönetici tarafından kaldırıldı." {
+		t.Fatalf("told %+v", got)
+	}
+	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+}
+
+func TestConsoleChangeNotTold(t *testing.T) {
+	r := newRig(t)
+	id, erased := r.person(oldPrimary, ""), r.person("silinen@example.test", "")
+	r.exec(`UPDATE users SET account_state = 'deletion_pending', deletion_requested_at = now() WHERE id = $1`, erased)
+	r.console("old", id, identity.AccountChangePassword, r.now.Add(-24*time.Hour-time.Second))
+	r.metric(`skylab_security_notices_not_told_total{reason="too_old"} 1`)
+	r.console("erased", erased, identity.AccountChangePassword, r.now)
+	r.console("gone", uuid.New(), identity.AccountChangePassword, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="no_account"} 2`)
+	opened := r.now.Add(-time.Minute)
+	r.change(id, func(u *identity.AccountUser) { u.CreatedAt = &opened })
+	r.console("first password", id, identity.AccountChangePassword, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
+	r.nothing("nobody is told")
+}
+
+// Keycloak not answering leaves the event to be read again.
+func TestConsoleChangeWaitsForKeycloak(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.realm.err = errors.New("GET /users/" + id.String() + ": 503")
+	if _, err := r.notices.ConsoleChanged(t.Context(), "e1", id, identity.AccountChangePassword, r.now); err == nil || strings.Contains(err.Error(), id.String()) {
+		t.Fatalf("err = %v", err)
+	}
+	r.realm.err = nil
+	r.console("e1", id, identity.AccountChangePassword, r.now)
+	if got := r.sent(); len(got) != 1 {
+		t.Fatalf("told %d times", len(got))
+	}
+}
+
+// Whoever closed the account may have reset the password too: the e-mail
+// goes alone.
+func TestConsoleChangeOfAClosedAccount(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	r.change(id, func(u *identity.AccountUser) { u.Enabled = false })
+	r.console("e1", id, identity.AccountChangePassword, r.now)
+	if got := r.sent(); len(got) != 1 || got[0].path != "/v1/mail_tasks/single" || got[0].To != oldPrimary {
+		t.Fatalf("told %+v", got)
+	}
 }
 
 func TestCredentialEventNotTold(t *testing.T) {

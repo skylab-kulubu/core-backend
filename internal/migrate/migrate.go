@@ -3549,6 +3549,10 @@ $guard$)
 			WHERE conrelid = to_regclass('public.competition_stages')
 			  AND conname IN ('competition_stages_visibility_check', 'competition_stages_freeze_check')
 		  ) = 2`,
+	// Since when a person is told what the console did to their account.
+	20261224810000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.console_audit_cursor') AND conname = 'console_audit_cursor_accounts_since_check'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

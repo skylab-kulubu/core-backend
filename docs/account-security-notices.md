@@ -32,6 +32,7 @@ name or an administrator's.
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
+| a password reset or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
 
 The administrator's title is one constant, checked by a test: the template
 words its advice by this title.
@@ -76,6 +77,31 @@ addresses are told: the one Keycloak held and the one core had recorded. An
 address the administrator left alone stays as recorded, and the comparison tells
 the person's change of it.
 
+**A change in Keycloak's console** is an admin event, which Keycloak does not
+publish. The console audit ([console-audit.md](console-audit.md)) reads it back
+within its interval (a minute): a `USER` `ACTION` on
+`users/{id}/reset-password`, or on `users/{id}/credentials/{credential}` for one
+removed. It also finds what a script or another service did through Keycloak's
+Admin REST API. core's own writes are left out there, by their author.
+
+- The event names the type of the removed credential since Keycloak 26.7. Without
+  it, or for one core has no word for (recovery codes), the person is told that one
+  of their ways to sign in was removed, and not which.
+- An event is told once: its id goes into `consumed_events` with the notice, so a
+  restart or a second core that reads it again tells nothing.
+- Nothing from before the notices were turned on is told, nor from while they were
+  off, however long the console audit has been on
+  (`console_audit_cursor.accounts_since`). It is the console audit that notes that
+  they are off: with `KEYCLOAK_CONSOLE_AUDIT` turned off alone, or both at once,
+  what the last 24 hours brought is told once they are on again. For it not to be,
+  turn `SECURITY_NOTIFICATION` off first and leave `KEYCLOAK_CONSOLE_AUDIT` on for
+  at least one more pass.
+- core reads the event's path, author and that type. The new password is not in
+  the event; neither the key's name nor the person's data in it is read, and no log
+  line or record names the person.
+
+Only these two changes are told from there.
+
 ## What is not told
 
 Counted in `skylab_security_notices_not_told_total`:
@@ -83,7 +109,7 @@ Counted in `skylab_security_notices_not_told_total`:
 | `reason` | |
 | --- | --- |
 | `other_credential` | recovery codes, or a type core does not know |
-| `too_old` | an event more than 24 hours old, or an address found after a day without a whole comparison (`SECURITY_NOTIFICATION` was off, core or the sync was down) |
+| `too_old` | an event of either kind more than 24 hours old, or an address found after a day without a whole comparison (`SECURITY_NOTIFICATION` was off, core or the sync was down) |
 | `sign_up` | within 15 minutes of the account's opening: the sign-up sets its own password and address |
 | `disabled` | the Primary e-mail of a disabled account, not changed through core: the person is not told, the address it was still is. Its Personal e-mail is not recorded while it is disabled, so the person is told of that change once the account is open again |
 | `no_account` | nobody in Keycloak, a service account, or an account being erased |
@@ -102,9 +128,9 @@ The limit keeps a change of the realm from mailing everybody. Before a planned
 one turn the setting off, and empty the table before turning it on again
 ([below](#turning-it-on)).
 
-A password or credential an administrator changes in Keycloak's console is not
-told either: Keycloak records it as an admin event, which core does not read
-today ([console-audit.md](console-audit.md) lists the ones it reads).
+A script that removes the credentials of many people is told to each of them.
+Turn the setting off before a planned one and on again after the console audit's
+next pass; what it did in between is not told.
 
 ## Sending
 
@@ -124,6 +150,8 @@ account erased, being erased or gone from Keycloak has nothing sent.
   digest has no secret in it, so a guessed address can be checked against it: it
   is personal data like the address itself.
 - `account_security_comparison`: when a comparison last ended.
+- `consumed_events`, consumer `core.console-audit`: the ids of the admin events
+  told, for 30 days. No personal data.
 
 Account erasure deletes the person's rows of the first two in its own
 transaction, and no write puts one back. A core older than these tables erases
@@ -178,9 +206,12 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
    and `KK.EVENT.CLIENT.<realm>.SUCCESS.*.REMOVE_CREDENTIAL`, before the Keycloak
    whose provider publishes them (3.7.0) is released. While the setting is off
    core acks them.
-4. `SECURITY_NOTIFICATION=on`, with `EVENTS_ENABLED=true` and the user sync on.
-   The startup log says when either is missing. The first pass records the
-   addresses and tells nobody.
+4. `KEYCLOAK_CONSOLE_AUDIT=on` for the changes in Keycloak's console, and the
+   club's realm keeping its admin events (`adminEventsEnabled`; Realm settings >
+   Events > Admin events settings). Check both before turning this on.
+5. `SECURITY_NOTIFICATION=on`, with `EVENTS_ENABLED=true` and the user sync on.
+   The startup log says when one of these or the console audit is missing. The
+   first pass records the addresses and tells nobody.
 
 Turning it off stops new notices; the queued ones still go. Before an older
 image, wait for `skylab_outbox_pending{outbox="mail_outbox"}` to reach 0: an
@@ -196,4 +227,5 @@ DELETE FROM account_security_addresses;
 ```
 
 Turned on again, core records everybody anew and tells nobody of the first
-comparison.
+comparison. What happened in Keycloak's console while it was off is not told
+either way.
