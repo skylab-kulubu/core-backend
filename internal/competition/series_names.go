@@ -52,10 +52,11 @@ func (s *service) ShowSeriesName(ctx context.Context, p authz.Principal, seriesI
 	return s.setSeriesName(ctx, p, seriesID, entrantID, false)
 }
 
-// setSeriesName is for whoever may publish the Series' results. An objection
-// does not wait for an archived Series to come back.
+// setSeriesName is the organizers' own (Delete), as hiding a name in one
+// result is: never a member's through the Team's setting. An objection does
+// not wait for an archived Series to come back.
 func (s *service) setSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, hidden bool) error {
-	sr, err := s.loadSeries(ctx, p, seriesID, authz.Publish, true)
+	sr, err := s.loadSeries(ctx, p, seriesID, authz.Delete, true)
 	if err != nil {
 		return err
 	}

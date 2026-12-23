@@ -46861,7 +46861,7 @@
         },
         "/series/{id}/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: serinin sahip ekibinin sonuçlarını ilan edebilen: competition:manage (ya da ADMIN, YK grubu), ekibin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi (seride can.hideNames).",
+                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
                 "operationId": "hideSeriesName",
                 "parameters": [
                     {
@@ -46917,7 +46917,7 @@
                                 }
                             }
                         },
-                        "description": "Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+                        "description": "Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
                     },
                     "404": {
                         "content": {
@@ -47009,7 +47009,7 @@
                                 }
                             }
                         },
-                        "description": "Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+                        "description": "Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
                     },
                     "404": {
                         "content": {

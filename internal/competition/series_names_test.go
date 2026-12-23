@@ -96,7 +96,7 @@ func runSeriesHiddenNames(t *testing.T, f fixture) {
 	result("the second week", two.Slug, "1 Ada Lovelace", "2 Gizli yarışmacı", "3 Linus Torvalds")
 
 	// Two hidden people are two rows, and a week to come hides both.
-	must(f.svc.HideSeriesName(ctx, agcMember, sr.ID, first[2].ID))
+	must(f.svc.HideSeriesName(ctx, agcLeader, sr.ID, first[2].ID))
 	three, third := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-15T18:00:00")}, weekScore{linus, 20}, weekScore{ada, 10}, weekScore{grace, 1})
 	result("a week published later", three.Slug, "1 Gizli yarışmacı", "2 Ada Lovelace", "3 Gizli yarışmacı")
 	table("two hidden", "1 Ada Lovelace 65 3", "2 Gizli yarışmacı 53 3", "3 Gizli yarışmacı 45 3")
@@ -178,6 +178,19 @@ func runSeriesHiddenNames(t *testing.T, f fixture) {
 	}
 	if err := f.svc.ShowSeriesName(ctx, weblab, sr.ID, first[0].ID); !errors.Is(err, competition.ErrForbidden) {
 		t.Errorf("another team's leader, showing: %v", err)
+	}
+	// A member publishes the results by the Team's setting, but neither hides
+	// a name nor shows one.
+	if err := f.svc.HideSeriesName(ctx, agcMember, sr.ID, first[0].ID); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("a member: %v", err)
+	}
+	if err := f.svc.ShowSeriesName(ctx, agcMember, sr.ID, first[0].ID); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("a member, showing: %v", err)
+	}
+	for p, want := range map[*authz.Principal]bool{&agcLeader: true, &agcMember: false} {
+		if got, err := f.svc.GetSeries(ctx, *p, sr.ID); err != nil || !got.Can.Attach || got.Can.HideNames != want {
+			t.Errorf("can of %v: %+v %v, want hideNames %t", p.Groups, got.Can, err, want)
+		}
 	}
 	if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, uuid.New()); !errors.Is(err, competition.ErrNotFound) {
 		t.Errorf("nobody's entrant: %v", err)

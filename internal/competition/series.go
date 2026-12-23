@@ -568,7 +568,7 @@ func (s *service) ofSeries(p authz.Principal, sr Series) Series {
 	sr.Can = SeriesCan{
 		Manage:    s.authz.Allow(p, sr.resource(), authz.Delete),
 		Attach:    s.authz.Allow(p, sr.resource(), authz.Create),
-		HideNames: s.authz.Allow(p, sr.resource(), authz.Publish),
+		HideNames: s.authz.Allow(p, sr.resource(), authz.Delete),
 	}
 	return sr
 }

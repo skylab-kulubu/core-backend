@@ -476,10 +476,9 @@ read, so a new version of a result changes the total at once.
 - opening a Competition in it, putting one in and taking one out needs the
   right to create Competitions both on the Event and on the Series
   (`can.attach`), which the Team's setting gives its members;
-- hiding a person's name in it, and showing it again, is for whoever may
-  publish the Owner team's results (`can.hideNames`), its members too while
-  the Team's setting lets them; publishing one Event's results as its
-  Co-organizer is not enough;
+- hiding a person's name in it, and showing it again, is the organizers' own
+  too (`can.hideNames`), as hiding a name in one result is: never a member's
+  through the Team's setting, nor a Co-organizer's of one Event;
 - reading it and its table is reading the Owner team's Competitions.
 
 **Owner team.** Given once, it does not change. A Competition's Event is that
@@ -567,6 +566,8 @@ versions already published and in every one to come. `/show` takes it back.
 - A Competition that leaves the Series keeps its marks: the name stays hidden
   there. In another Series it hides the same person there as well, until that
   Series shows the name.
+- Once no marked Entrant of the person is left in the Series, the rounds that
+  come later show the name again: hide it there once more.
 - Account erasure leaves the mark on an Entrant whose Ticket names nobody; the
   results say `Silinmiş kullanıcı`.
 

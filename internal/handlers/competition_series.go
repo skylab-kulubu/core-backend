@@ -328,7 +328,7 @@ func (h *CompetitionHandler) RestoreSeries(c fiber.Ctx) error {
 // HideSeriesName is POST /v1/series/{id}/names/{entrantId}/hide.
 //
 //	@Summary		Kişinin adını seride gizle
-//	@Description	Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: serinin sahip ekibinin sonuçlarını ilan edebilen: competition:manage (ya da ADMIN, YK grubu), ekibin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi (seride can.hideNames).
+//	@Description	Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.
 //	@ID				hideSeriesName
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -337,7 +337,7 @@ func (h *CompetitionHandler) RestoreSeries(c fiber.Ctx) error {
 //	@Success		204	"Ad gizlendi"
 //	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+//	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
 //	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/series/{id}/names/{entrantId}/hide [post]
@@ -357,7 +357,7 @@ func (h *CompetitionHandler) HideSeriesName(c fiber.Ctx) error {
 //	@Success		204	"Ad yeniden görünüyor"
 //	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Serinin sonuçlarını ilan etme yetkisi yok (forbidden)"
+//	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
 //	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/series/{id}/names/{entrantId}/show [post]
