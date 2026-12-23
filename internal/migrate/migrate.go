@@ -3118,6 +3118,14 @@ $guard$)
 			WHERE proname = 'media_roles_without_legacy'
 			  AND prosrc LIKE '%(''core'', ''team_resource'')%'
 		  )`,
+	// The Media role of a Team's logo (docs/team-delegation.md, "Team
+	// profile").
+	20261223160000: `
+		SELECT 1
+		WHERE EXISTS (SELECT 1 FROM media_role_purposes()
+		    WHERE owner_service='core' AND role='team_logo' AND purpose='team_logo')
+		  AND EXISTS (SELECT 1 FROM media_roles_without_legacy()
+		    WHERE owner_service='core' AND role='team_logo')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -170,6 +170,40 @@ func (s *PostgresStore) GetAttachment(ctx context.Context, mediaID, attachmentID
 	return a, err
 }
 
+// attachedToSQL reads core's own Media attachments of owners ($3) of one type
+// ($1) in one role ($2) through media_attachments_owner_idx, each with its
+// Media.
+const attachedToSQL = `SELECT ` + mediaCols + `, link.attachment_id, link.owner_id, link.linked_at
+	FROM (
+		SELECT a.id AS attachment_id, a.media_id AS linked_media, a.owner_id, a.created_at AS linked_at
+		FROM media_attachments a
+		WHERE a.owner_service = '` + string(authz.ProductCore) + `' AND a.owner_type = $1 AND a.role = $2 AND a.owner_id = ANY($3::text[])
+	) link
+	JOIN media ON media.id = link.linked_media
+	ORDER BY link.owner_id, link.linked_at, link.attachment_id`
+
+func (s *PostgresStore) AttachedTo(ctx context.Context, ownerType string, role Role, ownerIDs []string) ([]AttachedMedia, error) {
+	if len(ownerIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, attachedToSQL, ownerType, role, ownerIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AttachedMedia
+	for rows.Next() {
+		link := Attachment{Owner: Owner{Service: authz.ProductCore, Type: ownerType}, Role: role}
+		m, err := scanMedia(scanWith{rows, []any{&link.ID, &link.Owner.ID, &link.CreatedAt}})
+		if err != nil {
+			return nil, err
+		}
+		link.MediaID = m.ID
+		out = append(out, AttachedMedia{Attachment: link, Media: m})
+	}
+	return out, rows.Err()
+}
+
 // Detach deletes the Media attachment; the database's status trigger detaches
 // the Media when it was the last.
 func (s *PostgresStore) Detach(ctx context.Context, mediaID, attachmentID uuid.UUID, service authz.Product) error {

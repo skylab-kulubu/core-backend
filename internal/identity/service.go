@@ -57,6 +57,9 @@ type Service interface {
 	// /v1/groups/{id}/settings): its manager (a Leader of it or of a Team
 	// above, delegation on) or Privileged.
 	SetTeamSettings(ctx context.Context, p authz.Principal, groupRef string, change TeamSettingsChange) (TeamSettings, error)
+	// SetTeamProfile writes a Team's names, short description and logo
+	// (PATCH /v1/groups/{id}/profile), decided as SetTeamSettings is.
+	SetTeamProfile(ctx context.Context, p authz.Principal, groupRef string, change TeamProfileChange) (TeamProfile, error)
 	// MembershipWriteDecision is whether the caller may change the Group's
 	// membership, as AddMember decides, without writing
 	// (membership_decision.go).
@@ -136,6 +139,7 @@ type service struct {
 	teamWorkspace         func(code string) bool
 	newsWorkflow          bool
 	problemReportApps     *ProblemReportApps
+	logos                 *media.TeamLogos
 	clock                 func() time.Time
 }
 
@@ -245,6 +249,9 @@ type Options struct {
 	// ProblemReportApps enables the report access setting on owner Teams.
 	// Nil while PROBLEM_REPORTS is off.
 	ProblemReportApps *ProblemReportApps
+	// TeamLogos links the logos of Teams (docs/team-delegation.md "Team
+	// profile"). Nil takes and shows none (memory setups).
+	TeamLogos *media.TeamLogos
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -338,6 +345,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		teamWorkspace:         options.TeamWorkspace,
 		newsWorkflow:          options.NewsWorkflow,
 		problemReportApps:     options.ProblemReportApps,
+		logos:                 options.TeamLogos,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {
@@ -470,6 +478,9 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
 		return Group{}, err
 	}
+	if err := checkAttributes(attrs); err != nil {
+		return Group{}, err
+	}
 	g, err := s.dir.GetGroup(ctx, groupRef)
 	if err != nil {
 		return Group{}, err
@@ -485,12 +496,7 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		// settings write or a rename that ran meanwhile is read again by
 		// id inside the lock and not written back over. No name is sent:
 		// the one Keycloak has stays.
-		return s.lockedAttributes(ctx, g.ID, func(fresh Group) Group {
-			if attrs != nil {
-				fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
-			}
-			return fresh
-		})
+		return s.lockedAttributes(ctx, p, g.ID, attrs)
 	}
 	// A new name is a new path for the Group and everything under it;
 	// forgotten even when the write fails: it may have reached Keycloak.
@@ -504,10 +510,12 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		if err != nil {
 			return err
 		}
-		if attrs != nil {
-			fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
-		}
-		updated, err = s.renameGroup(ctx, records, fresh, name)
+		next := groupAttributes(fresh, attrs)
+		updated, err = s.withLogo(ctx, p, fresh, next, func() (Group, error) {
+			renamed := fresh
+			renamed.Attributes = next
+			return s.renameGroup(ctx, records, renamed, name)
+		})
 		return err
 	})
 	if err != nil {
@@ -516,22 +524,35 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	return updated, nil
 }
 
-// lockedAttributes writes the attributes change makes of the Group id,
-// read again inside the Team code lock: no core write of the Group can land
+// groupAttributes are the attributes a Group update with attrs leaves fresh
+// with: attrs as a whole but for the report access setting, or fresh's own
+// when the update sends none.
+func groupAttributes(fresh Group, attrs map[string]string) map[string]string {
+	if attrs == nil {
+		return fresh.Attributes
+	}
+	return preserveReportAccess(fresh.Attributes, attrs)
+}
+
+// lockedAttributes writes attrs (groupAttributes) to the Group id, read
+// again inside the Team code lock: no core write of the Group can land
 // between the read and the write. No name is sent, so the one Keycloak has
 // stays. A lock the database cannot give is teamcode.ErrUnavailable (503
 // audit_unavailable): the write was not made, as when the Team audit record
 // cannot open its row, which this write needs anyway.
-func (s *service) lockedAttributes(ctx context.Context, id string, change func(Group) Group) (Group, error) {
+func (s *service) lockedAttributes(ctx context.Context, p authz.Principal, id string, attrs map[string]string) (Group, error) {
 	var updated Group
 	err := s.codes.Locked(ctx, func(ctx context.Context, _ teamcode.Records) error {
 		fresh, err := s.dir.GetGroup(ctx, id)
 		if err != nil {
 			return err
 		}
-		g := change(fresh)
-		g.Name = ""
-		updated, err = s.dir.UpdateGroup(ctx, g)
+		next := groupAttributes(fresh, attrs)
+		updated, err = s.withLogo(ctx, p, fresh, next, func() (Group, error) {
+			g := fresh
+			g.Name, g.Attributes = "", next
+			return s.dir.UpdateGroup(ctx, g)
+		})
 		return err
 	})
 	if err != nil {
@@ -1431,16 +1452,21 @@ func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]PublicTeam, 0)
+	listed := make([]Group, 0)
 	for _, g := range groups {
-		if !attrTrue(g.Attributes, "public_listing") {
-			continue
+		if attrTrue(g.Attributes, "public_listing") {
+			listed = append(listed, g)
 		}
+	}
+	logos := s.teamLogos(ctx, listed...)
+	out := make([]PublicTeam, 0, len(listed))
+	for _, g := range listed {
 		out = append(out, PublicTeam{
 			ID:          g.ID,
 			Team:        g.Name,
 			Path:        g.Path,
 			DisplayName: displayName(g),
+			TeamLogo:    logos[g.ID],
 		})
 	}
 	return out, nil
@@ -1733,6 +1759,7 @@ func (s *service) buildRoster(ctx context.Context, g Group, people []Person, lea
 		Team:        g.Name,
 		DisplayName: displayName(g),
 		Description: description(g),
+		TeamLogo:    s.teamLogos(ctx, g)[g.ID],
 		Count:       len(members),
 		Members:     members,
 	}, nil
