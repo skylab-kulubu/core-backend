@@ -29,6 +29,12 @@ func membershipTemplateKeys(sky *mail.SkyNotify, lookup func(string) (string, bo
 	sky.ManagementTermTemplateKey = templateKey(lookup, "SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY", mail.DefaultManagementTermTemplateKey)
 }
 
+// membershipNotificationOn reads MEMBERSHIP_NOTIFICATION
+// (docs/team-membership-mail.md): unset or off is off, on is on.
+func membershipNotificationOn(getenv func(string) string) (bool, error) {
+	return onOff(getenv, "MEMBERSHIP_NOTIFICATION")
+}
+
 // startTeamMembershipMail starts the membership mail
 // (docs/team-membership-mail.md) and the privilege notice
 // (docs/privilege-change-mail.md) until ctx is cancelled: the notifiers the
@@ -38,8 +44,10 @@ func membershipTemplateKeys(sky *mail.SkyNotify, lookup func(string) (string, bo
 // SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY set empty, it is off: nil
 // notifiers, so the writes read nothing for them, and a closed channel. A
 // kind whose key alone is empty is off on its own; so is the notice
-// without a notice queue.
-func startTeamMembershipMail(ctx context.Context, queue teammail.Queue, notices teammail.NoticeQueue, sky *mail.SkyNotify, dir identity.Directory, accounts teammail.Accounts, privilegedRoots []string, logf func(string, ...any)) (identity.MembershipNotifier, identity.GroupRolesNotifier, interface{ Prometheus() string }, <-chan struct{}) {
+// without a notice queue. notify (MEMBERSHIP_NOTIFICATION=on) sends the
+// membership mail as a Notification, so it lands in the inbox too; the
+// privilege notice stays a mail by address.
+func startTeamMembershipMail(ctx context.Context, notify bool, queue teammail.Queue, notices teammail.NoticeQueue, sky *mail.SkyNotify, dir identity.Directory, accounts teammail.Accounts, privilegedRoots []string, logf func(string, ...any)) (identity.MembershipNotifier, identity.GroupRolesNotifier, interface{ Prometheus() string }, <-chan struct{}) {
 	off := make(chan struct{})
 	close(off)
 	if sky == nil {
@@ -59,6 +67,7 @@ func startTeamMembershipMail(ctx context.Context, queue teammail.Queue, notices 
 		// The Privileged roots (AUTHZ_PRIVILEGED_ROOTS) get the role mail,
 		// and the privilege notice tells the trees of those named ADMIN.
 		PrivilegedRoots: privilegedRoots,
+		Notification:    notify,
 	}
 	if notices != nil {
 		config.Notice = &teammail.NoticeConfig{Queue: notices, Rosters: teammail.DirectoryRosters{Directory: dir}, Mail: sky}
@@ -78,7 +87,11 @@ func startTeamMembershipMail(ctx context.Context, queue teammail.Queue, notices 
 	if noticeOn {
 		notice = sky.PrivilegeNoticeTemplateKey
 	}
-	logf("team membership mail: on (template %s; role %s; group %s; privilege notice %s)", keyOr(mail.MembershipTeam), keyOr(mail.MembershipRole), keyOr(mail.MembershipGroup), notice)
+	as := ""
+	if notify {
+		as = "; a membership goes as a Notification (inbox and e-mail)"
+	}
+	logf("team membership mail: on (template %s; role %s; group %s; privilege notice %s)%s", keyOr(mail.MembershipTeam), keyOr(mail.MembershipRole), keyOr(mail.MembershipGroup), notice, as)
 	var groupRoles identity.GroupRolesNotifier
 	if noticeOn {
 		groupRoles = svc

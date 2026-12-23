@@ -387,10 +387,33 @@ func (s *service) Get(ctx context.Context, p *authz.Principal, id uuid.UUID) (Ev
 	return s.detail(ctx, e, err)
 }
 
+// Whole Event writes check for empty strings. Patch separately rejects
+// explicit whitespace-only replacements.
+func validateNameAndLocation(name, location string) error {
+	if name == "" {
+		return &InvalidError{Code: "field_required", Fields: map[string]any{"field": "name"}}
+	}
+	if location == "" {
+		return &InvalidError{Code: "field_required", Fields: map[string]any{"field": "location"}}
+	}
+	return nil
+}
+
+func (e *Event) normalizeModes() error {
+	e.FeedbackMode = feedbackMode(e.FeedbackMode)
+	if !e.FeedbackMode.Valid() {
+		return &InvalidError{Code: "feedback_mode_invalid"}
+	}
+	if !validEntryMode(e.EntryMode) {
+		return &InvalidError{Code: "entry_mode_invalid"}
+	}
+	return nil
+}
+
 func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Event, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
-	if in.Name == "" || in.Location == "" {
-		return Event{}, ErrInvalid
+	if err := validateNameAndLocation(in.Name, in.Location); err != nil {
+		return Event{}, err
 	}
 	// A client that sends no status (sky-app, the panel before ADR 0066)
 	// creates a published Event, as it did before there was a status.
@@ -398,7 +421,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 		in.Status = StatusPublished
 	}
 	if !creatable(in.Status) {
-		return Event{}, ErrInvalid
+		return Event{}, &InvalidError{Code: "event_status_invalid"}
 	}
 	// What only the status endpoints write.
 	in.PublishedAt, in.PublishedBy = nil, nil
@@ -428,8 +451,8 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in Event) (_ Ev
 	if in, err = normalizeTheme(in); err != nil {
 		return Event{}, err
 	}
-	if in.FeedbackMode = feedbackMode(in.FeedbackMode); !in.FeedbackMode.Valid() || !validEntryMode(in.EntryMode) {
-		return Event{}, ErrInvalid
+	if err := in.normalizeModes(); err != nil {
+		return Event{}, err
 	}
 	if in.OwnerTeam, err = s.ownerTeam(in.OwnerTeam); err != nil {
 		return Event{}, err
@@ -525,8 +548,8 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	if err := s.checkCoOrganizerPersonDates(p, existing, in); err != nil {
 		return Event{}, err
 	}
-	if in.Name == "" || in.Location == "" {
-		return Event{}, ErrInvalid
+	if err := validateNameAndLocation(in.Name, in.Location); err != nil {
+		return Event{}, err
 	}
 	in, err = normalizeAttendance(in, &existing)
 	if err != nil {
@@ -547,8 +570,8 @@ func (s *service) update(ctx context.Context, p authz.Principal, id uuid.UUID, b
 	if in, err = normalizeTheme(in); err != nil {
 		return Event{}, err
 	}
-	if in.FeedbackMode = feedbackMode(in.FeedbackMode); !in.FeedbackMode.Valid() || !validEntryMode(in.EntryMode) {
-		return Event{}, ErrInvalid
+	if err := in.normalizeModes(); err != nil {
+		return Event{}, err
 	}
 	in.ID = existing.ID
 	in.formGuard = nil

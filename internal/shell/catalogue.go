@@ -72,6 +72,9 @@ type CatalogueApp struct {
 	Icon        string `json:"icon"`
 	URLs        URLs   `json:"urls"`
 	Access      Access `json:"access"`
+	// Module is the app's runtime module in the admin panel; nil without
+	// one. It is answered only where its version is pinned (ModulePins).
+	Module *ModuleSpec `json:"module,omitempty"`
 }
 
 // App is one app of an answer: the catalogue's app at its address on the
@@ -88,12 +91,16 @@ type App struct {
 	Icon string `json:"icon" example:"shield-check"`
 	// URL is where the app opens on this deployment.
 	URL string `json:"url" example:"https://admin.yildizskylab.com"`
+	// Module is the app's runtime module in the admin panel; left out for
+	// an app without one on this deployment.
+	Module *Module `json:"module,omitempty"`
 } //	@name	ShellApp
 
 // entry is an app on one deployment, with who sees it.
 type entry struct {
 	app    App
 	access Access
+	module *ModuleSpec
 }
 
 // Catalogue is the checked catalogue, in its order.
@@ -121,7 +128,8 @@ func LoadCatalogue() (Catalogue, error) { return ParseCatalogue(config.ShellApps
 // ParseCatalogue reads and checks a catalogue: 1 to maxApps apps with unique
 // ids, a name, a description and an icon name each, an absolute http(s)
 // address without credentials, query or fragment on at least one
-// deployment, and exactly one access rule.
+// deployment, exactly one access rule and, with a runtime module, a prefix of
+// its own in the admin panel and a contract version.
 func ParseCatalogue(data []byte) (Catalogue, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -138,7 +146,7 @@ func ParseCatalogue(data []byte) (Catalogue, error) {
 	if len(file.Apps) == 0 || len(file.Apps) > maxApps {
 		return Catalogue{}, fmt.Errorf("%w: 1 to %d apps", ErrCatalogueInvalid, maxApps)
 	}
-	seen := map[string]bool{}
+	seen, prefixes := map[string]bool{}, map[string]bool{}
 	for i := range file.Apps {
 		app := &file.Apps[i]
 		if !appIDPattern.MatchString(app.ID) {
@@ -171,6 +179,16 @@ func ParseCatalogue(data []byte) (Catalogue, error) {
 		if err := checkAccess(app.Access); err != nil {
 			return Catalogue{}, fmt.Errorf("%w: %s: %v", ErrCatalogueInvalid, app.ID, err)
 		}
+		if app.Module == nil {
+			continue
+		}
+		if err := checkModule(*app.Module); err != nil {
+			return Catalogue{}, fmt.Errorf("%w: %s: %v", ErrCatalogueInvalid, app.ID, err)
+		}
+		if prefixes[app.Module.Prefix] {
+			return Catalogue{}, fmt.Errorf("%w: %s: module prefix %q named twice", ErrCatalogueInvalid, app.ID, app.Module.Prefix)
+		}
+		prefixes[app.Module.Prefix] = true
 	}
 	return Catalogue{apps: file.Apps}, nil
 }
@@ -232,6 +250,7 @@ func (c Catalogue) on(env Environment) []entry {
 		out = append(out, entry{
 			app:    App{ID: app.ID, Name: app.Name, Description: app.Description, Icon: app.Icon, URL: *address},
 			access: app.Access,
+			module: app.Module,
 		})
 	}
 	return out

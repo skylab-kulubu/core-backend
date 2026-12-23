@@ -10,10 +10,58 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | --- | --- | --- | --- | --- |
 | `consent_confirmation` | a pending contact consent is recorded, or the same grant is given again and its resend is due ([contact-consents.md](contact-consents.md)) | the `contact_consents` row | the grant's transaction (`consent.Service.Grant`) | `consent.Service.DeliverMail` |
 | `certificate_auto_finalized` | an Event's attendance closes by itself ([certificate-rule.md](certificate-rule.md)) | the finalization's `certificate_batches` row | the batch's transaction (`certificate.PostgresStore.CreateBatch`) | the certificate service's `DeliverMail` |
+| `problem_answered` | a problem report gets its first answer or a different one ([below](#problem-report-answers)) | the `problem_reports` row | the report update transaction | the answer deliverer when registered |
+| `problem_reported` | a new problem report while team notices are on | one `problem_report_team_notices` row, due when the notice may go | the report's transaction | the team notice deliverer when registered |
+| `task_assigned` | an assignment of a team workspace's task is opened while task notices are on ([team-workspace.md](team-workspace.md#task-notifications)) | the `team_task_assignments` row, due two minutes later | the publish's, the job's or the read's transaction | `workspace.TaskNotices.Assigned` |
+| `task_reviewed` | a submission is returned or accepted while they are on; a new review replaces the waiting row | the same, due two minutes later | the review's transaction | `workspace.TaskNotices.Reviewed` |
+| `security_notice` | a person's password, passkey, authenticator app or e-mail address changed while account security notices are on ([account-security-notices.md](account-security-notices.md)) | the `account_security_notices` row | the event's, the comparison's or the administrator write's transaction | `securitynotice.Notices.DeliverMail`, whenever core has Keycloak and SkyNotify |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
 The immediate certificate issuance (`certificate.NewService`, `LegacyImmediate`) used to send the certificate mail inline when its queue could not be written. It now writes the certificate and its `certificate_mails` row in one transaction ([certificate-mail.md](certificate-mail.md)).
+
+## Problem report answers
+
+A `problem_answered` row holds the report's ID and no text; the worker reads the answer when it sends ([problem-reports.md](problem-reports.md#answer-close-or-reopen-a-report)). Only the reporter is notified. The answer belongs in the email body, and the inbox summary omits it.
+
+A changed answer replaces the waiting row (`mailoutbox.Replace`) in the transaction that saves it: the old row is settled `skipped`, code `superseded`, and a new row owes the new text. SkyNotify keeps one body per key, so each text has a row, and with it a key, of its own.
+
+- Corrected before the notice went: one notice, with the latest text.
+- Corrected while a worker was preparing to send: the worker checks its row again right before the request and drops the old text.
+- Corrected with the request already on its way: that notice cannot be called back. The new row is claimed only after the old send has ended, so the correction arrives as a second notice. If the worker died, the new row waits until its lease runs out, at most eight and a half minutes. The old row ends `sent` if SkyNotify took it.
+- Corrected after a try SkyNotify did not answer (15 seconds, a broken connection): it may have taken the old text or still be working on it. The row keeps that try's lease, and the new row waits until it has run out, between one and eight and a half minutes, so the correction does not overtake the old text. The old row ends `superseded`, and the reporter may get both. Without a correction the lease delays nothing: the row itself goes again after its usual backoff, under the same key.
+- Changed back to a text that already went, before the change between them was sent: that text goes again. Core keeps no sent text to compare with.
+
+A row waits at most `MailKeyLimit` (48 hours) from the save that wrote it, including time before the first claim. Nothing moves that limit. A new text gets 48 hours of its own, because it is a new notice to the reporter; saving the same text, closing or reopening writes no row. If a worker loses its lease before the request, it leaves the row for another worker to claim under the same key.
+
+The hourly purge settles a row past its 48 hours as `expired` and one whose report or answer is gone, however old, as `skipped`, even when no core has an answer deliverer. It counts the expired ones as given up and writes one line with their number. The worker checks the purge's schedule after every batch, and after downtime the first purge catches up. The down migration of `20261219151000` refuses to run while a row of this kind waits, and removes the settled ones before restoring the previous kinds.
+
+## Team notices
+
+Migration `20261219180000` adds `problem_report_team_notices`: one row per
+notice of an app and its owner team, with the number of reports, never
+which. A new report joins the notice not tried yet, or starts one whose
+outbox row is due at once or an hour after the previous notice's first try
+([problem-reports.md](problem-reports.md#team-notices)). A transaction lock
+per app and team keeps a report from joining a notice while its first try
+freezes it. Until it is due the row is not counted as late: the backlog
+gauge reads it from its due time, or from its first try.
+
+The purge settles a waiting row 48 hours after its first report as
+`expired`, counted as given up, and one whose notice is gone as `skipped`,
+even without a team notice deliverer. It deletes a
+notice once its row settled and, if it was tried, an hour after that try.
+The down migration refuses pending rows of this kind and removes the
+settled ones before restoring the previous kinds.
+
+## Security notices
+
+Migration `20261222130000` adds `account_security_notices`, one row per notice.
+The purge settles a waiting row 48 hours old as `expired`, counted as given up,
+and one whose notice is gone (its person erased) as `skipped`, also when security
+notices are off. It then deletes every notice whose row settled, with the old
+address it may hold. The down migration refuses pending rows of this kind and
+removes the settled ones before restoring the previous kinds.
 
 ## Worker
 
@@ -25,7 +73,8 @@ Each try sends under the row's own key, `core-mail-outbox:<kind>:<row id>`, the 
 | --- | --- |
 | SkyNotify took it | `sent` |
 | SkyNotify refused the key as used for another body (`*.idempotency_key_reused`): the first request went, the variables read since differ | `sent`, code `key_reused` |
-| nothing owed any more (consent confirmed, ended or erased; link expired; publisher unknown or gone) | `skipped` |
+| nothing owed any more (consent confirmed, ended or erased; link expired; publisher unknown or gone; report, answer or reporter gone) | `skipped` |
+| the answer changed before it went | `skipped`, code `superseded`; not counted as given up, whatever SkyNotify answers the old request |
 | the mail is turned off (no template key, no SkyNotify) | `skipped`, code `mail_unconfigured` |
 | refused for good (400, 422) | `refused`, code `skynotify_<status>`; counted `skylab_outbox_given_up_total{outbox="mail_outbox",reason="refused"}` |
 | anything else (5xx, 429, 401/403, 404, no answer, a database error) | due again after 1, 2, 4 … 60 minutes, then hourly |

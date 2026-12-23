@@ -49,6 +49,15 @@ func (env ruleEnv) session(t *testing.T, title, sessionType string, marks event.
 
 func mark(v bool) optional.Field[bool] { return optional.Field[bool]{Set: true, Value: v} }
 
+func wantCertificateRefusal(t *testing.T, err error, code, reason string) {
+	t.Helper()
+	var invalid *event.InvalidError
+	if !errors.Is(err, event.ErrInvalid) || !errors.As(err, &invalid) || invalid.Code != code ||
+		len(invalid.Fields) != 1 || invalid.Fields["reason"] != reason {
+		t.Fatalf("want %s (%s), got %#v", code, reason, err)
+	}
+}
+
 func TestSessionCertificateMarksDefaultsAndKeep(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -69,16 +78,14 @@ func TestSessionCertificateMarksDefaultsAndKeep(t *testing.T) {
 	if !final.CertificateCounted || !final.CertificateRequired {
 		t.Fatalf("required %+v", final)
 	}
-	if _, err := env.svc.CreateSession(ctx, copyLeader, event.Session{
+	_, err := env.svc.CreateSession(ctx, copyLeader, event.Session{
 		EventDayID: env.day.ID, Title: "Ara", SpeakerName: "Ada", SessionType: "OTHER",
-	}.WithCertificate(event.SessionCertificate{Counted: mark(false), Required: mark(true)})); !errors.Is(err, event.ErrInvalid) {
-		t.Fatalf("required, not counted: %v", err)
-	}
-	if _, err := env.svc.CreateSession(ctx, copyLeader, event.Session{
+	}.WithCertificate(event.SessionCertificate{Counted: mark(false), Required: mark(true)}))
+	wantCertificateRefusal(t, err, "certificate_flags_invalid", "required_not_counted")
+	_, err = env.svc.CreateSession(ctx, copyLeader, event.Session{
 		EventDayID: env.day.ID, Title: "Ara", SpeakerName: "Ada", SessionType: "OTHER",
-	}.WithCertificate(event.SessionCertificate{Counted: optional.Field[bool]{Set: true, Null: true}})); !errors.Is(err, event.ErrInvalid) {
-		t.Fatalf("null mark: %v", err)
-	}
+	}.WithCertificate(event.SessionCertificate{Counted: optional.Field[bool]{Set: true, Null: true}}))
+	wantCertificateRefusal(t, err, "certificate_flags_invalid", "missing_flag")
 
 	// An update that sends no mark keeps them, whatever the type becomes.
 	kept, err := env.svc.UpdateSession(ctx, copyLeader, final.ID, event.Session{Title: "Final", SpeakerName: "Can", SessionType: "NETWORKING"}, nil, event.SessionFeedback{})
@@ -177,23 +184,30 @@ func TestCertificateRuleRefusalsWriteNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	zero, two := 0, 2
-	for name, in := range map[string]event.CertificateRuleInput{
-		"another Event's Session": {Rule: "count", MinCount: &two, Sessions: []event.SessionCertificateFlags{{ID: a.ID, Counted: false}, {ID: foreign.ID, Counted: true}}},
-		"an archived Session":     {Rule: "count", MinCount: &two, Sessions: []event.SessionCertificateFlags{{ID: a.ID, Counted: false}, {ID: archived.ID, Counted: true}}},
-		"an unknown Session":      {Rule: "count", Sessions: []event.SessionCertificateFlags{{ID: a.ID}, {ID: uuid.New(), Counted: true}}},
-		"required, not counted":   {Rule: "count", Sessions: []event.SessionCertificateFlags{{ID: a.ID}, {ID: b.ID, Required: true}}},
-		"listed twice":            {Rule: "count", Sessions: []event.SessionCertificateFlags{{ID: a.ID}, {ID: a.ID, Counted: true}}},
-		"threshold 0":             {Rule: "count", MinCount: &zero, Sessions: []event.SessionCertificateFlags{{ID: a.ID}}},
-		"ratio":                   {Rule: "ratio", Sessions: []event.SessionCertificateFlags{{ID: a.ID}}},
-		"no rule":                 {Sessions: []event.SessionCertificateFlags{{ID: a.ID}}},
+	for _, tc := range []struct {
+		rule         string
+		min          *int
+		extra        []event.SessionCertificateFlags
+		code, reason string
+	}{
+		{"count", &two, []event.SessionCertificateFlags{{ID: foreign.ID, Counted: true}}, "session_list_invalid", "invalid_session"},
+		{"count", &two, []event.SessionCertificateFlags{{ID: archived.ID, Counted: true}}, "session_list_invalid", "invalid_session"},
+		{"count", nil, []event.SessionCertificateFlags{{ID: uuid.New(), Counted: true}}, "session_list_invalid", "invalid_session"},
+		{"count", nil, []event.SessionCertificateFlags{{ID: b.ID, Required: true}}, "certificate_flags_invalid", "required_not_counted"},
+		{"count", nil, []event.SessionCertificateFlags{{ID: a.ID, Counted: true}}, "session_list_invalid", "duplicate_id"},
+		{"count", nil, []event.SessionCertificateFlags{{}}, "session_list_invalid", "id_required"},
+		{"count", &zero, nil, "certificate_rule_invalid", "min_count_too_low"},
+		{"ratio", nil, nil, "certificate_rule_invalid", "ratio_read_only"},
+		{"", nil, nil, "certificate_rule_invalid", "unknown_rule"},
 	} {
-		if _, err := env.svc.SetCertificateRule(ctx, copyLeader, env.ev.ID, in); !errors.Is(err, event.ErrInvalid) {
-			t.Fatalf("%s: %v", name, err)
-		}
+		_, err := env.svc.SetCertificateRule(ctx, copyLeader, env.ev.ID, event.CertificateRuleInput{
+			Rule: tc.rule, MinCount: tc.min, Sessions: append([]event.SessionCertificateFlags{{ID: a.ID}}, tc.extra...),
+		})
+		wantCertificateRefusal(t, err, tc.code, tc.reason)
 		stored, _ := env.store.Get(ctx, env.ev.ID)
 		got, _ := env.store.GetSession(ctx, a.ID)
 		if stored.AttendanceMinCount != nil || !got.CertificateCounted {
-			t.Fatalf("%s wrote: %+v %+v", name, stored, got)
+			t.Fatalf("%s wrote: %+v %+v", tc.reason, stored, got)
 		}
 	}
 	// Who may not edit the Event may not write its rule.
@@ -234,8 +248,15 @@ func TestRatioRuleKeptOnExistingEvents(t *testing.T) {
 		t.Fatalf("sent back unchanged: %v", err)
 	}
 	other := 0.6
-	if _, err := svc.Patch(ctx, copyLeader, ratioEvent.ID, event.Patch{AttendanceRatio: optional.Field[*float64]{Set: true, Value: &other}}); !errors.Is(err, event.ErrInvalid) {
-		t.Fatalf("a new ratio: %v", err)
+	_, err = svc.Patch(ctx, copyLeader, ratioEvent.ID, event.Patch{AttendanceRatio: optional.Field[*float64]{Set: true, Value: &other}})
+	wantCertificateRefusal(t, err, "certificate_rule_invalid", "ratio_read_only")
+	for _, value := range []float64{0, 1.01} {
+		broken, err := store.Create(ctx, event.Event{Name: "Eski", Location: "YTÜ", OwnerTeam: "WEBLAB", AttendanceRule: "ratio", AttendanceRatio: &value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = svc.Patch(ctx, copyLeader, broken.ID, event.Patch{})
+		wantCertificateRefusal(t, err, "certificate_rule_invalid", "ratio_out_of_range")
 	}
 	countEvent, err := svc.Create(ctx, copyLeader, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", AttendanceRule: "count"})
 	if err != nil {

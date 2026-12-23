@@ -180,7 +180,7 @@ func (s *service) Finalize(ctx context.Context, p authz.Principal, eventID uuid.
 		return Batch{}, ErrConflict
 	}
 	if ev.AttendanceRule == RuleNone {
-		return Batch{}, ErrInvalid
+		return Batch{}, invalid(CodeAttendanceRuleRequired)
 	}
 	if previous, err := s.jobs.AttendanceFinalizedAt(ctx, eventID); err != nil {
 		return Batch{}, err
@@ -211,7 +211,7 @@ func (s *service) QueueManual(ctx context.Context, p authz.Principal, eventID, t
 		return Batch{}, mapTicketError(err)
 	}
 	if item.EventID != eventID {
-		return Batch{}, ErrInvalid
+		return Batch{}, invalid(CodeTicketInvalid)
 	}
 	// A cancelled (or waitlisted) Ticket gets no certificate, with a
 	// justification neither (docs/ticket-cancellation.md).

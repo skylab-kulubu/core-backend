@@ -20,6 +20,15 @@ var ErrEnded = fmt.Errorf("event: ended: %w", ErrConflict)
 // public text ("Hava koşulları nedeniyle").
 const CancelReasonMax = 500
 
+// Both cancelling an Event and editing its reason count the trimmed text.
+func normalizeCancelReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > CancelReasonMax {
+		return "", &InvalidError{Code: "cancel_reason_too_long", Fields: map[string]any{"max": CancelReasonMax}}
+	}
+	return reason, nil
+}
+
 // CompetitionCancelReason is the reason a Competition cancelled with its
 // Event gets when the Event's cancellation gives none: a cancelled
 // Competition must have one.
@@ -40,9 +49,9 @@ func (s *service) Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, r
 	if err != nil {
 		return Event{}, err
 	}
-	reason = strings.TrimSpace(reason)
-	if utf8.RuneCountInString(reason) > CancelReasonMax {
-		return Event{}, ErrInvalid
+	reason, err = normalizeCancelReason(reason)
+	if err != nil {
+		return Event{}, err
 	}
 	if e.Status == StatusPublished {
 		if e.EndedAt(time.Now()) {

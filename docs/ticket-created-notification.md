@@ -71,15 +71,16 @@ Ticket insert ──(same statement)──▶ ticket_notifications ──▶ wor
   Idempotency-Key: core:event.ticket-created:<ticketId>:v1
 
   {"type": "event.ticket-created",
-   "recipients": [{"sub": "<ownerId>"}],
+   "recipients": [{"sub": "<ownerId>", "allowed_channels": ["email", "push"]}],
    "variables": {"EventId": "…", "EventName": "…", "EventDate": "10.11.2026 18:30", "Venue": "…", "OwnerTeam": "WEBLAB",
                  "TicketUrl": "https://yildizskylab.com/bilet/<key>", "TicketQrUrl": "https://api.yildizskylab.com/v1/public/tickets/<key>/qr.png", "TicketCode": "K7M2-QX9F"},
    "source": {"kind": "ticket", "ref": "<ticketId>"},
    "expires_at": "<the Event's end>"}
   ```
 
-  The type is required (a ticket), so no `allowed_channels`; SkyNotify reads the
-  address from Keycloak. `expires_at` takes the inbox item away when the Event
+  SkyNotify reads the address from Keycloak. E-mail is required.
+  [`event:updates`](communication-preferences.md#event-notifications) determines
+  whether the list includes `push`. `expires_at` takes the inbox item away when the Event
   ends; an Event without an end leaves it at SkyNotify's 90 days.
 - A guest has no subject SkyNotify could take (`recipients[].sub` is required),
   so the guest gets the type's e-mail template alone, by address:
@@ -148,8 +149,8 @@ with the e-mail as a Mail attachment, to a member and a guest alike:
   mail goes without it and the log has one line naming the Event, never
   the holder: `ticket notification: the PDF of event <id> is 2100 KB, over
   SkyNotify's 2048 KB; the mail goes without it`.
-- **SkyNotify refusing the body with the file** (`400 attachment.*`, or any
-  `400`/`422`): the same mail goes again at once without it, under the same
+- **SkyNotify refusing the body with the file** (a permanent refusal such as
+  `400 attachment.*`): the same mail goes again at once without it, under the same
   key (a refused request leaves no key at SkyNotify).
 - Each of these counts in the pass's line as `pdf_skipped`.
 - **Retries:** a retry draws the PDF again (its bytes differ: the time it
@@ -190,15 +191,16 @@ key stays `…:v1`.
 
 ## Retries
 
-- Same key on every try: a retry after a lost answer is SkyNotify's
-  `Idempotent-Replayed`, never a second Notification.
+- The same key and body give SkyNotify's `Idempotent-Replayed`. A changed
+  preference can yield `422 notification.idempotency_key_reused`. The earlier
+  request counts as sent and the worker skips the retry without the PDF.
 - A guest's mail has no key (`/v1/mail_tasks/single` reads none). When it
   went out and no answer came (a timeout, a dropped connection), SkyNotify may
   have taken it, so it is **not** tried again: the row is done with, counted
   as "unanswered". A send that never connected, or that SkyNotify answered with
   an error, is tried again as above.
-- `400` and `422` are permanent (the same body would be refused again): the
-  row is done with, counted as refused. Anything else (SkyNotify down, `401`,
+- Other `400` and `422` responses count as refused, except
+  `notification.type_unknown`. Anything else (SkyNotify down, `401`,
   `403` before Keycloak gives core `skynotify:notifications:send`, `409` or
   `422 notification.type_unknown` before the type is seeded) is tried again, 30 seconds first, doubling to 30
   minutes, for a day. A row a day old is given up unsent, whether it failed
@@ -242,4 +244,4 @@ go back too.
 
 `POST /v1/audiences/resolve` answers each recipient's `allowedChannels`
 ([news-audience.md](news-audience.md)), what SkyNotify passes on as
-`allowed_channels`: `["email"]` while core keeps preferences for e-mail alone.
+`allowed_channels`: `["email"]` for News.

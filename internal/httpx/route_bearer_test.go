@@ -76,12 +76,18 @@ var routesAheadOfBearer = []string{
 // Routes the assembled app below must serve, so the check reaches the
 // route groups their dependencies turn on.
 var routesBehindBearerSample = []string{
+	"POST /v1/problem-reports/:reportId/images/links",
+	"GET /v1/problem-reports/images/:mediaId/status",
+	"GET /v1/problem-reports/:reportId/images/:mediaId/content",
 	"GET /v1/map-regions",
 	"POST /v1/map-regions/:id/retire",
 	"GET /v1/dashboard/github-activity",
 	"GET /v1/dashboard/summary",
 	"GET /v1/dashboard/event-stats",
 	"POST /v1/events/:id/feedback/send",
+	"GET /v1/events/:eventId/messages",
+	"POST /v1/events/:eventId/messages",
+	"POST /v1/events/:eventId/messages/:messageId/cancel",
 	"POST /v1/events/:id/forms/:formId/backfill",
 	"GET /v1/events/:id/forms/:formId/questions",
 	"GET /v1/events/:id/forms/:formId/mapping",
@@ -161,7 +167,7 @@ var segmentParam = regexp.MustCompile(`/:[A-Za-z0-9_]+`)
 // only in apply mode, are not assembled here.)
 func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	var parsed atomic.Int32
-	deps := memoryDeps()
+	deps, _ := reportImageDeps(t)
 	deps.ParseToken = func(string) (authn.Identity, error) {
 		parsed.Add(1)
 		return authn.Identity{}, authn.ErrInvalidToken
@@ -174,6 +180,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FeedbackSender = unusedFeedbackSender{}
 	deps.FeedbackReminders = unusedFeedbackReminder{}
 	deps.EventMail = unusedEventMail{}
+	deps.EventMessages = unusedEventMessages{}
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}

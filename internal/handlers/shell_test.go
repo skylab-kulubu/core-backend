@@ -108,6 +108,9 @@ func TestShellAnswersAppsAndPicture(t *testing.T) {
 	if status != fiber.StatusOK || cache != "private, max-age=60" {
 		t.Fatalf("status %d, Cache-Control %q: %s", status, cache, raw)
 	}
+	if _, ok := body["incomplete"]; ok {
+		t.Errorf("a whole answer says it is incomplete: %s", raw)
+	}
 	var gotApps []shell.App
 	if err := json.Unmarshal(body["apps"], &gotApps); err != nil || len(gotApps) != 2 || gotApps[0] != apps.apps[0] {
 		t.Fatalf("apps %s", body["apps"])
@@ -169,19 +172,27 @@ func TestShellRefusesWithoutAPerson(t *testing.T) {
 	}
 }
 
-// Apps that could not be read are left out, the answer is still 200 with a
-// list, and the read is logged without the person.
+// Apps that could not be read are left out: the answer is still 200 with a
+// list, says it is incomplete and is not to be kept, and the read is logged
+// without the person. A remembered one says the same and is not logged again.
 func TestShellAppsUnavailable(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
 	var logs bytes.Buffer
 	ident := authn.Identity{ID: id}
 	apps := &shellApps{err: errors.New("shell: apps unavailable: 1 of 5 apps: connection refused")}
-	status, _, body, raw := getShell(t, shellApp(t, &ident, apps, nil, &logs))
-	if status != fiber.StatusOK || string(body["apps"]) != "[]" || string(body["profilePicture"]) != "null" {
-		t.Fatalf("%d %s", status, raw)
+	app := shellApp(t, &ident, apps, nil, &logs)
+	for _, remembered := range []bool{false, true} {
+		apps.remembered = remembered
+		status, cache, body, raw := getShell(t, app)
+		if status != fiber.StatusOK || string(body["apps"]) != "[]" || string(body["profilePicture"]) != "null" {
+			t.Fatalf("remembered %t: %d %s", remembered, status, raw)
+		}
+		if string(body["incomplete"]) != "true" || cache != "private, no-store" {
+			t.Errorf("remembered %t: Cache-Control %q: %s", remembered, cache, raw)
+		}
 	}
-	if !strings.Contains(logs.String(), `"outcome":"unavailable"`) || strings.Contains(logs.String(), id.String()) {
+	if strings.Count(logs.String(), `"outcome":"unavailable"`) != 1 || strings.Contains(logs.String(), id.String()) {
 		t.Errorf("log %q", logs.String())
 	}
 }

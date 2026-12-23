@@ -102,6 +102,10 @@ const (
 	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
+	// ProblemReportPeriod runs from submission, even for open reports.
+	ProblemReportPeriod = 365 * day
+	// EventMessagePeriod runs from submission, including withdrawn messages.
+	EventMessagePeriod = 365 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -133,6 +137,8 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
+	rules = append(rules, problemReportRules()...)
+	rules = append(rules, eventMessageRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -550,6 +556,27 @@ func feedbackRules() []Rule {
 		Name: "feedback_mails_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "feedback_mails", alias: "fm", key: "id", Period: FeedbackMailPeriod,
 		where: `COALESCE(fm.done_at, fm.created_at) < $1`,
+	}}
+}
+
+// A reply or status change never extends the lifetime of private reports.
+// The foreign key takes a report's image links with it, and their triggers
+// detach and expire the screenshots in the same transaction (version 2).
+func problemReportRules() []Rule {
+	return []Rule{{
+		Name: "problem_reports_age", Version: 2, Kind: KindSweep, Action: ActionDelete,
+		Table: "problem_reports", alias: "pr", key: "id", Period: ProblemReportPeriod,
+		where: `pr.created_at < $1`,
+	}}
+}
+
+// Event message history expires in every status. The foreign key deletes
+// its delivery ledger in the same transaction, even with delivery disabled.
+func eventMessageRules() []Rule {
+	return []Rule{{
+		Name: "event_messages_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "event_messages", alias: "em", key: "id", Period: EventMessagePeriod,
+		where: `em.created_at < $1`,
 	}}
 }
 

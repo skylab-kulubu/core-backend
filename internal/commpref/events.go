@@ -58,7 +58,8 @@ func eventSwitch(ch Channel, c Category) bool {
 }
 
 // ParseSwitch reads the category and the channel of one switch a person may
-// change: a News category on a News channel, or an Event notification's.
+// change: a News category on a News channel, an Event notification's, or a
+// Team's work.
 func ParseSwitch(category, channel string) (Category, Channel, error) {
 	for _, k := range EventKinds {
 		if c := Event(k); c.String() == category {
@@ -67,6 +68,12 @@ func ParseSwitch(category, channel string) (Category, Channel, error) {
 			}
 			return Category{}, "", ErrInvalid
 		}
+	}
+	if c, ok := parseTeamWork(category); ok {
+		if ch := Channel(channel); teamWorkSwitch(ch, c) {
+			return c, ch, nil
+		}
+		return Category{}, "", ErrInvalid
 	}
 	c, err := ParseCategory(category)
 	if err != nil {
@@ -152,6 +159,24 @@ func (s *Service) EventChannels(ctx context.Context, k Kind, people []uuid.UUID)
 			}
 		}
 		out[person] = channels
+	}
+	return out, nil
+}
+
+// NotificationChannels adapts EventChannels to SkyNotify's string keys.
+// Keep an explicit empty list when a person turned every channel off.
+func (s *Service) NotificationChannels(ctx context.Context, kind string, people []uuid.UUID) (map[uuid.UUID][]string, error) {
+	allowed, err := s.EventChannels(ctx, Kind(kind), people)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID][]string, len(allowed))
+	for person, channels := range allowed {
+		names := make([]string, len(channels))
+		for i, channel := range channels {
+			names[i] = string(channel)
+		}
+		out[person] = names
 	}
 	return out, nil
 }

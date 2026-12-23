@@ -74,7 +74,7 @@ func TestPrivilegeNoticeThroughTheService(t *testing.T) {
 	}
 	queue, notices := teammail.NewMemoryQueue(), teammail.NewMemoryNoticeQueue()
 	workers, stop := context.WithCancel(ctx)
-	notifier, groupRoles, _, stopped := startTeamMembershipMail(workers, queue, notices, sky, dir, user.NewMemoryStore(), []string{"/ADMIN", "/UYELER/YK", "/UYELER/DK"}, func(string, ...any) {})
+	notifier, groupRoles, _, stopped := startTeamMembershipMail(workers, false, queue, notices, sky, dir, user.NewMemoryStore(), []string{"/ADMIN", "/UYELER/YK", "/UYELER/DK"}, func(string, ...any) {})
 	stop()
 	<-stopped
 	if groupRoles == nil {
@@ -167,7 +167,7 @@ func TestPrivilegeNoticeKeyFromEnv(t *testing.T) {
 			sky := &mail.SkyNotify{BaseURL: "http://127.0.0.1:1", Tokens: mail.StaticToken("t")}
 			membershipTemplateKeys(sky, func(name string) (string, bool) { v, ok := test.env[name]; return v, ok })
 			ctx, cancel := context.WithCancel(context.Background())
-			membership, groupRoles, _, stopped := startTeamMembershipMail(ctx, teammail.NewMemoryQueue(), teammail.NewMemoryNoticeQueue(), sky, identity.NewMemory(), user.NewMemoryStore(), nil, func(string, ...any) {})
+			membership, groupRoles, _, stopped := startTeamMembershipMail(ctx, false, teammail.NewMemoryQueue(), teammail.NewMemoryNoticeQueue(), sky, identity.NewMemory(), user.NewMemoryStore(), nil, func(string, ...any) {})
 			cancel()
 			<-stopped
 			if (groupRoles != nil) != test.on || membership == nil {

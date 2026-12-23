@@ -77,9 +77,35 @@ func TestEventCreateRefusesCancelledAndUnknownStatus(t *testing.T) {
 	for _, value := range []string{"cancelled", "live", "Draft"} {
 		status, body := sendEventJSON(t, app, fiber.MethodPost, "/v1/events",
 			`{"name":"Hack","location":"YTÜ","ownerTeam":"WEBLAB","status":"`+value+`"}`)
-		if status != fiber.StatusBadRequest {
+		if status != fiber.StatusBadRequest || body["code"] != "event_status_invalid" {
 			t.Fatalf("status %q: %d %v", value, status, body)
 		}
+	}
+}
+
+func TestEventCreateProblemCodes(t *testing.T) {
+	t.Parallel()
+	app := eventApp(t, weblabLeader(), event.NewMemoryStore())
+	for _, tc := range []struct{ body, code, field string }{
+		{`{"name":1}`, "invalid_body", ""},
+		{`{}`, "field_required", "name"},
+		{`{"name":"Hack","location":null}`, "field_required", "location"},
+		{`{"name":"Hack","location":"YTÜ","status":"private-value","entryMode":"bad"}`, "event_status_invalid", ""},
+		{`{"name":"Hack","location":"YTÜ","feedbackMode":"private-value","entryMode":"bad"}`, "feedback_mode_invalid", ""},
+		{`{"name":"Hack","location":"YTÜ","entryMode":"private-value"}`, "entry_mode_invalid", ""},
+	} {
+		got := callCoded(t, app, fiber.MethodPost, "/v1/events", tc.body)
+		wantCode(t, tc.body, got, fiber.StatusBadRequest, tc.code)
+		if field, _ := got.body["field"].(string); field != tc.field || got.body["title"] != "Bad Request" ||
+			got.body["detail"] != "Bad Request" || strings.Contains(got.raw, "private-value") {
+			t.Fatalf("%s: %s", tc.body, got.raw)
+		}
+	}
+	// Creation keeps the old defaults and accepts a whitespace-only name.
+	status, created := sendEventJSON(t, app, fiber.MethodPost, "/v1/events",
+		`{"name":" ","location":"YTÜ","ownerTeam":"WEBLAB","feedbackAutoSend":null,"feedbackMode":"","entryMode":null}`)
+	if status != fiber.StatusCreated || created["feedbackAutoSend"] != true || created["feedbackMode"] != "event" {
+		t.Fatalf("create defaults %d %v", status, created)
 	}
 }
 

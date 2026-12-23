@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v17)
+## Rules (rule set v20)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -201,6 +201,23 @@ Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule
 | `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied; the row, its status and score stay as counts |
 | `team_task_comments` | a `team_task_comments` row (the conversation under an assignment, reviews included) | the same | row deleted |
 | `team_task_named_people` | a `team_task_people` row: a person a task named | the same | row deleted |
+
+Problem reports (rule set v18, their screenshots v20)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `problem_reports_age` | a `problem_reports` row, open or closed | `ProblemReportPeriod`, 365 days after `created_at` | row deleted, including the description, device details, reply and request key digest; its screenshots are detached and expire at once |
+
+Event messages (rule set v19)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `event_messages_age` | an `event_messages` row in any status | `EventMessagePeriod`, 365 days after `created_at` | deletes the message and its `event_message_sends` rows |
+
+The cutoff uses the submission time. A retry, delivery or withdrawal leaves
+that time unchanged. The rule runs independently of `EVENT_MESSAGES` and
+follows the sweep mode above. The delivery worker handles the separate
+[two-hour deadline](data-lifecycle.md#event-messages).
 
 ## Schedule, lock and periods
 

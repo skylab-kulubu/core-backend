@@ -258,7 +258,8 @@ that went is a duplicate later.
 
 Events of one record can overtake each other while one of them waits. That
 was already so ([ADR 0071](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0071-cross-service-events-go-through-rabbitmq-and-core-orchestrates.md) §5): `core.forms` keeps the latest version it
-handled, and `core.keycloak`'s events only wake a fresh read.
+handled, and `core.keycloak`'s events wake a fresh read or tell of one change
+each.
 
 ### Envelope extension: `traceparent`
 
@@ -285,7 +286,8 @@ reverse-DNS `type` (`com.yildizskylab.keycloak.register`,
 `dataschema`. Before 3.4.0 the body came alone (the legacy format below,
 still read until the migration's last step, "Names"). Ops binds
 `core.keycloak` to the `e-skylab` realm's successful `REGISTER`,
-`UPDATE_EMAIL`, `UPDATE_PROFILE` and `DELETE_ACCOUNT` user events, to every
+`UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL` and
+`REMOVE_CREDENTIAL` user events (the last two from the provider's 3.7.0), to every
 admin event on a `USER`, and to the admin `GROUP DELETE`
 (`KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE`; the provider publishes no
 other `GROUP` event).
@@ -311,6 +313,8 @@ body, as from the legacy format:
 - the realm's name from the routing key's fourth word
   (`KK.EVENT.ADMIN.<realm>.…`, `KK.EVENT.CLIENT.<realm>.…`): `realmId` is
   Keycloak's internal id of the realm, which core does not know;
+- a credential event's `credentialType` when it is `password`, `otp`,
+  `webauthn-passwordless` or `webauthn`; any other, or none, is `other`;
 - the AMQP content type absent or `application/json`, the body at most
   64 KiB.
 
@@ -319,8 +323,9 @@ change's old and new address), the session, an admin event's representation
 and auth details are dropped when the provider still sends them, and fields
 it does not know are ignored.
 
-An event only wakes something: what changes is decided on a fresh read of
-Keycloak, and the order of events does not matter. Keycloak does not lose
+But for a credential event's notice, an event only wakes something: what
+changes is decided on a fresh read of Keycloak, and the order of events does not
+matter. Keycloak does not lose
 them: its provider writes each event to an outbox in the transaction of the
 change and publishes it with publisher confirms, retrying until the broker
 confirms (provider 3.6.0, in production since 2026-12-05). A retry can hand
@@ -366,6 +371,11 @@ published there yet (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`). The handler:
   not yet in production, and ops bind
   `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
   transaction; a `GROUP DELETE` brings the hourly pass forward.
+
+- **Tells the person of a credential change** with `SECURITY_NOTIFICATION=on`
+  ([account-security-notices.md](account-security-notices.md)): an
+  `UPDATE_CREDENTIAL` or a `REMOVE_CREDENTIAL` queues a notice in the event's
+  transaction. Off, both are acked.
 
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with

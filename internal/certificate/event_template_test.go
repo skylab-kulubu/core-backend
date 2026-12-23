@@ -240,7 +240,44 @@ func TestCreateEventTemplateFrom(t *testing.T) {
 	} {
 		if _, err := g.svc.CreateEventTemplate(ctx, gecekoduMember, g.gecekodu.ID, certificate.EventTemplateInput{From: from}); !errors.Is(err, want) {
 			t.Errorf("from %s: %v, want %v", from, err, want)
+		} else if from == "not-an-id" && problemCode(err) != "template_from_invalid" {
+			t.Errorf("from %s: %v", from, err)
 		}
+	}
+}
+
+func TestTemplateBindingProblemCodes(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	f := newEventTemplateFixture(t)
+	for _, tc := range []struct {
+		in   certificate.Binding
+		code string
+	}{
+		{certificate.Binding{Scope: certificate.ScopeEvent}, "template_id_required"},
+		{certificate.Binding{Scope: "unsupported", TemplateID: f.team.ID}, "binding_scope_invalid"},
+		{certificate.Binding{Scope: certificate.ScopeOwnerTeam, ScopeKey: "  ", TemplateID: f.team.ID}, "binding_scope_key_invalid"},
+		{certificate.Binding{Scope: certificate.ScopeEvent, ScopeKey: "bad", TemplateID: f.team.ID}, "binding_scope_key_invalid"},
+		{certificate.Binding{Scope: certificate.ScopeEvent, ScopeKey: f.gecekodu.ID.String(), TemplateID: f.other.ID}, "template_binding_invalid"},
+	} {
+		_, err := f.svc.SetBinding(ctx, gecekoduMember, tc.in)
+		if !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != tc.code {
+			t.Fatalf("set: want %s, got %v", tc.code, err)
+		}
+	}
+	for _, tc := range []struct{ scope, key, code string }{
+		{certificate.ScopeClub, "SKY_LAB", "binding_scope_invalid"},
+		{"unsupported", "x", "binding_scope_invalid"},
+		{certificate.ScopeOwnerTeam, "  ", "binding_scope_key_invalid"},
+		{certificate.ScopeEvent, "bad", "binding_scope_key_invalid"},
+	} {
+		err := f.svc.ClearBinding(ctx, gecekoduMember, tc.scope, tc.key)
+		if !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != tc.code {
+			t.Fatalf("clear: want %s, got %v", tc.code, err)
+		}
+	}
+	if _, err := f.svc.SetBinding(ctx, gecekoduMember, certificate.Binding{Scope: certificate.ScopeEvent, ScopeKey: "bad", TemplateID: uuid.New()}); !errors.Is(err, certificate.ErrNotFound) {
+		t.Fatalf("lookup before key validation: %v", err)
 	}
 }
 

@@ -379,7 +379,10 @@ Not in core yet; the fields are not decided, so the app must not guess them:
 - **Polls** (oylama): open polls in İşlerim and voting.
 - **Module progress** (öğrenme yolu).
 - **Notifications**: the `team.*` kinds come to the
-  SkyNotify inbox sky-app already reads; nothing new on core's side.
+  SkyNotify inbox sky-app already reads; nothing new on core's side. The
+  first three (`team.task.assigned`, `team.task.returned`,
+  `team.task.reviewed`) go while core runs with `TEAM_TASK_NOTIFICATION=on`
+  ([team-workspace.md](team-workspace.md#task-notifications)).
 
 This page and the contract tests grow with each of them.
 

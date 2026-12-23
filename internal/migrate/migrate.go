@@ -2668,6 +2668,279 @@ $guard$, '[[:space:]]+', ' ', 'g'))
 			  AND ((conname = 'communication_preferences_channel_check' AND pg_get_constraintdef(oid) LIKE '%''push''%')
 				OR (conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''event''%'))
 		) = 2`,
+	20261219150000: `
+		SELECT 1
+		WHERE to_regclass('public.problem_reports') IS NOT NULL
+		  AND to_regclass('public.problem_reports_mine_idx') IS NOT NULL
+		  AND to_regclass('public.problem_reports_age_idx') IS NOT NULL
+		  AND to_regclass('public.problem_reports_responder_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.problem_reports')
+			  AND contype = 'u' AND pg_get_constraintdef(oid) = 'UNIQUE (reporter_id, request_hash)'
+		  )
+		  -- Deleting an account row deletes its reports and forgets it as a
+		  -- responder on everyone else's.
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('problem_reports_reporter_id_fkey', 'FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE'),
+				('problem_reports_answered_by_fkey', 'FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL')
+			) expected(constraint_name, definition)
+			JOIN pg_constraint actual
+			  ON actual.conrelid = to_regclass('public.problem_reports')
+			 AND actual.conname = expected.constraint_name
+			WHERE actual.contype = 'f' AND actual.convalidated
+			  AND pg_get_constraintdef(actual.oid) = expected.definition
+		  )
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('problem_reports_reporter', 'reporter_id'),
+				('problem_reports_responder', 'answered_by')
+			) expected(trigger_name, column_name)
+			JOIN pg_trigger actual ON actual.tgname = expected.trigger_name
+			JOIN pg_attribute attribute
+			  ON attribute.attrelid = actual.tgrelid AND attribute.attname = expected.column_name
+			WHERE actual.tgrelid = to_regclass('public.problem_reports')
+			  AND actual.tgtype = 23
+			  AND actual.tgenabled = 'O' AND NOT actual.tgisinternal
+			  AND actual.tgqual IS NULL
+			  AND actual.tgfoid = to_regprocedure('public.require_active_account_reference()')
+			  AND actual.tgattr::text = attribute.attnum::text
+			  AND encode(actual.tgargs, 'hex') = encode(convert_to(expected.column_name, 'UTF8'), 'hex') || '00'
+		  )`,
+	20261219151000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
+		  )`,
+	// The Event message queue, its delivery ledger and the Team audit checks.
+	20261219160000: `
+		SELECT 1
+		WHERE to_regclass('public.event_messages') IS NOT NULL
+		  AND to_regclass('public.event_message_sends') IS NOT NULL
+		  AND to_regclass('public.event_messages_request_key') IS NOT NULL
+		  AND to_regclass('public.event_messages_ready_idx') IS NOT NULL
+		  AND to_regclass('public.event_messages_event_idx') IS NOT NULL
+		  AND to_regclass('public.event_messages_age_idx') IS NOT NULL
+		  AND to_regclass('public.event_message_sends_ticket_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_attribute
+			WHERE attrelid = to_regclass('public.event_message_sends') AND attname = 'delivered'
+			  AND NOT attisdropped AND attnotnull
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.event_messages')
+			  AND conname = 'event_messages_request_author_check' AND convalidated AND contype = 'c'
+			  AND regexp_replace(pg_get_constraintdef(oid), '[()[:space:]]', '', 'g')
+					= 'CHECKrequest_hashISNULLORcreated_byISNOTNULL'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger t
+			JOIN pg_proc p ON p.oid = t.tgfoid
+			JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attname = 'created_by'
+			JOIN pg_attribute h ON h.attrelid = t.tgrelid AND h.attname = 'request_hash'
+			WHERE t.tgrelid = to_regclass('public.event_messages')
+			  AND t.tgname = 'event_messages_require_active_author'
+			  AND t.tgtype = 23 AND t.tgenabled = 'O' AND t.tgqual IS NULL
+			  AND NOT t.tgisinternal AND t.tgnargs = 0
+			  AND t.tgattr::text = a.attnum::text || ' ' || h.attnum::text
+			  AND t.tgfoid = to_regprocedure('public.event_messages_guard_author()')
+			  AND p.prolang = (SELECT oid FROM pg_language WHERE lanname='plpgsql')
+			  AND btrim(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) =
+				  btrim(regexp_replace($guard$
+BEGIN
+    IF NEW.created_by IS NULL THEN
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.created_by::TEXT, 6001410475649093715));
+    IF EXISTS (
+        SELECT 1 FROM public.users WHERE id = NEW.created_by AND account_state <> 'active'
+    ) OR EXISTS (
+        SELECT 1 FROM public.account_deletion_requests WHERE subject_id = NEW.created_by
+    ) THEN
+        RAISE EXCEPTION 'account subject is not active'
+			USING ERRCODE = '23514', CONSTRAINT = 'active_account_reference';
+    END IF;
+    RETURN NEW;
+END
+$guard$, '[[:space:]]+', ' ', 'g'))
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_actor_basis_check',
+				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%event.message.send%'
+			  AND pg_get_constraintdef(oid) LIKE '%event.message.cancel%'
+		  ) = 4`,
+	// The four checks 20261219160000 widened NOT VALID, validated.
+	20261219161000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_actor_basis_check',
+				'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND convalidated
+		  ) = 4`,
+	20261219170000: `
+		SELECT 1
+		WHERE to_regclass('public.problem_report_images') IS NOT NULL
+		  AND 3 = (
+			SELECT count(*) FROM pg_attribute
+			WHERE attrelid = to_regclass('public.problem_report_images') AND attnotnull AND NOT attisdropped
+			  AND ((attname IN ('report_id','media_id') AND atttypid = 'uuid'::regtype)
+			    OR (attname = 'position' AND atttypid = 'integer'::regtype))
+		  )
+		  AND 5 = (
+			SELECT count(DISTINCT pg_get_constraintdef(oid))
+			FROM pg_constraint
+			WHERE conrelid = to_regclass('public.problem_report_images') AND convalidated
+			  AND replace(pg_get_constraintdef(oid), '"', '') IN (
+			    'PRIMARY KEY (report_id, position)', 'UNIQUE (media_id)',
+			    'FOREIGN KEY (report_id) REFERENCES problem_reports(id) ON DELETE CASCADE',
+			    'FOREIGN KEY (media_id) REFERENCES media(id)',
+			    'CHECK (((position >= 0) AND (position <= 2)))')
+		  )
+		  AND 6 = (
+			SELECT count(*) FROM (VALUES
+				('attachments_insert', 4, 'sync_core_media_attachments()', NULL, 'new_owners'),
+				('attachments_update', 16, 'sync_core_media_attachments()', 'old_owners', 'new_owners'),
+				('attachments_delete', 8, 'sync_core_media_attachments()', 'old_owners', NULL),
+				('require_current', 23, 'require_problem_report_image()', NULL, NULL),
+				('expire_update', 16, 'expire_problem_report_images()', 'old_owners', NULL),
+				('expire_delete', 8, 'expire_problem_report_images()', 'old_owners', NULL)
+			) expected(suffix, trigger_type, fn, old_name, new_name)
+			JOIN pg_trigger actual ON actual.tgname = 'problem_report_images_' || expected.suffix
+			WHERE actual.tgrelid = to_regclass('public.problem_report_images')
+			  AND actual.tgtype = expected.trigger_type AND actual.tgenabled = 'O'
+			  AND NOT actual.tgisinternal AND actual.tgqual IS NULL AND actual.tgattr::text = ''
+			  AND actual.tgfoid = to_regprocedure('public.' || expected.fn)
+			  AND actual.tgoldtable::text IS NOT DISTINCT FROM expected.old_name
+			  AND actual.tgnewtable::text IS NOT DISTINCT FROM expected.new_name
+			  AND encode(actual.tgargs, 'hex') = CASE WHEN expected.fn = 'sync_core_media_attachments()'
+			    THEN encode(convert_to('problem_report','UTF8'),'hex') || '00'
+			      || encode(convert_to('problem_report_image','UTF8'),'hex') || '00'
+			      || encode(convert_to('report_id','UTF8'),'hex') || '00'
+			      || encode(convert_to('media_id','UTF8'),'hex') || '00'
+			    ELSE '' END
+		  )
+		  AND 2 = (
+			SELECT count(*) FROM (VALUES
+				('require_problem_report_image()', $guard$
+BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.media_id = OLD.media_id AND NEW.report_id = OLD.report_id THEN
+        RETURN NEW;
+    END IF;
+
+    PERFORM 1 FROM media m JOIN problem_reports r ON r.id = NEW.report_id
+    WHERE m.id = NEW.media_id AND m.uploaded_by = r.reporter_id
+      AND m.purpose = 'problem_report_image' AND m.visibility = 'private'
+      AND m.kind = 'IMAGE' AND m.file_type IN ('image/jpeg', 'image/png')
+      AND m.status = 'pending' AND m.scan_result = 'clean'
+      AND m.expires_at > clock_timestamp()
+      AND m.deleted_at IS NULL AND m.blob_purge_started_at IS NULL AND m.blob_purged_at IS NULL
+    FOR UPDATE OF m;
+    IF NOT FOUND OR EXISTS (SELECT 1 FROM media_attachments WHERE media_id = NEW.media_id) THEN
+        RAISE EXCEPTION 'invalid report image'
+            USING ERRCODE = '23514', CONSTRAINT = 'problem_report_image_invalid';
+    END IF;
+    RETURN NEW;
+END
+$guard$),
+				('expire_problem_report_images()', $guard$
+BEGIN
+    UPDATE media m SET expires_at = statement_timestamp(), updated_at = statement_timestamp()
+    FROM old_owners o
+    WHERE o.media_id = m.id AND m.purpose = 'problem_report_image' AND m.status = 'detached'
+      AND NOT EXISTS (SELECT 1 FROM media_attachments a WHERE a.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM problem_report_images i WHERE i.media_id = m.id);
+    RETURN NULL;
+END
+$guard$)
+			) expected(fn, body)
+			JOIN pg_proc actual ON actual.oid = to_regprocedure('public.' || expected.fn)
+			WHERE actual.prorettype = 'trigger'::regtype
+			  AND actual.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+			  AND btrim(regexp_replace(actual.prosrc, '[[:space:]]+', ' ', 'g')) =
+			      btrim(regexp_replace(expected.body, '[[:space:]]+', ' ', 'g'))
+		  )
+		  AND EXISTS (SELECT 1 FROM media_role_purposes()
+		    WHERE owner_service='core' AND role='problem_report_image' AND purpose='problem_report_image')
+		  AND EXISTS (SELECT 1 FROM media_roles_without_legacy()
+		    WHERE owner_service='core' AND role='problem_report_image')`,
+	// Team notices of new problem reports count reports per app and team.
+	20261219180000: `
+		SELECT 1
+		WHERE to_regclass('public.problem_report_team_notices_open_key') IS NOT NULL
+		  AND to_regclass('public.problem_report_team_notices_sealed_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''problem_answered''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''consent_confirmation''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''certificate_auto_finalized''%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.problem_report_team_notices')
+			  AND contype='c' AND convalidated
+			  AND pg_get_constraintdef(oid) = 'CHECK (((sealed_at IS NOT NULL) OR (recipients IS NULL)))'
+		  )`,
+	// The kind check 20261219180000 widened NOT VALID, validated.
+	20261219181000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''problem_reported''%'`,
+	// Which way a certificate mail goes (docs/certificate-mail.md, "To the
+	// inbox").
+	20261222100000: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'certificate_mails' AND column_name = 'via_notification'`,
+	// The mail_outbox kinds of a task's notices and the Team work choice
+	// (docs/team-workspace.md, "Task notifications").
+	20261222120000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.mail_outbox')
+			  AND conname = 'mail_outbox_kind_check' AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND conname = 'communication_preferences_category_check' AND pg_get_constraintdef(oid) LIKE '%''calisma''%')`,
+	// The checks 20261222120000 widened NOT VALID, validated.
+	20261222121000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.mail_outbox')
+			  AND conname = 'mail_outbox_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('public.communication_preferences')
+			  AND conname = 'communication_preferences_category_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%''calisma''%')`,
+	// Account security notices (docs/account-security-notices.md): the
+	// notices, the addresses they are found by and their mail_outbox kind.
+	20261222130000: `
+		SELECT 1
+		WHERE to_regclass('public.account_security_notices_user_idx') IS NOT NULL
+		  AND to_regclass('public.account_security_comparison') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+			  AND table_name='account_security_addresses' AND column_name='held_until'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint WHERE conrelid=to_regclass('public.mail_outbox')
+			  AND conname='mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'
+			  AND pg_get_constraintdef(oid) LIKE '%''task_reviewed''%'
+		  )`,
+	// The kind check 20261222130000 widened NOT VALID, validated.
+	20261222131000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

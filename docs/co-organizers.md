@@ -45,10 +45,15 @@ For each organizer team the authorizer reads the person's levels in it (`ownerLe
 **Event-by-Event answers.** The Event's detail and list answer `viewer` to a signed-in caller:
 
 ```json
-"viewer": {"via": "coTeam", "can": {"event.update": true, "event.delete": false, "event.publish": true, "event.manageOrganizers": false, "event.assignDoorStaff": false, "ticket.read": true, "ticket.assign": true, "certificate.issue": true, "certificate.revoke": true, "certificate.template.assign": true, "competition.manage": true, "competition.archive": false, "certificate.read": true, "door.checkIn": true}}
+"viewer": {"via": "coTeam", "can": {"event.update": true, "event.message": false, "event.delete": false, "event.publish": true, "event.manageOrganizers": false, "event.assignDoorStaff": false, "ticket.read": true, "ticket.assign": true, "certificate.issue": true, "certificate.revoke": true, "certificate.template.assign": true, "competition.manage": true, "competition.archive": false, "certificate.read": true, "door.checkIn": true}}
 ```
 
 `via` is what the right to edit rests on, the strongest: `privileged`, `owner`, `coTeam`, `coPerson`, or `none`. Each `can` is the decision its endpoint takes on the Event: `event.manageOrganizers` also reads `EVENT_CO_ORGANIZERS_WRITE`; `event.delete` is false on a published or cancelled Event but for `event:manage` (only it archives one); `certificate.template.assign` is also true for who may edit the Event (they bind its template). `competition.archive` is the Event's Competitions' archive and restore decision (`POST /v1/competitions/{id}/archive`, `/restore`): the organizers (a Leader's seat, a Co-organizer person, `competition:manage`), never a member through the team setting. `certificate.read` is the Event's certificates' read decision: on a Co-organizer seat the same as issuing or revoking them (a Leader, a person, a member with `certificate:issue` or `certificate:revoke`), and `event:manage`/DK's read. `door.checkIn` is the door's decision (`Validate`): door staff, a Leader's seat or a person, Privileged, or a member of the Owner team or of a `members` Co-organizer team while that team's Team door scan is on (read from the kept team tree, so it may lag a setting changed in the last minutes; the door reads the Group itself). The panel reads it instead of `teamCan(ownerTeam, …)`; `GET /v1/users/me/capabilities` keeps the decisions that name no Event ("for which team may I create one").
+
+The [Event message](event-messages.md) key `event.message` follows the
+Event edit decision for a person while delivery is enabled. It is false
+for an archived Event and for privileged readers even when they edit
+through a team.
 
 ## Limits
 
@@ -131,16 +136,16 @@ POST /v1/notifications
 Idempotency-Key: core:core.event-co-organizer-added:<rowId>:v1
 
 {"type": "core.event-co-organizer-added",
- "recipients": [{"sub": "<userId>"}, …],
+ "recipients": [{"sub": "<userId>", "allowed_channels": ["email", "push"]}, …],
  "variables": {"EventId": "…", "EventName": "…", "OwnerTeam": "SKY LAB: Bilgisayar Bilimleri Kulübü",
                "TeamName": "WEBLAB · Web Geliştirme", "Management": "yalnız liderler", "Visibility": "ortak düzenleyen",
                "ActorName": "Ada Lovelace", "PanelUrl": "https://admin.yildizskylab.com/events/<id>"},
  "source": {"kind": "event", "ref": "<eventId>"}}
 ```
 
-Every variable is always sent (empty when it does not apply): `TeamName`, `Management` (`yalnız liderler` | `bütün üyeler`) and `Visibility` (`ortak düzenleyen` | `yardımcı ekip (dışarıda görünmez)`) on a team's added mail alone (a removal has `TeamName` only); `ActorName` empty when who changed the list may no longer be named; `PanelUrl` empty without `PANEL_URL`. A transactional mail about one's own task: SkyNotify's `system` lane, no preferences.
+Every variable is always sent (empty when it does not apply): `TeamName`, `Management` (`yalnız liderler` | `bütün üyeler`) and `Visibility` (`ortak düzenleyen` | `yardımcı ekip (dışarıda görünmez)`) on a team's added mail alone (a removal has `TeamName` only); `ActorName` empty when who changed the list may no longer be named; `PanelUrl` empty without `PANEL_URL`. E-mail is required in SkyNotify's `system` lane. Each recipient's [`event:updates`](communication-preferences.md#event-notifications) preference controls push.
 
-Retries as the door staff mail ([door-staff-mail.md](door-staff-mail.md#retries)): `400`/`422` done with (but `notification.type_unknown`), anything else tried again from 30 seconds up to 30 minutes, for 7 days. Account erasure deletes the person's rows and forgets the actor. Rollback: `CO_ORGANIZER_MAIL=off`; waiting rows stay unsent.
+Responses follow the [door staff mail rules](door-staff-mail.md#retries), including `422 notification.idempotency_key_reused` counting as sent. Retries start at 30 seconds and double up to 30 minutes, for 7 days. Account erasure deletes the person's rows and forgets the actor. Rollback: `CO_ORGANIZER_MAIL=off`; waiting rows stay unsent.
 
 Before turning it on: SkyNotify seeds both types with their templates and inbox texts (variables above); `core`'s service account already holds `skynotify:notifications:send`.
 

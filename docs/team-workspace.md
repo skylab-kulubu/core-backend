@@ -465,6 +465,49 @@ mark: `409 not_expected`).
 | 409, 410 | `media_scanning`, `media_rejected` | a read link before the scan found the file clean |
 | 503 | `directory_unavailable` | Keycloak could not be read |
 
+### Task notifications
+
+`TEAM_TASK_NOTIFICATION=off|on`, `off` when unset; any other value stops
+startup. On, and only while `TEAM_WORKSPACE` is on or pilot, core tells
+through SkyNotify (`POST /v1/notifications`, inbox and e-mail):
+
+| Type | Who | When |
+|---|---|---|
+| `team.task.assigned` | the person an assignment was opened for | the task is published, or they joined its scope before its due (the job, or their own first read) |
+| `team.task.returned` | the submission's owner | a review returns it |
+| `team.task.reviewed` | the submission's owner | a review accepts it |
+
+- **One each.** Every assignment has its own row in
+  [`mail_outbox`](mail-outbox.md), written in the transaction that opens
+  or reviews it. A draft tells nobody. Whoever publishes a task for
+  themself too is told nothing; nobody reviews their own submission. A
+  Leader is told only when the task is for them.
+- **Two minutes later, as it stands then.** An assignment is told while
+  the person may still hand it in and has not: a task archived, a person
+  excused, out of the scope or past their close meanwhile is told to
+  nobody. A review is told as the assignment says when it is sent: a new
+  review takes the place of the one waiting, and nothing goes once the
+  person sent a newer version, was excused, left the Team, or, returned,
+  the task was archived. A closed workspace and an account being erased or
+  erased get nothing. What was skipped is not told later (an archived task
+  restored, an excuse taken back). Keycloak or SkyNotify not answering is
+  tried again.
+- **E-mail** follows the person's choice for the Team,
+  `team:<groupId>:calisma`, on until turned off
+  ([communication-preferences.md](communication-preferences.md#team-work)).
+  The inbox has no switch.
+- **What goes**: `TeamName` (the Team's Turkish name, else its code),
+  `TeamId`, `TaskTitle`, `TeamTaskId` and `DueAt` (the person's own due,
+  `31.12.2026 23:59` in Istanbul), all five always; `source`
+  `{"kind": "team_task", "ref": <task id>}`; the person by `sub` alone. No
+  score, comment or reviewer's name. The template makes the link to the
+  panel's task page from the two ids.
+
+Turn it on once SkyNotify has the three types. Assignments and reviews from
+before are not told. Off again, nothing is queued and what still waits is
+settled `skipped`. An image from before this feature leaves the waiting rows
+alone; they go once a newer one runs.
+
 ### Task requests
 
 ```
@@ -704,6 +747,12 @@ statement triggers write each file's Media attachment, role
 `team_submission`. The down refuses while a task is kept and takes back
 only its own role rows.
 
+Migration `20261222120000_team_task_notices` lets `mail_outbox` take
+`task_assigned` and `task_reviewed` (the assignment's id, nothing else) and
+`communication_preferences` the kind `calisma`; `20261222121000` validates
+both checks. The down refuses while a notice waits or a person has such a
+choice; a code rollback needs no down.
+
 ## Retention and erasure
 
 The retention sweep ([retention-sweep.md](retention-sweep.md), dry run
@@ -771,3 +820,8 @@ per-student "until"); every submission is a new version, none withdrawn
 (no "unsubmit"); no rubric, no late penalty, no group submission; the
 reviewer may be a Sub-team's Leader for their Sub-team's people; files
 are scanned and opened through five-minute links, each logged.
+
+Task notifications match Classroom's and Teams' (work assigned, returned
+and reviewed, to the student, e-mail with a switch of its own).
+Deviations: two minutes' wait, so a change of mind tells nobody; the
+notice says neither the score nor the comment, only that they are there.

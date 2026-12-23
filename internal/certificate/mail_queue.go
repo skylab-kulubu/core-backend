@@ -100,7 +100,10 @@ type Mail struct {
 	// FirstTriedAt is its first try's time (the claim's, on the first):
 	// MailRetryWindow and MailKeyLimit run from it.
 	FirstTriedAt time.Time
-	Certificate  Certificate
+	// ViaNotification: it goes as a Notification to the certificate's owner
+	// and not by address. Its first claim decided it (ClaimMails).
+	ViaNotification bool
+	Certificate     Certificate
 }
 
 // MailState is a certificate's latest mail as the panel shows it.
@@ -125,8 +128,13 @@ type MailQueue interface {
 	// for MailReasonIssued, any issued mail already: false then.
 	EnqueueMail(ctx context.Context, m Mail) (bool, error)
 	// ClaimMails takes up to limit due mails for lease, each with its
-	// certificate, counting the try.
-	ClaimMails(ctx context.Context, limit int, lease time.Duration) ([]Mail, error)
+	// certificate, counting the try. The first claim decides how the mail
+	// goes on every try (Mail.ViaNotification): as a Notification when
+	// notify is on and the certificate has an owner whose Ticket is not a
+	// guest's, unless it is an Event-wide resend of a certificate already in
+	// the inbox. A Notification SkyNotify refused for want of its type or
+	// text is decided again.
+	ClaimMails(ctx context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error)
 	// RenewMailLease holds a claimed mail for lease from now. ErrLeaseLost
 	// unless it is claimed under token and its lease has not run out.
 	RenewMailLease(ctx context.Context, id, token uuid.UUID, lease time.Duration) error
@@ -149,6 +157,21 @@ type MailQueue interface {
 // before the queue.
 type CertificateMailer interface {
 	CertificateMail(ctx context.Context, idempotencyKey, recipientEmail, fullName string, vars map[string]string) error
+}
+
+// CertificateNotifier is a CertificateMailer that can send the mail as a
+// Notification, which lands in the owner's inbox too (*mail.SkyNotify).
+// CertificateNotifiable is false while it has no type to send.
+type CertificateNotifier interface {
+	CertificateNotifiable() bool
+	CertificateNotification(ctx context.Context, idempotencyKey string, to mail.CertificateRecipient, certificate uuid.UUID, vars map[string]string, attachments []mail.Attachment) error
+}
+
+// notifies reports whether mails tried first now go as Notifications
+// (Options.MailNotification).
+func (s *service) notifies(sender CertificateMailer) bool {
+	notifier, ok := sender.(CertificateNotifier)
+	return s.mailNotifyOn && ok && notifier.CertificateNotifiable()
 }
 
 // mailQueue is the queue and its sender, when both are there.
@@ -228,7 +251,7 @@ func (s *service) ProcessMails(ctx context.Context, limit int) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit))
+	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit), s.notifies(sender))
 	if err != nil {
 		return 0, err
 	}
@@ -281,6 +304,11 @@ func (s *service) deliverMail(ctx context.Context, sender CertificateMailer, m M
 		s.mailPDF.skip(pdfSkipRefused)
 		log.Printf("WARN certificate mail %s: SkyNotify refused the mail with the PDF (%d %s); sent without it", m.ID, refused.Status, refused.Code)
 		err = s.postMail(sendCtx, sender, m, nil)
+	}
+	if m.ViaNotification && errors.As(err, &refused) && refused.NotificationKeyReused() {
+		// An earlier try, its answer lost, was taken; what the mail is made
+		// of (the Event's poster, say) has changed since.
+		err = nil
 	}
 	if err == nil {
 		return MailSent, "", now
@@ -354,7 +382,7 @@ func (s *service) ResendEventMails(ctx context.Context, p authz.Principal, event
 		return MailResend{}, notSetUp(CodeMailUnavailable)
 	}
 	if scope != ResendFailed && scope != ResendAll {
-		return MailResend{}, ErrInvalid
+		return MailResend{}, invalid(CodeResendScopeInvalid)
 	}
 	ev, err := s.visibleEvent(ctx, p, eventID)
 	if err != nil {

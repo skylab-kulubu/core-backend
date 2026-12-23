@@ -54,7 +54,12 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 
 	leader := authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/ARTLAB/LIDERLER"}}
 	member := authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/ARTLAB"}}
-	post := func(who authn.Identity, path, body string) (int, certificate.MailResend) {
+	type answer struct {
+		certificate.MailResend
+		Code   string `json:"code"`
+		Detail string `json:"detail"`
+	}
+	post := func(who authn.Identity, path, body string) (int, answer) {
 		t.Helper()
 		ch := NewCertificateHandler(certs)
 		app := fiber.New()
@@ -71,22 +76,35 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw, _ := io.ReadAll(resp.Body)
-		var out certificate.MailResend
-		_ = json.Unmarshal(raw, &out)
+		var out answer
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
 		return resp.StatusCode, out
 	}
 	eventPath := "/v1/events/" + ev.ID.String() + "/certificates/mail/resend"
 	if status, _ := post(member, eventPath, `{"scope":"all"}`); status != fiber.StatusForbidden {
 		t.Fatalf("member %d", status)
 	}
-	if status, _ := post(leader, eventPath, `{"scope":"everyone"}`); status != fiber.StatusBadRequest {
-		t.Fatalf("unknown scope %d", status)
+	for _, tc := range []struct{ body, code string }{
+		{`{"scope":1}`, "invalid_body"},
+		{`{}`, "resend_scope_invalid"},
+		{`{"scope":null}`, "resend_scope_invalid"},
+		{`{"scope":"everyone"}`, "resend_scope_invalid"},
+	} {
+		if status, got := post(leader, eventPath, tc.body); status != fiber.StatusBadRequest || got.Code != tc.code || got.Detail != "Bad Request" {
+			t.Fatalf("%s: %d %+v", tc.body, status, got)
+		}
+	}
+	// The queue and scope checks precede the Event lookup.
+	if status, got := post(member, eventPath, `{"scope":"everyone"}`); status != fiber.StatusBadRequest || got.Code != "resend_scope_invalid" {
+		t.Fatalf("member with an unknown scope: %d %+v", status, got)
 	}
 	if status, got := post(leader, eventPath, `{"scope":"all"}`); status != fiber.StatusAccepted || got.Queued != 1 {
 		t.Fatalf("all %d %+v", status, got)
 	}
-	if status, _ := post(leader, eventPath, `{"scope":"all"}`); status != fiber.StatusTooManyRequests {
-		t.Fatalf("all again within the cooldown %d", status)
+	if status, got := post(leader, eventPath, `{"scope":"all"}`); status != fiber.StatusTooManyRequests || got.Code != "resend_too_soon" {
+		t.Fatalf("all again within the cooldown %d %+v", status, got)
 	}
 	if status, got := post(leader, "/v1/certificates/"+cert.Serial+"/mail/resend", ``); status != fiber.StatusAccepted || got.Queued != 0 || got.AlreadyQueued != 1 {
 		t.Fatalf("one %d %+v", status, got)

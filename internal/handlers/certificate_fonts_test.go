@@ -104,8 +104,9 @@ func TestCertificateFontsHTTP(t *testing.T) {
 	if status, _, _, _ := call(fiber.MethodGet, "/v1/certificate-fonts?template="+template.String(), ""); status != fiber.StatusOK || svc.template == nil || *svc.template != template {
 		t.Fatalf("list by template: %d %v", status, svc.template)
 	}
-	if status, _, _, _ := call(fiber.MethodGet, "/v1/certificate-fonts?template=nope", ""); status != fiber.StatusBadRequest {
-		t.Fatalf("bad template: %d", status)
+	if status, problem, _, raw := call(fiber.MethodGet, "/v1/certificate-fonts?template=nope", ""); status != fiber.StatusBadRequest ||
+		problem["code"] != "invalid_query" || problem["param"] != "template" || strings.Contains(string(raw), "nope") {
+		t.Fatalf("bad template: %d %s", status, raw)
 	}
 	media := uuid.New()
 	status, created, _, _ := call(fiber.MethodPost, "/v1/certificate-fonts", `{"mediaId":"`+media.String()+`","ownerTeam":"WEBLAB"}`)

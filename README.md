@@ -363,11 +363,14 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
 | `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
-| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
+| `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
+| `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |
 
-A value core cannot parse stops start-up and names the variable. In deployments secrets are OpenBao references, not
+A value core cannot parse stops start-up and names the variable (a wrong `MODULES_FILE` only leaves the modules out). In deployments secrets are OpenBao references, not
 values ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0049-secrets-live-in-openbao-and-services-hold-references.md)).
 
 ### Migrations
@@ -478,6 +481,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [account-access-gate](docs/account-access-gate.md) ·
 [account-erasure-command](docs/account-erasure-command.md) ·
 [account-lifecycle](docs/account-lifecycle.md) ·
+[account-security-notices](docs/account-security-notices.md) ·
 [account-self-delete](docs/account-self-delete.md) ·
 [account-self-service](docs/account-self-service.md) ·
 [bearer-token-type](docs/bearer-token-type.md) ·

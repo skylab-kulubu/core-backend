@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -52,6 +53,12 @@ type keycloakHandling struct {
 		Wake()
 		WakeReconcile()
 	}
+	// credentials tells a person that a password, passkey or authenticator
+	// app of theirs changed (docs/account-security-notices.md), in the
+	// event's transaction; nil when SECURITY_NOTIFICATION is off.
+	credentials interface {
+		CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.UUID, credential string, removed bool, at time.Time) error
+	}
 	logf func(string, ...any)
 
 	outsideErasure atomic.Int64
@@ -76,6 +83,9 @@ type keycloakHandling struct {
 //     (a membership changed, in the console too) is marked to be read again,
 //     in the event's transaction; a deleted Group brings the hourly pass
 //     forward.
+//   - With SECURITY_NOTIFICATION on (docs/account-security-notices.md), a
+//     credential of a person's added, changed or removed queues a notice to
+//     them, in the event's transaction.
 //
 // A deletion from the account console (off in SKY LAB's realm) is logged as
 // a warning too. Any other event, a failed one, one of another realm, and
@@ -117,6 +127,12 @@ func keycloakEvents(k *keycloakHandling) events.Subscription {
 					k.members.WakeReconcile()
 					acted = true
 				}
+			}
+			if person, err := uuid.Parse(kc.UserID); err == nil && k.credentials != nil && kc.CredentialChange() {
+				if err := k.credentials.CredentialChanged(ctx, tx, person, kc.CredentialType, kc.Type == "REMOVE_CREDENTIAL", e.Time); err != nil {
+					return fmt.Errorf("telling the person of a credential change: %w", err)
+				}
+				acted = true
 			}
 			if wakesUserSync(kc) {
 				if !kc.Admin && kc.Type == "DELETE_ACCOUNT" {
@@ -170,9 +186,9 @@ func (k *keycloakHandling) String() string {
 		}
 		return "off"
 	}
-	return fmt.Sprintf("(realm %q): user sync wake %s, deleted person cleanup %s, deleted team cleanup wake %s, member event marks %s",
+	return fmt.Sprintf("(realm %q): user sync wake %s, deleted person cleanup %s, deleted team cleanup wake %s, member event marks %s, credential notices %s",
 		k.realm, state(k.wakeUserSync != nil), state(k.people != nil && k.requested != nil && k.erase != nil), state(k.wakeTeams != nil),
-		state(k.members != nil))
+		state(k.members != nil), state(k.credentials != nil))
 }
 
 // prometheus is the count of people deleted in Keycloak outside the erasure

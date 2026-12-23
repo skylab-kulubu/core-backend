@@ -62,6 +62,9 @@ const (
 	// SkipKindOff: the change's kind has no template key now (its
 	// SKYNOTIFY_*_MEMBERSHIP_TEMPLATE_KEY set empty since it was queued).
 	SkipKindOff SkipReason = "kind_off"
+	// SkipSelf: the person made the change themselves, in a team or a plain
+	// Group. Only while Config.Notification is on.
+	SkipSelf SkipReason = "self"
 )
 
 // Recipient is who a mail goes to: the primary e-mail and the name.
@@ -71,12 +74,16 @@ type Recipient struct {
 	// FirstName is the first name of FullName (core's profile, Keycloak's
 	// for a person core has no row for); the team page notice greets by it.
 	FirstName string
+	// ServiceAccount is a client's account, not a person: nobody reads its
+	// inbox.
+	ServiceAccount bool
 }
 
 // People reads, when the mail is sent, who it goes to and who made the
 // change.
 type People interface {
-	// Recipient is the person the mail goes to, or why none goes. An error
+	// Recipient is the person the mail goes to, or why none goes; with
+	// SkipNoEmail the rest of the Recipient is filled all the same. An error
 	// is a lookup that failed; the change is tried again later.
 	Recipient(ctx context.Context, id uuid.UUID) (Recipient, SkipReason, error)
 	// DisplayName is the full name of the person who made the change, empty
@@ -95,6 +102,9 @@ type Mailer interface {
 	// kind without one is off.
 	MembershipConfigured(kind Kind) bool
 	Membership(ctx context.Context, kind Kind, recipient, fullName string, vars map[string]string) error
+	// MembershipNotification sends it as a Notification (inbox and e-mail),
+	// the same one on every try of change.
+	MembershipNotification(ctx context.Context, kind Kind, change uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error
 }
 
 // Config is what a Service takes.
@@ -103,6 +113,10 @@ type Config struct {
 	People People
 	Groups GroupReader
 	Mail   Mailer
+	// Notification sends each change as a Notification, to the inbox and by
+	// e-mail (MEMBERSHIP_NOTIFICATION), and leaves out a person's own change
+	// of a team or a plain Group; off, every change is mailed by address.
+	Notification bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// Logger hears counts and failures, never a person; nil is log.Default.
@@ -129,6 +143,8 @@ type Service struct {
 	wake     chan struct{}
 	roots    []string
 	notice   *NoticeConfig
+	// notification is Config.Notification.
+	notification bool
 
 	mu             sync.Mutex
 	enqueued       int64
@@ -189,7 +205,8 @@ func NewService(config Config) (*Service, error) {
 	return &Service{
 		queue: config.Queue, people: config.People, groups: config.Groups, mail: config.Mail,
 		now: now, logger: logger, location: location, wake: make(chan struct{}, 1), roots: roots, notice: config.Notice,
-		outcomes: map[string]int64{}, coalesced: map[Enqueued]int64{},
+		notification: config.Notification,
+		outcomes:     map[string]int64{}, coalesced: map[Enqueued]int64{},
 		enqueuedByKind: map[Kind]int64{}, byKind: map[Kind]map[string]int64{},
 		notices: noticeCounts{enqueued: map[NoticeEvent]int64{}, outcomes: map[string]int64{}},
 	}, nil
@@ -447,12 +464,22 @@ func (s *Service) deliver(parent context.Context, change Change) (Kind, string) 
 	if !s.mail.MembershipConfigured(kind) {
 		return kind, "skipped_" + string(SkipKindOff)
 	}
+	// The row is queued and dropped here, not left unqueued: queued, it still
+	// supersedes an opposite change that waits. A Privileged Group's change is
+	// told even to the one who made it.
+	if s.notification && kind != KindRole && change.ActorID != nil && *change.ActorID == change.SubjectID {
+		return kind, "skipped_" + string(SkipSelf)
+	}
 	recipient, skip, err := s.people.Recipient(ctx, change.SubjectID)
 	if err != nil {
 		if parent.Err() != nil {
 			return kind, outcomeInterrupted
 		}
 		return kind, "failed"
+	}
+	if skip == SkipNoEmail && s.notification && !recipient.ServiceAccount {
+		// The inbox needs no address.
+		skip = ""
 	}
 	if skip != "" {
 		return kind, "skipped_" + string(skip)
@@ -489,10 +516,18 @@ func (s *Service) deliver(parent context.Context, change Change) (Kind, string) 
 			"ActorName":   actor,
 		}
 	}
-	err = s.mail.Membership(ctx, kind, recipient.Email, recipient.FullName, vars)
+	if s.notification {
+		err = s.mail.MembershipNotification(ctx, kind, change.ID, mail.MembershipRecipient{
+			Sub: change.SubjectID, Email: recipient.Email, FullName: recipient.FullName,
+		}, vars)
+	} else {
+		err = s.mail.Membership(ctx, kind, recipient.Email, recipient.FullName, vars)
+	}
 	var refused *mail.SendError
 	switch {
-	case err == nil:
+	case err == nil, errors.As(err, &refused) && refused.KeyReused():
+		// A key reused: an earlier try went, its answer was lost, and a name
+		// or the address read since differs. The person has it.
 		s.count(func() { s.lastSuccess = s.now().UTC() })
 		return kind, "sent"
 	case errors.Is(err, mail.ErrTemplateUnconfigured):
@@ -590,7 +625,7 @@ func (s *Service) Run(ctx context.Context, logf func(string, ...any)) <-chan str
 var outcomeNames = []string{
 	"sent", "failed", "rejected", "expired",
 	"skipped_" + string(SkipInactive), "skipped_" + string(SkipNoEmail), "skipped_" + string(SkipNotTeam),
-	"skipped_" + string(SkipKindOff),
+	"skipped_" + string(SkipKindOff), "skipped_" + string(SkipSelf),
 }
 
 // kindOutcomeNames are the outcomes /v1/metrics lists by kind: those of a
@@ -598,6 +633,7 @@ var outcomeNames = []string{
 var kindOutcomeNames = []string{
 	"sent", "failed", "rejected",
 	"skipped_" + string(SkipInactive), "skipped_" + string(SkipNoEmail), "skipped_" + string(SkipKindOff),
+	"skipped_" + string(SkipSelf),
 }
 
 // Prometheus is the mail's counters and its backlog at the last pass, in

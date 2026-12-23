@@ -78,8 +78,8 @@ func mailSetup(t *testing.T) mailFixture {
 	return mailSetupWith(t, &queueMailer{}, &recRender{}, certificate.Options{})
 }
 
-// mailSetupWith is mailSetup with mailer, render and the options' MailPDF
-// and Artifacts.
+// mailSetupWith is mailSetup with mailer, render and the options' MailPDF,
+// MailNotification and Artifacts.
 func mailSetupWith(t *testing.T, mailer certificate.Mailer, render *recRender, opts certificate.Options) mailFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -91,7 +91,7 @@ func mailSetupWith(t *testing.T, mailer certificate.Mailer, render *recRender, o
 	ticketService := ticket.NewService(tickets, events, authorizer, users)
 	svc := certificate.NewServiceWithOptions(store, tickets, events, users, authorizer, render, mailer, certificate.Options{
 		PublicAPIOrigin: "https://api.example.test", VerifyOrigin: "https://skyl.app/c", Templates: store, Jobs: store,
-		MailPDF: opts.MailPDF, Artifacts: opts.Artifacts,
+		MailPDF: opts.MailPDF, MailNotification: opts.MailNotification, Artifacts: opts.Artifacts,
 	})
 	start, end := time.Now().Add(-3*time.Hour), time.Now().Add(time.Hour)
 	ev, err := events.Create(ctx, event.Event{Name: "ARTLAB", Location: "YTÜ", OwnerTeam: "ARTLAB", AttendanceRule: certificate.RuleOnce, StartDate: &start, EndDate: &end})
@@ -354,8 +354,10 @@ func TestCertificateMailRevokedAndRefused(t *testing.T) {
 	if _, err := f.svc.ResendEventMails(ctx, stranger, f.event.ID, certificate.ResendAll); !errors.Is(err, certificate.ErrForbidden) && !errors.Is(err, certificate.ErrNotFound) {
 		t.Fatalf("stranger resend all: %v", err)
 	}
-	if _, err := f.svc.ResendEventMails(ctx, f.leader, f.event.ID, "everyone"); !errors.Is(err, certificate.ErrInvalid) {
-		t.Fatalf("unknown scope: %v", err)
+	for _, scope := range []string{"", "everyone", "ALL", " failed "} {
+		if _, err := f.svc.ResendEventMails(ctx, f.leader, f.event.ID, scope); !errors.Is(err, certificate.ErrInvalid) || problemCode(err) != "resend_scope_invalid" {
+			t.Fatalf("scope %q: %v", scope, err)
+		}
 	}
 	// The queue keeps one issued mail per certificate: a job that issues
 	// again after a crash queues none.
@@ -372,8 +374,10 @@ func TestCertificateMailWithoutQueueSendsDirectly(t *testing.T) {
 		t.Fatalf("process %d %v", n, err)
 	}
 	var unavailable *certificate.UnavailableError
-	if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, certificate.ResendAll); !errors.As(err, &unavailable) || unavailable.Code != certificate.CodeMailUnavailable {
-		t.Fatalf("resend without a queue: %v", err)
+	for _, scope := range []string{certificate.ResendAll, "everyone"} {
+		if _, err := svc.ResendEventMails(context.Background(), leader, ev.ID, scope); !errors.As(err, &unavailable) || unavailable.Code != certificate.CodeMailUnavailable {
+			t.Fatalf("resend without a queue: %v", err)
+		}
 	}
 	_ = mailer
 }

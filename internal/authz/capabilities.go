@@ -55,6 +55,7 @@ type ability struct {
 var teamAbilities = []ability{
 	{"event.create", Resource{Type: TypeEvent}, Create},
 	{"event.update", Resource{Type: TypeEvent}, Update},
+	{"event.message", Resource{Type: TypeEvent}, SendMessage},
 	{"event.delete", Resource{Type: TypeEvent}, Delete},
 	{"event.assignDoorStaff", Resource{Type: TypeEvent}, Assign},
 	{"ticket.read", Resource{Type: TypeTicket}, Read},

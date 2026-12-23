@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -218,6 +219,55 @@ func TestEventMailListCanSyncOnlySelectedApplicants(t *testing.T) {
 	}
 }
 
+func TestEventMailListProblemCodes(t *testing.T) {
+	t.Parallel()
+	events := event.NewMemoryStore()
+	ev, err := events.Create(t.Context(), event.Event{Name: "SkyDays", Location: "YTÜ", OwnerTeam: "WEBLAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/events/" + ev.ID.String() + "/mail-list"
+	tickets := ticket.NewMemoryStore()
+	users := user.NewMemoryStore()
+	lists := newHandlerLists()
+	app := mailApp(t, weblabLeader(), events, tickets, users, lists)
+
+	anon := mailApp(t, authn.Identity{}, events, tickets, users, lists)
+	wantCode(t, "signed out", callCoded(t, anon, fiber.MethodPost, path, ""), fiber.StatusUnauthorized, "")
+	missing := "/v1/events/" + uuid.NewString() + "/mail-list"
+	wantCode(t, "missing event", callCoded(t, app, fiber.MethodPost, missing, ""), fiber.StatusNotFound, "")
+
+	got := callCoded(t, app, fiber.MethodPost, "/v1/events/bad/mail-list", "")
+	wantCode(t, "event id", got, fiber.StatusBadRequest, "invalid_id")
+	if got.body["param"] != "eventId" {
+		t.Fatalf("param: %s", got.raw)
+	}
+	id := `"` + uuid.NewString() + `"`
+	thousand := strings.Repeat(id+",", 999) + id
+	for _, body := range []string{
+		`{"ticketIds":`, `{}`, `{"ticketIds":null}`, `{"ticketIds":[]}`, `{"ticketIds":["bad"]}`,
+		`{"ticketIds":[` + thousand + `,` + id + `]}`,
+	} {
+		wantCode(t, "bad selection", callCoded(t, app, fiber.MethodPost, path, body), fiber.StatusBadRequest, "invalid_body")
+	}
+	for _, ids := range []string{id, thousand} {
+		got = callCoded(t, app, fiber.MethodPost, path, `{"ticketIds":[`+ids+`]}`)
+		wantCode(t, "empty selection result", got, fiber.StatusUnprocessableEntity, "no_mail_recipients")
+		if got.body["title"] != "No mail recipients" {
+			t.Fatalf("title: %s", got.raw)
+		}
+	}
+	if lists.creates != 0 {
+		t.Fatalf("created %d lists for refused selections", lists.creates)
+	}
+	unconfigured := mailApp(t, weblabLeader(), events, tickets, users, nil)
+	got = callCoded(t, unconfigured, fiber.MethodPost, path, "")
+	wantCode(t, "unconfigured", got, fiber.StatusServiceUnavailable, "mail_unavailable")
+	if got.body["title"] != "SkyNotify is not configured" {
+		t.Fatalf("title: %s", got.raw)
+	}
+}
+
 func TestEventMailListForbiddenForMember(t *testing.T) {
 	t.Parallel()
 	events := event.NewMemoryStore()
@@ -237,22 +287,34 @@ func TestEventMailListForbiddenForMember(t *testing.T) {
 	}
 }
 
+// Exercise SkyNotify's error decoding without a network listener.
+type mailListRefusal int
+
+func (status mailListRefusal) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		defer req.Body.Close()
+	}
+	if req.URL.Path != "/v1/mailing_lists" || req.Method != http.MethodPost {
+		return nil, fmt.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+	}
+	return &http.Response{
+		StatusCode: int(status),
+		Body:       io.NopCloser(strings.NewReader(`{"code":"private_code","error":"private_error","detail":"private_detail"}`)),
+	}, nil
+}
+
 func TestEventMailListSkyNotifyForbiddenIs403(t *testing.T) {
 	t.Parallel()
-	sky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/mailing_lists" || r.Method != http.MethodPost {
-			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
-		}
-		w.WriteHeader(http.StatusForbidden)
-	}))
-	t.Cleanup(sky.Close)
 
 	events := event.NewMemoryStore()
 	ev, err := events.Create(t.Context(), event.Event{Name: "SkyDays", Location: "YTÜ", OwnerTeam: "WEBLAB"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lists := &mail.SkyNotify{BaseURL: sky.URL, Tokens: mail.StaticToken("tok"), HTTP: sky.Client()}
+	lists := &mail.SkyNotify{
+		BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("tok"),
+		HTTP: &http.Client{Transport: mailListRefusal(http.StatusForbidden)},
+	}
 	app := mailApp(t, weblabLeader(), events, ticket.NewMemoryStore(), user.NewMemoryStore(), lists)
 	resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/mail-list", nil))
 	if err != nil {
@@ -269,7 +331,7 @@ func TestEventMailListSkyNotifyForbiddenIs403(t *testing.T) {
 	if err := json.Unmarshal(body, &problem); err != nil {
 		t.Fatal(err)
 	}
-	if problem["status"] != float64(fiber.StatusForbidden) {
+	if problem["status"] != float64(fiber.StatusForbidden) || problem["code"] != nil || strings.Contains(string(body), "private_") {
 		t.Fatalf("problem %+v", problem)
 	}
 	detail, _ := problem["detail"].(string)
@@ -280,17 +342,16 @@ func TestEventMailListSkyNotifyForbiddenIs403(t *testing.T) {
 
 func TestEventMailListSkyNotifyOtherStatusIs502(t *testing.T) {
 	t.Parallel()
-	sky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	t.Cleanup(sky.Close)
 
 	events := event.NewMemoryStore()
 	ev, err := events.Create(t.Context(), event.Event{Name: "SkyDays", Location: "YTÜ", OwnerTeam: "WEBLAB"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lists := &mail.SkyNotify{BaseURL: sky.URL, Tokens: mail.StaticToken("tok"), HTTP: sky.Client()}
+	lists := &mail.SkyNotify{
+		BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("tok"),
+		HTTP: &http.Client{Transport: mailListRefusal(http.StatusServiceUnavailable)},
+	}
 	app := mailApp(t, weblabLeader(), events, ticket.NewMemoryStore(), user.NewMemoryStore(), lists)
 	resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, "/v1/events/"+ev.ID.String()+"/mail-list", nil))
 	if err != nil {
@@ -304,8 +365,14 @@ func TestEventMailListSkyNotifyOtherStatusIs502(t *testing.T) {
 	if err := json.Unmarshal(body, &problem); err != nil {
 		t.Fatal(err)
 	}
+	if problem["title"] != "Bad Gateway" || problem["code"] != "mail_upstream_refused" {
+		t.Fatalf("problem: %s", body)
+	}
+	if _, present := problem["upstreamCode"]; present || strings.Contains(string(body), "private_") {
+		t.Fatalf("unexpected upstream data: %s", body)
+	}
 	detail, _ := problem["detail"].(string)
-	if !strings.Contains(detail, "status 503") {
+	if !strings.Contains(detail, "status 503") || strings.Contains(detail, "/v1/") {
 		t.Fatalf("detail %q", detail)
 	}
 }

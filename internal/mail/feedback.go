@@ -86,7 +86,7 @@ func (s *SkyNotify) Feedback(ctx context.Context, kind FeedbackKind, idempotency
 		"EventBannerUrl": look["EventBannerUrl"],
 	}
 	if s.FeedbackNotification && to.Sub != uuid.Nil {
-		return s.Notify(ctx, "feedback_"+string(kind), idempotencyKey, Notification{
+		return s.notify(ctx, "feedback_"+string(kind), idempotencyKey, Notification{
 			Type:       key,
 			Recipients: []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
 			Variables:  variables,

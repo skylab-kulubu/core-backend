@@ -423,3 +423,38 @@ func TestEventNotificationPreferences(t *testing.T) {
 		}
 	}
 }
+
+// A Team's work is one more switch on the Team's row, e-mail alone, for the
+// Team's own people.
+func TestTeamWorkPreference(t *testing.T) {
+	e := newPrefEnv(t, true)
+	const path = "/v1/users/me/communication-preferences"
+	put := e.send(t, jsonRequest(e.token(t), path, `{"items":[{"category":"team:g-weblab:calisma","channel":"email","enabled":false}]}`))
+	var screen commpref.Screen
+	if err := json.Unmarshal([]byte(put.body), &screen); err != nil || put.status != fiber.StatusOK || len(screen.Teams) != 1 {
+		t.Fatalf("put %d %s", put.status, put.body)
+	}
+	row := screen.Teams[0]
+	if c := row.Kinds.Calisma[commpref.ChannelEmail]; row.GroupID != "g-weblab" || c.Effective || c.Explicit == nil ||
+		!row.Kinds.Duyuru[commpref.ChannelEmail].Effective || strings.Count(put.body, `"calisma"`) != 1 {
+		t.Fatalf("screen %s", put.body)
+	}
+	for category, code := range map[string]string{
+		`"team:g-airlab:calisma","channel":"email"`: "communication_preference_team_unknown",
+		`"team:g-front:calisma","channel":"email"`:  "communication_preference_team_unknown",
+		`"team:g-weblab:calisma","channel":"push"`:  "communication_preference_invalid",
+		`"club:calisma","channel":"email"`:          "communication_preference_invalid",
+	} {
+		got := sendJSON(t, e.app, e.token(t), fiber.MethodPut, path, `{"items":[{"category":`+category+`,"enabled":true}]}`)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != code {
+			t.Errorf("%s: %d %v", category, got.status, got.body)
+		}
+	}
+}
+
+func jsonRequest(token, path, body string) *http.Request {
+	req := httptest.NewRequest(fiber.MethodPut, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	return req
+}

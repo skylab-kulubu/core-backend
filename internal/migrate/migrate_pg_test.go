@@ -1155,6 +1155,13 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatalf("form respondents identity trigger: %v", err)
 	}
 	for _, name := range []string{
+		"migrations/20261222130000_account_security_notices.down.sql",
+		"migrations/20261222120000_team_task_notices.down.sql",
+		"migrations/20261219180000_team_notices.down.sql",
+		"migrations/" + problemReportImagesDown,
+		"migrations/20261219160000_event_messages.down.sql",
+		"migrations/20261219151000_mail_outbox_problem_answered.down.sql",
+		"migrations/20261219150000_problem_reports.down.sql",
 		"migrations/20261128120000_door_write_record.down.sql",
 		"migrations/20261127183000_certificate_fonts.down.sql",
 		"migrations/20261126151000_event_co_organizers.down.sql",

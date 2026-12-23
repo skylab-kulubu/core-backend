@@ -105,6 +105,10 @@ const (
 	// e-mail address nor the forfeit's reason.
 	ActionRaffleDraw    Action = "raffle.draw"
 	ActionRaffleForfeit Action = "raffle.forfeit"
+	// An organizer queued or withdrew an Event message. The audit row
+	// names the Event and its team and carries no message text.
+	ActionEventMessageSend   Action = "event.message.send"
+	ActionEventMessageCancel Action = "event.message.cancel"
 	// ActionCoOrganizerAdd, ActionCoOrganizerRemove and
 	// ActionCoOrganizerChange are an Event's Co-organizer list changed
 	// (docs/co-organizers.md): a team or a person added or removed, or a
@@ -166,6 +170,7 @@ var Actions = []Action{
 	ActionTicketResend, ActionTicketLinkRenew, ActionTicketCancel, ActionTicketRestore, ActionTicketPromote,
 	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport,
 	ActionRaffleDraw, ActionRaffleForfeit,
+	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
@@ -202,6 +207,11 @@ func (a Action) IsUser() bool {
 // without one.
 func (a Action) IsCoOrganizer() bool {
 	return a == ActionCoOrganizerAdd || a == ActionCoOrganizerRemove || a == ActionCoOrganizerChange
+}
+
+// IsEventMessage reports an organizer queuing or withdrawing a message.
+func (a Action) IsEventMessage() bool {
+	return a == ActionEventMessageSend || a == ActionEventMessageCancel
 }
 
 // IsKeycloak reports whether the action is a Keycloak configuration
@@ -352,7 +362,7 @@ func (r Record) withVia(ctx context.Context) Record {
 var RecordedAttributes = []string{
 	"display_name_tr", "display_name_en", "description_tr", "description_en", "logo_media_id",
 	"public_listing", "public_leaders", "team_door_scan", "members_manage_competitors",
-	"team_competition_manage", "team_news_member_authoring",
+	"team_competition_manage", "team_news_member_authoring", "team_problem_report_access",
 }
 
 // State is a Group's side of a change: what it was (Record.Before) or is to
@@ -422,8 +432,8 @@ type State struct {
 	PersonID   string `json:"personId,omitempty"`
 	// Changes is how many changes a refused write of the list asked for
 	// (its one denied row); Reason is why a row was written without a
-	// write of the list ("copy": an Event's copy carried it). Absent on
-	// every other row.
+	// write of the list ("copy": an Event's copy carried it). It can also
+	// be "replayed" on event.message.send when another submit won the race.
 	Changes int    `json:"changes,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	// Import is a ticket.import row's counts; absent on every other row.
@@ -628,10 +638,17 @@ func (r Record) normalize() (Record, string) {
 			return r, "invalid_basis"
 		}
 	case BasisEventEditor:
+		if r.Action.IsEventMessage() && r.GroupID == "" {
+			if r.Actor.ViaGroupID != "" {
+				return r, "invalid_basis"
+			}
+			break
+		}
 		if _, err := uuid.Parse(r.Actor.ViaGroupID); err != nil ||
 			(r.Action != ActionTicketCancel && r.Action != ActionTicketRestore && r.Action != ActionTicketPromote &&
 				r.Action != ActionTicketImport && r.Action != ActionTicketImportPreview && r.Action != ActionTicketExport &&
 				r.Action != ActionRaffleDraw && r.Action != ActionRaffleForfeit &&
+				!r.Action.IsEventMessage() &&
 				r.Action != ActionTicketResend && r.Action != ActionTicketLinkRenew && r.Action != ActionCoOrganizerAdd) {
 			return r, "invalid_basis"
 		}
@@ -682,7 +699,7 @@ func (r Record) normalize() (Record, string) {
 		if r.GroupID != "" || r.GroupPath != "" {
 			return r, "invalid_path"
 		}
-	} else if r.Action.IsCoOrganizer() && r.GroupID == "" {
+	} else if (r.Action.IsCoOrganizer() || r.Action.IsEventMessage()) && r.GroupID == "" {
 		// An Event without an Owner team: no Group, no path.
 		if r.GroupPath != "" {
 			return r, "invalid_path"
@@ -695,7 +712,7 @@ func (r Record) normalize() (Record, string) {
 			return r, "invalid_group"
 		}
 	}
-	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && !r.Action.IsCoOrganizer()) {
+	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && !r.Action.IsCoOrganizer() && !r.Action.IsEventMessage()) {
 		if !strings.HasPrefix(r.GroupPath, "/") || utf8.RuneCountInString(r.GroupPath) > MaxPath || !utf8.ValidString(r.GroupPath) {
 			return r, "invalid_path"
 		}
@@ -795,6 +812,11 @@ func (s *State) normalize() *State {
 	}
 	for _, name := range RecordedAttributes {
 		if v, ok := s.Attributes[name]; ok {
+			// Only the two choices belong in the record, never arbitrary text
+			// left in a malformed directory attribute.
+			if name == "team_problem_report_access" && v != "members" {
+				v = "leaders"
+			}
 			if out.Attributes == nil {
 				out.Attributes = map[string]string{}
 			}

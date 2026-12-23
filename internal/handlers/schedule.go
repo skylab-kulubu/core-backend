@@ -473,7 +473,7 @@ func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body		SessionRequest	true	"Oturum"
 //	@Success		201		{object}	event.Session
-//	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı ya da alan eksik, geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"Gövde okunamadı (invalid_body); alan eksik ya da geçersiz; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğe oturum ekleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Gün ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
@@ -487,7 +487,7 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 	}
 	var body sessionBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	sess, err := event.Session{
 		EventDayID: body.EventDayID, Title: body.Title, SpeakerName: body.SpeakerName,
@@ -518,7 +518,7 @@ func (h *ScheduleHandler) CreateSession(c fiber.Ctx) error {
 //	@Param			id		path		string			true	"Oturum kimliği"	format(uuid)
 //	@Param			body	body		SessionRequest	true	"Oturum"
 //	@Success		200		{object}	event.Session
-//	@Failure		400		{object}	openapi.Problem	"Kimlik ya da gövde geçersiz, alan eksik"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz; alan eksik; feedbackAutoSend null (field_not_nullable; field); sertifika işaretleri geçersiz (certificate_flags_invalid; reason)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Oturumu düzenleme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Oturum, günü ya da etkinliği yok; kişinin göremediği taslak etkinlik de 404"
@@ -532,11 +532,11 @@ func (h *ScheduleHandler) UpdateSession(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body sessionBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.UpdateSession(c.Context(), p, id, event.Session{
 		Title: body.Title, SpeakerName: body.SpeakerName, SpeakerLinkedin: body.SpeakerLinkedin,

@@ -49,6 +49,10 @@ func TestPostgresEntrantsAreTicketsOfTheEventOnce(t *testing.T) {
 	f, pool := postgresFixture(t)
 	ctx := t.Context()
 	c := f.create(t)
+	// The database's same-Event guard uses the service's generic Ticket
+	// refusal even when a Ticket disappears after validation.
+	_, err := f.store.AddIndividuals(ctx, c.ID, []uuid.UUID{uuid.New()}, nil)
+	wantInvalidReason(t, err, competition.ErrTicketInvalid)
 	ada := f.registered(t, "Ada", "Lovelace")
 	grace := f.guest(t, "Grace", "Hopper")
 	added, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{ada.ID, grace.ID})

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -15,8 +16,11 @@ import (
 )
 
 type MediaHandler struct {
-	svc            media.Service
-	trustedProxies clientip.Ranges
+	svc                 media.Service
+	trustedProxies      clientip.Ranges
+	problemReportImages bool
+	// screenshots is each person's budget for problem report screenshots.
+	screenshots *media.UploadLimiter
 	// logf is nil: the default logger with the request's ids
 	// (privateLogf); a test reads what would be logged.
 	logf func(format string, args ...any)
@@ -24,6 +28,11 @@ type MediaHandler struct {
 
 func NewMediaHandler(svc media.Service) *MediaHandler {
 	return &MediaHandler{svc: svc}
+}
+
+func (h *MediaHandler) EnableProblemReportImages() {
+	h.problemReportImages = true
+	h.screenshots = media.NewUploadLimiter(media.ProblemReportImageLimits(), time.Now)
 }
 
 // mediaBusyRetrySeconds is the Retry-After of media_busy.
@@ -145,21 +154,24 @@ func mediaError(c fiber.Ctx, err error) error {
 type mediaUploadForm struct {
 	File    []byte `json:"file" swaggertype:"string" format:"binary" validate:"required"`
 	Purpose string `json:"purpose" example:"cms_image"`
+	// App is the application a problem report screenshot is for; sent only
+	// with purpose problem_report_image.
+	App string `json:"app,omitempty" example:"skyapp"`
 } //	@name	MediaUploadForm
 
 // Upload is POST /v1/media: a file sent through core, for a Media purpose or
 // without one.
 //
 //	@Summary		Medya yükle
-//	@Description	Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.
+//	@Description	Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.
 //	@ID				uploadMedia
 //	@Tags			Medya
 //	@Security		keycloak
 //	@Accept			multipart/form-data
 //	@Produce		json
-//	@Param			body	body		mediaUploadForm	true	"Dosya (file) ve isteğe bağlı amaç (purpose)"
+//	@Param			body	body		mediaUploadForm	true	"Dosya (file), isteğe bağlı amaç (purpose) ve ekran görüntüsünün uygulaması (app)"
 //	@Success		201		{object}	media.Media
-//	@Failure		400		{object}	openapi.Problem	"Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"Dosya yok ya da boş ya da eski kurallara uymuyor; amaç bilinmiyor (purpose_unknown), amaç Doğrudan yüklemeyle gönderilir (purpose_requires_direct_upload), dosya adı geçersiz (media_name_invalid), ekran görüntüsünün purpose ya da app alanı belirsiz (invalid_body)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Kişi bu amaçla yükleyemez (purpose_forbidden) ya da hesap silinmekte"
 //	@Failure		413		{object}	openapi.Problem	"Dosya amacın sınırından büyük (media_too_large, maxBytes) ya da resim piksel sınırını aşıyor (media_image_too_large, maxPixels)"
@@ -177,6 +189,21 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	if err != nil || header == nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
 	}
+	// With report screenshots off, the purpose is read as it always was:
+	// the media service does not know the screenshot purpose.
+	purpose, app := formPurpose(c), ""
+	if h.problemReportImages {
+		var valid bool
+		if purpose, app, valid = uploadPurpose(c); !valid {
+			return badBody(c)
+		}
+		if purpose == media.PurposeProblemReportImage {
+			c.Set(fiber.HeaderCacheControl, "no-store")
+			if p.ServiceAccount || p.Product != "" {
+				return mediaError(c, media.ErrForbidden)
+			}
+		}
+	}
 	f, err := header.Open()
 	if err != nil {
 		return problem(c, fiber.StatusBadRequest, "Bad Request")
@@ -187,9 +214,21 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 		return err
 	}
 	var created media.Media
-	if purpose := formPurpose(c); purpose != "" {
+	var charge media.UploadCharge
+	if h.problemReportImages && purpose == media.PurposeProblemReportImage {
+		id, parseErr := uuid.Parse(p.ID)
+		if parseErr != nil {
+			return mediaError(c, media.ErrForbidden)
+		}
+		var refusal *media.UploadLimitRefusal
+		if charge, refusal = h.screenshots.Admit(id, int64(len(data))); refusal != nil {
+			return uploadRateLimited(c, *refusal)
+		}
+	}
+	if purpose != "" {
 		created, err = h.svc.UploadForPurpose(c.Context(), p, purpose, media.UploadedFile{
 			Name: header.Filename, ContentType: header.Header.Get("Content-Type"), Data: data,
+			ProblemReportApp: app,
 		})
 	} else {
 		// Without a purpose the Media is legacy, under the rules Media
@@ -197,7 +236,12 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 		created, err = h.svc.Upload(c.Context(), p, header.Filename, header.Header.Get("Content-Type"), data)
 	}
 	if err != nil {
-		return mediaError(c, err)
+		answered := mediaError(c, err)
+		if answered != nil || c.Response().StatusCode() >= fiber.StatusInternalServerError {
+			// Core's failure, not the person's.
+			charge.Refund()
+		}
+		return answered
 	}
 	return c.Status(fiber.StatusCreated).JSON(created)
 }
@@ -210,6 +254,50 @@ func formPurpose(c fiber.Ctx) string {
 		return ""
 	}
 	return form.Value["purpose"][0]
+}
+
+// uploadPurpose reads the purpose and app while report screenshots are on.
+// Both come from the multipart body. A screenshot must never fall back to
+// a public purpose through a second purpose field or the query string.
+func uploadPurpose(c fiber.Ctx) (string, string, bool) {
+	// A query cannot select a purpose. If a caller put the private purpose
+	// there by mistake, refuse it instead of storing a public legacy file.
+	for key, value := range c.Request().URI().QueryArgs().All() {
+		if strings.EqualFold(strings.TrimSpace(string(key)), "purpose") && strings.EqualFold(strings.TrimSpace(string(value)), media.PurposeProblemReportImage) {
+			return "", "", false
+		}
+	}
+	form, err := c.MultipartForm()
+	if err != nil || form == nil {
+		return "", "", false
+	}
+	for key := range form.File {
+		if strings.EqualFold(strings.TrimSpace(key), "purpose") || strings.EqualFold(strings.TrimSpace(key), "app") {
+			return "", "", false
+		}
+	}
+	for key := range form.Value {
+		if (strings.EqualFold(strings.TrimSpace(key), "purpose") && key != "purpose") || (strings.EqualFold(strings.TrimSpace(key), "app") && key != "app") {
+			return "", "", false
+		}
+	}
+	purposes, apps := form.Value["purpose"], form.Value["app"]
+	for _, purpose := range purposes {
+		if strings.EqualFold(strings.TrimSpace(purpose), media.PurposeProblemReportImage) {
+			if purpose != media.PurposeProblemReportImage || len(purposes) != 1 || len(apps) != 1 ||
+				apps[0] == "" || strings.TrimSpace(apps[0]) != apps[0] {
+				return "", "", false
+			}
+			return purpose, apps[0], true
+		}
+	}
+	if len(apps) != 0 {
+		return "", "", false
+	}
+	if len(purposes) == 0 {
+		return "", "", true
+	}
+	return purposes[0], "", true
 }
 
 // Get is GET /v1/media/{id}: a Media's metadata.
