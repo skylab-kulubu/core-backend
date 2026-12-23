@@ -49,7 +49,7 @@ func TestPublicLeaderboardRoutes(t *testing.T) {
 	}
 	var created struct {
 		ID, Slug string
-		Stages   []struct{ ID, Visibility string }
+		Stages   []struct{ ID, Visibility, UpdatedAt string }
 	}
 	sample := func(token, method, documented, path, body string, want int, contains ...string) []byte {
 		t.Helper()
@@ -106,7 +106,9 @@ func TestPublicLeaderboardRoutes(t *testing.T) {
 	sample(yk, patch, stagePath, stage, `{"freezeAt":"2026-12-01T10:00:00Z","reason":"x"}`, fiber.StatusBadRequest, "stage_freeze_invalid", `"fields":["freezeAt"]`)
 	sample(stranger, patch, stagePath, stage, `{"visibility":"live","reason":"x"}`, fiber.StatusForbidden)
 
-	sample(yk, patch, stagePath, stage, `{"visibility":"participants","reason":"Salon"}`, fiber.StatusOK, `"visibility":"participants"`)
+	asCreated := `"basedOn":"` + created.Stages[0].UpdatedAt + `","reason":"Salon"}`
+	sample(yk, patch, stagePath, stage, `{"visibility":"participants",`+asCreated, fiber.StatusOK, `"visibility":"participants"`)
+	sample(yk, patch, stagePath, stage, `{"visibility":"live",`+asCreated, fiber.StatusConflict, "stage_changed")
 	want(fiber.StatusNotFound, "")
 	sample(member, get, mine, one+"/me/leaderboard", "", fiber.StatusOK, `"state":"live"`, `"score":50.5`)
 	sample(stranger, get, mine, one+"/me/leaderboard", "", fiber.StatusNotFound, "not_found")
