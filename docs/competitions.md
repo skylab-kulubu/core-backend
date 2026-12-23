@@ -5,8 +5,8 @@ append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
 (`manual`), with penalties, bonuses and tie decisions, individual Entrants from the Event's Tickets, guests included, and
-the organizers' live table. Result publication and the public routes (ticket
-04), bulk scoring from attendance (03) and Series (05) come next. A person
+the organizers' live table. Result publication, the public routes and
+Series come next. A person
 reads the Competitions they are in with `GET /v1/competitions/me` (**A
 person's own list** below). The old `/v1/competitors…` routes stay;
 since 2026-11-23 only who manages the Event's Competitions (this rule)
@@ -94,7 +94,7 @@ Adding Entrants no longer depends on the Event being active. A wrong status is
 Competitions (`404`).
 
 **A write and a cancellation at once:** adding Entrants, changing an
-Entrant's status, writing, revoking or restoring a score and writing or
+Entrant's status, writing, revoking or restoring a score (or several) and writing or
 revoking an adjustment read the Competition's status again in their own transaction, holding its row. Once a
 cancellation (its own or the Event's) is in, no row lands after it: the write
 that waited is `409 competition_status`.
@@ -125,6 +125,19 @@ each time with a reason (1–1000 characters):
   `statusChangedAt`, `statusChangedBy`, `statusBasis`. Every change is in the
   **History**.
 
+### Adding who came
+
+`POST …/entrants/from-attendance` adds an individual Entrant for each active
+Ticket of the Event that is in none yet, guests included: with `scope`
+`checked_in` the Tickets that have a check-in, with `all` every one. It is
+adding Entrants, with the same authority and statuses.
+
+A Ticket that already is in an Entrant is left as it is and counted in
+`skipped`, so the request may be sent again after more people came. A
+withdrawn or disqualified Entrant's Ticket is one of them: only `reinstate`
+brings it back. `added` are the new Entrants, in the Tickets' order. A
+cancelled Ticket and one on the waiting list are neither.
+
 ## Routes
 
 | Route | Body | Answer |
@@ -141,8 +154,10 @@ each time with a reason (1–1000 characters):
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
+| `POST /v1/competitions/{id}/entrants/from-attendance` | `{scope: "checked_in"\|"all"}` | `200` `{added, skipped}`. See **Adding who came** above |
 | `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |
+| `POST /v1/competitions/{id}/scores/bulk` | `{items: [{entrantId, points, replacesId?}], reason?}` (1–500); optional `Idempotency-Key` header | `201` the new Entries, in the items' order; all or none. See **Writing several scores** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
@@ -196,6 +211,46 @@ Other `400` codes of a score write: `invalid_points`, `missing_field`
 (`entrantId` or `points`), `invalid_body` (not JSON, a bad UUID),
 `unknown_entrant` (not an active Entrant of this Competition),
 `unknown_stage`.
+
+### Writing several scores
+
+`POST …/scores/bulk` writes the scores of 1–500 Entrants in one transaction,
+all or none. It is **Writing a score** for each item, with its authority, its
+`basis` on every row and its statuses (a closed Competition takes it, a
+cancelled one is `409 competition_status`), and one difference: an item only
+replaces the live score it names in `replacesId`. `reason` is the whole
+request's, for the items that correct something; it never lets an item
+without `replacesId` overwrite a score nobody saw (`score_changed`).
+
+One refused item refuses the request, and the answer lists every refused one
+in `errors`: `{index, code, current?}`. `index` is the item's place in
+`items`, from 0; `current` comes with `score_changed`, the live Entry or
+`null`.
+
+| Item `code` | Status | When |
+|---|---|---|
+| `own_entrant` | `403` | the writer is in the Entrant, a Leader and the Privileged too |
+| `missing_field`, `invalid_points` | `400` | no `entrantId` or `points`, or not a score |
+| `duplicate_entrant` | `400` | the Entrant is in an earlier item |
+| `unknown_entrant` | `400` | not an active Entrant of the Competition: a withdrawn or disqualified one takes no score |
+| `reason_required` | `400` | `replacesId` without the request's `reason` |
+| `score_changed` | `409` | the live score is not the one the item names, or it names none |
+
+The answer's own status and `code` are the first item's of the gravest
+status: `403`, then `400`, then `409`. Items with `missing_field` or
+`invalid_points` are answered before the others are looked at.
+
+- An `Idempotency-Key` header works as on an adjustment
+  (**Penalties, bonuses and ties**): the same person's second request with
+  the key writes nothing and gets the first one's rows, `201`, as they are
+  now; with other items, or another `reason` for a correction, it is
+  `409 idempotency_conflict`. Without a key a repeated request is
+  `score_changed`: it never writes a score twice. The keys of adjustments
+  and of scores are apart.
+- The write holds the Competition's row alone, which a single score write
+  holds shared before its own row: a single and a bulk write of the same
+  Entrant come one after the other, the later one is `score_changed`, and no
+  two of them wait for each other.
 
 ### Bringing a score back
 
@@ -356,3 +411,7 @@ Migration `20261223140000_competition_adjustment_requests` adds
 `competition_adjustments.request_hash`, the digest of an `Idempotency-Key`
 (`NULL` without one), unique per Competition and author. The down migration
 refuses while a row has one.
+
+Migration `20261223190000_competition_score_requests` adds the same column to
+`competition_submissions`, for the bulk score write, unique per Competition,
+author and Entrant. The down migration refuses while a row has one.

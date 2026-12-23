@@ -140,6 +140,9 @@ type Entry struct {
 	// RestoreReason why.
 	RestoresID    *uuid.UUID `json:"restoresId,omitempty"`
 	RestoreReason string     `json:"restoreReason,omitempty"`
+	// RequestHash is the digest of the Idempotency-Key of the bulk write
+	// that wrote the row, "" without one. Never answered.
+	RequestHash string `json:"-"`
 }
 
 // Leaderboard is a Stage's live standings for its organizers.

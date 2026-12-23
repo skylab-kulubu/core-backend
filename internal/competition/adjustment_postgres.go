@@ -24,11 +24,12 @@ func scanAdjustment(row pgx.Row) (Adjustment, error) {
 	return a, err
 }
 
-// lockForAdjustment holds the Competition's row for an adjustment within tx
-// and checks its status again: a cancellation waits for the adjustment or
-// is seen by it, and two tiebreaks of the same tie are written one after
-// the other.
-func lockForAdjustment(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) error {
+// lockAlone holds the Competition's row within tx for a write that must be
+// the only one, and checks its status, one of in, again: a cancellation
+// waits for the write or is seen by it, as does every other write of the
+// Competition (lockToWrite), so two tiebreaks of the same tie are written
+// one after the other.
+func lockAlone(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, in []Status) error {
 	var status string
 	err := tx.QueryRow(ctx, `SELECT status FROM competitions WHERE id = $1 AND archived_at IS NULL FOR NO KEY UPDATE`,
 		competitionID).Scan(&status)
@@ -38,7 +39,7 @@ func lockForAdjustment(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) 
 	if err != nil {
 		return err
 	}
-	if !allowed(Status(status), scoreStatuses) {
+	if !allowed(Status(status), in) {
 		return ErrStatus
 	}
 	return nil
@@ -60,7 +61,7 @@ func (s *PostgresStore) AdjustmentByRequest(ctx context.Context, competitionID, 
 func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a AdjustmentWrite) (Adjustment, error) {
 	var out Adjustment
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockForAdjustment(ctx, tx, a.CompetitionID); err != nil {
+		if err := lockAlone(ctx, tx, a.CompetitionID, scoreStatuses); err != nil {
 			return err
 		}
 		if a.RequestHash != "" && a.RecordedBy != nil {
@@ -123,7 +124,7 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 func (s *PostgresStore) RevokeAdjustment(ctx context.Context, competitionID, adjustmentID uuid.UUID, actor *uuid.UUID, basis, reason string) (Adjustment, error) {
 	var out Adjustment
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := lockForAdjustment(ctx, tx, competitionID); err != nil {
+		if err := lockAlone(ctx, tx, competitionID, scoreStatuses); err != nil {
 			return err
 		}
 		var revoked bool

@@ -129,6 +129,11 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(yk, post, one+"/entrants", `{"ticketIds":["`+ticketID+`"]}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, get, "/competitions/{id}/entrants", call(yk, get, one+"/entrants", ""), fiber.StatusOK)
 
+	competitionsSampleStatus(t, post, "/competitions/{id}/entrants/from-attendance",
+		call(yk, post, one+"/entrants/from-attendance", `{"scope":"all"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, post, "/competitions/{id}/entrants/from-attendance",
+		call(yk, post, one+"/entrants/from-attendance", `{"scope":"everyone"}`), fiber.StatusBadRequest)
+
 	for _, step := range []struct{ action, path string }{
 		{"open", "/competitions/{id}/open"},
 		{"start", "/competitions/{id}/start"},
@@ -165,6 +170,14 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":60}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, post, "/competitions/{id}/scores",
 		call(yk, post, one+"/scores", `{"entrantId":"`+entrantID+`","points":"60"}`), fiber.StatusBadRequest)
+	bulk := func(points, more string) string {
+		return `{"items":[{"entrantId":"` + entrantID + `","points":` + points + more + `}],"reason":"Yeniden okundu"}`
+	}
+	rescored := competitionsSampleStatus(t, post, "/competitions/{id}/scores/bulk",
+		call(yk, post, one+"/scores/bulk", bulk("55", `,"replacesId":"`+entryID+`"`)), fiber.StatusCreated)
+	entryID = competitionsSampleField(t, rescored, "id")
+	competitionsSampleStatus(t, post, "/competitions/{id}/scores/bulk", call(yk, post, one+"/scores/bulk", bulk("55", "")), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, "/competitions/{id}/scores/bulk", call(yk, post, one+"/scores/bulk", bulk(`"55"`, "")), fiber.StatusBadRequest)
 	fined := competitionsSampleStatus(t, post, "/competitions/{id}/adjustments",
 		call(yk, post, one+"/adjustments", `{"entrantId":"`+entrantID+`","kind":"penalty","points":10,"reason":"Geç teslim"}`), fiber.StatusCreated)
 	competitionsSampleStatus(t, post, "/competitions/{id}/adjustments",

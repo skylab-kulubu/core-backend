@@ -305,6 +305,14 @@ func TestPostgresWritesDoNotOutrunACancellation(t *testing.T) {
 			_, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: unscored, Points: pts(30)})
 			return err
 		}},
+		{"scores", func() error {
+			_, err := f.svc.SetScores(ctx, agcLeader, c.ID, competition.ScoresInput{Items: []competition.ScoreItem{{EntrantID: unscored, Points: pts(30)}}})
+			return err
+		}},
+		{"add who came", func() error {
+			_, err := f.svc.AddEntrantsFromAttendance(ctx, agcLeader, c.ID, competition.AttendanceAll)
+			return err
+		}},
 		{"revoke", func() error { _, err := f.svc.Revoke(ctx, agcLeader, c.ID, live.ID, "x"); return err }},
 		{"restore", func() error { _, err := f.svc.RestoreEntry(ctx, agcLeader, c.ID, revoked.ID, nil, "x"); return err }},
 		{"withdraw", func() error { _, err := f.svc.Withdraw(ctx, agcLeader, c.ID, entrant, "x"); return err }},

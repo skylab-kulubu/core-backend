@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -43,6 +44,9 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrAdjustmentPoints:      "Ceza ya da ek puan için sıfırdan büyük bir puan girin.",
 	competition.ErrTiebreakPoints:        "Eşitlik kararında puan girilmez. Puanı kaldırıp yeniden deneyin.",
 	competition.ErrAheadOfNotTiebreak:    "Eşit olanların listesi yalnız eşitlik kararında gönderilir.",
+	competition.ErrScoreListEmpty:        "En az bir puan gönderin.",
+	competition.ErrTooManyScores:         fmt.Sprintf("Tek seferde en fazla %d puan gönderin.", competition.MaxScoresPerRequest),
+	competition.ErrAttendanceScope:       "Kimlerin ekleneceğini seçin: giriş yapanlar ya da bütün biletler.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -50,7 +54,10 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 // code the panel can branch on.
 func competitionError(c fiber.Ctx, err error) error {
 	var key *ticket.InvalidError
+	var scores *competition.ScoresError
 	switch {
+	case errors.As(err, &scores):
+		return scoresProblem(c, scores)
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	case errors.Is(err, competition.ErrOwnEntrant):
@@ -76,7 +83,7 @@ func competitionError(c fiber.Ctx, err error) error {
 		}
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "Eşit olanlar listeniz açıldıktan sonra değişti. Yeni listeyi kontrol edip kararı yeniden verin.", "tie_changed", fiber.Map{"aheadOf": aheadOf})
 	case errors.Is(err, competition.ErrIdempotencyConflict):
-		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu istek anahtarı başka bir düzeltme için kullanıldı.", "idempotency_conflict")
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu istek anahtarı başka bir istek için kullanıldı.", "idempotency_conflict")
 	case errors.As(err, &key) && key.Code == ticket.CodeRequestKeyTooLong:
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", key.Code)
 	case errors.Is(err, competition.ErrNotTied):
@@ -108,6 +115,52 @@ func competitionError(c fiber.Ctx, err error) error {
 	default:
 		return err
 	}
+}
+
+// errMissingScoreField is an item of a bulk write without its entrantId or
+// points.
+var errMissingScoreField = errors.New("handlers: entrantId and points are required")
+
+// scoresProblem answers a refused bulk score write: each refused item in
+// errors, with the code a single write of it gets. The answer's own status
+// and code are the first of the gravest: 403, then 400, then 409.
+func scoresProblem(c fiber.Ctx, refused *competition.ScoresError) error {
+	status, code := 0, ""
+	graver := func(than int) bool {
+		rank := map[int]int{fiber.StatusConflict: 1, fiber.StatusBadRequest: 2, fiber.StatusForbidden: 3}
+		return rank[than] > rank[status]
+	}
+	items := make([]fiber.Map, 0, len(refused.Items))
+	for _, item := range refused.Items {
+		itemStatus, itemCode := fiber.StatusBadRequest, "invalid_points"
+		field := fiber.Map{"index": item.Index}
+		switch {
+		case errors.Is(item.Err, competition.ErrOwnEntrant):
+			itemStatus, itemCode = fiber.StatusForbidden, "own_entrant"
+		case errors.Is(item.Err, competition.ErrScoreChanged):
+			itemStatus, itemCode = fiber.StatusConflict, "score_changed"
+			field["current"] = nil
+			var changed *competition.ScoreChangedError
+			if errors.As(item.Err, &changed) && changed.Current != nil {
+				field["current"] = changed.Current
+			}
+		case errors.Is(item.Err, errMissingScoreField):
+			itemCode = "missing_field"
+		case errors.Is(item.Err, competition.ErrDuplicateEntrant):
+			itemCode = "duplicate_entrant"
+		case errors.Is(item.Err, competition.ErrUnknownEntrant):
+			itemCode = "unknown_entrant"
+		case errors.Is(item.Err, competition.ErrReasonRequired):
+			itemCode = "reason_required"
+		}
+		field["code"] = itemCode
+		if graver(itemStatus) {
+			status, code = itemStatus, itemCode
+		}
+		items = append(items, field)
+	}
+	titles := map[int]string{fiber.StatusConflict: "Conflict", fiber.StatusBadRequest: "Bad Request", fiber.StatusForbidden: "Forbidden"}
+	return problemWithFields(c, status, titles[status], "Hiçbir puan yazılmadı. Reddedilen puanları kontrol edin.", code, fiber.Map{"errors": items})
 }
 
 func pathID(c fiber.Ctx, name string) (uuid.UUID, bool) {
@@ -543,6 +596,44 @@ func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 	})
 }
 
+// entrantsFromAttendanceBody is POST
+// /v1/competitions/{id}/entrants/from-attendance's body.
+type entrantsFromAttendanceBody struct {
+	// Scope is checked_in (the Tickets with a check-in) or all.
+	Scope string `json:"scope" validate:"required" enums:"checked_in,all" example:"checked_in"`
+} //	@name	CompetitionEntrantsFromAttendanceRequest
+
+// AddEntrantsFromAttendance is POST
+// /v1/competitions/{id}/entrants/from-attendance.
+//
+//	@Summary		Gelenleri yarışmacı yap
+//	@Description	Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: en az bir girişi olan biletler; all: hepsi. Bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) atlanır ve skipped'te sayılır; bu yüzden istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				addCompetitionEntrantsFromAttendance
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string										true	"Yarışma"	format(uuid)
+//	@Param			body	body		CompetitionEntrantsFromAttendanceRequest	true	"Kimlerin ekleneceği"
+//	@Success		200		{object}	competition.AttendanceEntrants
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id), gövde (invalid_body) ya da scope geçersiz (competition_invalid; reason: attendance_scope_invalid)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/from-attendance [post]
+func (h *CompetitionHandler) AddEntrantsFromAttendance(c fiber.Ctx) error {
+	var body entrantsFromAttendanceBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		got, err := h.svc.AddEntrantsFromAttendance(c.Context(), p, id, competition.AttendanceScope(body.Scope))
+		return got, fiber.StatusOK, err
+	})
+}
+
 // Entrants is GET /v1/competitions/{id}/entrants.
 //
 //	@Summary		Katılımcıları listele
@@ -736,6 +827,81 @@ func (h *CompetitionHandler) SetScore(c fiber.Ctx) error {
 			EntrantID: body.EntrantID, StageID: body.StageID, ReplacesID: body.ReplacesID, Points: *body.Points, Reason: body.Reason,
 		})
 		return entry, fiber.StatusCreated, err
+	})
+}
+
+// scoresBody is POST /v1/competitions/{id}/scores/bulk's body. Points is
+// read per item, so that a bad one is answered with its index.
+type scoresBody struct {
+	Items []struct {
+		EntrantID  uuid.UUID       `json:"entrantId"`
+		Points     json.RawMessage `json:"points"`
+		ReplacesID *uuid.UUID      `json:"replacesId"`
+	} `json:"items"`
+	Reason string `json:"reason"`
+}
+
+// competitionScoresRequest is scoresBody for the document.
+type competitionScoresRequest struct {
+	Items []competitionScoresItem `json:"items" validate:"required" minItems:"1" maxItems:"500"`
+	// Reason is the corrections' reason, for every item with replacesId;
+	// required when there is one.
+	Reason string `json:"reason" maxLength:"1000" example:"Son soru yeniden okundu"`
+} //	@name	CompetitionScoresRequest
+
+// competitionScoresItem is one Entrant's score of CompetitionScoresRequest.
+type competitionScoresItem struct {
+	EntrantID uuid.UUID `json:"entrantId" validate:"required"`
+	Points    float64   `json:"points" validate:"required" example:"30"`
+	// ReplacesID is the live score the caller saw and corrects; left out
+	// when it saw none.
+	ReplacesID *uuid.UUID `json:"replacesId"`
+} //	@name	CompetitionScoresItem
+
+// SetScores is POST /v1/competitions/{id}/scores/bulk.
+//
+//	@Summary		Toplu puan yaz
+//	@Description	1–500 yarışmacının ilk aşamadaki el ile puanını tek işlemde yazar; ya hepsi ya hiçbiri. Her puan tek yazımın (POST /competitions/{id}/scores) kurallarına uyar, bir farkla: canlı puanı olan yarışmacıda replacesId her zaman gerekir; reason tek başına görülmemiş puanın üstüne yazmaz (score_changed). reason, replacesId'si olan bütün puanların düzeltme nedenidir. Bir puan bile reddedilirse hiçbir şey yazılmaz ve errors reddedilenlerin hepsini sayar: index (items'taki sıra, 0'dan), code ve score_changed'de current (canlı puan ya da null). Yanıtın durumu ve kodu bunların en ağırının ilkidir: önce 403, sonra 400, sonra 409. points ya da entrantId hatası olan istek, öteki kurallara bakılmadan yanıtlanır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırları şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Yanıttaki satırlar items'ın sırasındadır. Kimse üyesi olduğu yarışmacının puanını yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				setCompetitionScores
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id				path		string						true	"Yarışma"	format(uuid)
+//	@Param			Idempotency-Key	header		string						false	"İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter"
+//	@Param			body			body		CompetitionScoresRequest	true	"Puanlar ve düzeltme nedeni"
+//	@Success		201		{array}		CompetitionEntry
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), Idempotency-Key 128 karakterden uzun (request_key_too_long), liste boş ya da uzun, neden çok uzun, aşama el ile puan almıyor (competition_invalid; reason: score_list_empty, too_many_scores, reason_too_long, stage_not_manual) ya da reddedilen puan var (errors; missing_field, invalid_points, duplicate_entrant, unknown_entrant, reason_required)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacılardan birinin üyesi (own_entrant; errors)"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Canlı puan değişmiş (score_changed; errors), anahtar başka bir istekte kullanılmış (idempotency_conflict) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/scores/bulk [post]
+func (h *CompetitionHandler) SetScores(c fiber.Ctx) error {
+	var body scoresBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	in := competition.ScoresInput{Reason: body.Reason, RequestKey: c.Get("Idempotency-Key")}
+	var refused competition.ScoresError
+	for i, item := range body.Items {
+		var points scoring.Points
+		err := errMissingScoreField
+		if item.EntrantID != uuid.Nil && len(item.Points) > 0 && string(item.Points) != "null" {
+			points, err = scoring.ParsePoints(string(item.Points))
+		}
+		if err != nil {
+			refused.Items = append(refused.Items, competition.ScoreItemError{Index: i, Err: err})
+		}
+		in.Items = append(in.Items, competition.ScoreItem{EntrantID: item.EntrantID, Points: points, ReplacesID: item.ReplacesID})
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		if len(refused.Items) > 0 && len(in.Items) <= competition.MaxScoresPerRequest {
+			return nil, 0, &refused
+		}
+		entries, err := h.svc.SetScores(c.Context(), p, id, in)
+		return entries, fiber.StatusCreated, err
 	})
 }
 

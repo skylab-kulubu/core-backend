@@ -241,13 +241,47 @@ func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID,
 	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
 		return nil, err
 	}
-	for _, e := range s.entrants[competitionID] {
-		for _, tid := range ticketIDs {
-			if slices.Contains(e.ticketIDs, tid) {
-				return nil, ErrTicketTaken
-			}
+	for _, tid := range ticketIDs {
+		if s.taken(competitionID, tid) {
+			return nil, ErrTicketTaken
 		}
 	}
+	return s.addIndividuals(competitionID, ticketIDs), nil
+}
+
+// taken reports whether the Ticket is in an Entrant of the Competition; the
+// caller holds mu.
+func (s *MemoryStore) taken(competitionID, ticketID uuid.UUID) bool {
+	return slices.ContainsFunc(s.entrants[competitionID], func(e memoryEntrant) bool { return slices.Contains(e.ticketIDs, ticketID) })
+}
+
+func (s *MemoryStore) AddFromAttendance(ctx context.Context, competitionID, eventID uuid.UUID, scope AttendanceScope, _ *uuid.UUID) ([]uuid.UUID, int, error) {
+	tickets, err := s.tickets.ListByEvent(ctx, eventID)
+	if err != nil {
+		return nil, 0, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
+		return nil, 0, err
+	}
+	var ids []uuid.UUID
+	skipped := 0
+	for _, t := range tickets {
+		switch {
+		case !t.Active() || (scope == AttendanceCheckedIn && len(t.CheckIns) == 0):
+		case s.taken(competitionID, t.ID):
+			skipped++
+		default:
+			ids = append(ids, t.ID)
+		}
+	}
+	return s.addIndividuals(competitionID, ids), skipped, nil
+}
+
+// addIndividuals writes an individual Entrant per Ticket; the caller holds
+// mu.
+func (s *MemoryStore) addIndividuals(competitionID uuid.UUID, ticketIDs []uuid.UUID) []uuid.UUID {
 	now := time.Now().UTC()
 	out := make([]uuid.UUID, 0, len(ticketIDs))
 	for i, tid := range ticketIDs {
@@ -262,7 +296,7 @@ func (s *MemoryStore) AddIndividuals(_ context.Context, competitionID uuid.UUID,
 		s.entrants[competitionID] = append(s.entrants[competitionID], e)
 		out = append(out, e.ID)
 	}
-	return out, nil
+	return out
 }
 
 // takesWrite is the database's check in the write's transaction; the caller
@@ -470,6 +504,42 @@ func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, 
 	}) {
 		return Entry{}, ErrUnknownEntrant
 	}
+	return s.setManualScore(in)
+}
+
+func (s *MemoryStore) SetManualScores(_ context.Context, w ManualScores) ([]Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.takesWrite(w.CompetitionID, scoreStatuses); err != nil {
+		return nil, err
+	}
+	ledger := s.entries[w.CompetitionID]
+	if prior, err := w.prior(ledger); err != nil || prior != nil {
+		return prior, err
+	}
+	active := map[uuid.UUID]bool{}
+	for _, e := range s.entrants[w.CompetitionID] {
+		active[e.ID] = e.Status == EntrantActive
+	}
+	if err := w.checkAll(active, w.live(ledger)); err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(w.Items))
+	for _, item := range w.Items {
+		entry, err := s.setManualScore(w.one(item))
+		if err != nil {
+			return nil, err
+		}
+		rows := s.entries[w.CompetitionID]
+		rows[len(rows)-1].RequestHash = w.RequestHash
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
+// setManualScore writes the score by checkLive; the caller holds mu and
+// checked the Competition and the Entrant.
+func (s *MemoryStore) setManualScore(in ManualScore) (Entry, error) {
 	rows := s.entries[in.CompetitionID]
 	live := -1
 	for i, row := range rows {
