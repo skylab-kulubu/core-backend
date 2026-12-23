@@ -139,11 +139,11 @@ func mediaError(c fiber.Ctx, err error) error {
 	case errors.Is(err, media.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, media.ErrPurged):
-		return problem(c, fiber.StatusGone, "Gone")
+		return problemCode(c, fiber.StatusGone, "Gone", "media_purged")
 	case errors.Is(err, media.ErrPurgeInProgress):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "media_purge_in_progress")
 	case errors.Is(err, media.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "media_invalid")
 	default:
 		return err
 	}
@@ -187,7 +187,7 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	}
 	header, err := c.FormFile("file")
 	if err != nil || header == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "file_required")
 	}
 	// With report screenshots off, the purpose is read as it always was:
 	// the media service does not know the screenshot purpose.
@@ -206,7 +206,7 @@ func (h *MediaHandler) Upload(c fiber.Ctx) error {
 	}
 	f, err := header.Open()
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "file_unreadable")
 	}
 	defer f.Close()
 	data, err := readUploadedFile(f, header.Size)
@@ -318,7 +318,7 @@ func uploadPurpose(c fiber.Ctx) (string, string, bool) {
 func (h *MediaHandler) Get(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	p, callerErr := caller(c)
 	got, err := h.svc.Get(c.Context(), p, id)
@@ -408,7 +408,7 @@ func (h *MediaHandler) List(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var items []media.Media
 	if visibility == lifecycle.CurrentOnly {
@@ -448,7 +448,7 @@ func (h *MediaHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.Restore(c.Context(), p, id)
 	if err != nil {
@@ -480,7 +480,7 @@ func (h *MediaHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return mediaError(c, err)

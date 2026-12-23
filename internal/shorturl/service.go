@@ -119,7 +119,7 @@ func (s *service) ListMineLifecycle(ctx context.Context, p authz.Principal, visi
 	}
 	uid, err := uuid.Parse(p.ID)
 	if err != nil {
-		return nil, ErrInvalid
+		return nil, &InvalidError{Reason: ReasonSubjectInvalid}
 	}
 	return s.store.ListByCreatorLifecycle(ctx, uid, visibility)
 }
@@ -254,8 +254,11 @@ func (s *service) ensureAlias(ctx context.Context, alias string) (string, error)
 }
 
 func validateAlias(alias string) error {
-	if !aliasPattern.MatchString(alias) || reservedAlias(alias) {
-		return ErrInvalid
+	if reservedAlias(alias) {
+		return &InvalidError{Reason: ReasonAliasReserved}
+	}
+	if !aliasPattern.MatchString(alias) {
+		return &InvalidError{Reason: ReasonAliasInvalid}
 	}
 	return nil
 }
@@ -274,7 +277,7 @@ func reservedAlias(alias string) bool {
 func normalizeTarget(raw string) (string, error) {
 	u := strings.TrimSpace(raw)
 	if u == "" {
-		return "", ErrInvalid
+		return "", &InvalidError{Reason: ReasonURLRequired}
 	}
 	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 		u = "https://" + u

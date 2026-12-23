@@ -91,6 +91,16 @@ const (
 	ReasonTaken    = "taken"
 )
 
+// The reasons a link is refused (InvalidError).
+const (
+	ReasonAliasInvalid   = "alias_invalid"
+	ReasonAliasReserved  = "alias_reserved"
+	ReasonURLRequired    = "url_required"
+	ReasonURLOtherForm   = "url_other_form"
+	ReasonDaysOutOfRange = "days_out_of_range"
+	ReasonSubjectInvalid = "token_subject_invalid"
+)
+
 type Availability struct {
 	Alias     string `json:"alias"`
 	Available bool   `json:"available"`

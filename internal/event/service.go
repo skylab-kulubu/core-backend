@@ -391,10 +391,10 @@ func (s *service) Get(ctx context.Context, p *authz.Principal, id uuid.UUID) (Ev
 // explicit whitespace-only replacements.
 func validateNameAndLocation(name, location string) error {
 	if name == "" {
-		return &InvalidError{Code: "field_required", Fields: map[string]any{"field": "name"}}
+		return fieldRequired("name")
 	}
 	if location == "" {
-		return &InvalidError{Code: "field_required", Fields: map[string]any{"field": "location"}}
+		return fieldRequired("location")
 	}
 	return nil
 }
@@ -904,7 +904,7 @@ func (s *service) GetDay(ctx context.Context, p *authz.Principal, id uuid.UUID) 
 
 func (s *service) CreateDay(ctx context.Context, p authz.Principal, d Day) (Day, error) {
 	if d.EventID == uuid.Nil {
-		return Day{}, ErrInvalid
+		return Day{}, fieldRequired("eventId")
 	}
 	ev, err := s.eventOf(ctx, d.EventID)
 	if err != nil {
@@ -1082,7 +1082,7 @@ func (s *service) sessionEvent(ctx context.Context, eventDayID uuid.UUID) (Event
 func (s *service) CreateSession(ctx context.Context, p authz.Principal, sess Session) (_ Session, err error) {
 	defer func() { err = s.shownTo(ctx, &p, err) }()
 	if err := validateSession(sess); err != nil {
-		return Session{}, ErrInvalid
+		return Session{}, err
 	}
 	ev, err := s.sessionEvent(ctx, sess.EventDayID)
 	if err != nil {
@@ -1147,7 +1147,7 @@ func (s *service) UpdateSession(ctx context.Context, p authz.Principal, id uuid.
 		return Session{}, err
 	}
 	if err := validateSession(sess); err != nil {
-		return Session{}, ErrInvalid
+		return Session{}, err
 	}
 	formChanged := sess.FeedbackFormURL != existing.FeedbackFormURL || sess.FeedbackFormAlias != existing.FeedbackFormAlias
 	sess.formGuard = nil
@@ -1239,12 +1239,23 @@ func (s *service) RestoreSession(ctx context.Context, p authz.Principal, id uuid
 	return s.store.GetSession(ctx, id)
 }
 
+// fieldRequired names the body's field that was left empty.
+func fieldRequired(field string) error {
+	return &InvalidError{Code: "field_required", Fields: map[string]any{"field": field}}
+}
+
 func validateSession(sess Session) error {
-	if sess.EventDayID == uuid.Nil || sess.Title == "" || sess.SpeakerName == "" || sess.SessionType == "" {
-		return ErrInvalid
-	}
-	if sess.StartTime != nil && sess.EndTime != nil && !sess.EndTime.After(*sess.StartTime) {
-		return ErrInvalid
+	switch {
+	case sess.EventDayID == uuid.Nil:
+		return fieldRequired("eventDayId")
+	case sess.Title == "":
+		return fieldRequired("title")
+	case sess.SpeakerName == "":
+		return fieldRequired("speakerName")
+	case sess.SessionType == "":
+		return fieldRequired("sessionType")
+	case sess.StartTime != nil && sess.EndTime != nil && !sess.EndTime.After(*sess.StartTime):
+		return &InvalidError{Code: "session_times_invalid"}
 	}
 	return nil
 }
