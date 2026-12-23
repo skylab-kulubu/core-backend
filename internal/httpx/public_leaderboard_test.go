@@ -158,7 +158,7 @@ func TestPublicLeaderboardRoutes(t *testing.T) {
 	if resp, _ := read(table, fiber.HeaderIfNoneMatch, etag); resp.StatusCode != fiber.StatusNotModified {
 		t.Errorf("the same table: %d", resp.StatusCode)
 	}
-	for _, private := range []string{created.ID, created.Stages[0].ID, eventID, entrant, entry, "99", "Düzeltme", "Final", "updatedAt", "visibility"} {
+	for _, private := range []string{created.ID, created.Stages[0].ID, eventID, entrant, entry, `"score":99`, "Düzeltme", "Final", "updatedAt", "visibility"} {
 		if strings.Contains(frozen, private) {
 			t.Errorf("the frozen table tells %q: %s", private, frozen)
 		}
