@@ -164,15 +164,19 @@ const (
 	// which the file does not have: a contest that came once with seconds and
 	// once without counts twice.
 	WarnSameMinute = "submissions_same_minute"
+	// WarnNoSubtasks are rejected submissions that would be written to a Stage
+	// that scores by subtask: a file has no subtasks, so each gets nothing.
+	WarnNoSubtasks = "rejected_without_subtasks"
 )
 
 // ImportWarning is something to look at before the import; none stops it.
 type ImportWarning struct {
-	Code string `json:"code" enums:"file_imported,submissions_same_minute,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
+	Code string `json:"code" enums:"file_imported,submissions_same_minute,rejected_without_subtasks,external_rank_unused,external_rank_contradicts,entrants_missing" example:"file_imported"`
 	// ImportID and ImportedAt are the earlier import (file_imported).
 	ImportID   *uuid.UUID `json:"importId,omitempty"`
 	ImportedAt *time.Time `json:"importedAt,omitempty"`
-	// Count is of how many Entrants, or submissions (submissions_same_minute).
+	// Count is of how many Entrants, or submissions (submissions_same_minute,
+	// rejected_without_subtasks).
 	Count int `json:"count,omitempty" example:"3"`
 }
 
@@ -524,6 +528,7 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 	}
 	ledger := newImportLedger(s)
 	changed, unmatched, sameMinute := ledger.changed(had), ledger.unmatched(moments), 0
+	bySubtask, noSubtasks := items && strategy.TakesSubtasks(s.Stage.Config), 0
 	totals := map[uuid.UUID]bool{}
 	var rows []Entry
 	for _, row := range results {
@@ -554,6 +559,9 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 			}
 			if slices.ContainsFunc(unmatched[result.minute()], func(at int64) bool { return at != result.at }) {
 				sameMinute++
+			}
+			if bySubtask && entry.Verdict == scoring.Rejected {
+				noSubtasks++
 			}
 		} else {
 			before, scored := ledger.live[entrant.ID]
@@ -608,7 +616,7 @@ func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
 		fmt.Fprintf(digest, "same minute %d\n", sameMinute)
 	}
 	out.BasedOn = hex.EncodeToString(digest.Sum(nil))
-	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute)
+	out.Warnings = r.warnings(s, out, ledger.live, recordedEntrants(s), sameMinute, noSubtasks)
 	return out, rows, nil
 }
 
@@ -626,7 +634,7 @@ func recordedEntrants(s ImportState) map[uuid.UUID]bool {
 }
 
 // warnings are what the preview draws attention to.
-func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool, sameMinute int) []ImportWarning {
+func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.UUID]Entry, scored map[uuid.UUID]bool, sameMinute, noSubtasks int) []ImportWarning {
 	warnings := []ImportWarning{}
 	for _, made := range s.Imports {
 		if made.FileSHA256 == r.sha && made.RevertedAt == nil {
@@ -636,6 +644,9 @@ func (r importRequest) warnings(s ImportState, out ImportPreview, live map[uuid.
 	}
 	if sameMinute > 0 {
 		warnings = append(warnings, ImportWarning{Code: WarnSameMinute, Count: sameMinute})
+	}
+	if noSubtasks > 0 {
+		warnings = append(warnings, ImportWarning{Code: WarnNoSubtasks, Count: noSubtasks})
 	}
 	type total struct {
 		points scoring.Points

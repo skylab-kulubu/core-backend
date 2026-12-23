@@ -203,6 +203,9 @@ type ItemStrategy interface {
 	// ValidSubtasks reports whether a submission to an Item of that setting
 	// can have got these scores from its subtasks; none is always fine.
 	ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool
+	// TakesSubtasks is whether a rejected submission counts by its subtasks'
+	// scores under a setting Validate accepted.
+	TakesSubtasks(config json.RawMessage) bool
 	// NeedsStart is whether the standings under a setting Validate accepted
 	// are counted from the Stage's start.
 	NeedsStart(config json.RawMessage) bool
