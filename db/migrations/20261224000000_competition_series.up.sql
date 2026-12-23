@@ -58,6 +58,7 @@ CREATE TRIGGER competition_series_require_active_archiver
     BEFORE INSERT OR UPDATE OF archived_by ON competition_series
     FOR EACH ROW EXECUTE FUNCTION public.require_active_account_reference('archived_by');
 
+-- squawk-ignore adding-foreign-key-constraint -- the column is new and empty, so there is nothing to scan, and lock_timeout bounds the lock
 ALTER TABLE competitions
     ADD COLUMN IF NOT EXISTS series_id UUID
         CONSTRAINT competitions_series_id_fkey REFERENCES competition_series (id);
@@ -67,7 +68,9 @@ CREATE INDEX IF NOT EXISTS competitions_series_idx ON competitions (series_id) W
 
 -- A Series' settings have the same lifecycle record as a Competition: a row
 -- is the one's or the other's.
+-- squawk-ignore ban-drop-not-null -- every reader looks rows up by competition_id, so none meets a Series' row
 ALTER TABLE competition_audit_events ALTER COLUMN competition_id DROP NOT NULL;
+-- squawk-ignore adding-foreign-key-constraint -- the column is new and empty, so there is nothing to scan, and lock_timeout bounds the lock
 ALTER TABLE competition_audit_events
     ADD COLUMN IF NOT EXISTS series_id UUID
         CONSTRAINT competition_audit_events_series_id_fkey REFERENCES competition_series (id)
