@@ -126,7 +126,7 @@ func seriesBody(c fiber.Ctx, body any) (refused bool, err error) {
 // CreateSeries is POST /v1/series.
 //
 //	@Summary		Seri oluştur
-//	@Description	Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı; henüz ödül yok, 0). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
+//	@Description	Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
 //	@ID				createSeries
 //	@Tags			Yarışmalar
 //	@Security		keycloak

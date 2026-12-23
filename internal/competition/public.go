@@ -104,6 +104,25 @@ type PublicRow struct {
 	// Members are the names of who was in the team, as DisplayName; absent
 	// for a person.
 	Members []string `json:"members,omitempty"`
+	// Solved is how many of Items are solved; absent in a Competition that is
+	// not scored by questions.
+	Solved *int `json:"solved,omitempty" example:"3"`
+	// PenaltyTime is what breaks a tie in it, in minutes, the less the
+	// better; absent without one, and by rules that count it in seconds.
+	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is PenaltyTime by rules that count it in seconds.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
+	// Items are the questions of the publication, the same ones in the same
+	// order on every row that has them; absent with Solved, and on a row
+	// whose name is gone.
+	Items []PublicItem `json:"items,omitempty"`
+}
+
+// PublicItem is whether an Entrant solved a question. That one was tried and
+// not solved, how often, when, and what it gave have no field here.
+type PublicItem struct {
+	Key    string `json:"key" example:"A"`
+	Solved bool   `json:"solved" example:"true"`
 }
 
 // PublicResult is a published Competition with its rows, in the result's
@@ -130,7 +149,28 @@ func publicRow(r ResultRow) PublicRow {
 	for _, m := range r.Members {
 		members = append(members, publicName(m.DisplayName, m.NameState, m.hiddenInSeries))
 	}
-	return PublicRow{Rank: r.Rank, DisplayName: publicName(r.DisplayName, r.NameState, r.NameHiddenInSeries), Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
+	out := PublicRow{Rank: r.Rank, DisplayName: publicName(r.DisplayName, r.NameState, r.NameHiddenInSeries), Score: r.Score, Awards: awards, TeamName: r.TeamName, Members: members}
+	out.addQuestions(r)
+	return out
+}
+
+// addQuestions fills what the row has in a Competition scored by questions.
+// Which ones were solved goes with the name, hidden in the Series included:
+// whoever alone solved a question is known by it.
+func (p *PublicRow) addQuestions(r ResultRow) {
+	if r.Items == nil {
+		return
+	}
+	p.Solved, p.PenaltyTime, p.PenaltySeconds = new(0), r.PenaltyTime, r.PenaltySeconds
+	named := r.NameState == NameShown && !r.NameHiddenInSeries
+	for _, item := range r.Items {
+		if item.Solved {
+			*p.Solved++
+		}
+		if named {
+			p.Items = append(p.Items, PublicItem{Key: item.Key, Solved: item.Solved})
+		}
+	}
 }
 
 func publicTeam(code string) PublicTeam {

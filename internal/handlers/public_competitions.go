@@ -81,7 +81,7 @@ func (h *PublicCompetitionHandler) List(c fiber.Ctx) error {
 // Get is GET /v1/public/competitions/{slug}.
 //
 //	@Summary		İlan edilmiş bir sonucu herkese açık al
-//	@Description	Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve yalnız takımda takım adı ile üyelerin adları. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).
+//	@Description	Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüllerin adları (ödül yoksa boş dizi) ve yalnız takımda takım adı ile üyelerin adları. Soruyla puanlanan yarışmada satır ayrıca çözülen soru sayısını (solved), kuralda varsa ceza süresini (dakika olarak penaltyTime ya da saniye olarak penaltySeconds) ve sorulardan hangilerinin çözüldüğünü (items) verir; deneme sayısı, denenip çözülemeyen soru, gönderim zamanı ve soru başına puan için alan yoktur, bir kısmı puandan ve ceza süresinden çıkarılabilir. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).
 //	@ID				getPublicCompetition
 //	@Tags			Yarışmalar
 //	@Security

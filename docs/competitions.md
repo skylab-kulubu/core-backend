@@ -704,7 +704,9 @@ accepted submission and the rejected ones before it, or every rejected one
 without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
 rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
 an unpublished change, though nobody moves. A published version keeps the
-`items` it was published with. The public pages do not show them.
+`items` it was published with. The public pages show the penalty time and only
+which of them were solved, that not on a row whose name is gone
+([public-competitions.md](public-competitions.md)).
 
 #### Changing how a Stage is scored
 
@@ -935,7 +937,8 @@ two publications at once one is written. In this order:
   (`[{id, title}]`, empty without one); a team's also `teamName` and `members`, each with
   `ticketId`, `displayName` and `nameState` of their own.
 
-A name goes from every version at once and for good; the place and score stay:
+A name goes from every version at once and for good, and with it which
+questions the Entrant solved from the public page; the place and score stay:
 
 | `nameState` | `displayName` | When |
 |---|---|---|
