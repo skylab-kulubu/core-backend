@@ -18,12 +18,15 @@ func MakeLeaderboard(b competition.LeaderboardExport, now time.Time) (File, erro
 		{Header: "Derece", Kind: Number}, {Header: "Yarışmacı"}, {Header: "Tür"},
 		{Header: "Puan", Kind: Decimal}, {Header: "Ceza ve ek puan", Kind: Decimal},
 	}}
-	timed := false
+	inMinutes, inSeconds := false, false
 	for _, row := range b.Rows {
-		timed = timed || row.PenaltyTime != nil
+		inMinutes, inSeconds = inMinutes || row.PenaltyTime != nil, inSeconds || row.PenaltySeconds != nil
 	}
-	if timed {
+	if inMinutes {
 		t.Columns = append(t.Columns, Column{Header: "Ceza süresi (dk)", Kind: Number})
+	}
+	if inSeconds {
+		t.Columns = append(t.Columns, Column{Header: "Ceza süresi (sn)", Kind: Number})
 	}
 	for _, item := range b.Items {
 		t.Columns = append(t.Columns, Column{Header: "Soru " + item.Key, Kind: Decimal})
@@ -40,12 +43,11 @@ func MakeLeaderboard(b competition.LeaderboardExport, now time.Time) (File, erro
 		if row.Rank != nil {
 			cells[0] = *row.Rank
 		}
-		if timed {
-			var minutes any
-			if row.PenaltyTime != nil {
-				minutes = int(*row.PenaltyTime)
-			}
-			cells = append(cells, minutes)
+		if inMinutes {
+			cells = append(cells, whole(row.PenaltyTime))
+		}
+		if inSeconds {
+			cells = append(cells, whole(row.PenaltySeconds))
 		}
 		for _, item := range b.Items {
 			var points any // empty for one never tried
@@ -69,4 +71,11 @@ func decimal(p *scoring.Points) any {
 		return nil
 	}
 	return float64(*p) / scoring.Scale
+}
+
+func whole(n *int64) any {
+	if n == nil {
+		return nil
+	}
+	return int(*n)
 }
