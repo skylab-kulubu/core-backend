@@ -34,6 +34,15 @@ type ProblemError struct {
 
 func (e *ProblemError) Error() string { return "workspace: " + e.Code }
 
+// InvalidError is an ErrInvalid that names the field whose rule the request
+// breaks, "" when it changes nothing.
+type InvalidError struct{ Field string }
+
+func (e *InvalidError) Error() string { return "workspace: invalid: " + e.Field }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
+func invalid(field string) error { return &InvalidError{Field: field} }
+
 func problem(status int, code, detail string) error {
 	return &ProblemError{Status: status, Code: code, Detail: detail}
 }

@@ -487,8 +487,38 @@ func TestWorkspaceSeries(t *testing.T) {
 	if n := len(list("leader")); n != len(left) {
 		t.Errorf("the job made meetings for an archived series: %d, was %d", n, len(left))
 	}
-	wantStatus(t, "bad weekday", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":8,"startTime":"18:00","durationMinutes":60}`), fiber.StatusBadRequest, "")
-	wantStatus(t, "unknown field", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":2,"startTime":"18:00","durationMinutes":60,"x":1}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "bad weekday", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":8,"startTime":"18:00","durationMinutes":60}`), fiber.StatusBadRequest, "workspace_invalid")
+	wantStatus(t, "unknown field", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":2,"startTime":"18:00","durationMinutes":60,"x":1}`), fiber.StatusBadRequest, "invalid_body")
+}
+
+// A refused filter names its parameter, a refused field its name.
+func TestWorkspaceRefusalsSayWhatToFix(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	for query, param := range map[string]string{
+		"/meetings?from=dun": "from", "/meetings?to=x": "to", "/meetings?season=x": "season", "/meetings?series=x": "series",
+		"/meetings?status=gone": "status", "/meetings?scope=x": "scope",
+		"/tasks?status=gone": "status", "/tasks?season=x": "season", "/tasks?scope=x": "scope",
+	} {
+		got := e.send("leader", fiber.MethodGet, e.ws(airlab)+query, "")
+		wantStatus(t, query, got, fiber.StatusBadRequest, "invalid_query")
+		if named := got.problem()["param"]; named != param {
+			t.Errorf("%s: param %v, want %s", query, named, param)
+		}
+	}
+	for _, c := range []struct{ name, route, body, field string }{
+		{"a meeting without a start", "/meetings", `{"title":"X","durationMinutes":60}`, "startsAt"},
+		{"a meeting without an end", "/meetings", `{"title":"X","startsAt":"2026-12-20T15:00:00Z"}`, "endsAt"},
+		{"a task without a title", "/tasks", `{"dueAt":"2026-12-20T09:00:00Z","submissionType":"text"}`, "title"},
+		{"a task of no kind", "/tasks", `{"title":"X","dueAt":"2026-12-20T09:00:00Z"}`, "submissionType"},
+		{"a task closing before its due", "/tasks", `{"title":"X","dueAt":"2026-12-20T09:00:00Z","closeAt":"2026-12-19T09:00:00Z","submissionType":"text"}`, "closeAt"},
+	} {
+		got := e.send("leader", fiber.MethodPost, e.ws(airlab)+c.route, c.body)
+		wantStatus(t, c.name, got, fiber.StatusBadRequest, "workspace_invalid")
+		if named := got.problem()["field"]; named != c.field {
+			t.Errorf("%s: field %v, want %s", c.name, named, c.field)
+		}
+	}
 }
 
 // "İşlerim" and the capabilities: each person's workspaces with

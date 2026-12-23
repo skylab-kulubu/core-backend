@@ -446,7 +446,8 @@ mark: `409 not_expected`).
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | — | a field breaks its rule, an unknown field, another kind's content, a score without a maximum or above it |
+| 400 | `workspace_invalid` | a field breaks its rule, another kind's content, a score without a maximum or above it: `field` names it; without `field`, a change of an assignment that changes nothing |
+| 400 | `invalid_body`, `invalid_query` | an unknown field or a body that is no object; a filter (`param`) with a value the route does not take |
 | 400 | `scope_invalid` | as for a meeting |
 | 400 | `people_invalid` | a named person not in the scope now, or more than 200 |
 | 403 | — | the caller reads it but may not do this (a member managing, DK writing) |

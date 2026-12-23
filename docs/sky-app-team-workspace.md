@@ -167,7 +167,7 @@ or `absent` is changed only by the Leader.
 | Status | `code` | Show | Then |
 |---|---|---|---|
 | 200 | — | `already: false`: "Yoklamaya katıldın" (`present`) / "Geç katıldın" (`late`); `already: true`: the kept `status`, whichever of the four | refresh İşlerim |
-| 400 | — | an unknown body field, a `via` other than `code` or `qr` (an app bug, not the person's) | fix the request; not counted |
+| 400 | `invalid_body`, `workspace_invalid` + `field` | an unknown body field; a `via` other than `code` or `qr` (an app bug, not the person's) | fix the request; not counted |
 | 422 | `code_invalid` | the code is wrong | let them type again; it counts toward the limit |
 | 422 | `code_expired` | the code has changed | ask for the code on the screen now; not counted |
 | 409 | `meeting_closed` | the attendance is closed | — |
@@ -244,7 +244,7 @@ DELETE /v1/workspaces/7d1c…/meetings/{meetingId}/absence-notice
 
 The person themselves, in the meeting's scope (`403` otherwise), while it is
 `scheduled` or `open` (a `PUT` after the close or a cancel is
-`409 meeting_not_editable`, a `DELETE` then `404`). One line of at most 200 characters (`400` longer); no reason field.
+`409 meeting_not_editable`, a `DELETE` then `404`). One line of at most 200 characters (`400 workspace_invalid` longer); no reason field.
 Tell the person not to write health details there: the status is only
 Mazeretli and the note is deleted 30 days after the meeting. Sending again
 replaces it.
@@ -329,7 +329,7 @@ POST /v1/workspaces/7d1c…/tasks/{taskId}/submission
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | — | another kind's content, a limit broken, an unknown field |
+| 400 | `workspace_invalid` + `field`, `invalid_body` | another kind's content or a limit broken (`field`: `files`, `links` or `text`); an unknown field |
 | 422 | `file_invalid` | a file that is not their own `team_submission` upload, or already sent for another task (a later version of the same task may keep it) |
 | 409 | `submission_closed` | past their own close |
 | 409 | `assignment_accepted`, `assignment_excused` | accepted already, excused |
