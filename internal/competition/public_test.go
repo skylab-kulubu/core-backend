@@ -172,6 +172,42 @@ func runPublicQuestionsWithoutAName(t *testing.T, f fixture) {
 	}
 }
 
+func TestServicePublicQuestionsHiddenInSeries(t *testing.T) {
+	t.Parallel()
+	runPublicQuestionsHiddenInSeries(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublicQuestionsHiddenInSeries(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runPublicQuestionsHiddenInSeries(t, f)
+}
+
+// A name hidden in the Series takes the questions along as one hidden in the
+// result does, and brings them back with it.
+func runPublicQuestionsHiddenInSeries(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	f = f.withTeams()
+	pr := f.problems(t, 1)
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 10)
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	sr := f.series(t)
+	if _, err := f.svc.SetSeries(ctx, agcLeader, pr.id, &sr.ID); err != nil {
+		t.Fatal(err)
+	}
+	slug, named := f.get(t, pr.id).Slug, `{"rank":1,"displayName":"Yarışmacı A","score":100,"awards":[],"solved":1,"items":[{"key":"A","solved":true},{"key":"B","solved":false}]}`
+	wantPublicRows(t, f, slug, named)
+	if err := f.svc.HideSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0]); err != nil {
+		t.Fatal(err)
+	}
+	wantPublicRows(t, f, slug, `{"rank":1,"displayName":"Gizli yarışmacı","score":100,"awards":[],"solved":1}`)
+	if err := f.svc.ShowSeriesName(ctx, agcLeader, sr.ID, pr.entrants[0]); err != nil {
+		t.Fatal(err)
+	}
+	wantPublicRows(t, f, slug, named)
+}
+
 // The whole of each row anyone reads, so a field more is seen too.
 func wantPublicRows(t *testing.T, f fixture, slug string, want ...string) {
 	t.Helper()
