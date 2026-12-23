@@ -934,6 +934,10 @@ func New(deps Deps) *fiber.App {
 		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
+			// Mounted with the workspace's routes below.
+			if deps.Workspace.Config().Enabled() {
+				capabilities.WithClubOverview()
+			}
 		}
 		if deps.News != nil {
 			capabilities.WithNews(deps.News)
