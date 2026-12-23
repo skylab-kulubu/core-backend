@@ -280,7 +280,7 @@ func (s *Service) CheckIn(ctx context.Context, p authz.Principal, in CheckInInpu
 	case SourceQR:
 		source = SourceQR
 	default:
-		return CheckInResult{}, ErrInvalid
+		return CheckInResult{}, invalid("via")
 	}
 	now := s.now().UTC()
 	// The attempt counts as a wrong code before its code is looked at, under
@@ -561,7 +561,7 @@ func (s *Service) Mark(ctx context.Context, p authz.Principal, groupID string, i
 		return AttendanceRow{}, ErrForbidden
 	}
 	if !ValidStatus(status) {
-		return AttendanceRow{}, ErrInvalid
+		return AttendanceRow{}, invalid("status")
 	}
 	if m.Status != StatusOpen && m.Status != StatusClosed {
 		return AttendanceRow{}, problem(http.StatusConflict, CodeMeetingNotOpen, "the attendance is not open or closed")
@@ -622,7 +622,7 @@ func (s *Service) PutNotice(ctx context.Context, p authz.Principal, groupID stri
 	}
 	note = cleanText(note, false)
 	if utf8.RuneCountInString(note) > MaxNote {
-		return Notice{}, ErrInvalid
+		return Notice{}, invalid("note")
 	}
 	n, err := s.store.PutNotice(ctx, m.ID, c.id, note, s.now().UTC())
 	if errors.Is(err, errConflict) {

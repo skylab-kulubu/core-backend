@@ -233,7 +233,7 @@ func TestWorkspaceTaskAuthorization(t *testing.T) {
 	wantStatus(t, "dk reads cvMember's", e.send("dk", fiber.MethodGet, e.assignmentOf(route, "cvMember"), ""), fiber.StatusOK, "")
 
 	// cvMember submits "Tamamladım"-like text? No: a file task takes files.
-	wantStatus(t, "a link for a file task", e.send("cvMember", fiber.MethodPost, route+"/submission", `{"links":["https://github.com/x/y"]}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "a link for a file task", e.send("cvMember", fiber.MethodPost, route+"/submission", `{"links":["https://github.com/x/y"]}`), fiber.StatusBadRequest, "workspace_invalid")
 	file := e.uploaded("cvMember")
 	wantStatus(t, "cvMember submits", e.send("cvMember", fiber.MethodPost, route+"/submission", `{"files":["`+file+`"],"text":"notlar"}`), fiber.StatusCreated, "")
 
@@ -245,7 +245,7 @@ func TestWorkspaceTaskAuthorization(t *testing.T) {
 	wantStatus(t, "cvLeader reviews nlpMember", e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "nlpMember")+"/review", review), fiber.StatusNotFound, "")
 	wantStatus(t, "review of no submission", e.send("leader", fiber.MethodPost, e.assignmentOf(route, "nlpMember")+"/review", review), fiber.StatusConflict, workspace.CodeNotSubmitted)
 	wantStatus(t, "score above the maximum", e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review",
-		`{"version":1,"decision":"accept","score":11}`), fiber.StatusBadRequest, "")
+		`{"version":1,"decision":"accept","score":11}`), fiber.StatusBadRequest, "workspace_invalid")
 	got := e.send("cvLeader", fiber.MethodPost, e.assignmentOf(route, "cvMember")+"/review", review)
 	wantStatus(t, "cvLeader returns cvMember's", got, fiber.StatusOK, "")
 	if a := decode[assignmentJSON](t, got); a.Status != "returned" || a.State != workspace.StateReturned {
@@ -448,9 +448,9 @@ func TestWorkspaceTaskDueAndClose(t *testing.T) {
 	other := e.task("leader", `{"title":"Okuma","dueAt":"2026-12-04T09:00:00Z","submissionType":"text"}`)
 	wantStatus(t, "publish", e.send("leader", fiber.MethodPost, other+"/publish", ""), fiber.StatusOK, "")
 	wantStatus(t, "member's text", e.send("member", fiber.MethodPost, other+"/submission", `{"text":"Özet"}`), fiber.StatusCreated, "")
-	wantStatus(t, "empty text", e.send("cvMember", fiber.MethodPost, other+"/submission", `{"text":"  "}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "empty text", e.send("cvMember", fiber.MethodPost, other+"/submission", `{"text":"  "}`), fiber.StatusBadRequest, "workspace_invalid")
 	wantStatus(t, "dk extends", e.send("dk", fiber.MethodPost, other+"/extensions", `{"dueAt":"2026-12-10T09:00:00Z"}`), fiber.StatusForbidden, "")
-	wantStatus(t, "a past due", e.send("leader", fiber.MethodPost, other+"/extensions", `{"dueAt":"2026-12-01T09:00:00Z"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "a past due", e.send("leader", fiber.MethodPost, other+"/extensions", `{"dueAt":"2026-12-01T09:00:00Z"}`), fiber.StatusBadRequest, "workspace_invalid")
 	got = e.send("leader", fiber.MethodPost, other+"/extensions", `{"dueAt":"2026-12-10T09:00:00Z"}`)
 	wantStatus(t, "extend", got, fiber.StatusOK, "")
 	if x := decode[workspace.Extensions](t, got); x.Updated != 3 {
@@ -463,7 +463,7 @@ func TestWorkspaceTaskDueAndClose(t *testing.T) {
 	// Accepted: no new version.
 	wantStatus(t, "accept", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"version":1,"decision":"accept","comment":"Güzel"}`), fiber.StatusOK, "")
 	wantStatus(t, "after acceptance", e.send("member", fiber.MethodPost, other+"/submission", `{"text":"Ek"}`), fiber.StatusConflict, workspace.CodeAssignmentAccepted)
-	wantStatus(t, "a score without a maximum", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"version":1,"decision":"accept","score":3}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "a score without a maximum", e.send("leader", fiber.MethodPost, e.assignmentOf(other, "member")+"/review", `{"version":1,"decision":"accept","score":3}`), fiber.StatusBadRequest, "workspace_invalid")
 
 	// "İşlerim": the open assignments by the person's own due.
 	type work struct {
@@ -595,10 +595,10 @@ func TestWorkspaceTaskExtensionsOnlyMoveForward(t *testing.T) {
 		{"a past one", `{"dueAt":"2026-12-01T08:00:00Z"}`},
 		{"before the task's", `{"dueAt":"2026-12-01T20:00:00Z"}`},
 	} {
-		wantStatus(t, "nlpMember's own due "+c.name, e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "nlpMember"), c.body), fiber.StatusBadRequest, "")
+		wantStatus(t, "nlpMember's own due "+c.name, e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "nlpMember"), c.body), fiber.StatusBadRequest, "workspace_invalid")
 	}
 	wantStatus(t, "nlpMember's own due", e.send("leader", fiber.MethodPatch, e.assignmentOf(route, "nlpMember"), `{"dueAt":"2026-12-06T09:00:00Z"}`), fiber.StatusOK, "")
-	wantStatus(t, "everyone's before the task's", e.send("leader", fiber.MethodPost, route+"/extensions", `{"dueAt":"2026-12-01T20:00:00Z"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "everyone's before the task's", e.send("leader", fiber.MethodPost, route+"/extensions", `{"dueAt":"2026-12-01T20:00:00Z"}`), fiber.StatusBadRequest, "workspace_invalid")
 	got := e.send("leader", fiber.MethodPost, route+"/extensions", `{"dueAt":"2026-12-04T09:00:00Z"}`)
 	wantStatus(t, "everyone's", got, fiber.StatusOK, "")
 	if x := decode[workspace.Extensions](t, got); x.Updated != 3 {
@@ -630,9 +630,9 @@ func TestWorkspaceTaskReviewNamesTheVersion(t *testing.T) {
 	wantStatus(t, "v1", e.send("member", fiber.MethodPost, route+"/submission", `{"text":"İlk"}`), fiber.StatusCreated, "")
 	wantStatus(t, "v2", e.send("member", fiber.MethodPost, route+"/submission", `{"text":"İkinci"}`), fiber.StatusCreated, "")
 	review := e.assignmentOf(route, "member") + "/review"
-	wantStatus(t, "no version", e.send("leader", fiber.MethodPost, review, `{"decision":"accept"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "no version", e.send("leader", fiber.MethodPost, review, `{"decision":"accept"}`), fiber.StatusBadRequest, "workspace_invalid")
 	wantStatus(t, "an old version", e.send("leader", fiber.MethodPost, review, `{"version":1,"decision":"accept"}`), fiber.StatusConflict, workspace.CodeSubmissionChanged)
-	wantStatus(t, "accept with a due", e.send("leader", fiber.MethodPost, review, `{"version":2,"decision":"accept","dueAt":"2026-12-05T09:00:00Z"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "accept with a due", e.send("leader", fiber.MethodPost, review, `{"version":2,"decision":"accept","dueAt":"2026-12-05T09:00:00Z"}`), fiber.StatusBadRequest, "workspace_invalid")
 	// Past the close, a return with a new due lets the person send again.
 	e.now = time.Date(2026, 12, 2, 11, 0, 0, 0, time.UTC)
 	got := e.send("leader", fiber.MethodPost, review, `{"version":2,"decision":"return","comment":"Kaynak ekle","score":2,"dueAt":"2026-12-05T09:00:00Z"}`)

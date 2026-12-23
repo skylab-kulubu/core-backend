@@ -375,15 +375,25 @@ func (in SeriesInput) applyTo(base Series) (Series, error) {
 	start, okStart := parseDay(out.StartsOn)
 	_, okClock := parseClock(out.StartTime)
 	switch {
-	case !validTitle(out.Title), out.Weekday < 1 || out.Weekday > 7, !okClock, !okStart,
-		out.DurationMinutes < MinDuration || out.DurationMinutes > MaxDuration,
-		utf8.RuneCountInString(out.Location) > MaxLocation, !validOnlineURL(out.OnlineURL):
-		return Series{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Series{}, invalid("title")
+	case out.Weekday < 1 || out.Weekday > 7:
+		return Series{}, invalid("weekday")
+	case !okClock:
+		return Series{}, invalid("startTime")
+	case !okStart:
+		return Series{}, invalid("startsOn")
+	case out.DurationMinutes < MinDuration || out.DurationMinutes > MaxDuration:
+		return Series{}, invalid("durationMinutes")
+	case utf8.RuneCountInString(out.Location) > MaxLocation:
+		return Series{}, invalid("location")
+	case !validOnlineURL(out.OnlineURL):
+		return Series{}, invalid("onlineUrl")
 	}
 	if out.EndsOn != nil {
 		end, ok := parseDay(*out.EndsOn)
 		if !ok || end.Before(start) || end.Sub(start) > MaxSeriesDays*24*time.Hour {
-			return Series{}, ErrInvalid
+			return Series{}, invalid("endsOn")
 		}
 	}
 	return out, nil

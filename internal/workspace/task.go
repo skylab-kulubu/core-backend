@@ -200,10 +200,18 @@ func (in TaskInput) applyTo(base Task) (Task, error) {
 		out.LeadersIncluded = *in.LeadersIncluded
 	}
 	switch {
-	case !validTitle(out.Title), utf8.RuneCountInString(out.Description) > MaxDescription, out.DueAt.IsZero(),
-		out.CloseAt != nil && out.CloseAt.Before(out.DueAt), !validSubmissionType(out.SubmissionType),
-		out.MaxScore != nil && (*out.MaxScore < 1 || *out.MaxScore > MaxScoreCeiling):
-		return Task{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Task{}, invalid("title")
+	case utf8.RuneCountInString(out.Description) > MaxDescription:
+		return Task{}, invalid("description")
+	case out.DueAt.IsZero():
+		return Task{}, invalid("dueAt")
+	case out.CloseAt != nil && out.CloseAt.Before(out.DueAt):
+		return Task{}, invalid("closeAt")
+	case !validSubmissionType(out.SubmissionType):
+		return Task{}, invalid("submissionType")
+	case out.MaxScore != nil && (*out.MaxScore < 1 || *out.MaxScore > MaxScoreCeiling):
+		return Task{}, invalid("maxScore")
 	}
 	return out, nil
 }
@@ -348,11 +356,11 @@ type SubmissionInput struct {
 func (in SubmissionInput) check(t SubmissionType) (SubmissionInput, error) {
 	out := SubmissionInput{Text: cleanText(in.Text, true), Files: []uuid.UUID{}, Links: []string{}}
 	if utf8.RuneCountInString(out.Text) > MaxSubmissionText {
-		return SubmissionInput{}, ErrInvalid
+		return SubmissionInput{}, invalid("text")
 	}
 	for _, id := range in.Files {
 		if id == uuid.Nil {
-			return SubmissionInput{}, ErrInvalid
+			return SubmissionInput{}, invalid("files")
 		}
 		if !containsID(out.Files, id) {
 			out.Files = append(out.Files, id)
@@ -361,16 +369,19 @@ func (in SubmissionInput) check(t SubmissionType) (SubmissionInput, error) {
 	for _, link := range in.Links {
 		link = strings.TrimSpace(link)
 		if !validLink(link) {
-			return SubmissionInput{}, ErrInvalid
+			return SubmissionInput{}, invalid("links")
 		}
 		out.Links = append(out.Links, link)
 	}
 	switch {
-	case t == SubmitFile && (len(out.Files) == 0 || len(out.Files) > MaxSubmissionFiles || len(out.Links) > 0),
-		t == SubmitLink && (len(out.Links) == 0 || len(out.Links) > MaxSubmissionLinks || len(out.Files) > 0),
-		t == SubmitText && (out.Text == "" || len(out.Files) > 0 || len(out.Links) > 0),
-		t == SubmitNone && (len(out.Files) > 0 || len(out.Links) > 0):
-		return SubmissionInput{}, ErrInvalid
+	case t == SubmitFile && (len(out.Files) == 0 || len(out.Files) > MaxSubmissionFiles),
+		(t == SubmitLink || t == SubmitText || t == SubmitNone) && len(out.Files) > 0:
+		return SubmissionInput{}, invalid("files")
+	case t == SubmitLink && (len(out.Links) == 0 || len(out.Links) > MaxSubmissionLinks),
+		(t == SubmitFile || t == SubmitText || t == SubmitNone) && len(out.Links) > 0:
+		return SubmissionInput{}, invalid("links")
+	case t == SubmitText && out.Text == "":
+		return SubmissionInput{}, invalid("text")
 	}
 	return out, nil
 }

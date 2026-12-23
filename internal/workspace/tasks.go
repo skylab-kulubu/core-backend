@@ -347,8 +347,13 @@ func (s *Service) CreateTask(ctx context.Context, p authz.Principal, groupID str
 	if !a.Manage {
 		return TaskView{}, ErrForbidden
 	}
-	if in.Title == nil || in.DueAt == nil || in.SubmissionType == nil {
-		return TaskView{}, ErrInvalid
+	switch {
+	case in.Title == nil:
+		return TaskView{}, invalid("title")
+	case in.DueAt == nil:
+		return TaskView{}, invalid("dueAt")
+	case in.SubmissionType == nil:
+		return TaskView{}, invalid("submissionType")
 	}
 	now := s.now().UTC()
 	t, err := in.applyTo(Task{ID: uuid.New(), TeamGroupID: uuid.MustParse(team.ID), Status: TaskDraft, CreatedBy: &c.id, CreatedAt: now})
