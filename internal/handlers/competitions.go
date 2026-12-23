@@ -11,6 +11,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // CompetitionHandler serves the organizers' competition routes
@@ -41,12 +42,14 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrAdjustmentKind:        "Düzeltme türü geçersiz. Ceza, ek puan ya da eşitlik kararı seçin.",
 	competition.ErrAdjustmentPoints:      "Ceza ya da ek puan için sıfırdan büyük bir puan girin.",
 	competition.ErrTiebreakPoints:        "Eşitlik kararında puan girilmez. Puanı kaldırıp yeniden deneyin.",
+	competition.ErrAheadOfNotTiebreak:    "Eşit olanların listesi yalnız eşitlik kararında gönderilir.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
 // competitionError answers the service's errors. A 400 or 409 carries a
 // code the panel can branch on.
 func competitionError(c fiber.Ctx, err error) error {
+	var key *ticket.InvalidError
 	switch {
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
@@ -65,6 +68,17 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
 	case errors.Is(err, competition.ErrStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "the competition's status does not allow this", "competition_status")
+	case errors.Is(err, competition.ErrTieChanged):
+		var changed *competition.TieChangedError
+		aheadOf := []uuid.UUID{}
+		if errors.As(err, &changed) {
+			aheadOf = changed.AheadOf
+		}
+		return problemWithFields(c, fiber.StatusConflict, "Conflict", "Eşit olanlar listeniz açıldıktan sonra değişti. Yeni listeyi kontrol edip kararı yeniden verin.", "tie_changed", fiber.Map{"aheadOf": aheadOf})
+	case errors.Is(err, competition.ErrIdempotencyConflict):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu istek anahtarı başka bir düzeltme için kullanıldı.", "idempotency_conflict")
+	case errors.As(err, &key) && key.Code == ticket.CodeRequestKeyTooLong:
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", key.Code)
 	case errors.Is(err, competition.ErrNotTied):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu yarışmacının derecesini paylaşan başka yarışmacı yok. Sıralamayı yenileyin.", "not_tied")
 	case errors.Is(err, competition.ErrEntrantStatus):
@@ -833,6 +847,7 @@ type adjustmentBody struct {
 	Kind      string          `json:"kind"`
 	Points    *scoring.Points `json:"points"`
 	Reason    string          `json:"reason"`
+	AheadOf   []uuid.UUID     `json:"aheadOf"`
 }
 
 // competitionAdjustmentRequest is adjustmentBody for the document: points is
@@ -845,25 +860,30 @@ type competitionAdjustmentRequest struct {
 	// tiebreak.
 	Points *float64 `json:"points" example:"10"`
 	Reason string   `json:"reason" validate:"required" example:"Geç teslim"`
+	// AheadOf are the Entrants the caller saw tied with this one, only for
+	// tiebreak and in any order; left out, the decision covers whoever is
+	// tied when it is written.
+	AheadOf []uuid.UUID `json:"aheadOf"`
 } //	@name	CompetitionAdjustmentRequest
 
 // Adjust is POST /v1/competitions/{id}/adjustments.
 //
 //	@Summary		Ceza, ek puan ya da eşitlik kararı yaz
-//	@Description	Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. Karar yalnız hâlâ eşit olanların sırasını değiştirir. Neden zorunlu (reason_required), en çok 1000 karakter. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. aheadOf gönderilirse karar yalnız o an eşit olanlar bu listeyle aynıysa yazılır; değilse 409 tie_changed ve yeni liste (aheadOf). Karar yalnız hâlâ eşit olanların sırasını değiştirir. Neden zorunlu (reason_required), en çok 1000 karakter. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Çekilmiş ya da diskalifiye yarışmacıya yazılmaz (409 entrant_status). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionAdjustment
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		string	true	"Yarışma"	format(uuid)
-//	@Param			body	body		CompetitionAdjustmentRequest	true	"Yarışmacı, tür, puan ve neden"
+//	@Param			id				path		string							true	"Yarışma"	format(uuid)
+//	@Param			Idempotency-Key	header		string							false	"İsteğin tekrar anahtarı: yazan kişiye ve yarışmaya özel, en çok 128 karakter"
+//	@Param			body			body		CompetitionAdjustmentRequest	true	"Yarışmacı, tür, puan, neden ve eşitlik kararında görülen liste"
 //	@Success		201		{object}	CompetitionAdjustment
-//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), entrantId ya da kind yok (missing_field), puan geçersiz (invalid_points), yarışmacı etkin değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: adjustment_kind_invalid, adjustment_points_invalid, tiebreak_points, reason_too_long)"
+//	@Failure		400		{object}	openapi.Problem	"id geçersiz, gövde okunamadı (invalid_body), entrantId ya da kind yok (missing_field), puan geçersiz (invalid_points), yarışmacı yarışmanın değil (unknown_entrant), aşama yarışmanın değil (unknown_stage), neden yok (reason_required), Idempotency-Key 128 karakterden uzun (request_key_too_long) ya da girdi hatalı (competition_invalid; reason: adjustment_kind_invalid, adjustment_points_invalid, tiebreak_points, ahead_of_not_tiebreak, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışmacının derecesini paylaşan yok (not_tied) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmacının derecesini paylaşan yok (not_tied), eşit olanlar gönderilenden farklı (tie_changed; aheadOf: şimdiki liste), yarışmacı çekilmiş ya da diskalifiye (entrant_status), anahtar başka bir düzeltmede kullanılmış (idempotency_conflict) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/adjustments [post]
 func (h *CompetitionHandler) Adjust(c fiber.Ctx) error {
@@ -880,6 +900,7 @@ func (h *CompetitionHandler) Adjust(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		adjustment, err := h.svc.Adjust(c.Context(), p, id, competition.AdjustmentInput{
 			EntrantID: body.EntrantID, StageID: body.StageID, Kind: body.Kind, Points: body.Points, Reason: body.Reason,
+			SeenAheadOf: body.AheadOf, RequestKey: c.Get("Idempotency-Key"),
 		})
 		return adjustment, fiber.StatusCreated, err
 	})
@@ -946,7 +967,7 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlılar eşitlik kararı (tiebreak) yoksa aynı dereceyi paylaşır. entryId katılımcının canlı el ile puanıdır (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1073,6 +1094,8 @@ type competitionLeaderboardRowDoc struct {
 	Members     []competition.Member `json:"members"`
 	// Score has the penalties and bonuses in it.
 	Score *float64 `json:"score" example:"50.5"`
+	// RawScore is the score without them; null without a score.
+	RawScore *float64 `json:"rawScore" example:"60.5"`
 	// Adjustments is what the live penalties and bonuses add up to; absent
 	// without any.
 	Adjustments *float64 `json:"adjustments,omitempty" example:"-10"`

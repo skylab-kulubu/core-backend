@@ -752,8 +752,11 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 	ranked := map[uuid.UUID]bool{}
 	for _, r := range standings {
 		e := byID[r.EntrantID]
-		rank, score := r.Rank, r.Score
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, Adjustments: adjusted[e.ID]}
+		rank, score, raw := r.Rank, r.Score, r.Score
+		if sum := adjusted[e.ID]; sum != nil {
+			raw -= *sum
+		}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID]}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}

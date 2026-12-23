@@ -113,8 +113,9 @@ each time with a reason (1–1000 characters):
 - Any other change is `409 entrant_status`. A cancelled Competition takes
   none (`409 competition_status`); a closed one does.
 - One that is out is not on the leaderboard nor in the person's own list, and
-  takes no score or adjustment (`400 unknown_entrant`). Its ledger rows stay as they are:
-  reinstated, it is back with its scores.
+  takes no score (`400 unknown_entrant`) and no adjustment
+  (`409 entrant_status`). Its ledger rows stay as they are: reinstated, it is
+  back with its scores.
 - Its Ticket stays the Entrant's (adding it again is `409 ticket_taken`:
   reinstate instead), but it may be cancelled
   ([ticket-cancellation.md](ticket-cancellation.md)). Then the Entrant does
@@ -146,9 +147,9 @@ each time with a reason (1–1000 characters):
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
-| `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?}` | `201` the new adjustment. See **Penalties, bonuses and ties** below |
+| `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 
 Errors are RFC 9457 problem details; `400` and `409` carry a `code` where the
 panel can act on it.
@@ -251,7 +252,20 @@ read. Scores are not in it: `GET …/entries` is their record.
 `POST …/adjustments` writes an organizer's correction with its reason. Like a
 score it is a ledger row (only revoked, never edited), it keeps its writer's
 `basis`, it is written while the Competition is not cancelled, and nobody
-writes one for an Entrant they are in (`403 own_entrant`).
+writes one for an Entrant they are in (`403 own_entrant`). An Entrant that is
+withdrawn or disqualified takes none (`409 entrant_status`): core reads its
+status again in the write's transaction, so a penalty never lands after a
+withdrawal did.
+
+An `Idempotency-Key` header (at most 128 characters, longer is
+`400 request_key_too_long`) makes a repeated request safe: a second request
+of the same person in the Competition with the same key writes nothing and
+gets the first one's row, `201`, as it is now. The authority is checked
+before that, the state of the Competition and the Entrant after it, so a
+retry whose first answer was lost still finds its row. The same key for
+another adjustment is `409 idempotency_conflict`, and so is a repeated
+tiebreak whose `aheadOf` is not its row's. Send a new key for each
+adjustment the organizer means to write; core stores only its digest.
 
 | `kind` | `points` | Effect |
 |---|---|---|
@@ -266,9 +280,18 @@ writes one for an Entrant they are in (`403 own_entrant`).
   round. Core fills `aheadOf` with the Entrants that share the rank at that
   moment; when nobody does it is `409 not_tied`. For three tied Entrants the
   winner is written first, then the second.
+- A tiebreak may send the `aheadOf` its organizer saw, in any order. When
+  others are tied by then, the decision is not written: `409 tie_changed`,
+  with the present list in `aheadOf`. Without it the decision covers whoever
+  is tied at that moment. On a penalty or bonus it is `competition_invalid`
+  (`ahead_of_not_tiebreak`).
 - A decision only orders Entrants that are still tied: when a score changes
   and they no longer are, it has no effect, and it never applies to an Entrant
-  not in `aheadOf`.
+  not in `aheadOf`. So an Entrant that reaches the score later is behind
+  nobody by it: with `B` decided over `A`, a `C` that ties with them later
+  shares the first rank with `B`, and `A` is third, although `C` never won
+  against `A`. Another tiebreak settles it: written for `B` it puts `B`
+  ahead of `C`; written for `C`, `C` ahead of `B`.
 - Revoking a tiebreak that put the caller's own Entrant behind is
   `own_entrant` too.
 
@@ -285,7 +308,7 @@ No route sets `tieChain` yet: the first strategy with a rule of its own brings
 it. Other `400` codes: `missing_field` (`entrantId` or `kind`),
 `invalid_points`, `unknown_entrant`, `unknown_stage`, `reason_required`, and
 `competition_invalid` with `adjustment_kind_invalid`,
-`adjustment_points_invalid` or `tiebreak_points`.
+`adjustment_points_invalid`, `tiebreak_points` or `ahead_of_not_tiebreak`.
 
 ## Storage
 
@@ -328,3 +351,8 @@ Migration `20261223120000_competition_entrant_status` adds
 `competition_submissions`; all `NULL` on older rows. Its constraints come
 `NOT VALID`; `20261223121000_competition_entrant_status_validate` validates
 them. The down migration refuses while one of the columns holds something.
+
+Migration `20261223140000_competition_adjustment_requests` adds
+`competition_adjustments.request_hash`, the digest of an `Idempotency-Key`
+(`NULL` without one), unique per Competition and author. The down migration
+refuses while a row has one.

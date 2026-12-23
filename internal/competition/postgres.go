@@ -411,6 +411,7 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 // change.
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 func (s *PostgresStore) SetEntrantStatus(ctx context.Context, in EntrantStatusChange) error {

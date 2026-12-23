@@ -32,6 +32,12 @@ var (
 	// ErrNotTied is a tiebreak for an Entrant that shares its rank with
 	// nobody.
 	ErrNotTied = errors.New("competition: the entrant is not tied")
+	// ErrTieChanged is a tiebreak whose caller saw other Entrants tied than
+	// there are now. Nothing is written.
+	ErrTieChanged = errors.New("competition: the tie changed")
+	// ErrIdempotencyConflict is an Idempotency-Key its author already used
+	// for another adjustment of the Competition.
+	ErrIdempotencyConflict = errors.New("competition: idempotency key used for something else")
 	// ErrEntrantStatus is a change the Entrant's status does not allow.
 	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
 	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
@@ -67,6 +73,7 @@ const (
 	ErrAdjustmentKind        InvalidReason = "adjustment_kind_invalid"
 	ErrAdjustmentPoints      InvalidReason = "adjustment_points_invalid"
 	ErrTiebreakPoints        InvalidReason = "tiebreak_points"
+	ErrAheadOfNotTiebreak    InvalidReason = "ahead_of_not_tiebreak"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -78,6 +85,16 @@ type ScoreChangedError struct {
 func (e *ScoreChangedError) Error() string { return ErrScoreChanged.Error() }
 
 func (e *ScoreChangedError) Is(target error) bool { return target == ErrScoreChanged }
+
+// TieChangedError is ErrTieChanged with the Entrants the tiebreak's is tied
+// with now.
+type TieChangedError struct {
+	AheadOf []uuid.UUID
+}
+
+func (e *TieChangedError) Error() string { return ErrTieChanged.Error() }
+
+func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged }
 
 // Store keeps Competitions and their ledger. A ledger row is never updated
 // but for its revocation, and never deleted. A change to the Competition
@@ -137,12 +154,18 @@ type Store interface {
 	// Entries are the Competition's ledger rows, revoked ones included,
 	// oldest first.
 	Entries(ctx context.Context, competitionID uuid.UUID) ([]Entry, error)
-	// AddAdjustment writes a, live, in the Stage; it checks the status
-	// again (ErrStatus), the write of a cancelled Competition's otherwise
-	// racing its cancellation. A tiebreak's AheadOf is filled in here, from
-	// the ranking as it is at that moment (ErrNotTied when the Entrant
-	// shares its rank with nobody).
-	AddAdjustment(ctx context.Context, stage Stage, a Adjustment) (Adjustment, error)
+	// AddAdjustment writes a, live, in the Stage. It checks the
+	// Competition's status again (ErrStatus) and the Entrant's
+	// (ErrEntrantStatus): a write that races a cancellation or a withdrawal
+	// waits for it or is seen by it. A tiebreak's AheadOf is filled in
+	// here, from the ranking as it is at that moment: ErrNotTied when the
+	// Entrant shares its rank with nobody, *TieChangedError when
+	// SeenAheadOf says otherwise. A RequestHash its author already used in
+	// the Competition writes nothing and returns that row.
+	AddAdjustment(ctx context.Context, stage Stage, a AdjustmentWrite) (Adjustment, error)
+	// AdjustmentByRequest is the adjustment actor wrote in the Competition
+	// with the key of that digest, false when there is none.
+	AdjustmentByRequest(ctx context.Context, competitionID, actor uuid.UUID, requestHash string) (Adjustment, bool, error)
 	// RevokeAdjustment revokes a live adjustment (ErrConflict when it
 	// already is), with the same status check.
 	RevokeAdjustment(ctx context.Context, competitionID, adjustmentID uuid.UUID, actor *uuid.UUID, basis, reason string) (Adjustment, error)
