@@ -304,6 +304,9 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("app assignments: %s (%s), %d apps", map[bool]string{false: "off", true: "on"}[appAssignments], authz.AppAssignmentsEnv, len(apps))
+	for _, role := range authz.UnlabelledRoles(apps) {
+		log.Printf("app assignments: WARN %s has no label (roleLabels); nobody is told when it changes", role)
+	}
 	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
 	// 0096): off unless set. It rests on Team managers, so pilot and on
 	// need team delegation; a value core cannot read stops startup.
@@ -1376,7 +1379,7 @@ func main() {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
-	prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks}, sky, mailDeliverers, log.Printf)
+	prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit}, sky, mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).

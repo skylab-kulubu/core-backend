@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 // beginTimeout bounds opening a row: a database that does not answer turns
@@ -24,7 +26,14 @@ const finishTimeout = 5 * time.Second
 type Postgres struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tell: a person's own app role change queues their notice
+	// (NotifyAppRoles).
+	tell bool
 }
+
+// NotifyAppRoles sets whether a person is told that somebody else gave them
+// an app role or took it back (docs/record-notices.md).
+func (p *Postgres) NotifyAppRoles(on bool) { p.tell = on }
 
 // NewPostgres is a writer over pool.
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -129,18 +138,52 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	tag, err := p.pool.Exec(ctx, `
-		UPDATE team_audit_records
-		SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
-		WHERE id = $1 AND outcome = 'pending'`,
-		id, string(outcome), nullText(errorCode), encoded, groupID)
+	err = pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var othersRole bool
+		if err := tx.QueryRow(ctx, `
+			UPDATE team_audit_records
+			SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
+			WHERE id = $1 AND outcome = 'pending'
+			RETURNING action IN ('app.assign', 'app.unassign') AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
+			id, string(outcome), nullText(errorCode), encoded, groupID).Scan(&othersRole); err != nil {
+			return err
+		}
+		if !p.tell || !othersRole || outcome != OutcomeOK {
+			return nil
+		}
+		return tellAppRole(ctx, tx, id)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotPending
+	}
 	if err != nil {
 		return errors.New("teamaudit: finish: " + dbErrorCode(err))
 	}
-	if tag.RowsAffected() != 1 {
-		return ErrNotPending
-	}
 	return nil
+}
+
+// tellAppRole queues the notice of app role change id. A change that undoes
+// the one before it, not told yet, takes that notice back instead: the person
+// learns of neither.
+func tellAppRole(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var before uuid.UUID
+	err := tx.QueryRow(ctx, `
+		SELECT was.id FROM mail_outbox m
+		JOIN team_audit_records was ON was.id = m.ref_id
+		JOIN team_audit_records now ON now.id = $2
+		WHERE m.kind = $1 AND m.done_at IS NULL AND was.target_user_id = now.target_user_id AND was.action <> now.action
+		  AND was.after->>'client' = now.after->>'client' AND was.after->>'role' = now.after->>'role'
+		ORDER BY was.occurred_at DESC LIMIT 1`, string(mailoutbox.KindAppRoleChanged), id).Scan(&before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if undone, err := mailoutbox.Cancel(ctx, tx, mailoutbox.KindAppRoleChanged, before); err != nil || undone {
+			return err
+		}
+	}
+	_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindAppRoleChanged, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
+	return err
 }
 
 // readTimeout bounds a read of the app rows.
