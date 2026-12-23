@@ -52,6 +52,8 @@ const (
 	// Stage.
 	ErrUnknownItem InvalidReason = "unknown_item"
 	ErrVerdict     InvalidReason = "verdict_invalid"
+	// ErrVerdictSubtasks is a verdict whose Subtasks the Item cannot give.
+	ErrVerdictSubtasks InvalidReason = "verdict_subtasks_invalid"
 	// ErrVerdictTime is a verdict from outside the Stage's dates.
 	ErrVerdictTime InvalidReason = "verdict_outside_stage"
 	// ErrVerdictFuture is a verdict on a submission that is not made yet
@@ -72,6 +74,9 @@ var (
 	// ErrItemNotFound is an Item that is not the Stage's, or an archived one
 	// where only a live one will do.
 	ErrItemNotFound = errors.New("competition: item not found")
+	// ErrStageChanged is a change made on another StageInput.ConfigVersion
+	// or BasedOn.
+	ErrStageChanged = errors.New("competition: the stage changed since it was read")
 )
 
 // SettingError is an InvalidReason with the settings at fault, by their path
@@ -127,8 +132,18 @@ type Item struct {
 type StageInput struct {
 	Strategy *string
 	Config   json.RawMessage
+	// ClearItemConfigs takes the setting off every live Item, in the same
+	// write: the new Config may take another one.
+	ClearItemConfigs bool
 	// StartsAt and EndsAt are taken off with null.
 	StartsAt, EndsAt optional.Field[time.Time]
+	// ConfigVersion is the Stage's the change was made on, nil without a
+	// check: another one now is ErrStageChanged.
+	ConfigVersion *int
+	// BasedOn is the UpdatedAt of the Stage the change was made on, as
+	// ConfigVersion; it covers who sees the table too, which is no new
+	// config version.
+	BasedOn *time.Time
 	// Visibility and FreezeAt say who sees the table (showTo).
 	Visibility *string
 	FreezeAt   optional.Field[time.Time]
@@ -151,15 +166,18 @@ type ItemInput struct {
 
 // StageChange is what a write makes of a Stage and its Items, in place. It is
 // decided on them, on the Competition's status and on its ledger as they are
-// while the store holds the Competition, and says what it changed for the
-// lifecycle record: without Fields nothing did.
-type StageChange func(status Status, stage *Stage, ledger []Entry) (audit.Data, error)
+// while the store holds the Competition, and says what it changed, a row of
+// the lifecycle record each: none when nothing did.
+type StageChange func(status Status, stage *Stage, ledger []Entry) ([]audit.Data, error)
 
 // VerdictInput is what became of an Entrant's submission to an Item.
 type VerdictInput struct {
 	EntrantID uuid.UUID
 	ItemID    uuid.UUID
 	Verdict   scoring.Verdict
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item, in their order; none is nothing.
+	Subtasks []scoring.Points
 	// OccurredAt is when it was submitted; nil is now, while the Stage has an
 	// end and the Competition is not closed.
 	OccurredAt *time.Time
@@ -176,6 +194,7 @@ type VerdictWrite struct {
 	EntrantID     uuid.UUID
 	ItemID        uuid.UUID
 	Verdict       scoring.Verdict
+	Subtasks      []scoring.Points
 	OccurredAt    time.Time
 	// Timed is whether OccurredAt is the submission's own, not now.
 	Timed bool
@@ -351,16 +370,21 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 	if r.Minute != nil {
 		fmt.Fprintf(w, "minute %d\n", *r.Minute)
 	}
+	for _, p := range r.Subtasks {
+		fmt.Fprintf(w, "subtask %d\n", int64(p))
+	}
+	// PenaltyTime is left out: it cannot change without the minute, the
+	// attempts or the row's, and older versions have none.
 }
 
 // changeStage writes change to the Stage with the caller's right to the
 // Competition, in every status that takes a score, and returns the
-// Competition as it was. change names the changed fields in data and says
-// whether they change how the Stage is scored; every change but one of who
-// sees the table is a new config version, so a result previewed before it is
-// not the one published after.
+// Competition as it was. change names the changed fields, those of an Item in
+// a row of its own, and says whether they change how the Stage is scored; every
+// change but one of who sees the table is a new config version, so a result
+// previewed before it is not the one published after.
 func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, reason string,
-	change func(stage *Stage, ledger []Entry, data *audit.Data) (rescore bool, err error)) (Competition, error) {
+	change func(stage *Stage, ledger []Entry) (changed []audit.Data, rescore bool, err error)) (Competition, error) {
 	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
 	if err != nil {
 		return Competition{}, err
@@ -372,27 +396,47 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 	if utf8.RuneCountInString(reason) > MaxReasonRunes {
 		return Competition{}, ErrReasonTooLong
 	}
-	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(status Status, stage *Stage, ledger []Entry) (audit.Data, error) {
-		data := audit.Data{StageID: &stageID, Reason: reason}
-		rescore, err := change(stage, ledger, &data)
-		if err != nil || len(data.Fields) == 0 {
-			return audit.Data{}, err
+	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(status Status, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+		rows, rescore, err := change(stage, ledger)
+		rows = slices.DeleteFunc(rows, func(d audit.Data) bool { return len(d.Fields) == 0 })
+		if err != nil || len(rows) == 0 {
+			return nil, err
 		}
 		if reason == "" && (rescore && rescoreNeedsReason(status, *stage, ledger) ||
-			shows(data.Fields) && (status == StatusRunning || status == StatusClosed)) {
-			return audit.Data{}, ErrReasonRequired
+			anyRow(rows, shows) && (status == StatusRunning || status == StatusClosed)) {
+			return nil, ErrReasonRequired
 		}
-		if scores(data.Fields) {
+		scored := anyRow(rows, scores)
+		if scored {
 			stage.ConfigVersion++
-			data.ConfigVersion = stage.ConfigVersion
 		}
-		return data, nil
+		for i := range rows {
+			rows[i].StageID, rows[i].Reason = &stageID, reason
+			if scored {
+				rows[i].ConfigVersion = stage.ConfigVersion
+			}
+		}
+		return rows, nil
 	})
 }
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
-	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry, data *audit.Data) (bool, error) {
-		old := *stage
+	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry) ([]audit.Data, bool, error) {
+		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion || in.BasedOn != nil && !in.BasedOn.Equal(stage.UpdatedAt) {
+			return nil, false, ErrStageChanged
+		}
+		old, rows, data := *stage, []audit.Data{}, audit.Data{}
+		if in.ClearItemConfigs {
+			for i := range stage.items {
+				item := &stage.items[i]
+				if item.ArchivedAt != nil || sameConfig(item.Config, emptyConfig) {
+					continue
+				}
+				cleared := audit.Data{ItemID: new(item.ID)}
+				cleared.Changed("items.config", item.Config, emptyConfig)
+				item.Config, rows = emptyConfig, append(rows, cleared)
+			}
+		}
 		if in.Strategy != nil && *in.Strategy != old.Strategy {
 			stage.Strategy, stage.Config = *in.Strategy, emptyConfig
 			data.Changed("strategy", old.Strategy, stage.Strategy)
@@ -420,11 +464,11 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 				*date.at = at
 			}
 		}
-		rescore := scores(data.Fields)
-		if err := in.showTo(stage, data); err != nil {
-			return false, err
+		rescore := len(rows) > 0 || scores(data.Fields)
+		if err := in.showTo(stage, &data); err != nil {
+			return nil, false, err
 		}
-		return rescore, stage.check(ledger)
+		return append(rows, data), rescore, stage.check(ledger)
 	})
 	if err != nil {
 		return Competition{}, err
@@ -444,13 +488,14 @@ func (s *service) Items(ctx context.Context, p authz.Principal, id, stageID uuid
 // changeItem is changeStage for one Item, and that Item after it.
 func (s *service) changeItem(ctx context.Context, p authz.Principal, id, stageID, itemID uuid.UUID, reason string,
 	change func(stage *Stage, strategy scoring.ItemStrategy, data *audit.Data) (bool, error)) (Item, error) {
-	c, err := s.changeStage(ctx, p, id, stageID, reason, func(stage *Stage, _ []Entry, data *audit.Data) (bool, error) {
+	c, err := s.changeStage(ctx, p, id, stageID, reason, func(stage *Stage, _ []Entry) ([]audit.Data, bool, error) {
 		strategy, ok := stage.itemStrategy()
 		if !ok {
-			return false, ErrStageTakesNoItems
+			return nil, false, ErrStageTakesNoItems
 		}
-		data.ItemID = &itemID
-		return change(stage, strategy, data)
+		data := audit.Data{ItemID: &itemID}
+		rescore, err := change(stage, strategy, &data)
+		return []audit.Data{data}, rescore, err
 	})
 	if err != nil {
 		return Item{}, err
@@ -554,10 +599,14 @@ func (w VerdictWrite) check(status Status, stage Stage) error {
 	if stage.StartsAt == nil && strategy.NeedsStart(stage.Config) {
 		return ErrStageNeedsStart
 	}
-	if at := itemIndex(stage.items, w.ItemID); at < 0 || stage.items[at].ArchivedAt != nil {
+	at := itemIndex(stage.items, w.ItemID)
+	if at < 0 || stage.items[at].ArchivedAt != nil {
 		return ErrUnknownItem
 	}
 	switch {
+	// One that comes back is what it was, whatever the Item gives now.
+	case w.RestoresID == nil && !strategy.ValidSubtasks(stage.Config, stage.items[at].Config, w.Verdict, w.Subtasks):
+		return ErrVerdictSubtasks
 	case !w.Timed && (stage.EndsAt == nil || status == StatusClosed):
 		return ErrVerdictUntimed
 	case !stage.during(w.OccurredAt):
@@ -577,7 +626,7 @@ func (w VerdictWrite) prior(rows []Entry) (Entry, bool, error) {
 	}
 	row := rows[0]
 	if len(rows) > 1 || row.StageID != w.StageID || row.EntrantID != w.EntrantID || row.ItemID == nil || *row.ItemID != w.ItemID ||
-		row.Verdict != w.Verdict || w.Timed && !row.OccurredAt.Equal(w.OccurredAt) {
+		row.Verdict != w.Verdict || !slices.Equal(row.Subtasks, w.Subtasks) || w.Timed && !row.OccurredAt.Equal(w.OccurredAt) {
 		return Entry{}, false, ErrIdempotencyConflict
 	}
 	return row, true, nil
@@ -604,7 +653,7 @@ func (s *service) AddVerdict(ctx context.Context, p authz.Principal, id, stageID
 		return Entry{}, ErrOwnEntrant
 	}
 	w := VerdictWrite{
-		CompetitionID: c.ID, StageID: stageID, EntrantID: in.EntrantID, ItemID: in.ItemID, Verdict: in.Verdict,
+		CompetitionID: c.ID, StageID: stageID, EntrantID: in.EntrantID, ItemID: in.ItemID, Verdict: in.Verdict, Subtasks: in.Subtasks,
 		OccurredAt: momentOf(time.Now()), Actor: lifecycle.ActorID(p.ID), Basis: string(basis), RequestHash: hash,
 	}
 	if in.OccurredAt != nil {
@@ -643,7 +692,7 @@ func (s *service) restoreVerdict(ctx context.Context, row Entry, replacesID *uui
 		return Entry{}, &ScoreChangedError{}
 	}
 	return s.store.AddVerdict(ctx, VerdictWrite{
-		CompetitionID: row.CompetitionID, StageID: row.StageID, EntrantID: row.EntrantID, ItemID: *row.ItemID, Verdict: row.Verdict,
+		CompetitionID: row.CompetitionID, StageID: row.StageID, EntrantID: row.EntrantID, ItemID: *row.ItemID, Verdict: row.Verdict, Subtasks: row.Subtasks,
 		OccurredAt: row.OccurredAt, Timed: true, Actor: actor, Basis: basis, RestoresID: &row.ID, Reason: reason,
 	})
 }

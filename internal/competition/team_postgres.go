@@ -242,7 +242,7 @@ func insertResultMembers(ctx context.Context, tx pgx.Tx, resultID uuid.UUID, row
 }
 
 // readResultMembers fills the rows' Members. The name of a person whose
-// account is being deleted already reads as erased, as in resultRows.
+// account is being deleted already reads as erased, as in queryResultRows.
 func readResultMembers(ctx context.Context, q querier, resultID uuid.UUID, rows []ResultRow) error {
 	at := make(map[uuid.UUID]int, len(rows))
 	for i, row := range rows {
@@ -250,11 +250,8 @@ func readResultMembers(ctx context.Context, q querier, resultID uuid.UUID, rows 
 	}
 	found, err := q.Query(ctx, `
 		SELECT w.entrant_id, w.ticket_id, COALESCE(w.display_name, ''),
-			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END,
-			`+memberHiddenInSeriesSQL+`
+			CASE WHEN w.name_state = 'shown' AND u.account_state <> 'active' THEN 'erased' ELSE w.name_state END
 		FROM competition_result_members w
-		JOIN competition_results r ON r.id = w.result_id
-		JOIN competitions nc ON nc.id = r.competition_id
 		JOIN tickets t ON t.id = w.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE w.result_id = $1 ORDER BY w.entrant_id, w.position`, resultID)
@@ -264,7 +261,7 @@ func readResultMembers(ctx context.Context, q querier, resultID uuid.UUID, rows 
 	var entrant uuid.UUID
 	var m ResultMember
 	var name string
-	_, err = pgx.ForEachRow(found, []any{&entrant, &m.TicketID, &name, &m.NameState, &m.hiddenInSeries}, func() error {
+	_, err = pgx.ForEachRow(found, []any{&entrant, &m.TicketID, &name, &m.NameState}, func() error {
 		if i, ok := at[entrant]; ok {
 			m.DisplayName = shownName(m.NameState, name)
 			rows[i].Members = append(rows[i].Members, m)

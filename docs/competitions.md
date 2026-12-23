@@ -59,10 +59,13 @@ the Team setting, and not staff. The panel reads the Competition's
 | On their Competition | Staff |
 |---|---|
 | Read it, its Entrants, scores, history and result versions, the Event's Tickets as entrant candidates | yes |
-| Edit it, move its status, cancel it | yes |
-| Add Entrants, change their status | yes |
+| Edit it, its Stage, questions and Awards, move its status, cancel it | yes |
+| Add Entrants; add teams, one by one or from a list | yes |
+| Change an Entrant's status, a team's name and members | yes, but never for an Entrant they are in, nor by adding their own Ticket to a team that is there (`403 own_entrant`) |
 | Write, correct and revoke scores, penalties, bonuses and tiebreaks | yes, but never for an Entrant they are in (`403 own_entrant`) |
+| Give a manual Award or take it back | yes, but never for an Entrant they are in (`403 own_entrant`) |
 | Publish the result | yes |
+| Issue the Awards' certificates | no |
 | Assign or take back staff | no |
 | Put it into a Series or take it out, archive, restore, hide a published name | no |
 | Create a Competition, list the Event's, open another one | no |
@@ -323,17 +326,17 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/scores/bulk` | `{items: [{entrantId, points, replacesId?}], reason?}` (1–500); optional `Idempotency-Key` header | `201` the new Entries, in the items' order; all or none. See **Writing several scores** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
-| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them |
-| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, startsAt?, endsAt?, visibility?, freezeAt?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too, and **Who sees the table** |
+| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
+| `PATCH /v1/competitions/{id}/stages/{stageId}` | `{strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, visibility?, freezeAt?, configVersion?, basedOn?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too, and **Who sees the table** |
 | `GET /v1/competitions/{id}/stages/{stageId}/items` | | `200` the Items in their order, archived ones included |
 | `POST /v1/competitions/{id}/stages/{stageId}/items` | `{key, name?, config?, position?}` | `201` the Item |
 | `PATCH /v1/competitions/{id}/stages/{stageId}/items/{itemId}` | `{key?, name?, config?, position?, archived?, reason?}` | `200` the Item |
-| `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
+| `POST /v1/competitions/{id}/stages/{stageId}/verdicts` | `{entrantId, itemId, verdict, subtasks?, occurredAt?}`; optional `Idempotency-Key` header | `201` the new Entry |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard[?asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
+| `GET /v1/competitions/{id}/leaderboard[?asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
 | `GET /v1/competitions/{id}/me/leaderboard` | | `200` the table a person who is in the Competition may see. See **Who sees the table** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
 | `POST /v1/competitions/{id}/awards` | `{title, kind, rankFrom?, rankTo?, position?}` | `201` the new Award |
@@ -473,7 +476,7 @@ Competitions the same way).
 |---|---|
 | Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version and `visibility`, and its questions but the archived ones |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start. `freezeAt` moves with them; a frozen table whose moment is empty is `hidden` in the copy |
-| Not copied | staff, Entrants, members, scores, adjustments, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
+| Not copied | staff, Entrants, members, scores, adjustments, Awards, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
 - **Who:** an organizer of both Events' Competitions (**Who** above); the two
   may have different Owner teams. Without the right on the target: `403`. Who
@@ -511,15 +514,23 @@ to one Item:
 |---|---|---|
 | `fixed` | its `points` (in the Item's `config`, `1` without them) | `last_accepted`: whose last accepted submission that counted came earlier is ahead |
 | `icpc` | `1`; an Item takes no `points` | `penalty_time`, then `last_accepted` in whole minutes. See **The ICPC rules** below |
+| `atcoder` | its `points`, as `fixed` | `penalty_time` in seconds. See **The AtCoder rules** below |
+| `decay` | its `points`, less by the minute and by each rejected submission until it is solved. See **The Codeforces rules** below | the rank is shared |
+| `ioi` | what each of its subtasks gave at best. See **The IOI rules** below | the rank is shared |
 
 - The first accepted submission solves an Item. Whatever is submitted to it
-  later changes nothing.
-- The score is what the solved Items gave, plus the Entrant's bonuses, minus
-  its penalties. A rejected submission takes nothing off it.
+  later changes nothing. Only by `ioi` does every submission count.
+- The score is what the Items gave, plus the Entrant's bonuses, minus
+  its penalties. Only by `decay` does a rejected submission take something
+  off it.
 - `tieChain` in the `config` sets another order of the rules, or fewer:
   `["shared"]` lets equal scores share the rank. A preset's own `config` in
   `GET /v1/competition-strategies` has every setting it takes, with its
   default.
+- An Item without a `config` is one that every preset takes: 1 point, 100 by
+  `ioi`. A Stage changes its preset only when every live Item's `config` is
+  one the new preset takes (`item_config_invalid`); `clearItemConfigs` empties
+  them in the same request. See **Changing how a Stage is scored** below.
 - An Entrant without a verdict on any live Item is unscored, as one without a
   score is; with rejected ones only, its score is 0 and it is ranked.
 - The order the rows were written in has no say, only `occurredAt`: the time
@@ -570,6 +581,116 @@ Sources, read on 2026-12-23:
   the same computation, with the penalty and whether a compile error costs one
   as settings.
 
+#### The AtCoder rules
+
+`{"preset": "atcoder", "penaltyMinutes": 5, "compileErrorPenalty": false}`:
+
+1. Most points first.
+2. Then the lower penalty time: the time from the contest's start to the last
+   question the Entrant solved, plus `penaltyMinutes` (0–1000) for each
+   rejected submission to a solved question before it was accepted. A question
+   that is not solved costs nothing, and neither does a compile error, unless
+   `compileErrorPenalty` is `true`.
+3. What is still equal shares the rank; `last_accepted` may be added to the
+   `tieChain`.
+
+The time is counted in seconds, rounded down, so it is `penaltySeconds` on
+the row, not `penaltyTime`; the Stage needs its `startsAt`. Whoever solved
+nothing comes last among equal scores, as by the ICPC rules.
+
+Source, read on 2026-12-23:
+[AtCoder Beginner Contest, "Rules"](https://atcoder.jp/contests/abc350/rules?lang=en),
+whose two examples are in the tests. It does not say what happens when the
+score and the time are both equal, nor how a part of a second is rounded:
+the shared rank and the rounding are ours.
+
+#### The Codeforces rules
+
+`{"preset": "decay", "attemptPenalty": 50, "minimumPercent": 30,
+"durationMinutes": 120, "compileErrorPenalty": false}` is a Codeforces round
+with classic scoring. An Item worth `points`, solved in minute *t* after *w*
+rejected submissions, gives
+
+```text
+max(points × minimumPercent / 100,
+    points − ⌊points × 120 × t / (250 × durationMinutes)⌋ − attemptPenalty × w)
+```
+
+- In a contest of 120 minutes that is a 250th of the points each minute. In a
+  longer one the drop is spread over it: set `durationMinutes` to its length.
+  It is a setting and not read from the Stage's dates, so extending the
+  contest changes nobody's score, as there.
+- *t* is the whole minutes from the Stage's `startsAt`, rounded down, and the
+  drop is whole points, rounded down too: give a question hundreds of points,
+  as they do, or the drop comes in steps.
+- An Item that is not solved gives 0 and its rejected submissions cost
+  nothing. A compile error is no attempt, unless `compileErrorPenalty` is
+  `true`.
+- Equal scores share the rank; `last_accepted` may be added to the
+  `tieChain`.
+
+Sources: [Codeforces Contest Rules](https://codeforces.com/blog/entry/4088)
+(the 250th, the 50 points, the 30 %) and
+[Everything about Codeforces scoring system](https://codeforces.com/blog/entry/133094)
+(the length of the round in the formula). On 2026-12-23 the formula gave
+every one of the 32 183 question scores of the rounds 2279, 2280, 2297 and
+2302 (120, 150 and 180 minutes) in the
+[site's API](https://codeforces.com/apiHelp/methods#contest.standings); some of
+them are tests.
+
+What differs here:
+
+- There the last accepted submission counts and the ones before it are
+  rejected ones; here, as by every other rule, the first accepted one counts
+  and nothing after it does.
+- There a submission that fails the very first test is no attempt. Here
+  whoever writes the verdicts leaves it out, or writes it as
+  `compile_error`.
+- Points for hacks are not computed; an organizer gives them as a bonus or a
+  penalty (`…/adjustments`).
+
+#### The IOI rules
+
+`{"preset": "ioi"}` has no settings. An Item's `config` lists its subtasks'
+points, `{"subtasks": [10, 30, 60]}` (1–50 of them, at most two decimals);
+without the list it is one piece of 100 points. A subtask is known by its
+place in the list.
+
+1. A subtask gives the best score any submission got from it. An Item gives
+   the sum of its subtasks, so two submissions may solve it together.
+2. Most points first; equal scores share the rank.
+3. Time does not count and a submission never lowers the score, so the Stage
+   needs no `startsAt`, and `tieChain` is not a setting. An organizer's
+   `tiebreak` works as everywhere.
+
+A submission that solved every subtask is an `accepted` verdict. Any other
+one is `rejected`, with what it got from each subtask in `subtasks`:
+`{"verdict": "rejected", "subtasks": [10, 12.5, 0]}`. Without `subtasks` it
+got nothing. A list of another length, a score above the subtask's points,
+every point there is (once rounded), or a list with another verdict or preset
+is `400 competition_invalid`, `reason: verdict_subtasks_invalid`.
+
+**Once there are submissions, add a new subtask at the end and do not change
+the order: scores are read by their place in the list.** When the subtasks
+change later the rows stay as they are: a score counts up to what the subtask
+gives now, a new subtask has none, and an `accepted` row has them all.
+
+In `items` each question has `subtasks`, the best of each, in place of
+`minute` and `acceptedAt`; `solved` is whether all of them are full, and
+`attempts` counts every submission that ran.
+
+Source, read on 2026-12-23:
+[IOI 2026, "Contest Rules"](https://www.ioi2026.uz/contest-rules), whose
+example (30 and 10, then 0 and 40, are 70) is a test. A subtask's score is
+rounded to two decimals, as there; half a hundredth goes up. What differs
+here:
+
+- There a question is 100 points in all. Here that is not checked.
+- There an Entrant has 50 submissions to a question. Here nobody counts them.
+- A submission that is judged again there has its last score. Here the row is
+  revoked and the new score written.
+- The page does not say how equal scores rank: sharing the rank is ours.
+
 #### Verdicts
 
 A verdict is a ledger row with the ledger's rules: who writes it and on what
@@ -582,13 +703,20 @@ row, `201`; with another verdict, or after scores were written with the key,
 it is `409 idempotency_conflict`.
 
 The leaderboard, the preview and a published version have `items` on each row
-with a score: one `{itemId, key, solved, attempts, points, minute?,
-acceptedAt?}` for every live Item, in their order. `attempts` counts the
-accepted submission and the rejected ones before it, or every rejected one
-without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
-rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
-an unpublished change, though nobody moves. A published version keeps the
-`items` it was published with. The public pages do not show them.
+with a score: one `{itemId, key, solved, attempts, points, subtasks?,
+minute?, penaltyTime?, acceptedAt?}` for every live Item, in their order.
+`attempts` counts the accepted submission and the rejected ones before it, or
+every rejected one without it. `minute` is the whole minutes from `startsAt` to
+`acceptedAt`, rounded down; absent without a `startsAt`. `penaltyTime` is a
+solved question's share of the row's `penaltyTime` by the ICPC rules, in
+minutes: `minute` and the cost of the rejected submissions before it. They add
+up to the row's. By the AtCoder rules the penalty is no sum over the questions,
+so they have none. A new `startsAt` that changes `minute` is an unpublished
+change, though nobody moves. A published version keeps the `items` it was
+published with: one from before `penaltyTime` has none. The public pages show
+the row's penalty time and only which questions were solved, that not on a row
+whose name is gone
+([public-competitions.md](public-competitions.md)).
 
 #### Changing how a Stage is scored
 
@@ -605,6 +733,21 @@ It is a new computation over the same ledger:
   old one's is not carried over. The rows of the other kind stay in the
   ledger and are not read: verdicts under `manual`, scores under `problems`.
   They count again when the strategy comes back.
+- `"clearItemConfigs": true` empties the `config` of every live Item in the
+  same request, for a preset that takes another one:
+  `{"config": {"preset": "icpc"}, "clearItemConfigs": true, "reason": "…"}`.
+  All of it is written or nothing. It is one `configVersion`, and each Item
+  that had a setting is a row of the history, as if it were edited alone. An
+  archived Item keeps its setting: take it back with
+  `{"archived": false, "config": {}}` where the preset does not take it.
+- `configVersion`, optional, is the Stage's the change was made on. Every edit
+  of the Stage or of a question makes a new one, so another one now is
+  `409 stage_changed` and nothing is written: send it with
+  `clearItemConfigs`, or a question added meanwhile loses its points unseen.
+- `basedOn`, optional, is the Stage's `updatedAt` the change was made on,
+  checked the same way. It sees a change of `visibility` and `freezeAt` too,
+  which make no new `configVersion`: send it with those, or two people who
+  change who sees the table at once write over each other unseen.
 - A setting the strategy does not take is `400 competition_invalid` with
   `reason` `stage_config_invalid` and the settings at fault in `fields`
   (`config.preset`); an Item's is `item_config_invalid`. Dates that leave out
@@ -886,11 +1029,12 @@ two publications at once one is written. In this order:
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
   Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`,
-  `penaltyTime`, `displayName`, `nameState` and `awards` (`[{id, title}]`,
-  empty without one); a team's also `teamName` and `members`, each with
+  `penaltyTime`, `penaltySeconds`, `displayName`, `nameState` and `awards`
+  (`[{id, title}]`, empty without one); a team's also `teamName` and `members`, each with
   `ticketId`, `displayName` and `nameState` of their own.
 
-A name goes from every version at once and for good; the place and score stay:
+A name goes from every version at once and for good, and with it which
+questions the Entrant solved from the public page; the place and score stay:
 
 | `nameState` | `displayName` | When |
 |---|---|---|
@@ -928,8 +1072,8 @@ read, so a new version of a result changes the total at once.
 | `PATCH /v1/series/{id}` | the same without `ownerTeam`, each optional | `200` |
 | `PUT /v1/series/{id}/periods` | `{periods: [{name, slug?, startsOn, endsOn}], basedOn?}`, the whole list | `200` the Series. `basedOn` is the `updatedAt` of the Series the list was made from; changed since, it is `409 series_changed` and nothing is written. Without it nothing is checked |
 | `POST /v1/series/{id}/archive`, `/restore` | | `204`, `200`; a Series is never deleted |
-| `POST /v1/series/{id}/names/{entrantId}/hide`, `/show` | | `204`; hides a person's name in the whole Series, or shows it again: **A hidden name** below |
-| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored`; and `name_hidden`, `name_shown` (`entrantId`) |
+| `POST /v1/series/{id}/names/{entrantId}/hide`, `/show` | `{ticketId?}` | `204`; hides a person's name in the whole Series, or shows it again: **A hidden name** below |
+| `GET /v1/series/{id}/history` | | `200` who changed its settings, as in **History**: `created`, `updated` (`fields`, `periods` among them), `archived`, `restored`; and `name_hidden`, `name_shown` (`entrantId`, and `ticketId` for a member of a team) |
 | `POST /v1/series/{id}/competitions` | `{eventId, name?}` | `201` a new draft Competition of the Event, in the Series; its name is the Event's without one |
 | `PUT /v1/competitions/{id}/series` | `{seriesId}` | `200` the Competition |
 | `GET /v1/series/{id}/leaderboard[?period=\|season=]` | | `200` the table, below |
@@ -1012,39 +1156,45 @@ A person who objects asks once, not for every round. `POST
 /v1/series/{id}/names/{entrantId}/hide`, with any Entrant of theirs in a
 Competition of the Series (`entrantId` of a table row is their latest), hides
 the name in the public results and the public table of the Series: in the
-versions already published and in every one to come. `/show` takes it back.
+versions already published and in every one to come, on their own or in a team.
+`/show` takes it back. A member of a team is named by their Ticket, the team's
+`entrantId` with a body of `{"ticketId": …}`: one who is in the team, or was in
+a published version of it. Anywhere else the body may be left out.
 
 - The person is who the table says they are (**Who is who**), and stays one
   row with their own total. Two hidden people are two rows.
 - The public pages show `Gizli yarışmacı`. The organizers go on seeing the
   name, with `nameHiddenInSeries: true` beside it, in the table, the results,
-  the preview and `GET …/entrants`; `nameState` stays `shown`.
+  the preview and `GET …/entrants`; `nameState` stays `shown`. A team's member
+  has it on their own row of `members`, on the leaderboard too, and the team
+  never: its name and the other members stay.
 - It is apart from hiding a name in one result (**Result publication**): that
   one deletes the published name for good, and showing the name in the Series
   does not bring it back there. With both, the person is still one row.
 - No reason is asked for or kept. The Series' history has who hid or showed
-  the name, when, and the `entrantId`; hiding it twice leaves one row.
+  the name, when, the `entrantId` and a team member's `ticketId`; hiding it
+  again is another row only when a Ticket of theirs was not marked yet.
 - It works on an archived Series, and with an Entrant of an archived or
-  cancelled Competition. A team, or a Ticket with neither an account nor an
-  e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
+  cancelled Competition. A team without a `ticketId`, or a Ticket with neither
+  an account nor an e-mail, is `400 competition_invalid` (`entrant_person_unknown`): nobody can
   be found in the other rounds by it. Hide that name in its own result.
-- The mark is on the Entrants (`competition_entrants.name_hidden_in_series`);
-  the person's account or e-mail is not stored for it. It holds for the
-  person's other Entrants by their Tickets, so a guest's Ticket linked to an
-  account joins the two. A publication marks the Entrants it hides too, so
-  the name stays hidden when an older guest Ticket loses its identity
-  ([retention-sweep.md](retention-sweep.md)).
-- A Competition that leaves the Series keeps its marks: the name stays hidden
-  there. In another Series it hides the same person there as well, until that
-  Series shows the name.
-- A team's member is hidden in the team's public results by the mark of an
-  Entrant of their own in the Series, for as long as the Competition is in it.
-  The team's name stays. Who was only ever in teams has no Entrant to mark:
-  hide the name in each result.
-- Once no marked Entrant of the person is left in the Series, the rounds that
+- The mark is on the person's Tickets in the Series' Competitions
+  (`competition_series_hidden_tickets`); their account or e-mail is not stored
+  for it. It holds for their other Tickets by who those are of, so a guest's
+  Ticket linked to an account joins the two. A publication marks the Tickets it
+  hides too, so the name stays hidden when an older guest Ticket loses its
+  identity ([retention-sweep.md](retention-sweep.md)). The rows name nobody, so
+  no retention rule takes them.
+- A Competition that leaves the Series keeps its marks, team members' too: the
+  name stays hidden there. In another Series it hides the same person there as
+  well, until that Series shows the name.
+- Those that stay keep the name hidden too: as a Competition leaves, the places
+  its marks hide in the others are marked there, a guest's Ticket linked to the
+  account after the name was hidden among them.
+- Once no marked Ticket of the person is left in the Series, the rounds that
   come later show the name again: hide it there once more.
-- Account erasure leaves the mark on an Entrant whose Ticket names nobody; the
-  results say `Silinmiş kullanıcı`.
+- Account erasure leaves the mark on a Ticket that names nobody; the results
+  say `Silinmiş kullanıcı`.
 
 ## Storage
 
@@ -1142,11 +1292,24 @@ Entrant and Stage no longer covers verdicts. Its constraints on the ledger
 come `NOT VALID`; `20261224400100_competition_items_validate` validates them.
 The down migration refuses while an Item exists.
 
+Migration `20261224400200_competition_verdict_subtasks` adds
+`competition_submissions.subtasks` (**The IOI rules**), what a `rejected`
+verdict got from each subtask in thousandths of a point; `NULL` on every
+other row and on the older ones.
+`20261224400300_competition_verdict_subtasks_validate` validates its
+constraint. The down migration refuses while a row has some.
+
 Migration `20261224750000_competition_series_hidden_names` adds
 `competition_entrants.name_hidden_in_series` (**A hidden name**) and the
 history's kind `name_shown`; `20261224750100_competition_series_hidden_names_validate`
 validates its constraint. The down migration refuses while a name is hidden in
 a Series or the history says one was shown again.
+
+Migration `20261224760000_competition_series_hidden_tickets` adds
+`competition_series_hidden_tickets` and copies the marks into it;
+`competition_entrants.name_hidden_in_series` is not read or written after it.
+The down migration puts the marks back on the individual Entrants, and refuses
+while a member of a team is hidden.
 
 Migration `20261224790000_competition_visibility` adds
 `competition_stages.visibility` and `freeze_at`, `competitions.closed_at` (when
@@ -1169,8 +1332,8 @@ Migration `20261224500000_competition_staff` adds `competition_staff`
 Competition. Its person and actor columns follow the account lifecycle guard;
 erasing an account deletes the person's own rows and clears the actor
 columns of the others. The rows go 90 days after the Event
-([retention-sweep.md](retention-sweep.md)). The down migration drops the
-table; the lifecycle record keeps its rows.
+([retention-sweep.md](retention-sweep.md)). The down migration refuses while
+an assignment exists, one taken back included.
 
 Migration `20261224700000_certificate_awards` adds the Awards' certificates:
 [award-certificates.md](award-certificates.md#migration-and-rollback).

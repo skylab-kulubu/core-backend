@@ -35,7 +35,8 @@ const stageCols = `id, competition_id, position, name, strategy, config, config_
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
-	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, '')`
+	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, ''),
+	subtasks`
 
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
@@ -59,13 +60,17 @@ func scanStage(row pgx.Row) (Stage, error) {
 func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
 	var value *int64
+	var subtasks []int64
 	var reason *string
 	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
 		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
-		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict)
+		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict, &subtasks)
 	if value != nil {
 		p := scoring.Points(*value)
 		e.Points = &p
+	}
+	for _, p := range subtasks {
+		e.Subtasks = append(e.Subtasks, scoring.Points(p))
 	}
 	if reason != nil {
 		e.RevokeReason = *reason
@@ -622,10 +627,8 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id,
 			EXISTS (SELECT 1 FROM competition_hidden_members h
-				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id),
-			e.kind = 'team' AND `+memberHiddenInSeriesSQL+`
+				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id)
 		FROM competition_entrants e
-		JOIN competitions nc ON nc.id = e.competition_id
 		LEFT JOIN competition_entrant_members m ON m.entrant_id = e.id
 		LEFT JOIN tickets t ON t.id = m.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
@@ -643,10 +646,10 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var state *string
 		var first, last string
 		var owner *uuid.UUID
-		var hidden, inSeries bool
+		var hidden bool
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt, &e.addedBy,
 			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
-			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden, &inSeries); err != nil {
+			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].ID != e.ID {
@@ -664,23 +667,20 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		cur.Members = append(cur.Members, Member{
 			TicketID: *ticketID, TicketType: *ticketType,
 			DisplayName: memberName(*ticketType, accountState, first, last, deref(guestFirst), deref(guestLast)),
-			OwnerID:     owner, NameHidden: hidden, hiddenInSeries: inSeries,
+			OwnerID:     owner, NameHidden: hidden,
 		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	ids := make([]uuid.UUID, len(out))
 	for i := range out {
-		out[i].DisplayName, ids[i] = entrantName(out[i]), out[i].ID
+		out[i].DisplayName = entrantName(out[i])
 	}
-	hidden, err := hiddenInSeries(ctx, q, ids)
+	hidden, err := hiddenInSeries(ctx, q, competitionID)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		out[i].NameHiddenInSeries = hidden[out[i].ID]
-	}
+	hidden.markEntrants(out)
 	return out, nil
 }
 

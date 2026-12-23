@@ -9,36 +9,16 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 )
 
-// samePersonSQL pairs an Entrant h with each Entrant n of its person in the
-// Series h's Competition is in, itself included: the same Ticket owner or the
-// same guest e-mail. A team is nobody's.
-const samePersonSQL = `
-	FROM competition_entrants h
-	JOIN competitions hc ON hc.id = h.competition_id
-	JOIN competitions nc ON nc.series_id = hc.series_id
-	JOIN competition_entrants n ON n.competition_id = nc.id
-	JOIN competition_entrant_members hm ON hm.entrant_id = h.id
-	JOIN tickets ht ON ht.id = hm.ticket_id
-	JOIN competition_entrant_members nm ON nm.entrant_id = n.id
-	JOIN tickets nt ON nt.id = nm.ticket_id
-	WHERE h.kind = 'individual' AND n.kind = 'individual'
-	  AND (nt.owner_id = ht.owner_id
-		OR btrim(ht.guest_email) <> '' AND lower(btrim(nt.guest_email)) = lower(btrim(ht.guest_email)))`
+// placesSQL are the places of the Competitions $1.
+const placesSQL = `
+	SELECT m.competition_id, m.entrant_id, m.ticket_id
+	FROM competition_entrant_members m WHERE m.competition_id = ANY($1)
+	UNION
+	SELECT r.competition_id, m.entrant_id, m.ticket_id
+	FROM competition_results r JOIN competition_result_members m ON m.result_id = r.id
+	WHERE r.competition_id = ANY($1)`
 
-// memberHiddenInSeriesSQL is whether the Series of the Competition the query
-// calls nc hides the name of a member of a team in it (t is their Ticket): by
-// the mark of any Entrant of the same person in it, as samePersonSQL pairs
-// them.
-const memberHiddenInSeriesSQL = `EXISTS (
-	SELECT 1 FROM competitions hc
-	JOIN competition_entrants h ON h.competition_id = hc.id AND h.kind = 'individual' AND h.name_hidden_in_series
-	JOIN competition_entrant_members hm ON hm.entrant_id = h.id
-	JOIN tickets ht ON ht.id = hm.ticket_id
-	WHERE hc.series_id = nc.series_id
-	  AND (t.owner_id = ht.owner_id
-		OR btrim(ht.guest_email) <> '' AND lower(btrim(t.guest_email)) = lower(btrim(ht.guest_email))))`
-
-func entrantIDs(ctx context.Context, q querier, sql string, args ...any) ([]uuid.UUID, error) {
+func collectIDs(ctx context.Context, q querier, sql string, args ...any) ([]uuid.UUID, error) {
 	rows, err := q.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
@@ -46,36 +26,85 @@ func entrantIDs(ctx context.Context, q querier, sql string, args ...any) ([]uuid
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// hiddenInSeries are those of the Entrants whose name their Series hides.
-func hiddenInSeries(ctx context.Context, q querier, entrants []uuid.UUID) (map[uuid.UUID]bool, error) {
-	ids, err := entrantIDs(ctx, q, `
-		SELECT id FROM competition_entrants WHERE id = ANY($1) AND name_hidden_in_series
-		UNION
-		SELECT n.id `+samePersonSQL+` AND h.name_hidden_in_series AND n.id = ANY($1)`, entrants)
+// hiddenInSeries are the places of the Competitions whose name a Series hides:
+// by the Ticket's own mark there, which needs no Series, or by the mark of any
+// Ticket of the same person in the Series the Competition is in.
+func hiddenInSeries(ctx context.Context, q querier, competitions ...uuid.UUID) (hiddenNames, error) {
+	rows, err := q.Query(ctx, `
+		WITH marked AS (
+			SELECT c.series_id, t.owner_id, lower(btrim(t.guest_email)) AS email
+			FROM competition_series_hidden_tickets h
+			JOIN competitions c ON c.id = h.competition_id
+			JOIN tickets t ON t.id = h.ticket_id
+			WHERE c.series_id IN (SELECT series_id FROM competitions WHERE id = ANY($1))
+		)
+		SELECT p.entrant_id, p.ticket_id, e.kind = 'team'
+		FROM (`+placesSQL+`) p
+		JOIN competitions c ON c.id = p.competition_id
+		JOIN competition_entrants e ON e.id = p.entrant_id
+		JOIN tickets t ON t.id = p.ticket_id
+		WHERE EXISTS (SELECT 1 FROM competition_series_hidden_tickets h
+				WHERE h.competition_id = p.competition_id AND h.ticket_id = p.ticket_id)
+			OR EXISTS (SELECT 1 FROM marked m
+				WHERE m.series_id = c.series_id
+				  AND (m.owner_id = t.owner_id OR m.email <> '' AND m.email = lower(btrim(t.guest_email))))`, competitions)
+	if err != nil {
+		return hiddenNames{}, err
+	}
+	var out hiddenNames
+	var at place
+	var member bool
+	_, err = pgx.ForEachRow(rows, []any{&at.entrant, &at.ticket, &member}, func() error {
+		out.add(at, member)
+		return nil
+	})
+	return out, err
+}
+
+// keepSeriesNames marks the Tickets of the Competitions, all of one Series,
+// whose name it hides by another Ticket's mark, within the tx that publishes a
+// result or changes a Competition's Series. The Series is held, so a name shown
+// again meanwhile is not hidden back.
+func keepSeriesNames(ctx context.Context, tx pgx.Tx, competitions ...uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		SELECT 1 FROM competition_series WHERE id IN (SELECT series_id FROM competitions WHERE id = ANY($1)) FOR SHARE`, competitions); err != nil {
+		return err
+	}
+	hidden, err := hiddenInSeries(ctx, tx, competitions...)
+	if err != nil {
+		return err
+	}
+	entrants, tickets := hidden.places()
+	// In one order, so two of these on the same rows do not deadlock.
+	_, err = tx.Exec(ctx, `
+		INSERT INTO competition_series_hidden_tickets (competition_id, ticket_id)
+		SELECT DISTINCT e.competition_id, p.ticket_id
+		FROM unnest($1::uuid[], $2::uuid[]) p (entrant_id, ticket_id)
+		JOIN competition_entrants e ON e.id = p.entrant_id
+		ORDER BY 1, 2
+		ON CONFLICT DO NOTHING`, entrants, tickets)
+	return err
+}
+
+// seriesPeople are who the Tickets of the Competitions are of: those in their
+// places, and the marked ones that are in none any more.
+func seriesPeople(ctx context.Context, q querier, competitions []uuid.UUID) ([]seriesPerson, error) {
+	rows, err := q.Query(ctx, `
+		SELECT t.id, t.owner_id, COALESCE(t.guest_email, '') FROM tickets t
+		WHERE t.id IN (
+			SELECT p.ticket_id FROM (`+placesSQL+`) p
+			UNION
+			SELECT ticket_id FROM competition_series_hidden_tickets WHERE competition_id = ANY($1))`, competitions)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
-}
-
-// keepSeriesNames marks the Competition's Entrants whose name its Series hides
-// by another Entrant's mark, within the tx that publishes its result or
-// changes its Series. The Series is held, so a name shown again meanwhile is
-// not hidden back.
-func keepSeriesNames(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `
-		SELECT 1 FROM competition_series WHERE id = (SELECT series_id FROM competitions WHERE id = $1) FOR SHARE`, competitionID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `
-		UPDATE competition_entrants SET name_hidden_in_series = true
-		WHERE competition_id = $1 AND NOT name_hidden_in_series
-		  AND id IN (SELECT n.id `+samePersonSQL+` AND h.name_hidden_in_series AND n.competition_id = $1)`, competitionID)
-	return err
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (seriesPerson, error) {
+		var ticket uuid.UUID
+		var owner *uuid.UUID
+		var email string
+		err := row.Scan(&ticket, &owner, &email)
+		return newSeriesPerson(ticket, owner, email), err
+	})
 }
 
 func (s *PostgresStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error {
@@ -83,44 +112,53 @@ func (s *PostgresStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameCh
 		if _, err := lockSeries(ctx, tx, in.SeriesID); err != nil {
 			return err
 		}
-		var known bool
+		var competitionID uuid.UUID
+		var kind string
 		err := tx.QueryRow(ctx, `
-			SELECT n.kind = 'individual' AND EXISTS (
-				SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
-				WHERE m.entrant_id = n.id AND (t.owner_id IS NOT NULL OR btrim(t.guest_email) <> ''))
+			SELECT n.competition_id, n.kind
 			FROM competition_entrants n JOIN competitions c ON c.id = n.competition_id
-			WHERE n.id = $1 AND c.series_id = $2`, in.EntrantID, in.SeriesID).Scan(&known)
+			WHERE n.id = $1 AND c.series_id = $2`, in.EntrantID, in.SeriesID).Scan(&competitionID, &kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if in.Hidden && !known {
-			return ErrPersonUnknown
-		}
-		ids := []uuid.UUID{in.EntrantID}
-		now, err := hiddenInSeries(ctx, tx, ids)
-		if err != nil || now[in.EntrantID] == in.Hidden {
+		tickets, err := collectIDs(ctx, tx, `SELECT p.ticket_id FROM (`+placesSQL+`) p WHERE p.entrant_id = $2`,
+			[]uuid.UUID{competitionID}, in.EntrantID)
+		if err != nil {
 			return err
 		}
-		// A guest's Ticket linked to an account joins the two, so the
-		// person's Entrants are found by each other's, not the first's alone.
-		for {
-			more, err := entrantIDs(ctx, tx, `SELECT DISTINCT n.id `+samePersonSQL+` AND h.id = ANY($1) AND n.id <> ALL($1)`, ids)
-			if err != nil {
+		competitions, err := collectIDs(ctx, tx, `SELECT id FROM competitions WHERE series_id = $1`, in.SeriesID)
+		if err != nil {
+			return err
+		}
+		people, err := seriesPeople(ctx, tx, competitions)
+		if err != nil {
+			return err
+		}
+		one, err := in.person(kind, tickets, people)
+		if err != nil || one == nil {
+			return err
+		}
+		if !in.Hidden {
+			hidden, err := hiddenInSeries(ctx, tx, competitionID)
+			if err != nil || !hidden.has(place{in.EntrantID, one.ticket}) {
 				return err
 			}
-			if len(more) == 0 {
-				break
-			}
-			ids = append(ids, more...)
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE competition_entrants SET name_hidden_in_series = $2, updated_at = clock_timestamp()
-			WHERE id = ANY($1) AND name_hidden_in_series <> $2`, ids, in.Hidden); err != nil {
+		change := `DELETE FROM competition_series_hidden_tickets WHERE competition_id = ANY($1) AND ticket_id = ANY($2)`
+		if in.Hidden {
+			change = `INSERT INTO competition_series_hidden_tickets (competition_id, ticket_id)
+				SELECT DISTINCT p.competition_id, p.ticket_id FROM (` + placesSQL + `) p WHERE p.ticket_id = ANY($2)
+				ON CONFLICT DO NOTHING`
+		}
+		tag, err := tx.Exec(ctx, change, competitions, ticketsOf(*one, people))
+		// Already hidden is no reason to stop: the mark that does it may be of
+		// a Competition that leaves. With nothing new to mark there is no row.
+		if err != nil || in.Hidden && tag.RowsAffected() == 0 {
 			return err
 		}
-		return audit.RecordSeries(ctx, tx, in.SeriesID, in.kind(), in.By, audit.Data{EntrantID: &in.EntrantID})
+		return audit.RecordSeries(ctx, tx, in.SeriesID, in.kind(), in.By, in.data())
 	}))
 }

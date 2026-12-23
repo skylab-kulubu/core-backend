@@ -3,137 +3,97 @@ package competition
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
-	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
-// seriesPerson is who an Entrant of a Series is, by their Ticket.
-type seriesPerson struct {
-	entrant uuid.UUID
-	marked  bool
-	owner   *uuid.UUID
-	email   string
-}
-
-func (a *seriesPerson) of(t ticket.Ticket) {
-	a.owner, a.email = t.OwnerID, strings.ToLower(strings.TrimSpace(t.GuestEmail))
-}
-
-func (a seriesPerson) known() bool { return a.owner != nil || a.email != "" }
-
-func (a seriesPerson) same(b seriesPerson) bool {
-	return a.owner != nil && b.owner != nil && *a.owner == *b.owner || a.email != "" && a.email == b.email
-}
-
-// seriesPeople are the Entrants of the Series' Competitions, a team as nobody;
-// the caller holds mu.
-func (s *MemoryStore) seriesPeople(ctx context.Context, seriesID uuid.UUID) ([]seriesPerson, error) {
-	out := []seriesPerson{}
-	for id, c := range s.competitions {
-		if !sameSeries(c.SeriesID, &seriesID) {
-			continue
-		}
-		for _, e := range s.entrants[id] {
-			p := seriesPerson{entrant: e.ID, marked: e.NameHiddenInSeries}
-			if e.Kind == KindIndividual && len(e.ticketIDs) > 0 {
-				t, err := s.tickets.Get(ctx, e.ticketIDs[0])
-				if err != nil {
-					return nil, err
-				}
-				p.of(t)
-			}
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-// hiddenInSeries are the Competition's Entrants whose name its Series hides;
-// the caller holds mu.
-func (s *MemoryStore) hiddenInSeries(ctx context.Context, competitionID uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := map[uuid.UUID]bool{}
+// placesOf are the Competition's places, true for a team's member; the caller
+// holds mu.
+func (s *MemoryStore) placesOf(competitionID uuid.UUID) map[place]bool {
+	out := map[place]bool{}
 	for _, e := range s.entrants[competitionID] {
-		if e.NameHiddenInSeries {
-			out[e.ID] = true
+		for _, id := range e.ticketIDs {
+			out[place{e.ID, id}] = e.Kind == KindTeam
 		}
 	}
-	c := s.competitions[competitionID]
-	if c.SeriesID == nil {
-		return out, nil
-	}
-	people, err := s.seriesPeople(ctx, *c.SeriesID)
-	if err != nil {
-		return nil, err
-	}
-	for _, h := range people {
-		for _, n := range people {
-			if h.marked && h.same(n) {
-				out[n.entrant] = true
+	for _, r := range s.results[competitionID] {
+		for _, row := range r.Rows {
+			for _, m := range row.Members {
+				out[place{row.EntrantID, m.TicketID}] = true
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
-// hiddenMembers are those of the Tickets, members of a team in the
-// Competition, whose name its Series hides by the mark of an Entrant of
-// theirs; the caller holds mu.
-func (s *MemoryStore) hiddenMembers(ctx context.Context, competitionID uuid.UUID, tickets []uuid.UUID) (map[uuid.UUID]bool, error) {
-	c := s.competitions[competitionID]
-	if c.SeriesID == nil {
-		return nil, nil
+func (s *MemoryStore) personOf(ctx context.Context, ticketID uuid.UUID) (seriesPerson, error) {
+	t, err := s.tickets.Get(ctx, ticketID)
+	return newSeriesPerson(ticketID, t.OwnerID, t.GuestEmail), err
+}
+
+// inSeries are the Series' Competitions; the caller holds mu.
+func (s *MemoryStore) inSeries(seriesID uuid.UUID) []uuid.UUID {
+	out := []uuid.UUID{}
+	for id, c := range s.competitions {
+		if sameSeries(c.SeriesID, &seriesID) {
+			out = append(out, id)
+		}
 	}
-	people, err := s.seriesPeople(ctx, *c.SeriesID)
-	if err != nil {
-		return nil, err
+	return out
+}
+
+// hiddenInSeries is PostgresStore's; the caller holds mu.
+func (s *MemoryStore) hiddenInSeries(ctx context.Context, competitionID uuid.UUID) (hiddenNames, error) {
+	marked := []seriesPerson{}
+	if c := s.competitions[competitionID]; c.SeriesID != nil {
+		for _, id := range s.inSeries(*c.SeriesID) {
+			for _, ticketID := range s.hiddenInRounds[id] {
+				p, err := s.personOf(ctx, ticketID)
+				if err != nil {
+					return hiddenNames{}, err
+				}
+				marked = append(marked, p)
+			}
+		}
 	}
-	out := map[uuid.UUID]bool{}
-	for _, id := range tickets {
-		t, err := s.tickets.Get(ctx, id)
+	var out hiddenNames
+	for at, member := range s.placesOf(competitionID) {
+		p, err := s.personOf(ctx, at.ticket)
 		if err != nil {
-			return nil, err
+			return hiddenNames{}, err
 		}
-		var member seriesPerson
-		member.of(t)
-		out[id] = slices.ContainsFunc(people, func(p seriesPerson) bool { return p.marked && p.same(member) })
+		if slices.Contains(s.hiddenInRounds[competitionID], at.ticket) || slices.ContainsFunc(marked, p.same) {
+			out.add(at, member)
+		}
 	}
 	return out, nil
 }
 
-// hideMembers marks the members of the rows' teams whose name the
-// Competition's Series hides; the caller holds mu.
-func (s *MemoryStore) hideMembers(ctx context.Context, competitionID uuid.UUID, rows []ResultRow) error {
-	var tickets []uuid.UUID
-	for _, row := range rows {
-		for _, m := range row.Members {
-			tickets = append(tickets, m.TicketID)
-		}
+// markInRound marks the Ticket in the Competition, and reports whether it was
+// not; the caller holds mu.
+func (s *MemoryStore) markInRound(competitionID, ticketID uuid.UUID) bool {
+	if slices.Contains(s.hiddenInRounds[competitionID], ticketID) {
+		return false
 	}
-	hidden, err := s.hiddenMembers(ctx, competitionID, tickets)
-	if err != nil {
-		return err
-	}
-	for i := range rows {
-		rows[i].Members = slices.Clone(rows[i].Members)
-		for j, m := range rows[i].Members {
-			rows[i].Members[j].hiddenInSeries = hidden[m.TicketID]
-		}
-	}
-	return nil
+	s.hiddenInRounds[competitionID] = append(s.hiddenInRounds[competitionID], ticketID)
+	return true
 }
 
-// keepSeriesNames marks the Competition's Entrants whose name its Series
-// hides; the caller holds mu.
-func (s *MemoryStore) keepSeriesNames(ctx context.Context, competitionID uuid.UUID) error {
-	hidden, err := s.hiddenInSeries(ctx, competitionID)
-	if err != nil {
-		return err
+// keepSeriesNames is PostgresStore's; the caller holds mu.
+func (s *MemoryStore) keepSeriesNames(ctx context.Context, competitions ...uuid.UUID) error {
+	// All are read before any is marked: a new mark would hide more.
+	hidden := map[uuid.UUID][]uuid.UUID{}
+	for _, id := range competitions {
+		names, err := s.hiddenInSeries(ctx, id)
+		if err != nil {
+			return err
+		}
+		_, hidden[id] = names.places()
 	}
-	for i, e := range s.entrants[competitionID] {
-		s.entrants[competitionID][i].NameHiddenInSeries = hidden[e.ID]
+	for id, tickets := range hidden {
+		for _, ticketID := range tickets {
+			s.markInRound(id, ticketID)
+		}
 	}
 	return nil
 }
@@ -144,45 +104,64 @@ func (s *MemoryStore) SetSeriesNameHidden(ctx context.Context, in SeriesNameChan
 	if _, ok := s.series[in.SeriesID]; !ok {
 		return ErrNotFound
 	}
-	people, err := s.seriesPeople(ctx, in.SeriesID)
-	if err != nil {
-		return err
-	}
-	person := []seriesPerson{}
-	for _, p := range people {
-		if p.entrant == in.EntrantID {
-			person = append(person, p)
+	competitions := s.inSeries(in.SeriesID)
+	var of uuid.UUID
+	var kind string
+	var tickets []uuid.UUID
+	people, seen := []seriesPerson{}, map[uuid.UUID]bool{}
+	for _, id := range competitions {
+		for _, e := range s.entrants[id] {
+			if e.ID == in.EntrantID {
+				of, kind = id, e.Kind
+			}
+		}
+		found := slices.Clone(s.hiddenInRounds[id])
+		for at := range s.placesOf(id) {
+			found = append(found, at.ticket)
+			if at.entrant == in.EntrantID {
+				tickets = append(tickets, at.ticket)
+			}
+		}
+		for _, ticketID := range found {
+			if seen[ticketID] {
+				continue
+			}
+			seen[ticketID] = true
+			p, err := s.personOf(ctx, ticketID)
+			if err != nil {
+				return err
+			}
+			people = append(people, p)
 		}
 	}
-	if len(person) == 0 {
+	if kind == "" {
 		return ErrNotFound
 	}
-	if in.Hidden && !person[0].known() {
-		return ErrPersonUnknown
+	one, err := in.person(kind, tickets, people)
+	if err != nil || one == nil {
+		return err
 	}
-	hidden := person[0].marked
-	ids := map[uuid.UUID]bool{in.EntrantID: true}
-	for i := 0; i < len(person); i++ {
-		for _, p := range people {
-			if i == 0 && p.marked && p.same(person[0]) {
-				hidden = true
-			}
-			if !ids[p.entrant] && p.same(person[i]) {
-				ids[p.entrant] = true
-				person = append(person, p)
+	if !in.Hidden {
+		hidden, err := s.hiddenInSeries(ctx, of)
+		if err != nil || !hidden.has(place{in.EntrantID, one.ticket}) {
+			return err
+		}
+	}
+	theirs, marked := ticketsOf(*one, people), false
+	for _, id := range competitions {
+		if !in.Hidden {
+			s.hiddenInRounds[id] = slices.DeleteFunc(s.hiddenInRounds[id], func(t uuid.UUID) bool { return slices.Contains(theirs, t) })
+			continue
+		}
+		for at := range s.placesOf(id) {
+			if slices.Contains(theirs, at.ticket) {
+				marked = s.markInRound(id, at.ticket) || marked
 			}
 		}
 	}
-	if hidden == in.Hidden {
+	if in.Hidden && !marked {
 		return nil
 	}
-	for _, list := range s.entrants {
-		for i := range list {
-			if ids[list[i].ID] {
-				list[i].NameHiddenInSeries = in.Hidden
-			}
-		}
-	}
-	s.record(in.SeriesID, in.kind(), in.By, audit.Data{EntrantID: &in.EntrantID})
+	s.record(in.SeriesID, in.kind(), in.By, in.data())
 	return nil
 }

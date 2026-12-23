@@ -1581,6 +1581,18 @@
                     "stageId": {
                         "type": "string"
                     },
+                    "subtasks": {
+                        "description": "Subtasks is what a rejected submission got from each subtask of the\nItem; absent when nobody said.",
+                        "example": [
+                            30,
+                            12.5
+                        ],
+                        "items": {
+                            "type": "number"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "verdict": {
                         "enum": [
                             "accepted",
@@ -1746,6 +1758,11 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is the penalty time by the AtCoder rules, in seconds;\nabsent as PenaltyTime is.",
+                        "example": 963,
+                        "type": "integer"
                     },
                     "penaltyTime": {
                         "description": "PenaltyTime is the minutes the solved Items took and their rejected\nsubmissions cost, by the ICPC rules; absent under any other, and\nwithout a score. It is no part of the score.",
@@ -1953,9 +1970,24 @@
             },
             "CompetitionStageRequest": {
                 "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the updatedAt of the stage the change was made on, checked\nas configVersion is; it sees a change of visibility and freezeAt too.",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "clearItemConfigs": {
+                        "description": "ClearItemConfigs empties the config of every question that is not\narchived in the same write, for a preset that takes another one.",
+                        "example": false,
+                        "type": "boolean"
+                    },
                     "config": {
                         "description": "Config is the whole setting (configSchema), not a part of it. A new\nstrategy without one starts from {}.",
                         "type": "object"
+                    },
+                    "configVersion": {
+                        "description": "ConfigVersion is the stage's the change was made on: another one now is\n409 stage_changed. Without it nothing is checked.",
+                        "example": 4,
+                        "type": "integer"
                     },
                     "endsAt": {
                         "anyOf": [
@@ -2016,7 +2048,7 @@
                         "type": "object"
                     },
                     "itemSchema": {
-                        "description": "ItemSchema is an Item's config's; absent when the strategy has no\nItems.",
+                        "description": "ItemSchema is an Item's config's, with what any preset takes; absent\nwhen the strategy has no Items. A preset's own says what it takes.",
                         "type": "object"
                     },
                     "key": {
@@ -2043,9 +2075,18 @@
                     "config": {
                         "type": "object"
                     },
+                    "itemSchema": {
+                        "description": "ItemSchema is the JSON Schema of an Item's config by this preset:\nwithout properties when an Item takes none. Absent when the strategy\nhas no Items.",
+                        "type": "object"
+                    },
                     "key": {
                         "example": "fixed",
                         "type": "string"
+                    },
+                    "needsStart": {
+                        "description": "NeedsStart is whether the Stage must have a startsAt by it.",
+                        "example": true,
+                        "type": "boolean"
                     },
                     "title": {
                         "example": "Sabit puan",
@@ -2114,6 +2155,14 @@
                     "occurredAt": {
                         "description": "OccurredAt is when the submission was made, now without it. It is\nrequired in a Stage without an endsAt and once the Competition is\nclosed.",
                         "type": "string"
+                    },
+                    "subtasks": {
+                        "description": "Subtasks is what a rejected submission got from each subtask of the\nquestion, in their order, where the Stage's rules have them (ioi);\nwithout it the submission got nothing.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "verdict": {
                         "enum": [
@@ -4608,6 +4657,15 @@
                 },
                 "type": "object"
             },
+            "SeriesNameRequest": {
+                "properties": {
+                    "ticketId": {
+                        "description": "TicketID is the member of a team whose name it is; without it the\nEntrant's own person's.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "SeriesPeriodsRequest": {
                 "properties": {
                     "basedOn": {
@@ -5822,7 +5880,7 @@
                         "type": "string"
                     },
                     "ticketId": {
-                        "description": "TicketID is the member's (member_joined, member_left, and name_hidden\nfor one member of a team).",
+                        "description": "TicketID is the member's (member_joined, member_left, and name_hidden\nand name_shown for one member of a team).",
                         "type": "string"
                     },
                     "to": {
@@ -7821,6 +7879,10 @@
                         "description": "NameHidden is whether the published results do not show this member of\na team by name, on their objection (Service.HideMemberName).",
                         "type": "boolean"
                     },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public results do not show this\nmember of a team by name, because the person's is hidden in the Series\n(Service.HideSeriesName).",
+                        "type": "boolean"
+                    },
                     "ticketId": {
                         "type": "string"
                     },
@@ -7982,6 +8044,19 @@
                 },
                 "type": "object"
             },
+            "competition.PublicItem": {
+                "properties": {
+                    "key": {
+                        "example": "A",
+                        "type": "string"
+                    },
+                    "solved": {
+                        "example": true,
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "competition.PublicLeaderboard": {
                 "properties": {
                     "event": {
@@ -8096,6 +8171,14 @@
                         "example": "Ayşe Işık",
                         "type": "string"
                     },
+                    "items": {
+                        "description": "Items are the questions of the publication, the same ones in the same\norder on every row that has them; absent with Solved, and on a row\nwhose name is gone.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.PublicItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "members": {
                         "description": "Members are the names of who was in the team, as DisplayName; absent\nfor a person.",
                         "items": {
@@ -8104,6 +8187,16 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is PenaltyTime by rules that count it in seconds.",
+                        "example": 963,
+                        "type": "integer"
+                    },
+                    "penaltyTime": {
+                        "description": "PenaltyTime is what breaks a tie in it, in minutes, the less the\nbetter; absent without one, and by rules that count it in seconds.",
+                        "example": 135,
+                        "type": "integer"
+                    },
                     "rank": {
                         "example": 1,
                         "type": "integer"
@@ -8111,6 +8204,11 @@
                     "score": {
                         "example": 50.5,
                         "type": "number"
+                    },
+                    "solved": {
+                        "description": "Solved is how many of Items are solved; absent in a Competition that is\nnot scored by questions.",
+                        "example": 3,
+                        "type": "integer"
                     },
                     "teamName": {
                         "type": "string"
@@ -8355,6 +8453,10 @@
                         "example": "Ayşe Işık",
                         "type": "string"
                     },
+                    "nameHiddenInSeries": {
+                        "description": "NameHiddenInSeries is whether the public result shows \"Gizli\nyarışmacı\" in place of DisplayName, as ResultRow's.",
+                        "type": "boolean"
+                    },
                     "nameState": {
                         "enum": [
                             "shown",
@@ -8463,6 +8565,11 @@
                         ],
                         "example": "shown",
                         "type": "string"
+                    },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is the row's on the leaderboard; absent in a Stage\nwithout one.",
+                        "example": 963,
+                        "type": "integer"
                     },
                     "penaltyTime": {
                         "description": "PenaltyTime is the row's on the leaderboard, in minutes; absent in a\nStage without one.",
@@ -14950,7 +15057,7 @@
                         "type": "string"
                     },
                     "attempts": {
-                        "description": "Attempts are the submissions that count: the accepted one and the\nrejected ones before it, or every rejected one without it.",
+                        "description": "Attempts are the submissions that count: the accepted one and the\nrejected ones before it, or every rejected one without it. Every one\nthat ran counts where each subtask gives its best.",
                         "example": 2,
                         "type": "integer"
                     },
@@ -14967,6 +15074,11 @@
                         "example": 47,
                         "type": "integer"
                     },
+                    "penaltyTime": {
+                        "description": "PenaltyTime is the solved Item's share of the row's penaltyTime, in\nminutes: Minute and what the rejected submissions before it cost.\nAbsent where the row has none or its penalty is no sum over the Items.",
+                        "example": 67,
+                        "type": "integer"
+                    },
                     "points": {
                         "description": "Points is what the Item gave.",
                         "example": 100,
@@ -14975,6 +15087,14 @@
                     "solved": {
                         "example": true,
                         "type": "boolean"
+                    },
+                    "subtasks": {
+                        "description": "Subtasks is what each subtask gave, in their order; absent where the\nrules have none.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -25194,7 +25314,7 @@
         },
         "/competition-strategies": {
             "get": {
-                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur. Yetki: giriş yapmış herkes.",
+                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.",
                 "operationId": "listCompetitionStrategies",
                 "responses": {
                     "200": {
@@ -29278,7 +29398,7 @@
         },
         "/competitions/{id}/results/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. Takımda ticketId verilirse yalnız o üyenin adı kalkar, takımın adı durur; verilmezse takımın adı kalkar, üyelerinki durur. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. Takımda ticketId verilirse yalnız o üyenin adı kalkar, takımın adı durur; verilmezse takımın adı kalkar, üyelerinki durur. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur; adı kalkan satırın hangi soruları çözdüğü herkese açık sayfadan da kalkar. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "hideCompetitionResultName",
                 "parameters": [
                     {
@@ -30426,7 +30546,7 @@
         },
         "/competitions/{id}/stages/{stageId}": {
             "patch": {
-                "description": "Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her puanlama değişikliği configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. visibility, sonuç ilan edilene kadar tabloyu kimin gördüğüdür: hidden kimse (varsayılan), live herkes canlı, frozen herkes ama freezeAt'ten sonraki kayıtlar, düzeltmeler ve durum değişiklikleri olmadan, participants yalnız giriş yapmış yarışmacılar canlı. frozen freezeAt ister, başka bir seçim onu siler. Yarışma başladıktan sonra visibility ve freezeAt değişikliği de reason ister, puanlamayı değiştirmez. freezeAt'i geriye almak tabloyu o ana döndürür; görülmüş satırları görülmemiş yapmaz. İleri almak ya da visibility'yi live yapmak dondurmadan sonraki kayıtları gösterir. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Verilen alanlar değişir. config bütün olarak yazılır ve yöntemin şemasına uymalıdır (GET /competition-strategies); uymayan ayarlar fields'ta sayılır (config.preset gibi). Yöntem değişirse ayar, config verilmezse boş başlar. Soruların ayarı yeni kurala uymuyorsa (item_config_invalid) clearItemConfigs: true arşivde olmayan bütün soruların config'ini aynı işlemde boşaltır; ya hepsi yazılır ya hiçbiri. configVersion verilirse aşamanın o anki sürümü olmalıdır: aşama ya da bir sorusu arada değiştiyse 409 stage_changed döner, hiçbir şey yazılmaz. basedOn (aşamanın okunan updatedAt'i) aynı denetimi yapar ve configVersion'ı artırmayan visibility ile freezeAt değişikliğini de yakalar. Sorular ve defter satırları silinmez: yeni yöntemin okumadığı satırlar sayılmaz, eski yönteme dönülünce yeniden sayılır. startsAt ve endsAt yarışma saatidir, null kaldırır; canlı gönderimler bu tarihlerin dışında kalamaz; ceza süresi başlangıçtan sayıldığından icpc startsAt ister. Yarışma başladıktan sonra ya da aşamada canlı bir puan ya da gönderim varken değişiklik yeniden puanlamadır: reason zorunludur (reason_required). Her puanlama değişikliği configVersion'ı artırır, sıralama hemen yeni ayarla hesaplanır, ilan edilmiş sürümler değişmez. visibility, sonuç ilan edilene kadar tabloyu kimin gördüğüdür: hidden kimse (varsayılan), live herkes canlı, frozen herkes ama freezeAt'ten sonraki kayıtlar, düzeltmeler ve durum değişiklikleri olmadan, participants yalnız giriş yapmış yarışmacılar canlı. frozen freezeAt ister, başka bir seçim onu siler. Yarışma başladıktan sonra visibility ve freezeAt değişikliği de reason ister, puanlamayı değiştirmez. freezeAt'i geriye almak tabloyu o ana döndürür; görülmüş satırları görülmemiş yapmaz. İleri almak ya da visibility'yi live yapmak dondurmadan sonraki kayıtları gösterir. Yarışma iptal edilmişse 409 competition_status. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetitionStage",
                 "parameters": [
                     {
@@ -30521,7 +30641,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma iptal edilmiş (competition_status)"
+                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -30889,7 +31009,7 @@
         },
         "/competitions/{id}/stages/{stageId}/verdicts": {
             "post": {
-                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. IOI kuralında kısmi puan alan gönderim rejected yazılır ve subtasks her alt görevden aldığı puanı sırasıyla taşır; hepsinden tam puan alan accepted'dır. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionVerdict",
                 "parameters": [
                     {
@@ -30952,7 +31072,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), entrantId ya da itemId yok (missing_field), Idempotency-Key 128 karakterden uzun (request_key_too_long), yarışmacı etkin değil (unknown_entrant) ya da girdi hatalı (competition_invalid; reason: stage_takes_no_items, unknown_item, verdict_invalid, verdict_subtasks_invalid, verdict_outside_stage, verdict_in_future, verdict_time_required, stage_start_required)"
                     },
                     "401": {
                         "content": {
@@ -54077,7 +54197,7 @@
         },
         "/public/competitions/{slug}": {
             "get": {
-                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüller (henüz ödül yok, boş dizi) ve yalnız takımda takım adı ile üyelerin adları. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
+                "description": "Yarışmanın ilan edilen son sürümü ve satırları: sıra, gösterim adı, puan, ödüllerin adları (ödül yoksa boş dizi) ve yalnız takımda takım adı ile üyelerin adları. Soruyla puanlanan yarışmada satır ayrıca çözülen soru sayısını (solved), kuralda varsa ceza süresini (dakika olarak penaltyTime ya da saniye olarak penaltySeconds) ve sorulardan hangilerinin çözüldüğünü (items) verir; deneme sayısı, denenip çözülemeyen soru, gönderim zamanı ve soru başına puan için alan yoktur, bir kısmı puandan ve ceza süresinden çıkarılabilir. Gösterim adı ilan anındaki addır; hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine (bu sonuçta ya da bütün seride) gizlenen 'Gizli yarışmacı'; bu satırlarda items yoktur. Kimlik, e-posta, okul, puanı giren, ilan eden, ilan gerekçesi ve ilan edilmemiş puan yanıtta yoktur. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300).",
                 "operationId": "getPublicCompetition",
                 "parameters": [
                     {
@@ -55833,7 +55953,7 @@
                 ]
             },
             "post": {
-                "description": "Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı; henüz ödül yok, 0). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "description": "Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
                 "operationId": "createSeries",
                 "requestBody": {
                     "content": {
@@ -56501,7 +56621,7 @@
         },
         "/series/{id}/names/{entrantId}/hide": {
             "post": {
-                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
+                "description": "Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda, kendi başına da takımda da, yerine 'Gizli yarışmacı' görünür. Takım üyesi ticketId ile verilir; takımın adı ve öteki üyeler durur. Gövde isteğe bağlıdır, bireysel yarışmacıda gerekmez. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler, takımda üyenin kendi satırında. Yarışma seriden çıksa da ad orada gizli kalır. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId, takım üyesinde data.ticketId de); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.",
                 "operationId": "hideSeriesName",
                 "parameters": [
                     {
@@ -56515,7 +56635,7 @@
                         }
                     },
                     {
-                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "description": "Kişinin ya da takımının serideki bir yarışmacı kaydı",
                         "in": "path",
                         "name": "entrantId",
                         "required": true,
@@ -56525,6 +56645,17 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesNameRequest",
+                                "description": "Takım üyesinde bileti"
+                            }
+                        }
+                    },
+                    "description": "Takım üyesinde bileti"
+                },
                 "responses": {
                     "204": {
                         "description": "Ad gizlendi"
@@ -56537,7 +56668,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
+                        "description": "id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz ya da kişi başka kayıtlarla eşlenemiyor: ticketId verilmeyen takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
                     },
                     "401": {
                         "content": {
@@ -56567,7 +56698,7 @@
                                 }
                             }
                         },
-                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                        "description": "Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
                     },
                     "413": {
                         "content": {
@@ -56593,7 +56724,7 @@
         },
         "/series/{id}/names/{entrantId}/show": {
             "post": {
-                "description": "hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId). Yetki: hide ile aynı.",
+                "description": "hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Takım üyesi ticketId ile verilir; ticketId verilmeyen takımda değişiklik olmadan 204. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId, takım üyesinde data.ticketId de). Yetki: hide ile aynı.",
                 "operationId": "showSeriesName",
                 "parameters": [
                     {
@@ -56607,7 +56738,7 @@
                         }
                     },
                     {
-                        "description": "Kişinin serideki bir yarışmacı kaydı",
+                        "description": "Kişinin ya da takımının serideki bir yarışmacı kaydı",
                         "in": "path",
                         "name": "entrantId",
                         "required": true,
@@ -56617,6 +56748,17 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesNameRequest",
+                                "description": "Takım üyesinde bileti"
+                            }
+                        }
+                    },
+                    "description": "Takım üyesinde bileti"
+                },
                 "responses": {
                     "204": {
                         "description": "Ad yeniden görünüyor"
@@ -56629,7 +56771,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da entrantId geçersiz (invalid_id)"
+                        "description": "id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz"
                     },
                     "401": {
                         "content": {
@@ -56659,7 +56801,7 @@
                                 }
                             }
                         },
-                        "description": "Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+                        "description": "Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
                     },
                     "413": {
                         "content": {

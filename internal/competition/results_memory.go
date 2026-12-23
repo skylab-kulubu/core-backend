@@ -92,9 +92,6 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 	out.Rows = append([]ResultRow{}, out.Rows...)
 	entrants := slices.Clone(s.entrants[competitionID])
 	hidden, err := s.hiddenInSeries(ctx, competitionID)
-	if err == nil {
-		err = s.hideMembers(ctx, competitionID, out.Rows)
-	}
 	s.mu.Unlock()
 	if err != nil {
 		return Result{}, err
@@ -109,7 +106,6 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 	}
 	for i := range out.Rows {
 		row := &out.Rows[i]
-		row.NameHiddenInSeries = hidden[row.EntrantID]
 		if row.NameState == NameShown && gone[row.EntrantID] {
 			row.NameState = NameErased
 			row.showName("")
@@ -126,6 +122,7 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 		}
 		out.Rows[i].Members = members
 	}
+	hidden.markRows(out.Rows)
 	return out, s.namePublisher(ctx, &out.ResultVersion)
 }
 

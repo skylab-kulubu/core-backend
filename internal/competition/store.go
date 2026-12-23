@@ -243,7 +243,7 @@ type Store interface {
 	// ErrStageNotFound when it is not the Competition's.
 	Items(ctx context.Context, competitionID, stageID uuid.UUID) ([]Item, error)
 	// ChangeStage writes what change makes of the Stage and its Items in one
-	// transaction that holds the Competition alone, with its row in the
+	// transaction that holds the Competition alone, with its rows in the
 	// lifecycle record: no score, verdict or publication comes in between.
 	// The Stage it changes how to score is kept for Past.
 	ChangeStage(ctx context.Context, competitionID, stageID uuid.UUID, by audit.Actor, change StageChange) error

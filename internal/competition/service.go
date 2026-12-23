@@ -148,10 +148,11 @@ type Service interface {
 	SeriesHistory(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
 	// HideSeriesName keeps the name of the Entrant's person off every public
 	// result of the Series, the ones there are and the ones to come;
-	// ShowSeriesName takes that back. ErrPersonUnknown for an Entrant whose
-	// person no other can be matched to.
-	HideSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error
-	ShowSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error
+	// ShowSeriesName takes that back. ticketID names a member of a team.
+	// ErrPersonUnknown for a team without one, and for someone no other
+	// Ticket can be matched to.
+	HideSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, ticketID *uuid.UUID) error
+	ShowSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, ticketID *uuid.UUID) error
 	// SeriesLeaderboard adds up the published results only.
 	SeriesLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, f LeaderboardFilter) (SeriesLeaderboard, error)
 	// CreateInSeries is Create in the Series, by the Event's name on "".
@@ -948,7 +949,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, Items: r.Items}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items}
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}

@@ -139,7 +139,7 @@ func (l stageLedger) keptBack(rows []LeaderboardRow, now time.Time) bool {
 	hidden := map[uuid.UUID]bool{}
 	for _, e := range l.entrants {
 		hidden[e.ID] = e.NameHidden || e.NameHiddenInSeries ||
-			slices.ContainsFunc(e.Members, func(m Member) bool { return m.NameHidden || m.hiddenInSeries })
+			slices.ContainsFunc(e.Members, func(m Member) bool { return m.NameHidden || m.NameHiddenInSeries })
 	}
 	if slices.ContainsFunc(rows, func(r LeaderboardRow) bool { return r.Rank == nil || hidden[r.EntrantID] }) {
 		return true
@@ -205,6 +205,11 @@ func scores(fields []string) bool {
 // shows reports whether a change of fields changes who sees the table.
 func shows(fields []string) bool {
 	return slices.ContainsFunc(fields, func(f string) bool { return slices.Contains(tableFields, f) })
+}
+
+// anyRow reports whether the fields of any row of one change are such.
+func anyRow(rows []audit.Data, are func(fields []string) bool) bool {
+	return slices.ContainsFunc(rows, func(d audit.Data) bool { return are(d.Fields) })
 }
 
 // Past is what a Competition's Stages and Entrants were before their changes:

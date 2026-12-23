@@ -162,9 +162,10 @@ type Member struct {
 	// NameHidden is whether the published results do not show this member of
 	// a team by name, on their objection (Service.HideMemberName).
 	NameHidden bool `json:"nameHidden,omitempty"`
-	// hiddenInSeries is whether the Series hides the name of this member of a
-	// team, as Entrant.NameHiddenInSeries does a person's own.
-	hiddenInSeries bool
+	// NameHiddenInSeries is whether the public results do not show this
+	// member of a team by name, because the person's is hidden in the Series
+	// (Service.HideSeriesName).
+	NameHiddenInSeries bool `json:"nameHiddenInSeries,omitempty"`
 }
 
 // Entry is one ledger row: a score typed in, or a verdict on an Item; later
@@ -178,11 +179,14 @@ type Entry struct {
 	// Points is null on a verdict: what it gives is the strategy's.
 	Points *scoring.Points `json:"points"`
 	// ItemID and Verdict are a verdict's; absent on a score.
-	ItemID     *uuid.UUID      `json:"itemId,omitempty"`
-	Verdict    scoring.Verdict `json:"verdict,omitempty"`
-	OccurredAt time.Time       `json:"occurredAt"`
-	RecordedAt time.Time       `json:"recordedAt"`
-	RecordedBy *uuid.UUID      `json:"recordedBy,omitempty"`
+	ItemID  *uuid.UUID      `json:"itemId,omitempty"`
+	Verdict scoring.Verdict `json:"verdict,omitempty"`
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item; absent when nobody said.
+	Subtasks   []scoring.Points `json:"subtasks,omitempty"`
+	OccurredAt time.Time        `json:"occurredAt"`
+	RecordedAt time.Time        `json:"recordedAt"`
+	RecordedBy *uuid.UUID       `json:"recordedBy,omitempty"`
 	// Basis is what its writer's authority was (authz.CompetitionBasis:
 	// privileged, leader, member_setting, staff); empty on rows written
 	// before it was kept.
@@ -245,6 +249,9 @@ type LeaderboardRow struct {
 	// submissions cost, by the ICPC rules; absent under any other, and
 	// without a score. It is no part of the score.
 	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is the penalty time by the AtCoder rules, in seconds;
+	// absent as PenaltyTime is.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`

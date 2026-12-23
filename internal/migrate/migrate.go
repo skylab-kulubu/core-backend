@@ -3405,6 +3405,19 @@ $guard$)
 			  AND conname IN ('competition_submissions_item_id_fkey', 'competition_submissions_verdict_has_item',
 				'competition_submissions_manual_says')
 		  ) = 3`,
+	// What a rejected submission got from each subtask: the ledger's column
+	// and its rule.
+	20261224400200: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
+	// The constraint 20261224400200 added NOT VALID, validated.
+	20261224400300: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
 	// A Competition's staff, one live row per person, and the guards of the
 	// row's three account links.
 	20261224500000: `
@@ -3481,6 +3494,8 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
+	// The names hidden in a whole Series, by Ticket.
+	20261224760000: `SELECT 1 WHERE to_regclass('public.competition_series_hidden_tickets') IS NOT NULL`,
 	// Who sees a Stage's table, when it freezes, when a Competition was closed
 	// and how a Stage was scored before.
 	20261224790000: `

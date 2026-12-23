@@ -294,6 +294,179 @@ func runFrozenTable(t *testing.T, f fixture) {
 	}
 }
 
+// frozenRules are the ways to score that came with fields of their own, each
+// with the settings of two questions and the row a frozen table shows of an
+// Entrant who solved B and tried A before the freeze.
+var frozenRules = []struct{ preset, a, b, row string }{
+	{"icpc", `{}`, `{}`, `{"rank":1,"displayName":"Yarışmacı A","score":1,"awards":[],"solved":1,"penaltyTime":20,"items":[{"key":"A","solved":false},{"key":"B","solved":true}]}`},
+	{"atcoder", `{"points":100}`, `{"points":200}`, `{"rank":1,"displayName":"Yarışmacı A","score":200,"awards":[],"solved":1,"penaltySeconds":1200,"items":[{"key":"A","solved":false},{"key":"B","solved":true}]}`},
+	{"decay", `{"points":100}`, `{"points":250}`, `{"rank":1,"displayName":"Yarışmacı A","score":230,"awards":[],"solved":1,"items":[{"key":"A","solved":false},{"key":"B","solved":true}]}`},
+	{"ioi", `{"subtasks":[30,70]}`, `{"subtasks":[60,40]}`, `{"rank":1,"displayName":"Yarışmacı A","score":130,"awards":[],"solved":1,"items":[{"key":"A","solved":false},{"key":"B","solved":true}]}`},
+}
+
+func TestServiceFrozenTableByEveryRule(t *testing.T) {
+	t.Parallel()
+	for _, rule := range frozenRules {
+		t.Run(rule.preset, func(t *testing.T) {
+			t.Parallel()
+			runFrozenTableByRule(t, newFixture(t, memoryStore), rule.preset, rule.a, rule.b, rule.row)
+		})
+	}
+}
+
+func TestPostgresFrozenTableByEveryRule(t *testing.T) {
+	for _, rule := range frozenRules {
+		t.Run(rule.preset, func(t *testing.T) {
+			f, pool := postgresFixture(t)
+			changes := runFrozenTableByRule(t, f, rule.preset, rule.a, rule.b, rule.row)
+			var kept, versions int
+			if err := pool.QueryRow(t.Context(), `SELECT count(*), count(DISTINCT config_version) FROM competition_stage_past_settings`).Scan(&kept, &versions); err != nil {
+				t.Fatal(err)
+			}
+			if kept != changes || versions != changes {
+				t.Errorf("%d earlier settings of %d versions kept after %d changes", kept, versions, changes)
+			}
+		})
+	}
+}
+
+// Whatever the rule, the frozen table is the same bytes after every change of
+// a submission, of a question and of the rule itself. It says how many times
+// the scoring changed since the freeze.
+func runFrozenTableByRule(t *testing.T, f fixture, preset, a, b, row string) int {
+	t.Helper()
+	ctx := t.Context()
+	pr := f.problems(t, 2)
+	configure := func(preset, a, b string) {
+		t.Helper()
+		if _, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"` + preset + `"}`), ClearItemConfigs: true, Reason: "Kural"}); err != nil {
+			t.Fatal(err)
+		}
+		for item, config := range map[uuid.UUID]string{pr.a.ID: a, pr.b.ID: b} {
+			if _, err := pr.edit(t, item, competition.ItemInput{Config: json.RawMessage(config), Reason: "Kural"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	configure(preset, a, b)
+	c := f.get(t, pr.id)
+	f.run(t, c)
+	tried := competition.VerdictInput{EntrantID: pr.entrants[0], ItemID: pr.a.ID, Verdict: scoring.Rejected, OccurredAt: minute(10)}
+	if preset == "ioi" {
+		tried.Subtasks = []scoring.Points{pts(30), 0}
+	}
+	if _, err := f.svc.AddVerdict(ctx, agcLeader, c.ID, pr.stage, tried); err != nil {
+		t.Fatal(err)
+	}
+	solved := pr.verdict(t, 0, pr.b, scoring.Accepted, 20)
+	at := pause()
+	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)})
+	frozen := f.open(t, c.Slug)
+	if !strings.Contains(frozen, `"rows":[`+row+`]`) {
+		t.Fatalf("frozen %s, want the row %s", frozen, row)
+	}
+
+	other := "icpc"
+	if preset == other {
+		other = "ioi"
+	}
+	version := c.Stages[0].ConfigVersion
+	for _, step := range []struct {
+		what string
+		do   func() error
+	}{
+		{"an accepted one", func() error { pr.verdict(t, 0, pr.a, scoring.Accepted, 30); return nil }},
+		{"one of another Entrant, from before the freeze", func() error { pr.verdict(t, 1, pr.a, scoring.Accepted, 1); return nil }},
+		{"a revoked one", func() error {
+			_, err := f.svc.Revoke(ctx, agcLeader, c.ID, solved.ID, "Yanlış")
+			return err
+		}},
+		{"the dates", func() error {
+			_, err := pr.set(t, competition.StageInput{StartsAt: sent(minute(-10)), Reason: "Başlangıç"})
+			return err
+		}},
+		{"another rule, with the questions' settings taken off", func() error {
+			_, err := pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"` + other + `"}`), ClearItemConfigs: true, Reason: "Kural"})
+			return err
+		}},
+		{"a new question", func() error {
+			_, err := f.svc.CreateItem(ctx, agcLeader, c.ID, pr.stage, competition.ItemInput{Key: new("C"), Position: new(1), Reason: "Ek"})
+			return err
+		}},
+		{"scores by hand", func() error {
+			_, err := pr.set(t, competition.StageInput{Strategy: new("manual"), Config: json.RawMessage(`{}`), Reason: "Elle"})
+			return err
+		}},
+	} {
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.what, err)
+		}
+		if got := f.open(t, c.Slug); got != frozen {
+			t.Fatalf("%s reached the frozen table:\n%s\nwas\n%s", step.what, got, frozen)
+		}
+	}
+	return f.get(t, pr.id).Stages[0].ConfigVersion - version
+}
+
+func TestServiceTableClosedWithTheQuestions(t *testing.T) {
+	t.Parallel()
+	runTableClosedWithQuestions(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresTableClosedWithTheQuestions(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runTableClosedWithQuestions(t, f)
+}
+
+// A write that rescores and hides the table at once, each question a row of
+// the history, drops the kept table; two people who change who sees it at once
+// do not write over each other.
+func runTableClosedWithQuestions(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	public := f.public()
+	f.store = public.Watch(f.store)
+	f = f.withTeams()
+	pr := f.problems(t, 1)
+	pr.verdict(t, 0, pr.b, scoring.Accepted, 20)
+	c := f.get(t, pr.id)
+	f.run(t, c)
+	read := f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)}).Stages[0]
+	if _, err := public.Leaderboard(ctx, c.Slug); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := pr.set(t, competition.StageInput{
+		Config: json.RawMessage(`{"preset":"icpc"}`), ClearItemConfigs: true, Visibility: new(competition.VisibilityHidden),
+		ConfigVersion: &read.ConfigVersion, BasedOn: &read.UpdatedAt, Reason: "Kural",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if board, err := public.Leaderboard(ctx, c.Slug); !errors.Is(err, competition.ErrNotFound) {
+		t.Errorf("still shown: %+v %v", board, err)
+	}
+
+	// Both read it hidden; who sees it is no new config version.
+	read = closed.Stages[0]
+	first := competition.StageInput{Visibility: new(competition.VisibilityParticipants), ConfigVersion: &read.ConfigVersion, BasedOn: &read.UpdatedAt, Reason: "Salon"}
+	opened, err := pr.set(t, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Visibility = new(competition.VisibilityLive)
+	if _, err := pr.set(t, second); !errors.Is(err, competition.ErrStageChanged) {
+		t.Errorf("on what the other one changed: %v", err)
+	}
+	if got := f.get(t, pr.id).Stages[0]; got.Visibility != competition.VisibilityParticipants || got.ConfigVersion != read.ConfigVersion {
+		t.Errorf("after the refused change %+v", got)
+	}
+	second.BasedOn = &opened.Stages[0].UpdatedAt
+	if got, err := pr.set(t, second); err != nil || got.Stages[0].Visibility != competition.VisibilityLive {
+		t.Errorf("once read again: %+v %v", got.Stages, err)
+	}
+}
+
 func TestServiceTableAudience(t *testing.T) {
 	t.Parallel()
 	runTableAudience(t, newFixture(t, memoryStore))
@@ -482,8 +655,9 @@ func runTableNames(t *testing.T, f fixture) {
 }
 
 // seriesRound is a running round of a Series, its table live: the team Kediler
-// of Ada and Grace, 50 points, and Linus alone, 40. alone are the Entrants of
-// Ada and of Linus in a round before it, by which the Series hides them.
+// of Ada and Grace solved the question A, 50 points, and Linus alone B, 40.
+// alone are the Entrants of Ada and of Linus in a round before it, by which the
+// Series hides them.
 type seriesRound struct {
 	fixture
 	public      *competition.Public
@@ -526,10 +700,15 @@ func (f fixture) seriesRound(t *testing.T) seriesRound {
 		t.Fatal(err)
 	}
 	out.linus = added[0]
-	for id, points := range map[uuid.UUID]float64{out.team.ID: 50, out.linus.ID: 40} {
-		if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: id, Points: pts(points)}); err != nil {
-			t.Fatal(err)
-		}
+	pr := problems{fixture: f, id: c.ID, stage: c.Stages[0].ID, entrants: []uuid.UUID{out.team.ID, out.linus.ID}}
+	if _, err := pr.set(t, competition.StageInput{Strategy: new("problems"), Config: json.RawMessage(`{"preset": "fixed"}`), StartsAt: sent(minute(0))}); err != nil {
+		t.Fatal(err)
+	}
+	for i, item := range []competition.Item{
+		pr.item(t, competition.ItemInput{Key: new("A"), Config: json.RawMessage(`{"points": 50}`)}),
+		pr.item(t, competition.ItemInput{Key: new("B"), Config: json.RawMessage(`{"points": 40}`)}),
+	} {
+		pr.verdict(t, i, item, scoring.Accepted, 5)
 	}
 	f.run(t, c)
 	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityLive)})
@@ -558,11 +737,16 @@ func TestPostgresTableHiddenNames(t *testing.T) {
 // A name hidden in the Competition, or in its Series alone, is in no table
 // outside the organizers' screens, a person's own and a team member's alike,
 // whatever the table is and whoever reads it, from the moment it is hidden.
+// Which questions a person solved goes with their name; a team's stay with its
+// own.
 func runTableHiddenNames(t *testing.T, f fixture, inSeries bool) {
 	t.Helper()
 	ctx := t.Context()
 	r := f.seriesRound(t)
-	const shown, hidden = "Kediler [Ada Lovelace Grace Hopper], Linus Torvalds []", "Kediler [Gizli yarışmacı Grace Hopper], Gizli yarışmacı []"
+	const (
+		shown  = "Kediler [Ada Lovelace Grace Hopper] 1 [{A true} {B false}], Linus Torvalds [] 1 [{A false} {B true}]"
+		hidden = "Kediler [Gizli yarışmacı Grace Hopper] 1 [{A true} {B false}], Gizli yarışmacı [] 1 []"
+	)
 	want := func(state, everyone, participants string) {
 		t.Helper()
 		for who, read := range map[string]struct {
@@ -583,7 +767,7 @@ func runTableHiddenNames(t *testing.T, f fixture, inSeries bool) {
 			}
 			var rows []string
 			for _, row := range board.Rows {
-				rows = append(rows, fmt.Sprintf("%s %v", row.DisplayName, slices.Sorted(slices.Values(row.Members))))
+				rows = append(rows, fmt.Sprintf("%s %v %d %v", row.DisplayName, slices.Sorted(slices.Values(row.Members)), *row.Solved, row.Items))
 			}
 			if got := strings.Join(rows, ", "); err != nil || board.State != state || got != read.want {
 				t.Errorf("%s, %s: %s %q %v, want %q", state, who, board.State, got, err, read.want)
@@ -604,7 +788,7 @@ func runTableHiddenNames(t *testing.T, f fixture, inSeries bool) {
 			return
 		}
 		for _, e := range r.alone {
-			must(r.svc.HideSeriesName(ctx, agcLeader, r.series, e.ID))
+			must(r.svc.HideSeriesName(ctx, agcLeader, r.series, e.ID, nil))
 		}
 	}
 	want(competition.TableLive, shown, shown)
@@ -615,7 +799,7 @@ func runTableHiddenNames(t *testing.T, f fixture, inSeries bool) {
 	want(competition.TableFrozen, hidden, hidden)
 	if inSeries {
 		for _, e := range r.alone {
-			must(r.svc.ShowSeriesName(ctx, agcLeader, r.series, e.ID))
+			must(r.svc.ShowSeriesName(ctx, agcLeader, r.series, e.ID, nil))
 		}
 		want(competition.TableFrozen, shown, shown)
 		hide()
@@ -664,9 +848,9 @@ func runTableAheadOfPublic(t *testing.T, f fixture) {
 	}
 	ahead("the same as the live table", nil, false)
 	for i, who := range []string{"a member", "a person"} {
-		do(r.svc.HideSeriesName(ctx, agcLeader, r.series, r.alone[i].ID))
+		do(r.svc.HideSeriesName(ctx, agcLeader, r.series, r.alone[i].ID, nil))
 		ahead(who+" hidden in the Series", nil, true)
-		do(r.svc.ShowSeriesName(ctx, agcLeader, r.series, r.alone[i].ID))
+		do(r.svc.ShowSeriesName(ctx, agcLeader, r.series, r.alone[i].ID, nil))
 		ahead(who+" shown again", nil, false)
 	}
 	late, err := r.tickets.Create(ctx, ticket.Ticket{EventID: r.competition.EventID, TicketType: ticket.Guest, GuestFirstName: "Puansız", GuestLastName: "Yarışmacı"})

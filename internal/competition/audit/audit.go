@@ -99,7 +99,7 @@ type Data struct {
 	// (member_joined, member_left, entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// TicketID is the member's (member_joined, member_left, and name_hidden
-	// for one member of a team).
+	// and name_shown for one member of a team).
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the

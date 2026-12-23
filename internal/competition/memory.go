@@ -58,7 +58,10 @@ type MemoryStore struct {
 	// hidden are the Tickets of team members whose name is not shown, by
 	// Competition; a list is never written over.
 	hidden map[uuid.UUID][]uuid.UUID
-	staff  []staffRow
+	// hiddenInRounds are the Tickets whose name a Series hides, by
+	// Competition.
+	hiddenInRounds map[uuid.UUID][]uuid.UUID
+	staff          []staffRow
 	// past are the Stages of each Competition as they were scored before.
 	past map[uuid.UUID][]pastStage
 }
@@ -84,6 +87,8 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		awards:       map[uuid.UUID][]Award{},
 		hidden:       map[uuid.UUID][]uuid.UUID{},
 		past:         map[uuid.UUID][]pastStage{},
+
+		hiddenInRounds: map[uuid.UUID][]uuid.UUID{},
 	}
 }
 
@@ -525,29 +530,12 @@ func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]
 	s.mu.Lock()
 	list := slices.Clone(s.entrants[competitionID])
 	hidden, err := s.hiddenInSeries(ctx, competitionID)
-	var members map[uuid.UUID]bool
-	if err == nil {
-		var tickets []uuid.UUID
-		for _, e := range list {
-			if e.Kind == KindTeam {
-				tickets = append(tickets, e.ticketIDs...)
-			}
-		}
-		members, err = s.hiddenMembers(ctx, competitionID, tickets)
-	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	for i, e := range list {
-		list[i].NameHiddenInSeries = hidden[e.ID]
-	}
 	out, err := s.named(ctx, list)
-	for _, e := range out {
-		for i, m := range e.Members {
-			e.Members[i].hiddenInSeries = members[m.TicketID]
-		}
-	}
+	hidden.markEntrants(out)
 	return out, err
 }
 

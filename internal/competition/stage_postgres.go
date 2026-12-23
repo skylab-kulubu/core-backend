@@ -116,8 +116,8 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		}
 		st := old
 		st.items = append([]Item{}, old.items...)
-		data, err := change(c.Status, &st, ledger)
-		if err != nil || len(data.Fields) == 0 {
+		changed, err := change(c.Status, &st, ledger)
+		if err != nil || len(changed) == 0 {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
@@ -134,7 +134,12 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if err := writeItems(ctx, tx, old.items, st.items); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, audit.Updated, by, data)
+		for _, data := range changed {
+			if err := audit.Record(ctx, tx, competitionID, audit.Updated, by, data); err != nil {
+				return err
+			}
+		}
+		return nil
 	}))
 }
 
@@ -214,13 +219,17 @@ func (s *PostgresStore) AddVerdict(ctx context.Context, w VerdictWrite) (Entry, 
 				return ErrConflict
 			}
 		}
+		var subtasks []int64
+		for _, p := range w.Subtasks {
+			subtasks = append(subtasks, int64(p))
+		}
 		out, err = scanEntry(tx.QueryRow(ctx, `
 			INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, item_id, verdict, occurred_at, recorded_by,
-				actor_basis, request_hash, restores_id, restore_reason)
-			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), $11, NULLIF($12, ''))
+				actor_basis, request_hash, restores_id, restore_reason, subtasks)
+			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, $8, NULLIF($9, ''), NULLIF($10, ''), $11, NULLIF($12, ''), $13)
 			RETURNING `+entryCols,
 			uuid.New(), w.CompetitionID, w.StageID, w.EntrantID, w.ItemID, string(w.Verdict), w.OccurredAt, w.Actor,
-			w.Basis, w.RequestHash, w.RestoresID, w.Reason))
+			w.Basis, w.RequestHash, w.RestoresID, w.Reason, subtasks))
 		return err
 	})
 	if err != nil {

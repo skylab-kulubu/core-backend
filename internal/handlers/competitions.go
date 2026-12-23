@@ -128,6 +128,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusNotFound, "Not Found", "not_found")
 	case errors.Is(err, competition.ErrResultChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
+	case errors.Is(err, competition.ErrStageChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrSlugTaken):
@@ -1502,6 +1504,9 @@ type competitionEntryDoc struct {
 	// on a score.
 	ItemID  *uuid.UUID `json:"itemId,omitempty"`
 	Verdict string     `json:"verdict,omitempty" enums:"accepted,rejected,compile_error" example:"accepted"`
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item; absent when nobody said.
+	Subtasks []float64 `json:"subtasks,omitempty" example:"30,12.5"`
 	// OccurredAt is the contest's time of it, RecordedAt when it was
 	// written.
 	OccurredAt time.Time  `json:"occurredAt"`
@@ -1585,6 +1590,9 @@ type competitionLeaderboardRowDoc struct {
 	// submissions cost, by the ICPC rules; absent under any other, and
 	// without a score. It is no part of the score.
 	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is the penalty time by the AtCoder rules, in seconds;
+	// absent as PenaltyTime is.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`

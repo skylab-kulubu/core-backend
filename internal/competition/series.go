@@ -548,10 +548,11 @@ type SeriesStore interface {
 	// Rounds are the Series' rounds that count, in the order of their
 	// Events' start, one without a date last.
 	Rounds(ctx context.Context, seriesID uuid.UUID) ([]Round, error)
-	// SetSeriesNameHidden marks every Entrant of the person in the Series, or
+	// SetSeriesNameHidden marks every Ticket of the person in the Series, or
 	// takes the marks off, with one row in the Series' lifecycle record;
 	// nothing when it is so already. ErrNotFound for an Entrant of no
-	// Competition of the Series, ErrPersonUnknown (hiding only).
+	// Competition of the Series or a Ticket that is not the Entrant's,
+	// ErrPersonUnknown (hiding only).
 	SetSeriesNameHidden(ctx context.Context, in SeriesNameChange) error
 	// roundRows are the rounds' published rows, in the rounds' order.
 	roundRows(ctx context.Context, rounds []Round) ([][]roundRow, error)

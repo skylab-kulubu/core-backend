@@ -154,19 +154,58 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 	if resp, _ := get(detail, fiber.HeaderIfNoneMatch, etag); resp.StatusCode != fiber.StatusNotModified {
 		t.Errorf("the same version: %d", resp.StatusCode)
 	}
+
+	// Scored by questions now: each row has a summary of them, and nothing
+	// that names a question to the API or tells a submission.
+	stage := one + "/stages/" + created["stages"].([]any)[0].(map[string]any)["id"].(string)
+	if got := sendJSON(t, app, yk, fiber.MethodPatch, stage, `{"strategy":"problems","config":{"preset":"icpc"},"startsAt":"2026-12-01T10:00:00Z","reason":"Soruyla"}`); got.status != fiber.StatusOK {
+		t.Fatalf("the Stage: %d %v", got.status, got.body)
+	}
+	itemID := post(stage+"/items", `{"key":"A","name":"Köprüler","reason":"Soruyla"}`, fiber.StatusCreated)["id"].(string)
+	for _, verdict := range []string{`"rejected","occurredAt":"2026-12-01T10:05:00Z"`, `"accepted","occurredAt":"2026-12-01T10:30:00Z"`} {
+		post(stage+"/verdicts", `{"entrantId":"`+entrantID+`","itemId":"`+itemID+`","verdict":`+verdict+`}`, fiber.StatusCreated)
+	}
+	preview = sendJSON(t, app, yk, fiber.MethodGet, one+"/results/preview", "")
+	post(one+"/results", `{"basedOn":"`+preview.body["basedOn"].(string)+`","reason":"Soruyla"}`, fiber.StatusCreated)
+	resp, body = get(detail)
+	etag = resp.Header.Get(fiber.HeaderETag)
+	result.Rows = nil
+	if err := json.Unmarshal([]byte(body), &result); err != nil || len(result.Rows) != 1 {
+		t.Fatalf("by questions: %s %v", body, err)
+	}
+	row := result.Rows[0]
+	if got := keysOf(row); got != "awards displayName items penaltyTime rank score solved" {
+		t.Errorf("a row by questions has %q", got)
+	}
+	if got := keysOf(row["items"].([]any)[0]); got != "key solved" || row["solved"] != 1.0 || row["penaltyTime"] != 50.0 {
+		t.Errorf("a question has %q: %v", got, row)
+	}
+
+	tellsNothing := func() {
+		t.Helper()
+		for _, query := range []string{detail, list} {
+			_, body := get(query)
+			for _, private := range []string{"nameHidden", "nameState", "reason", "İtiraz", "gerekçe", entrantID,
+				itemID, "Köprüler", "attempts", "acceptedAt", "minute", "points", "problems", "icpc"} {
+				if strings.Contains(body, private) {
+					t.Errorf("%s tells %q: %s", query, private, body)
+				}
+			}
+		}
+	}
+	tellsNothing()
+
+	// The questions go with a hidden name.
 	post(one+"/results/names/"+entrantID+"/hide", `{"reason":"İtiraz"}`, fiber.StatusNoContent)
 	if resp, hidden := get(detail, fiber.HeaderIfNoneMatch, etag); resp.StatusCode != fiber.StatusOK || !strings.Contains(hidden, competition.HiddenDisplayName) || strings.Contains(hidden, "Ada") {
 		t.Errorf("a hidden name: %d %s", resp.StatusCode, hidden)
 	}
-
-	for _, query := range []string{detail, list} {
-		_, body := get(query)
-		for _, private := range []string{"nameHidden", "nameState", "reason", "İtiraz", "gerekçe", entrantID} {
-			if strings.Contains(body, private) {
-				t.Errorf("%s tells %q: %s", query, private, body)
-			}
-		}
+	_, body = get(detail)
+	result.Rows = nil
+	if err := json.Unmarshal([]byte(body), &result); err != nil || keysOf(result.Rows[0]) != "awards displayName penaltyTime rank score solved" {
+		t.Errorf("a hidden row: %s %v", body, err)
 	}
+	tellsNothing()
 
 	limited := false
 	for range 130 {

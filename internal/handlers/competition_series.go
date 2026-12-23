@@ -126,7 +126,7 @@ func seriesBody(c fiber.Ctx, body any) (refused bool, err error) {
 // CreateSeries is POST /v1/series.
 //
 //	@Summary		Seri oluştur
-//	@Description	Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı; henüz ödül yok, 0). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
+//	@Description	Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.
 //	@ID				createSeries
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -325,20 +325,29 @@ func (h *CompetitionHandler) RestoreSeries(c fiber.Ctx) error {
 	})
 }
 
+// seriesNameBody is the body of POST /v1/series/{id}/names/{entrantId}/hide
+// and /show, which may be left out.
+type seriesNameBody struct {
+	// TicketID is the member of a team whose name it is; without it the
+	// Entrant's own person's.
+	TicketID *uuid.UUID `json:"ticketId"`
+} //	@name	SeriesNameRequest
+
 // HideSeriesName is POST /v1/series/{id}/names/{entrantId}/hide.
 //
 //	@Summary		Kişinin adını seride gizle
-//	@Description	Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda yerine 'Gizli yarışmacı' görünür. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.
+//	@Description	Yarışmacının kişisinin adını, itirazı üzerine, serinin herkese açık bütün sonuçlarında ve tablosunda gizler: ilan edilmiş ve ilan edilecek yarışmalarda, kendi başına da takımda da, yerine 'Gizli yarışmacı' görünür. Takım üyesi ticketId ile verilir; takımın adı ve öteki üyeler durur. Gövde isteğe bağlıdır, bireysel yarışmacıda gerekmez. Kişi, biletinin sahibi hesaptır; misafirse biletindeki e-posta. Tabloda tek satırda ve kendi toplamıyla kalır. Düzenleyiciler gerçek adı görmeye devam eder; nameHiddenInSeries adın gizli olduğunu söyler, takımda üyenin kendi satırında. Yarışma seriden çıksa da ad orada gizli kalır. Geri alınabilir (show). Ad zaten gizliyse değişiklik olmadan 204. Serinin geçmişine name_hidden yazılır (data.entrantId, takım üyesinde data.ticketId de); neden istenmez. Arşivdeki seride ve arşivdeki yarışmanın yarışmacısıyla da çalışır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin veya üstündeki bir ekibin Lideri (seride can.hideNames); 'Yarışmaları kim yönetir' ayarı üyelere bu yetkiyi vermez.
 //	@ID				hideSeriesName
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Param			id			path	string	true	"Seri"	format(uuid)
-//	@Param			entrantId	path	string	true	"Kişinin serideki bir yarışmacı kaydı"	format(uuid)
+//	@Param			entrantId	path	string				true	"Kişinin ya da takımının serideki bir yarışmacı kaydı"	format(uuid)
+//	@Param			body		body	SeriesNameRequest	false	"Takım üyesinde bileti"
 //	@Success		204	"Ad gizlendi"
-//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id) ya da yarışmacı başka kayıtlarla eşlenemiyor: takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
+//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz ya da kişi başka kayıtlarla eşlenemiyor: ticketId verilmeyen takım, ya da ne hesabı ne e-postası olan bilet (competition_invalid; reason: entrant_person_unknown)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
-//	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/series/{id}/names/{entrantId}/hide [post]
 func (h *CompetitionHandler) HideSeriesName(c fiber.Ctx) error {
@@ -348,30 +357,37 @@ func (h *CompetitionHandler) HideSeriesName(c fiber.Ctx) error {
 // ShowSeriesName is POST /v1/series/{id}/names/{entrantId}/show.
 //
 //	@Summary		Kişinin seride gizlenen adını yeniden göster
-//	@Description	hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId). Yetki: hide ile aynı.
+//	@Description	hide ucunun geri alınışı: kişinin adı serinin herkese açık sonuçlarında ve tablosunda yeniden görünür. Takım üyesi ticketId ile verilir; ticketId verilmeyen takımda değişiklik olmadan 204. Tek yarışmanın sonucundan kaldırılmış ad geri gelmez. Ad gizli değilse değişiklik olmadan 204. Serinin geçmişine name_shown yazılır (data.entrantId, takım üyesinde data.ticketId de). Yetki: hide ile aynı.
 //	@ID				showSeriesName
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Param			id			path	string	true	"Seri"	format(uuid)
-//	@Param			entrantId	path	string	true	"Kişinin serideki bir yarışmacı kaydı"	format(uuid)
+//	@Param			entrantId	path	string				true	"Kişinin ya da takımının serideki bir yarışmacı kaydı"	format(uuid)
+//	@Param			body		body	SeriesNameRequest	false	"Takım üyesinde bileti"
 //	@Success		204	"Ad yeniden görünüyor"
-//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId geçersiz (invalid_id)"
+//	@Failure		400	{object}	openapi.Problem	"id ya da entrantId (invalid_id) ya da gövde (invalid_body) geçersiz"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Seride ad gizleme yetkisi yok: yalnız Lider ve yönetim (forbidden)"
-//	@Failure		404	{object}	openapi.Problem	"Seri yok ya da yarışmacı serinin bir yarışmasında değil (not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Seri yok, yarışmacı serinin bir yarışmasında değil ya da ticketId o yarışmacının bileti değil (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/series/{id}/names/{entrantId}/show [post]
 func (h *CompetitionHandler) ShowSeriesName(c fiber.Ctx) error {
 	return h.withSeriesEntrant(c, h.svc.ShowSeriesName)
 }
 
-func (h *CompetitionHandler) withSeriesEntrant(c fiber.Ctx, do func(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID) error) error {
+func (h *CompetitionHandler) withSeriesEntrant(c fiber.Ctx, do func(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, ticketID *uuid.UUID) error) error {
 	entrantID, ok := pathID(c, "entrantId")
 	if !ok {
 		return badID(c, "entrantId")
 	}
+	var body seriesNameBody
+	if len(c.Body()) > 0 {
+		if err := c.Bind().Body(&body); err != nil {
+			return badBody(c)
+		}
+	}
 	return h.withSeries(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
-		return nil, fiber.StatusNoContent, do(c.Context(), p, id, entrantID)
+		return nil, fiber.StatusNoContent, do(c.Context(), p, id, entrantID, body.TicketID)
 	})
 }
 

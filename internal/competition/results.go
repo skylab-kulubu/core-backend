@@ -107,9 +107,9 @@ type ResultMember struct {
 	TicketID    uuid.UUID `json:"ticketId"`
 	DisplayName string    `json:"displayName" example:"Ayşe Işık"`
 	NameState   string    `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
-	// hiddenInSeries is whether anyone sees "Gizli yarışmacı" in place of
-	// DisplayName, as with ResultRow.NameHiddenInSeries.
-	hiddenInSeries bool
+	// NameHiddenInSeries is whether the public result shows "Gizli
+	// yarışmacı" in place of DisplayName, as ResultRow's.
+	NameHiddenInSeries bool `json:"nameHiddenInSeries"`
 }
 
 // ScoreBreakdown is what a result row's score is made of.
@@ -121,6 +121,9 @@ type ScoreBreakdown struct {
 	// PenaltyTime is the row's on the leaderboard, in minutes; absent in a
 	// Stage without one.
 	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is the row's on the leaderboard; absent in a Stage
+	// without one.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the results on the Stage's Items, in their order; absent in
 	// a Stage without any.
 	Items []scoring.ItemResult `json:"items,omitempty"`
@@ -297,7 +300,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		e := byID[place.EntrantID]
 		row := ResultRow{
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, NameHiddenInSeries: e.NameHiddenInSeries, Members: resultMembers(e),
-			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, Items: place.Items},
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, PenaltySeconds: place.PenaltySeconds, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
@@ -321,6 +324,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		digestMembers(places, byID[row.EntrantID])
 		if row.PenaltyTime != nil {
 			fmt.Fprintf(places, "penalty time %d\n", *row.PenaltyTime)
+		}
+		if row.PenaltySeconds != nil {
+			fmt.Fprintf(places, "penalty seconds %d\n", *row.PenaltySeconds)
 		}
 		for _, item := range row.Items {
 			hashItem(places, item)

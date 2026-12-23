@@ -52,8 +52,8 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	old, before := slices.Clone(st.items), st
 	before.items = old
 	c := cloneCompetition(s.competitions[competitionID])
-	data, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
-	if err != nil || len(data.Fields) == 0 {
+	changed, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
+	if err != nil || len(changed) == 0 {
 		return err
 	}
 	now := time.Now().UTC()
@@ -74,7 +74,9 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	}
 	c.Stages[at] = st
 	s.competitions[competitionID] = c
-	s.record(competitionID, audit.Updated, by, data)
+	for _, data := range changed {
+		s.record(competitionID, audit.Updated, by, data)
+	}
 	return nil
 }
 
@@ -117,7 +119,7 @@ func (s *MemoryStore) AddVerdict(_ context.Context, w VerdictWrite) (Entry, erro
 	}
 	entry := Entry{
 		ID: uuid.New(), CompetitionID: w.CompetitionID, StageID: w.StageID, EntrantID: w.EntrantID,
-		Source: scoring.SourceManual, ItemID: &w.ItemID, Verdict: w.Verdict, OccurredAt: w.OccurredAt, RecordedAt: time.Now().UTC(),
+		Source: scoring.SourceManual, ItemID: &w.ItemID, Verdict: w.Verdict, Subtasks: w.Subtasks, OccurredAt: w.OccurredAt, RecordedAt: time.Now().UTC(),
 		RecordedBy: w.Actor, Basis: w.Basis, RestoresID: w.RestoresID, RestoreReason: w.Reason, RequestHash: w.RequestHash,
 	}
 	s.entries[w.CompetitionID] = append(rows, entry)
