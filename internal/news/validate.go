@@ -69,9 +69,11 @@ type MediaCheck interface {
 // check is one write's validation: what the caller may set and what was
 // there before.
 type check struct {
-	s     *Service
-	c     *caller
-	kind  string
+	s    *Service
+	c    *caller
+	kind string
+	// basis is what the caller writes on (Access.Basis).
+	basis string
 	owner *identity.WorkspaceGroup
 	// news is the News being written; nil for a new one (the Media of
 	// its other versions may be named again).
@@ -134,7 +136,7 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 	if err := k.seo(&next); err != nil {
 		return Content{}, nil, err
 	}
-	if err := email(next.Email); err != nil {
+	if err := k.email(ctx, &next); err != nil {
 		return Content{}, nil, err
 	}
 	refs, warnings, err := k.media(ctx, &next)
@@ -426,6 +428,7 @@ func (k check) seo(c *Content) error {
 	return nil
 }
 
+// email checks a request's shape.
 func email(e *Email) error {
 	if e == nil {
 		return nil
@@ -442,9 +445,6 @@ func email(e *Email) error {
 	}
 	if len(e.Audience.TeamIDs) > MaxEmailTeams || e.Audience.All && len(e.Audience.TeamIDs) > 0 {
 		return fieldProblem(422, CodeFieldInvalid, "email", "every member, or at most 20 Teams")
-	}
-	if e.Requested && (e.Format == "" || !e.Audience.All && len(e.Audience.TeamIDs) == 0) {
-		return fieldProblem(422, CodeFieldInvalid, "email", "a request names its audience and format")
 	}
 	return nil
 }

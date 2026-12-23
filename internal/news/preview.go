@@ -76,6 +76,15 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return Projection{}, err
 	}
+	v, err := versionOf(n, which)
+	if err != nil {
+		return Projection{}, err
+	}
+	return s.project(ctx, c, n, *v)
+}
+
+// versionOf is the version ?version= names: ErrNotFound when n has none.
+func versionOf(n News, which string) (*Version, error) {
 	var v *Version
 	switch which {
 	case "", PreviewLatest:
@@ -87,12 +96,12 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	case PreviewLive:
 		v = n.Live
 	default:
-		return Projection{}, fieldProblem(400, "invalid_query", "version", "version is latest, draft, pending or live")
+		return nil, fieldProblem(400, "invalid_query", "version", "version is latest, draft, pending or live")
 	}
 	if v == nil {
-		return Projection{}, ErrNotFound
+		return nil, ErrNotFound
 	}
-	return s.project(ctx, c, n, *v)
+	return v, nil
 }
 
 // project is v as its readers would get it: with YK's terms (its surfaces,
@@ -236,6 +245,7 @@ type Capabilities struct {
 	CanManage     bool              `json:"canManage"`
 	CanReadAll    bool              `json:"canReadAll"`
 	Surfaces      []ProjectedTarget `json:"surfaces"`
+	Email         MailCapabilities  `json:"email"`
 }
 
 // WritableTeam is a Team the caller writes News for, and on what basis:
@@ -252,6 +262,7 @@ func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capab
 	if !s.Enabled() {
 		return out, nil
 	}
+	out.Email = s.mailCapabilities()
 	c := s.callerOf(p)
 	if !c.person {
 		return out, nil

@@ -31,7 +31,10 @@ type WorkspaceGroup struct {
 	// TopTeamID is the top Team (/UYELER/<area>/<team>) the Group is or is
 	// under: the workspace it belongs to.
 	TopTeamID string
-	managed   authz.ManagedGroup
+	// Listed: the Team is publicly listed (RequestTeam.Listed). One that is
+	// not is hidden: shown to those in it and to ReadsOwnerTeams alone.
+	Listed  bool
+	managed authz.ManagedGroup
 }
 
 // TopTeam reports whether g is a top Team itself: a workspace.
@@ -72,7 +75,7 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 		return entry.group, nil
 	}
 	generation := d.current()
-	target, g, err := d.target(ctx, id, false)
+	target, chain, err := d.targetChain(ctx, id, false)
 	var refused *DelegationError
 	if errors.As(err, &refused) {
 		return WorkspaceGroup{}, ErrNotFound
@@ -83,8 +86,9 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	if !d.isTeam(target.Group) {
 		return WorkspaceGroup{}, ErrNotFound
 	}
+	g := chain[0]
 	out := WorkspaceGroup{
-		ID: g.ID, Code: g.Name, Path: g.Path, DisplayName: displayName(g), Attributes: g.Attributes, managed: target,
+		ID: g.ID, Code: g.Name, Path: g.Path, DisplayName: displayName(g), Attributes: g.Attributes, Listed: d.listed(chain), managed: target,
 	}
 	for _, node := range append([]authz.GroupNode{target.Group}, target.Ancestors...) {
 		if strings.Count(node.Path, "/") == minTopTeamSegments && d.isTeam(node) {

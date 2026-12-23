@@ -22,6 +22,7 @@ const (
 func undoNewsMediaRemovals(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
+	undoNewsMail(t, pool)
 	undoNewsNoticeBatches(t, pool)
 	var present bool
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('public.news_media_removals') IS NOT NULL`).Scan(&present); err != nil {

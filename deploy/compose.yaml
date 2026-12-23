@@ -119,6 +119,8 @@ services:
       # News (docs/news-workflow.md).
       NEWS_WORKFLOW: ${NEWS_WORKFLOW:-off}
       NEWS_NOTIFICATION: ${NEWS_NOTIFICATION:-off}
+      NEWS_MAIL: ${NEWS_MAIL:-off}
+      NEWS_MAIL_SUMMARY: ${NEWS_MAIL_SUMMARY:-off}
       # Public competition results (docs/public-competitions.md).
       PUBLIC_COMPETITIONS: ${PUBLIC_COMPETITIONS:-off}
       PUBLIC_COMPETITIONS_CACHE_TTL: ${PUBLIC_COMPETITIONS_CACHE_TTL:-60s}

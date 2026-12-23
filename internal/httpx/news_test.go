@@ -81,6 +81,8 @@ type newsEnv struct {
 	outbox newsOutbox
 	// down makes the News decisions' Keycloak reads fail.
 	down atomic.Bool
+	// hangs: Keycloak does not answer a read of a Team.
+	hangs atomic.Bool
 	// mediaStore, r2 and scans are core's Media on the env's database, a
 	// fake S3 and a fake clamd: News images and files.
 	mediaStore *media.PostgresStore
@@ -92,6 +94,10 @@ type newsEnv struct {
 	hooks map[string]news.RevalidateHook
 	// logf takes the lines of the next service made (nil: t.Logf).
 	logf func(string, ...any)
+	// notify is the SkyNotify of the News e-mails; mailOff, the next service made
+	// sends none.
+	notify  *newsNotify
+	mailOff bool
 	// pub is the core whose publisher passes the tests run (publish).
 	pub *news.Service
 }
@@ -99,10 +105,11 @@ type newsEnv struct {
 // newsCDN is the env's public Media base.
 const newsCDN = "https://cdn.example.test"
 
-// newsDirectory is the delegation's reads, failing while down.
+// newsDirectory is the delegation's reads, failing while down and, a Team's,
+// waiting for the caller to give up while hangs.
 type newsDirectory struct {
 	*identity.TeamDelegation
-	down *atomic.Bool
+	down, hangs *atomic.Bool
 }
 
 var errKeycloakDown = errors.New("keycloak: connection refused")
@@ -110,6 +117,14 @@ var errKeycloakDown = errors.New("keycloak: connection refused")
 func (d newsDirectory) WorkspaceGroup(ctx context.Context, id string) (identity.WorkspaceGroup, error) {
 	if d.down.Load() {
 		return identity.WorkspaceGroup{}, errKeycloakDown
+	}
+	if d.hangs.Load() {
+		select {
+		case <-ctx.Done():
+			return identity.WorkspaceGroup{}, ctx.Err()
+		case <-time.After(time.Minute):
+			return identity.WorkspaceGroup{}, errKeycloakDown
+		}
 	}
 	return d.TeamDelegation.WorkspaceGroup(ctx, id)
 }
@@ -145,7 +160,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 	}
 	e := &newsEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{},
 		pool: pool, audit: teamaudit.NewMemory(), published: uuid.New(), draftEvent: uuid.New(), season: uuid.New(),
-		inscribed: inscribed}
+		inscribed: inscribed, notify: newNewsNotify()}
 	for _, sql := range []string{
 		`INSERT INTO seasons (id, name, start_date, end_date, active) VALUES ('` + e.season.String() + `', '2026-2027', '2026-09-01', '2027-06-30', true)`,
 		`INSERT INTO events (id, name, location, owner_team, status) VALUES ('` + e.published.String() + `', 'Hack', 'YTÜ', 'AIRLAB', 'published')`,
@@ -212,13 +227,14 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		t.Fatal(err)
 	}
 	store := news.NewPostgresStore(pool)
-	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down}, Authz: az,
+	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
 		Outbox: &e.outbox, Inscribed: inscribed, Names: news.AccountNames{Accounts: users}, Logf: t.Logf, Now: e.now})
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.SendMailWith(e.mail())
 	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, Delegation: e.delegation,
 		NewsWorkflow: mode == news.ModeOn}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
@@ -611,8 +627,8 @@ func TestNewsDraftPatch(t *testing.T) {
 	step("YK publishes in the past (an import)", "yk", `{"publishAt":"2026-11-01T00:00:00Z"}`, 200, "")
 	step("the kind", "leader", `{"kind":"duyuru"}`, 422, news.CodeKindImmutable)
 	step("an unknown field", "leader", `{"status":"live"}`, 400, "invalid_body")
-	step("an e-mail request", "leader", `{"email":{"requested":true,"audience":{"all":true},"format":"summary","commercialContentAbsent":true}}`, 200, "")
-	step("an e-mail request without audience", "leader", `{"email":{"audience":{"all":false}}}`, 422, news.CodeFieldInvalid)
+	step("an e-mail request", "leader", `{"email":{"requested":true,"audience":{"teamIds":["`+e.ids[newsAirlab]+`"]},"format":"summary","commercialContentAbsent":true}}`, 200, "")
+	step("an e-mail request without audience", "leader", `{"email":{"audience":{"teamIds":null}}}`, 422, news.CodeFieldInvalid)
 
 	duyuru, made := e.mustCreate("leader", newsAirlab, `{"kind":"duyuru","title":"Duyuru"}`)
 	madeAt, err := time.Parse(time.RFC3339Nano, newsDoc(t, made)["createdAt"].(string))

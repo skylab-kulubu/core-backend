@@ -135,6 +135,9 @@ const (
 	// TeamNoticePeriod: a Team's archived notice (team_notices), a year
 	// after it was archived.
 	TeamNoticePeriod = 365 * day
+	// NewsMailPeriod: a News e-mail's record, who asked for it and who approved
+	// it included, as the News's audit events (docs/news-workflow.md "E-mail").
+	NewsMailPeriod = 3 * 365 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
@@ -197,6 +200,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamInvitationRules()...)
 	rules = append(rules, accessReviewRules()...)
 	rules = append(rules, accessRequestRules()...)
+	rules = append(rules, newsMailRules()...)
 	rules = append(rules, competitionResultRules()...)
 	rules = append(rules, teamNoticeRules()...)
 	rules = append(rules, competitionStaffRules()...)
@@ -796,6 +800,16 @@ func accessRequestRules() []Rule {
 		Name: "access_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "access_requests", alias: "ar", key: "id", Period: AccessRequestPeriod,
 		where: `ar.finished_at < $1`,
+	}}
+}
+
+// newsMailRules delete the News e-mails that ended, whatever NEWS_MAIL says;
+// one still waiting is never selected.
+func newsMailRules() []Rule {
+	return []Rule{{
+		Name: "news_mail_outbox_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "news_mail_outbox", alias: "nm", key: "id", Period: NewsMailPeriod,
+		where: `nm.done_at < $1`,
 	}}
 }
 

@@ -50,6 +50,8 @@ type Options struct {
 	// Names reads the names of the people an answer names (its people):
 	// AccountNames over core's accounts; nil names no one ({}).
 	Names Names
+	// PrivilegedRoots are the policy's; none is the default ones.
+	PrivilegedRoots []string
 	// Logf writes the scheduler's lines; nil is log.Printf.
 	Logf func(string, ...any)
 	Now  func() time.Time
@@ -72,12 +74,16 @@ type Service struct {
 	revalidate map[string]RevalidateHook
 	notifier   Notifier
 	names      Names
-	logf       func(string, ...any)
-	metrics    *metrics
-	now        func() time.Time
+	// privilegedRoots: for who sees a hidden Team (seesTeam).
+	privilegedRoots []string
+	logf            func(string, ...any)
+	metrics         *metrics
+	now             func() time.Time
 	// nightSeen is the last night (its date) whose consistency check this
 	// core ran or found taken.
 	nightSeen atomic.Value
+	// mail sends the News e-mails; nil: off (SendMailWith).
+	mail *Mail
 }
 
 // NewService wires a Service; a nil Now is time.Now.
@@ -104,7 +110,7 @@ func NewService(o Options) (*Service, error) {
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
 		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, revalidate: o.Revalidate, notifier: o.Notifier,
-		names: o.Names, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
+		names: o.Names, privilegedRoots: o.PrivilegedRoots, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.
@@ -173,6 +179,12 @@ type View struct {
 	// take off, an older version's included. Only for whoever removes
 	// (can.removeMedia).
 	Media []LinkedMediaRef `json:"media,omitempty"`
+	// EmailSends are the News's e-mails, the latest first: on GET only, as is
+	// can.withdrawEmail.
+	EmailSends []EmailSend `json:"emailSends,omitempty"`
+	// EmailTeams name the Teams of the e-mails' audiences, by id. A Team
+	// Keycloak no longer has, or could not be read, is not in it.
+	EmailTeams map[uuid.UUID]*TeamRef `json:"emailTeams,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -280,7 +292,7 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 		end := start.Add(DefaultAnnouncementLife).Truncate(time.Second)
 		content.ExpiresAt = &end
 	}
-	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now, history: history}.validate(ctx, content)
+	content, warnings, err := check{s: s, c: c, kind: in.Kind, basis: a.Basis, owner: owner, now: now, history: history}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
@@ -333,7 +345,12 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 		return View{}, err
 	}
 	v.LastDecided = n.removed.shown(v.LastDecided)
-	return s.named(ctx, v)
+	if v.EmailSends, err = s.store.mails(ctx, s.store.pool, id); err != nil {
+		return View{}, err
+	}
+	waits, sending := takeable(v.EmailSends)
+	v.Can["withdrawEmail"] = v.Can["restrict"] && waits && !sending
+	return s.answered(ctx, c, v)
 }
 
 // writable refuses a caller who reads n but may not write it.
@@ -379,6 +396,10 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		if v.State != StateDraft {
 			base.ChangeNote = ""
 		}
+		if v.State == StateLive {
+			// Its e-mail was that version's: another is asked for anew.
+			base.Email = nil
+		}
 	}
 	next, err := applyPatch(base, patch)
 	if err != nil {
@@ -395,7 +416,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, basis: a.Basis, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
 		history: Imported(n)}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
@@ -418,7 +439,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		return View{}, err
 	}
 	v.Warnings = warnings
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // applyPatch merges patch (RFC 7396) over base and reads the result back
@@ -509,7 +530,7 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	if err != nil {
 		return View{}, err
 	}
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // The lists' views (GET /v1/news?view=).

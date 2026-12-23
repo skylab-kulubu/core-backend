@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v34)
+## Rules (rule set v35)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -227,6 +227,12 @@ Notices ([`team-workspace.md`](team-workspace.md#notices); rule set v30):
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `team_notices_archived` | an archived `team_notices` row; one nobody archived is never selected | `TeamNoticePeriod`, 365 days after `archived_at` | row deleted, its text and scope with it |
+
+News e-mails ([`news-workflow.md`](news-workflow.md#e-mail); rule set v35):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `news_mail_outbox_age` | a `news_mail_outbox` row that ended (sent, failed or cancelled): to whom a News was e-mailed, who asked for it and who approved it | `NewsMailPeriod`, three years after `done_at`; one still waiting is never selected | row deleted |
 
 Problem reports (rule set v18, their screenshots v20)
 

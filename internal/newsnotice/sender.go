@@ -115,7 +115,8 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 		var theirs []Item
 		count := 0
 		for _, t := range items {
-			// Nobody is asked to look at what they submitted themselves.
+			// Nobody is asked to look at what they submitted themselves,
+			// nor reminded of it.
 			if asks(b.Kind) && t.news.SubmittedBy != nil && *t.news.SubmittedBy == person {
 				continue
 			}
@@ -173,15 +174,15 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 	return nil
 }
 
-// asks: the notice asks its audience to decide.
+// asks: the notice asks its audience to decide, the first time or again.
 func asks(kind string) bool {
-	return kind == news.NoticeReviewRequested || kind == news.NoticeApprovalRequested
+	return kind == news.NoticeReviewRequested || kind == news.NoticeApprovalRequested || kind == news.NoticeReminder
 }
 
 // holds: what b says of n is still so. A version decided, withdrawn or
 // passed on since is not asked about any more; the rest tell of what happened.
 func holds(b news.NoticeBatch, n *news.NoticeNews) bool {
-	if !asks(b.Kind) && b.Kind != news.NoticeReminder {
+	if !asks(b.Kind) {
 		return true
 	}
 	if b.Audience == news.AudienceLeaders {
@@ -204,7 +205,7 @@ func (s *Sender) url(kind string, items []Item) string {
 		return items[0].URL
 	case kind == news.NoticeSyncFailing || kind == news.NoticeSyncDrift:
 		return s.link(healthPath)
-	case kind == news.NoticeRestricted:
+	case kind == news.NoticeRestricted || kind == news.NoticeMailFailed:
 		return s.link(newsPath)
 	}
 	return s.link(queuePath)

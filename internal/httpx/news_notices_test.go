@@ -80,13 +80,13 @@ func TestNewsNoticeBatchStaysTheSame(t *testing.T) {
 	notify := &keyedNotifier{fail: true}
 	svc := e.service(notify)
 	e.at(16 * time.Minute)
-	if r, err := svc.Pass(context.Background()); err != nil || r.NoticesRetried != 1 {
+	if r, err := svc.NoticePass(context.Background()); err != nil || r.Retried != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	e.waits("Üç")
 	notify.fail = false
 	e.at(40 * time.Minute)
-	if r, err := svc.Pass(context.Background()); err != nil || r.NoticesSent != 2 {
+	if r, err := svc.NoticePass(context.Background()); err != nil || r.Sent != 2 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if len(notify.tries) != 3 || notify.tries[0] != notify.tries[1] || notify.tries[2] == notify.tries[0] ||
@@ -103,10 +103,10 @@ func TestNewsNoticeIsLeftToTheCoreThatSends(t *testing.T) {
 	e.waits("Bir")
 	off, notify := e.service(nil), &keyedNotifier{}
 	e.at(20 * time.Minute)
-	if r, err := off.Pass(context.Background()); err != nil || r.NoticesUnsent != 0 {
+	if r, err := off.NoticePass(context.Background()); err != nil || r.Unsent != 0 {
 		t.Fatalf("the switched-off core took it: %+v %v", r, err)
 	}
-	if r, err := e.service(notify).Pass(context.Background()); err != nil || r.NoticesSent != 1 {
+	if r, err := e.service(notify).NoticePass(context.Background()); err != nil || r.Sent != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	// Alone, it closes what has waited ten minutes, and not what is newer.
@@ -114,7 +114,7 @@ func TestNewsNoticeIsLeftToTheCoreThatSends(t *testing.T) {
 	e.at(26 * time.Minute)
 	e.waits("Üç")
 	e.at(46 * time.Minute)
-	if r, err := off.Pass(context.Background()); err != nil || r.NoticesUnsent != 1 {
+	if r, err := off.NoticePass(context.Background()); err != nil || r.Unsent != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if got := e.noticeOutcomes("approval_requested"); fmt.Sprint(got) != "[sent unsent waiting]" {
@@ -134,7 +134,7 @@ func TestNewsNoticesTwoCores(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, svc := range []*news.Service{e.service(notify), e.service(notify), e.service(nil)} {
 		wg.Go(func() {
-			if _, err := svc.Pass(context.Background()); err != nil {
+			if _, err := svc.NoticePass(context.Background()); err != nil {
 				t.Error(err)
 			}
 		})
@@ -161,11 +161,11 @@ func TestNewsDigestIsTriedForADayAfterItIsDue(t *testing.T) {
 	}
 	svc := e.service(&keyedNotifier{fail: true})
 	e.at(due.Sub(newsNow) + 23*time.Hour)
-	if r, err := svc.Pass(context.Background()); err != nil || r.NoticesRetried != 1 || r.NoticesFailed != 0 {
+	if r, err := svc.NoticePass(context.Background()); err != nil || r.Retried != 1 || r.Failed != 0 {
 		t.Fatalf("within its day: %+v %v", r, err)
 	}
 	e.at(due.Sub(newsNow) + 25*time.Hour)
-	if r, err := svc.Pass(context.Background()); err != nil || r.NoticesFailed != 1 {
+	if r, err := svc.NoticePass(context.Background()); err != nil || r.Failed != 1 {
 		t.Fatalf("after it: %+v %v", r, err)
 	}
 }
@@ -177,12 +177,12 @@ func TestNewsNoticeEndings(t *testing.T) {
 	e := newNewsEnv(t, news.ModeOn)
 	e.waits("Bir")
 	e.at(16 * time.Minute)
-	if r, err := e.service(&keyedNotifier{err: news.ErrNothingToTell}).Pass(context.Background()); err != nil || r.NoticesUnsent != 1 {
+	if r, err := e.service(&keyedNotifier{err: news.ErrNothingToTell}).NoticePass(context.Background()); err != nil || r.Unsent != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	e.waits("İki")
 	e.at(40 * time.Minute)
-	if r, err := e.service(&keyedNotifier{err: news.ErrNoticeRefused}).Pass(context.Background()); err != nil || r.NoticesFailed != 1 {
+	if r, err := e.service(&keyedNotifier{err: news.ErrNoticeRefused}).NoticePass(context.Background()); err != nil || r.Failed != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if got := e.noticeOutcomes("approval_requested"); fmt.Sprint(got) != "[unsent failed]" {
@@ -250,5 +250,103 @@ func TestNoticeNewsReadsTheRecordAsItIs(t *testing.T) {
 	e.mustAction("yk", id.String(), "restrict", `{"expiresAt":"`+e.now().Add(48*time.Hour).UTC().Format(time.RFC3339)+`"}`)
 	if got := read(); !got[1].Live {
 		t.Fatalf("narrowed since: %+v", got[1])
+	}
+}
+
+// An approval just before the version's time says it is approved, and the
+// publication has a notice of its own: the first does not say it is out too,
+// however late it goes.
+func TestNewsApprovedBeforeItsTimeIsNotToldLiveTwice(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id := e.waits("Bir")
+	var version uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `SELECT pending_version_id FROM news WHERE id = $1`, id).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.approve("yk", id, `,"publishAt":"`+at(newsNow.Add(5*time.Minute))+`"`); r.status != 200 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	e.at(6 * time.Minute)
+	if r, err := e.service(nil).Pass(context.Background()); err != nil || r.Published != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	notify := &fakeNotifier{}
+	if r, err := e.service(notify).NoticePass(context.Background()); err != nil || r.Sent != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if notify.batches[0].Kind != news.NoticeDecided || notify.batches[1].Kind != news.NoticePublished {
+		t.Fatalf("%+v", notify.batches)
+	}
+	got, err := news.NewPostgresStore(e.pool).NoticeNews(context.Background(), notify.batches[0].Items)
+	if err != nil || len(got) != 1 || got[0] == nil || got[0].Live || *notify.batches[0].Items[0].VersionID != version {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// hangingNotifier is a Notify that answers nothing until told to.
+type hangingNotifier struct {
+	asked  chan struct{}
+	answer chan error
+}
+
+func (f *hangingNotifier) NewsNotice(ctx context.Context, _ string, _ news.NoticeBatch) error {
+	f.asked <- struct{}{}
+	select {
+	case err := <-f.answer:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// While a notice hangs, a version whose time came goes out; the notice is
+// tried again a minute after the try ended, not after it began.
+func TestNewsGoesOutWhileANoticeHangs(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	timed := e.waits("Saatli")
+	if r := e.approve("yk", timed, `,"publishAt":"`+at(newsNow.Add(20*time.Minute))+`"`); r.status != 200 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	if _, err := e.service(&keyedNotifier{}).NoticePass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waiting := e.waits("Bekleyen")
+	e.at(16 * time.Minute)
+	notify := &hangingNotifier{asked: make(chan struct{}), answer: make(chan error)}
+	svc := e.service(notify)
+	done := make(chan news.NoticeReport, 1)
+	go func() {
+		r, err := svc.NoticePass(context.Background())
+		if err != nil {
+			t.Error(err)
+		}
+		done <- r
+	}()
+	<-notify.asked
+	e.at(21 * time.Minute)
+	if r, err := svc.Pass(context.Background()); err != nil || r.Published != 1 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if got := e.doc(timed)["publication"]; got != news.PublicationLive {
+		t.Fatalf("publication %v", got)
+	}
+	var published time.Time
+	if err := e.pool.QueryRow(context.Background(), `UPDATE news_notices SET done_at = $2, outcome = 'sent'
+		WHERE news_id = $1 AND kind = 'published' RETURNING created_at`, timed, newsNow).Scan(&published); err != nil {
+		t.Fatal(err)
+	}
+	notify.answer <- fmt.Errorf("notify down")
+	if r := <-done; r != (news.NoticeReport{Retried: 1}) {
+		t.Fatalf("%+v", r)
+	}
+	var next time.Time
+	if err := e.pool.QueryRow(context.Background(), `SELECT next_attempt_at FROM news_notices
+		WHERE news_id = $1 AND kind = 'approval_requested'`, waiting).Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Before(published.Add(time.Minute)) {
+		t.Fatalf("next try %s, the last ended after %s", next, published)
 	}
 }

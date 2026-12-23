@@ -991,6 +991,8 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/versions/:n/restore", body1M, nh.RestoreVersion)
 		app.Get("/v1/news/:id/diff", nh.Diff)
 		app.Get("/v1/news/:id/events", nh.Events)
+		app.Get("/v1/news/:id/email/count", nh.EmailCount)
+		app.Post("/v1/news/:id/email/test", body16K, nh.EmailTest)
 		// "Görseli kaldır" (ticket 11).
 		app.Post("/v1/news/:id/media/:mediaId/remove", body1M, nh.RemoveMedia)
 	}

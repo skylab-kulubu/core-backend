@@ -107,8 +107,7 @@ func viewPeople(v View) []*uuid.UUID {
 	return out
 }
 
-// named fills v.People: a single News's answer (GET, every write and
-// transition).
+// named fills v.People.
 func (s *Service) named(ctx context.Context, v View) (View, error) {
 	people, err := s.people(ctx, viewPeople(v))
 	if err != nil {
@@ -116,4 +115,11 @@ func (s *Service) named(ctx context.Context, v View) (View, error) {
 	}
 	v.People = people
 	return v, nil
+}
+
+// answered fills in the names of a single News's answer (GET, every write and
+// transition): the people and the e-mails' Teams.
+func (s *Service) answered(ctx context.Context, c *caller, v View) (View, error) {
+	v.EmailTeams = s.emailTeams(ctx, c, v)
+	return s.named(ctx, v)
 }

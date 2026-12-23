@@ -586,45 +586,56 @@ func (d *TeamDelegation) leaderGroupsIn(ctx context.Context, groups []Group) ([]
 // A chain whose ids and paths disagree is CodeGroupTreeMismatch, logged;
 // an id Keycloak does not know is ErrNotFound.
 func (d *TeamDelegation) target(ctx context.Context, id string, fresh bool) (authz.ManagedGroup, Group, error) {
+	out, chain, err := d.targetChain(ctx, id, fresh)
+	if err != nil {
+		return out, Group{}, err
+	}
+	return out, chain[0], nil
+}
+
+// targetChain is target with every Group it read: the Group and those above
+// it, nearest first.
+func (d *TeamDelegation) targetChain(ctx context.Context, id string, fresh bool) (authz.ManagedGroup, []Group, error) {
 	g, parent, err := d.reads.GroupNode(ctx, id)
 	if err != nil {
-		return authz.ManagedGroup{}, Group{}, err
+		return authz.ManagedGroup{}, nil, err
 	}
-	out := authz.ManagedGroup{Group: nodeOf(g, parent)}
+	out, chain := authz.ManagedGroup{Group: nodeOf(g, parent)}, []Group{g}
 	for next := parent; next != ""; {
 		if len(out.Ancestors) == maxGroupDepth {
-			return d.mismatch(out)
+			return out, nil, d.mismatch(out)
 		}
 		above, aboveParent, err := d.reads.GroupNode(ctx, next)
 		if errors.Is(err, ErrNotFound) {
 			// Gone between two reads: the tree changed under us.
-			return d.mismatch(out)
+			return out, nil, d.mismatch(out)
 		}
 		if err != nil {
-			return authz.ManagedGroup{}, Group{}, err
+			return authz.ManagedGroup{}, nil, err
 		}
-		out.Ancestors = append(out.Ancestors, nodeOf(above, aboveParent))
+		out.Ancestors, chain = append(out.Ancestors, nodeOf(above, aboveParent)), append(chain, above)
 		next = aboveParent
 	}
 	if !authz.ChainHolds(out.Group, out.Ancestors) {
-		return d.mismatch(out)
+		return out, nil, d.mismatch(out)
 	}
 	ids := []string{out.Group.ID}
 	for _, a := range out.Ancestors {
 		ids = append(ids, a.ID)
 	}
 	if out.Protected, err = d.protected(ctx, ids, fresh); err != nil {
-		return authz.ManagedGroup{}, Group{}, err
+		return authz.ManagedGroup{}, nil, err
 	}
-	return out, g, nil
+	return out, chain, nil
 }
 
-// mismatch refuses g with CodeGroupTreeMismatch and logs it. g, as far as
-// it was read, comes back with the error: the denied row names the Group.
-func (d *TeamDelegation) mismatch(g authz.ManagedGroup) (authz.ManagedGroup, Group, error) {
+// mismatch refuses g with CodeGroupTreeMismatch and logs it. targetChain
+// returns g, as far as it was read, with the error: the denied row names the
+// Group.
+func (d *TeamDelegation) mismatch(g authz.ManagedGroup) error {
 	// Ids and the depth only: a name that broke the path may be anything.
 	d.options.Logf("team delegation: group %s: ancestors by id and by path disagree (%d read)", g.Group.ID, len(g.Ancestors))
-	return g, Group{}, refusedWith(http.StatusConflict, CodeGroupTreeMismatch)
+	return refusedWith(http.StatusConflict, CodeGroupTreeMismatch)
 }
 
 func nodeOf(g Group, parent string) authz.GroupNode {

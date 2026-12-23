@@ -39,7 +39,9 @@ and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
 `news_publications` (the outbox), `news_consistency_checks`, the record's
 `inscribed_digest` and `sync_failing_since`, and the notice kinds
 `sync_failing` and `sync_drift` ([Publisher](#publisher)); `20261205120000` makes the
-narrowing check hold the Media and the terms too (below).
+narrowing check hold the Media and the terms too (below). `20261224610000`
+adds `news_mail_outbox`, the versions' `leader_email` and `email_due`, and the
+notice kind `mail_failed` ([E-mail](#e-mail)).
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -149,7 +151,7 @@ header its row names. A News answer carries
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
 | `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
-| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions' and `removeMedia`) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
+| `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions', `removeMedia` and, here only, `withdrawEmail`), `emailSends` and `emailTeams` ([E-mail](#e-mail)) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
 | `GET /v1/news/{id}/preview?version=latest\|draft\|pending\|live` | The version as its readers would get it (`news.Projection`): the byline (the owner Team's code and name, "SKY LAB" for the club), the owner Team's and related Teams' codes, the slug (fixed, else what the title would get now), the surfaces with their names, the canonical address. No person, no workflow field. Whoever reads the News. |
@@ -201,8 +203,10 @@ something out of what was sent: `news_body_images_removed` (`field: body`,
   `core-backend import-instagram -part news`, docs/instagram-import.md)
   is history: a duyuru's end is the post's, or none, and may have passed;
   the scheduler never takes an imported News off for its end.
-- `email`: `format` `full` or `summary`; a request names every member or at
-  most 20 Teams (core checks the audience and sends).
+- `email`: `format` `full` or `summary` (left out: a duyuru's full, a haber's
+  summary); a request names every member or at most 20 Teams, whom the writer
+  may choose ([E-mail](#e-mail)). Checked when it changes, and again as the
+  version is submitted.
 - Media (`cover`, `gallery`, `bodyImages`, `attachments`,
   `seo.ogImageMediaId`): see [Media](#media). A cover's missing `alt` is the
   submission's refusal (`news_alt_required`, `news.AltRequired`),
@@ -349,7 +353,8 @@ not an https root, stops startup. A surface may also have a
 `GET /v1/users/me/capabilities` → `news`: `mode`, `writableTeams` (each Team
 with `basis` `leader` or `member`), `reviewTeams` (the Teams the caller
 leads), `canApprove`, `canManage`, `canReadAll`, `surfaces` (those the
-caller may target). A hint; every request is decided again. A Team that
+caller may target), `email` (`enabled`: a News may ask to be e-mailed;
+`summary`: false while a summary goes as the whole text). A hint; every request is decided again. A Team that
 cannot be read answers none and is logged.
 
 ## Problem codes
@@ -397,6 +402,15 @@ cannot be read answers none and is logged.
 | 422 | `news_note_required` | returning and rejecting say why |
 | 422 | `news_not_restrictive` | `/restrict` asked for more than a narrowing |
 | 422 | `news_email_not_requested` | YK approves an e-mail the version did not ask for |
+| 422 | `news_email_decision_required` | the version asks for an e-mail and the approval does not say whether it goes |
+| 422 | `news_email_audience_required` | the request does not say who it goes to |
+| 422 | `news_email_audience_not_allowed` | a Leader's own Teams only; a member chooses none |
+| 409 | `news_email_already_sent` | the News went, or is about to go, to this audience; or it is too late to take the e-mail back |
+| 409 | `news_email_sending` | the e-mail is being handed over, or its answer was lost: it cannot be taken back now |
+| 409 | `news_email_off` | `NEWS_MAIL` is off |
+| 409 | `news_email_no_address` | a test, by an account without a Primary e-mail |
+| 429 | `news_email_test_limit` | more than three tests a minute by one person |
+| 503 | `news_email_unavailable` | the communication preferences are off (the count), or SkyNotify did not take the test |
 | 403 | `news_not_manager` | the consistency check is `news:manage`'s (reading its report: YK, DK) |
 | 503 | `news_publisher_off` | no publisher is configured (`NEWS_INSCRIBED_URL`): nothing to compare |
 | 503 | `news_inscribed_unavailable` | inscribed could not be read to its end; `report` holds what the check had |
@@ -415,7 +429,7 @@ to whoever may not read it; DK, who reads every News, is `403` on each.
 |---|---|---|---|---|
 | `POST …/submit` (`If-Match` required; `{note?}`) | whoever writes the draft | a draft that is complete: title, summary, body, a surface, the cover's `alt` (`news.AltRequired`), a duyuru's end still ahead, a `changeNote` once published; its Media checked again (a file the scan rejected since: `422 news_media_rejected`, a Media gone: `422 news_media_invalid`) | a member's: `leader_review`; a Leader's, YK's, ADMIN's: `in_review`. A version waiting is replaced (`withdrawn`; an approval waiting drops). A change of the live News that only narrows it goes live at once when the author may restrict (below) | `submitted` (or `restricted`); `withdrawn` / `approval_dropped` for the replaced one |
 | `POST …/withdraw` (`{note?}`) | its submitter, the Team's Leaders, `news:manage`; an approved version waiting for its time: those who restrict | `leader_review`, `in_review`, `approved` | `withdrawn`; the version comes back as the draft | `withdrawn` / `approval_dropped` |
-| `POST …/review/forward` (`{versionId, note?}`) | the owner Team's Leaders and those above, YK (`news:manage`, `news:approve`) | `leader_review` | `in_review` | `forwarded` |
+| `POST …/review/forward` (`{versionId, note?, email?: {audience}}`) | the owner Team's Leaders and those above, YK (`news:manage`, `news:approve`) | `leader_review` | `in_review` | `forwarded` |
 | `POST …/review/return`, `…/review/reject` (`{versionId, note}`, note required) | the same | `leader_review` | `returned`, `rejected`; back as the draft | `leader_returned`, `leader_rejected` |
 | `POST …/approve` (below) | `news:approve` (YK, ADMIN), their own submission too | `in_review` | `approved`; `live` at once when its time has come or it has none | `approved` (`selfApproved`, surfaces, e-mail decision), `published` |
 | `POST …/return`, `…/reject` (`{versionId, note}`, note required) | `news:approve` | `in_review` | `returned`, `rejected`; back as the draft | `returned`, `rejected` |
@@ -443,7 +457,8 @@ already waits for the Leader stays, and its submitter may take it back.
 **YK's approval** `{versionId, surfaces?, email?: {approved}, publishAt?,
 featuredUntil?, note?}`: the surfaces a non-empty part of those asked
 (`422 news_surface_not_allowed` otherwise: YK narrows, never adds); the
-e-mail kept or taken off, never added (`422 news_email_not_requested`);
+e-mail kept or taken off, never added (`422 news_email_not_requested`), and
+never passed over in silence (`422 news_email_decision_required`);
 `publishAt` and `featuredUntil` replace the version's (left out: as written;
 `null`: at once, not featured): the time at most 90 days ahead and before
 the version's end, the featuring within 30 days of the publication and at
@@ -498,12 +513,15 @@ injected in tests).
   forwarded it) is reminded once to its Leaders or YK; after **seven days**
   it is `dropped` and comes back as the draft (`dropped` row, a notice to
   its submitter).
-- Then the due notices go out, and those done 30 days ago are deleted.
+
+The due notices go out in a second loop (`NoticePass`, every 30 seconds),
+which also deletes those done 30 days ago: a SkyNotify that does not answer
+holds no publication up.
 
 A record whose step fails (its transaction undone) is logged, counted
-(`kind="failed"`) and passed over until the next pass; the other records,
-the other steps, the notices and the pruning go on. A pass that failed
-somewhere logs what it did beside the failure.
+(`kind="failed"`) and passed over until the next pass; the other records
+and the other steps go on. A pass that failed somewhere logs what it did
+beside the failure.
 
 Counters at `/v1/metrics` while the switch is on:
 `skylab_news_transitions_total{kind}` (published, expired, featured_ended,
@@ -717,6 +735,127 @@ skipped, superseded, retried, stopped, drift, recreated, missing),
 `skylab_news_consistency_checked_timestamp_seconds`,
 `skylab_news_consistency_failed`.
 
+## E-mail
+
+"Publish and e-mail": a version may ask to be e-mailed; the request is part
+of what YK approves, and the e-mail goes once, after inscribed has the
+version. SkyNotify writes and sends it (`POST /v1/news_sends/approved`): it
+reads the record from inscribed and asks core who the audience is
+([news-audience.md](news-audience.md)). core never holds the recipients.
+
+**The request** (`email` of the version): `requested`, `audience` (`all`, or
+`teamIds`), `format`, `subject` and `preheader` (left out: the News's own),
+and `commercialContentAbsent`, the writer's statement that the e-mail does not
+promote anything, without which the version is not submitted
+(`422 news_incomplete`, `field: email`). A draft is merge-patched, so a change
+from Teams to every member clears the Teams too:
+`"audience": {"all": true, "teamIds": null}`.
+
+| Who | Audience |
+|---|---|
+| a Leader | the Teams they lead and those below; every one of them, or `422 news_email_audience_not_allowed` |
+| YK, ADMIN | any Team, every member |
+| a member author | none: they ask, and the Leader chooses as they pass the version on (`review/forward` with `email.audience`; kept as the version's `leaderEmail`) |
+
+A Team's audience is its members and those of the Teams below it. A Leader's
+edit keeps an audience YK chose, but only YK submits it. YK keeps the request
+or takes it off at approval, never adds one, and has to say which: with
+e-mails on, an approval without `email` is `422 news_email_decision_required`.
+The panel shows the audience beside that choice.
+
+**Once.** A News goes to an audience once: while an e-mail to the same Teams
+(in any order) waits, goes or went, another request for them is
+`409 news_email_already_sent`, when written, submitted, passed on and approved. One that failed
+or was taken back may be asked for again, by a new version. A new draft of a
+published News, and a restored version, ask for none until told to: a
+correction is not e-mailed.
+
+**When.** The approval marks the request due (`news_versions.email_due`); the
+publisher's job that finds inscribed holding that version writes the
+`news_mail_outbox` row in its own transaction. While the publication fails
+there is no row, and it is written once, by whichever core finishes the job.
+The News off the surfaces (its end, `unpublish`, `archive`) cancels what has
+not gone; so does `restrict` with `withdrawEmail`. Another narrowing lets it
+go. Too late to take back is `409 news_email_already_sent`; while SkyNotify is
+being asked, or did not answer, `409 news_email_sending`.
+
+**The hand-over** (`Service.RunMailer`, every 15 seconds, on every core; rows
+claimed with `FOR UPDATE SKIP LOCKED` under a two-minute lease): the slug,
+inscribed's version of the record, the audience (Teams by Group path, read at
+the first try and kept), the format, subject and preheader, who asked and who
+approved, under `Idempotency-Key: news:<id>:v<number>:<audience hash>`, the
+same on every try.
+
+| SkyNotify answers | core |
+|---|---|
+| it took the send | `sent`, with its id, the format that went and the counts |
+| nothing, `5xx`, `408`, `429`, `401`, `403`, `404`, `409 news_send.cancel_finishing` | tries again: 1 minute, doubling, at most an hour |
+| `409 news_send.already_sent` | `sent`: the send it names, made earlier for this audience |
+| any other refusal | `failed`, with its code |
+
+A row 24 hours old is `failed` (`expired`), one whose Team is gone too
+(`team_gone`). A failure tells the approvers (`mail_failed`,
+[Notices](#notices)) and shows on the News.
+
+**What came of it.** `GET /v1/news/{id}` answers `emailSends`, the latest
+first: `state` (`waiting`, `pending`, `sent`, `failed`, `cancelled`),
+`audience`, `format` as asked and `sentFormat` as it went, `taskId`, `code`, `counts` (`total`,
+`alreadyReceived`, …) and `delivery`, which core reads from SkyNotify after a
+minute, every five minutes the first day, then hourly for a week or until the
+send is over. `maybeSent` marks a `cancelled` or `failed` one that may have
+gone all the same: a try got no answer. It is not asked about again.
+
+- `waiting` is one of two, told apart by `createdAt`. Without it the version is
+  approved for later and the e-mail goes with it: withdraw the version. With it
+  the version is published and the sites do not have it yet (inscribed was not
+  written): `restrict` with `withdrawEmail` takes the e-mail back.
+- `pending` waits for SkyNotify, and can be taken back too, unless `sending`:
+  it is being handed over right now, or its last try got no answer. Then
+  `withdrawEmail` is `409 news_email_sending`.
+- `can.withdrawEmail`: the caller may restrict the News, one of its e-mails can
+  be taken back and none is `sending`.
+- `emailTeams` names the Teams of every audience in the answer, by id (`{id,
+  code, path, displayName}`), for whoever reads the News. A Team is not in it
+  when Keycloak no longer has it or does not answer in 3 s (for all of them
+  together), or when it is hidden
+  ([communication-preferences.md](communication-preferences.md)) and the
+  caller neither is in it nor may read `GET /v1/owner-teams`: the audience
+  still says its id. Every write's and transition's answer has it too;
+  `emailSends` and `can.withdrawEmail` are `GET`'s alone.
+
+| Route | What |
+|---|---|
+| `GET /v1/news/{id}/email/count?version=&all=&teams=` | who the e-mail would reach now: the version's audience, or the one asked about (`all=true`, or `teams` as ids separated by commas), which the caller may choose. `counts`, `skipped` by reason, `format`, `sentFormat`, `alreadySent` |
+| `POST /v1/news/{id}/email/test?version=` | `202 {sentTo, sentFormat}`: the version as its readers would get it, "[Deneme]" before its subject, to the caller's own Primary address and no other. Three a minute |
+
+Both are for whoever writes, reviews or approves the News.
+
+**A summary** needs a page to read on. Until the sites have News pages,
+SkyNotify sends the whole text instead (`SKYNOTIFY_NEWS_READ_MORE=home`);
+`NEWS_MAIL_SUMMARY=off` says the same to whoever approves: the capabilities'
+`news.email.summary`, and `sentFormat` in the count and the test. A summary is
+still accepted and kept as asked. Turn both over together
+(`SKYNOTIFY_NEWS_READ_MORE=pages`, `NEWS_MAIL_SUMMARY=on`).
+
+**The switch.** `NEWS_MAIL`: `off` (unset too) or `on`; any other value stops
+startup. It takes effect with `NEWS_WORKFLOW=on`, a publisher
+(`NEWS_INSCRIBED_URL`) and SkyNotify configured. Off, no request is taken
+(`409 news_email_off`), and a version that asked before is approved without
+its e-mail, with the warning `news_email_off`. A core with the switch off
+leaves the rows alone but for those a day old: while one deployment replaces
+another, the new one sends them. Turn it on once the panel's approval shows
+the audience and sends its answer, SkyNotify takes approved sends
+(`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
+`skynotify:news:send`.
+
+**Records.** `news_mail_outbox` keeps who asked and who approved; account
+erasure empties both, and an account erased, or waiting to be, when its
+version is published is not written there (SkyNotify is then told of a deleted user and of nobody),
+and a row that ended goes three years later
+([retention-sweep.md](retention-sweep.md)). Audit rows: `email_sent`,
+`email_failed`, `email_cancelled` (the scheduler's and publisher's as
+`system`; `sync.maybeSent` when it may have gone), `email_test`.
+
 ## Notices
 
 Written with the transition in `news_notices` (kind, News, version,
@@ -735,6 +874,7 @@ notification per batch:
 | `restricted` | `news.restricted-digest` | `news:approve` | restrictive changes and unpublishing, gathered until 09:00 Europe/Istanbul |
 | `sync_failing` | `news.sync-failing` | `news:approve` | a News's publication failed an hour, or stopped (the failure's class as the decision); once per failure, gathered |
 | `sync_drift` | `news.sync-drift` | `news:approve` | the publisher found a News's record written by someone else and wrote core's over it (what it found is kept with the job); gathered |
+| `mail_failed` | `news.mail-failed` | `news:approve` | an approved e-mail did not go ([E-mail](#e-mail); why as the decision); gathered |
 
 `internal/newsnotice` sends them with `NEWS_NOTIFICATION=on` (off when unset;
 any other value stops startup; it takes effect with `NEWS_WORKFLOW=on` and
@@ -751,20 +891,20 @@ picks the channels. Who that is is read when the notice goes:
 - **The submitter**, unless their account is closed.
 
 Nobody without an active account or a Primary e-mail is told, and nobody is
-asked to decide on what they submitted themselves. A version decided or
-withdrawn before its notice goes is left out of it; a notice with nothing
-left, or nobody to tell, ends `unsent`.
+asked to decide on what they submitted themselves, nor reminded of it. A
+version decided or withdrawn before its notice goes is left out of it; a
+notice with nothing left, or nobody to tell, ends `unsent`.
 
-The variables of all nine types:
+The variables of all ten types:
 
 | Variable | |
 |---|---|
 | `Items` | up to 20 News: `Title`, `NewsKind` (`duyuru`, `haber`), `TeamName` (empty: the club's), `Change`, `Url` |
 | `Count` | how many there are, a number; more than `Items` holds past 20 |
 | `Title`, `NewsKind`, `TeamName` | the first one's |
-| `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
+| `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`) or code (`news.mail-failed`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
 | `Late` | `yes` when the version's time had passed (`news.decided`), else empty |
-| `Live` | `yes` when the version has gone out by the time the notice goes, a narrowing since or not (`news.decided`), else empty |
+| `Live` | `yes` when the approval itself put the version out, a narrowing since or not (`news.decided`), else empty: one that goes out later has `news.published` |
 | `Audience` | `leaders`, `approvers` or `person` |
 | `Url` | the panel's page: the one News, else the queue, the list or the publisher's health; empty without `PANEL_URL` |
 
@@ -773,9 +913,9 @@ A return's or a rejection's reason stays in the panel.
 **Delivery.** A batch keeps its notices (`batch_id`): every try carries the
 same ones under the same `Idempotency-Key` for each person, and a notice
 written meanwhile goes in the next batch. What SkyNotify does not take is
-tried again (1 minute, doubling, at most an hour) and given up a day after it
-was due (`failed`); what it refuses for good ends at once. An unknown type is
-tried again: it may be seeded within the day.
+tried again (1 minute after the try ended, doubling, at most an hour) and
+given up a day after it was due (`failed`); what it refuses for good ends at
+once. An unknown type is tried again: it may be seeded within the day.
 
 **Turning it on.** With the switch off a notice is logged and ends `unsent`,
 ten minutes after it was due. The wait is for a deployment: the core being
@@ -792,16 +932,14 @@ first and turn it on in a later deployment, once SkyNotify has the types.
   `consentConfirmed`) and the Team's media library. The person
   mark is checked at submission (`complete`). "Görseli kaldır" is done
   ([Media](#media)).
-- **12 (publish and e-mail):** the approved e-mail is `approved_email` of
-  the live version (`Version.Terms().Email`); the member's audience chosen at
-  the Leader's forward is not taken yet (`review/forward` takes `versionId`
-  and `note`).
-- **13 (Notify):** seed the nine types of [Notices](#notices).
+- **13 (Notify):** seed the ten types of [Notices](#notices).
 - **14, 15 (panel):** `can` (`submit`, `withdraw`, `forward`, `decide`,
   `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
   `pendingState`, `lastDecided`, the history and audit routes; the
   publisher's `inscribed.failingSince` ("Yayın bekliyor") and the
-  consistency check's routes ("core'u yeniden uygula": `reapply`). The
+  consistency check's routes ("core'u yeniden uygula": `reapply`); the
+  e-mail's `capabilities.news.email`, count, test, `emailSends`, `emailTeams`,
+  `can.withdrawEmail` and the forward's audience ([E-mail](#e-mail)). The
   queues read a list item's `pending` (who submitted, which Leader
   forwarded, since when it waits, the surfaces and e-mail it asks for),
   `publication` and `failingSince`; every person is named by the answer's
@@ -816,7 +954,7 @@ first and turn it on in a later deployment, once SkyNotify has the types.
   kullanıcı"), deletes the person's never-submitted drafts and their
   `news_notices`, and leaves inscribed alone (no person there).
   `news_publications`, `news_revalidations` and `news_consistency_checks`
-  hold no person. A
+  hold no person; `news_mail_outbox` is done ([E-mail](#e-mail)). A
   restrictive version names the one it narrowed
   (`restricted_from_version_id`, no `ON DELETE`): a sweep deletes the
   narrowing with it or first. Done notices are deleted after 30 days by

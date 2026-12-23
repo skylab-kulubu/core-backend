@@ -61,6 +61,7 @@ var sources = map[string]source{
 	// one counts from its first failure.
 	NewsPublications:  {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
 	NewsNotices:       {where: "done_at IS NULL", due: "due_at"},
+	NewsMailOutbox:    {where: "state = 'pending'", due: "created_at"},
 	NewsRevalidations: {due: "created_at"},
 	MediaCDNPurges:    {due: "queued_at"},
 	// A problem report team notice is written due up to an hour later, a

@@ -55,6 +55,21 @@ func groupChain(byPath map[string]Group, path string) []Group {
 	return out
 }
 
+// listed reports whether the Team chain[0] is publicly listed (chain: it and
+// the Groups above it, nearest first): its own public_listing, or, when it
+// has none, the nearest Team above's that has one.
+func (d *TeamDelegation) listed(chain []Group) bool {
+	for _, g := range chain {
+		if !d.isTeam(nodeOf(g, "")) {
+			continue
+		}
+		if listing := PublicListing(g); listing != "" {
+			return listing == "true"
+		}
+	}
+	return false
+}
+
 // IsTeam reports whether g, by its own path, is a Team or a Sub-team.
 func (d *TeamDelegation) IsTeam(g Group) bool { return d.isTeam(nodeOf(g, "")) }
 
@@ -137,17 +152,14 @@ func (d *TeamDelegation) readRequestTeams(ctx context.Context) (map[string]Reque
 		}
 		team := RequestTeam{Group: g, DisplayName: displayName(g)}
 		var chain []string
-		listing := ""
-		for _, above := range groupChain(byPath, g.Path) {
+		groups := groupChain(byPath, g.Path)
+		for _, above := range groups {
 			chain = append(chain, above.ID)
-			if listing == "" && d.isTeam(nodeOf(above, "")) {
-				listing = PublicListing(above)
-			}
 		}
 		if chain == nil {
 			continue
 		}
-		team.Listed = listing == "true"
+		team.Listed = d.listed(groups)
 		reads.Go(func() (err error) {
 			if team.Protected, err = d.protected(ctx, chain, false); err != nil {
 				return err
