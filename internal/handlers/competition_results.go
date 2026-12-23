@@ -126,7 +126,7 @@ func (h *CompetitionHandler) Result(c fiber.Ctx) error {
 // /v1/competitions/{id}/results/names/{entrantId}/hide.
 //
 //	@Summary		İlan edilen sonuçtan adı kaldır
-//	@Description	Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden). Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				hideCompetitionResultName
 //	@Tags			Yarışmalar
 //	@Security		keycloak

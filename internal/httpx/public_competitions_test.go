@@ -149,6 +149,15 @@ func TestPublicCompetitionRoutes(t *testing.T) {
 		t.Errorf("a hidden name: %d %s", resp.StatusCode, hidden)
 	}
 
+	for _, query := range []string{detail, list} {
+		_, body := get(query)
+		for _, private := range []string{"nameHidden", "nameState", "reason", "İtiraz", "gerekçe", entrantID} {
+			if strings.Contains(body, private) {
+				t.Errorf("%s tells %q: %s", query, private, body)
+			}
+		}
+	}
+
 	limited := false
 	for range 130 {
 		if resp, _ := get(list); resp.StatusCode == fiber.StatusTooManyRequests {

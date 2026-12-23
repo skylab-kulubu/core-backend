@@ -1176,7 +1176,10 @@ type competitionDoc struct {
 	ID      uuid.UUID `json:"id"`
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's.
-	OwnerTeam   string `json:"ownerTeam" example:"WEBLAB"`
+	OwnerTeam string `json:"ownerTeam" example:"WEBLAB"`
+	// Slug is the address of the public result; fixed with the first
+	// publication.
+	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`
 	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
 	EntrantMode string `json:"entrantMode" example:"individual"`

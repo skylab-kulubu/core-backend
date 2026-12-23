@@ -437,7 +437,8 @@ team setting. The mark is the Entrant's (`nameHidden` in `GET …/entrants`),
 so it is set before a result is published too, and then no version ever shows
 the name. It works on an archived or cancelled Competition and on one of an
 archived Event as well. A second time is `204` and leaves no row in the
-history. A team's name is not a person's and is not
+history. Its `reason` stays in the history, account erasure included, and no
+public route answers it: nobody's name is written in it either. A team's name is not a person's and is not
 erased with a member's account.
 
 ## Storage
