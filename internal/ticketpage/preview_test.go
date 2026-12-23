@@ -17,7 +17,10 @@ import (
 )
 
 func (f *fixture) withAuthz() *fixture {
-	f.svc.Authz = authz.NewAuthorizer(authz.DefaultPolicy())
+	// Groups and roles both count, as while core moves from one to the other.
+	policy := authz.DefaultPolicy()
+	policy.RoleMode = authz.RoleModeBoth
+	f.svc.Authz = authz.NewAuthorizer(policy)
 	return f
 }
 
@@ -72,7 +75,7 @@ func TestPreviewIsForTheEventsEditors(t *testing.T) {
 	}{
 		{"the team's Leader", lead, nil, nil},
 		{"the Board", person("/UYELER/YK"), nil, nil},
-		{"event:manage", authz.Principal{ID: uuid.NewString(), Roles: []string{"event:manage"}}, nil, nil},
+		{"event:manage", authz.Principal{ID: uuid.NewString(), Roles: []string{authz.RoleEventManage}}, nil, nil},
 		{"a Privileged reader", person("/UYELER/DK"), event.ErrForbidden, event.ErrForbidden},
 		{"the team's member", person("/UYELER/ARGE/AILAB"), event.ErrForbidden, event.ErrNotFound},
 		{"another team's Leader", person("/UYELER/ARGE/GAMELAB/LIDERLER"), event.ErrForbidden, event.ErrNotFound},
