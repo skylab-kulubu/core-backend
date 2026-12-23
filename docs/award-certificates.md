@@ -48,7 +48,13 @@ published since.
   revoked in the same transaction, so there is always a valid one.
 - One whose Award the version does not give is revoked.
 - Any other is not touched, nor does a changed Competition name touch one.
-- One a person revoked stays revoked. `reissue` brings it back.
+- One a person revoked stays revoked, also when its replacement was already
+  queued. `reissue` brings it back.
+
+A cancelled Competition's result does not count, so a job still waiting when
+the Competition is cancelled is cancelled too, and the certificates issued
+before stand until they are revoked. When the Event was cancelled the job
+waits, and goes on if the Event is brought back.
 
 `competition_certificates` holds the version a Competition's certificates
 stand on, and its row is the lock: of two core copies the second finds what

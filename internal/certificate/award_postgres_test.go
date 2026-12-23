@@ -401,6 +401,90 @@ func TestAwardCertificateOfAnOldVersionIsNotWritten(t *testing.T) {
 	}
 }
 
+// A certificate a person revokes while its replacement waits is not issued
+// again by it, only by a reissue.
+func TestAwardCertificateRevokedWhileItsReplacementWaits(t *testing.T) {
+	ctx := context.Background()
+	f := newAwardFixture(t)
+	f.publish(t, f.adaFirst())
+	f.issue(t)
+	f.work(t)
+	ada := f.active(t, f.adaTicket)[0]
+	changed := f.adaFirst()
+	changed.awards = map[uuid.UUID]string{f.first: "Haftanın birincisi"}
+	f.publish(t, changed)
+	f.follow(t)
+	if err := f.svc.Revoke(ctx, f.leader, ada); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if got := f.active(t, f.adaTicket); len(got) != 0 {
+		t.Fatalf("the replacement brought it back: %v", got)
+	}
+	if n := f.count(t, `SELECT count(*) FROM certificate_jobs j JOIN certificate_batches b ON b.id = j.batch_id WHERE j.status = 'cancelled' AND b.status = 'cancelled'`); n != 1 {
+		t.Fatalf("%d jobs cancelled with their batch, want 1", n)
+	}
+	if again := f.issue(t); again.RevokedByHand != 1 || again.Queued != 0 {
+		t.Fatalf("asked again: %+v", again)
+	}
+	if _, err := f.svc.Reissue(ctx, f.leader, ada); err != nil {
+		t.Fatal(err)
+	}
+	f.work(t)
+	if n := f.count(t, `SELECT count(*) FROM certificates WHERE award_title = 'Haftanın birincisi' AND revoked_at IS NULL`); n != 1 {
+		t.Fatalf("%d reissued, want 1", n)
+	}
+
+	// Revoked after the job was found to stand, while it prints.
+	store := certificate.NewPostgresStore(f.pool)
+	result := f.publish(t, f.adaFirst())
+	f.follow(t)
+	jobs, err := store.ClaimJobs(ctx, 10, time.Minute)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("claim %+v %v", jobs, err)
+	}
+	if stands, err := store.AwardJobStands(ctx, jobs[0]); err != nil || !stands {
+		t.Fatalf("stands %v %v", stands, err)
+	}
+	if err := f.svc.Revoke(ctx, f.leader, f.active(t, f.adaTicket)[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.IssueAward(ctx, jobs[0], certificate.Certificate{
+		ID: uuid.New(), EventID: f.eventID, TicketID: f.adaTicket, OwnerID: &f.ada, Serial: "GEC", RecipientName: "Ada Yılmaz", TemplateSource: "clubDefault",
+		Award: &certificate.CertificateAward{CompetitionID: f.competition, ResultID: result, AwardID: f.first, Title: "Birincilik", Rank: 1, CompetitionName: "AGC Hafta 5"},
+	}, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `SELECT count(*) FROM certificates WHERE revoked_at IS NULL OR serial = 'GEC'`); n != 0 {
+		t.Fatalf("%d certificates after the revocation", n)
+	}
+}
+
+// A cancelled Competition's waiting jobs are cancelled; one cancelled with
+// its Event waits for the Event.
+func TestAwardCertificateOfACancelledCompetition(t *testing.T) {
+	f := newAwardFixture(t)
+	f.publish(t, f.adaFirst(), f.teamSecond())
+	f.issue(t)
+	f.exec(t, `UPDATE competitions SET status_before_event_cancel = status, cancelled_with_event_at = now(), status = 'cancelled', cancel_reason = 'Etkinlik iptal edildi.' WHERE id = $1`, f.competition)
+	f.work(t)
+	if n := f.count(t, `SELECT count(*) FROM certificate_jobs WHERE status = 'running'`); n != 3 || f.count(t, `SELECT count(*) FROM certificates`) != 0 {
+		t.Fatalf("cancelled with its Event: %d jobs wait, want 3 and no certificate", n)
+	}
+	f.exec(t, `UPDATE competitions SET status = status_before_event_cancel, status_before_event_cancel = NULL, cancelled_with_event_at = NULL, cancel_reason = '' WHERE id = $1`, f.competition)
+	f.exec(t, `UPDATE certificate_jobs SET lease_until = now() - interval '1 minute' WHERE ticket_id = $1`, f.adaTicket)
+	f.work(t)
+	if len(f.active(t, f.adaTicket)) != 1 {
+		t.Fatal("brought back with its Event: not issued")
+	}
+	f.exec(t, `UPDATE competitions SET status = 'cancelled', cancel_reason = 'Kopya' WHERE id = $1`, f.competition)
+	f.exec(t, `UPDATE certificate_jobs SET lease_until = now() - interval '1 minute' WHERE status = 'running'`)
+	f.work(t)
+	if n := f.count(t, `SELECT count(*) FROM certificate_jobs WHERE status = 'cancelled'`); n != 2 || f.count(t, `SELECT count(*) FROM certificates WHERE revoked_at IS NULL`) != 1 {
+		t.Fatalf("cancelled: %d jobs cancelled, want 2 and Ada's certificate alone", n)
+	}
+}
+
 func TestAwardCertificateRefusals(t *testing.T) {
 	ctx := context.Background()
 	f := newAwardFixture(t)

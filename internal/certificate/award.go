@@ -205,10 +205,16 @@ type AwardStore interface {
 	// ErrNotFound for none; current is false once a later version is
 	// published.
 	AwardGrant(ctx context.Context, resultID, awardID, ticketID uuid.UUID) (grant AwardGrant, current bool, err error)
+	// AwardJobStands reports whether a claimed job is still to issue. It
+	// cancels one whose Competition was cancelled since, or, unless it is a
+	// reissue, whose Award and Ticket's last certificate a person revoked.
+	// ErrLeaseLost unless the job is running under its lease, and while the
+	// Competition is cancelled with its Event: the job waits.
+	AwardJobStands(ctx context.Context, job Job) (bool, error)
 	// IssueAward ends a claimed job in one transaction: it revokes the
 	// certificate c takes the place of, writes c and, with queueMail, its
-	// mail, and completes the job. ErrLeaseLost, writing nothing, unless the
-	// job is still running under its lease.
+	// mail, and completes the job. A job that no longer stands
+	// (AwardJobStands) writes nothing.
 	IssueAward(ctx context.Context, job Job, c Certificate, pdf []byte, queueMail bool) error
 	AwardCertificates(ctx context.Context, competitionID uuid.UUID) ([]Certificate, error)
 	AwardBatches(ctx context.Context, competitionID uuid.UUID) ([]Batch, error)
@@ -523,6 +529,9 @@ func (s *service) reissueAward(ctx context.Context, p authz.Principal, cert Cert
 func (s *service) processAward(ctx context.Context, job Job, batch Batch) error {
 	if s.awards == nil || batch.ResultID == nil {
 		return ErrInvalid
+	}
+	if stands, err := s.awards.AwardJobStands(ctx, job); err != nil || !stands {
+		return err
 	}
 	grant, current, err := s.awards.AwardGrant(ctx, *batch.ResultID, *batch.AwardID, job.TicketID)
 	if err != nil {

@@ -257,11 +257,13 @@ func reconcileAwards(ctx context.Context, tx pgx.Tx, sync AwardSync, out *AwardI
 	if err != nil {
 		return nil, err
 	}
-	issued, err := issuedAwards(ctx, tx, sync.CompetitionID)
+	// The jobs before the certificates: one that ends between the two reads
+	// is found among the certificates, and not in neither.
+	pending, err := pendingAwards(ctx, tx, sync.CompetitionID)
 	if err != nil {
 		return nil, err
 	}
-	pending, err := pendingAwards(ctx, tx, sync.CompetitionID)
+	issued, err := issuedAwards(ctx, tx, sync.CompetitionID)
 	if err != nil {
 		return nil, err
 	}
@@ -388,17 +390,63 @@ func (s *PostgresStore) ReissueAward(ctx context.Context, b Batch, ticketID uuid
 	return s.GetBatch(ctx, b.ID)
 }
 
+func (s *PostgresStore) AwardJobStands(ctx context.Context, job Job) (stands bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		stands, err = awardJobStands(ctx, tx, job)
+		return err
+	})
+	return stands, err
+}
+
+// awardJobStands locks the job and its Competition, and cancels the job
+// when no certificate is to come of it (AwardStore.AwardJobStands).
+func awardJobStands(ctx context.Context, tx pgx.Tx, job Job) (bool, error) {
+	var awardID uuid.UUID
+	var reason string
+	var cancelled, withEvent bool
+	err := tx.QueryRow(ctx, `
+		SELECT b.award_id, b.reason, c.status = 'cancelled', c.cancelled_with_event_at IS NOT NULL
+		FROM certificate_jobs j
+		JOIN certificate_batches b ON b.id = j.batch_id
+		JOIN competitions c ON c.id = b.competition_id
+		WHERE j.id = $1 AND j.status = 'running' AND j.lease_token = $2
+		FOR UPDATE OF j FOR SHARE OF c`, job.ID, job.LeaseToken).Scan(&awardID, &reason, &cancelled, &withEvent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrLeaseLost
+	}
+	if err != nil {
+		return false, err
+	}
+	if cancelled && withEvent {
+		// The Event may be brought back, and the Competition with it.
+		return false, ErrLeaseLost
+	}
+	if !cancelled && reason != "reissue" {
+		// FOR UPDATE waits for a revocation in flight and reads it.
+		err := tx.QueryRow(ctx, `
+			SELECT revoked_at IS NOT NULL AND superseded_by_result_id IS NULL FROM certificates
+			WHERE award_id = $1 AND ticket_id = $2
+			ORDER BY (revoked_at IS NULL) DESC, revoked_at DESC, issued_at DESC LIMIT 1 FOR UPDATE`, awardID, job.TicketID).Scan(&cancelled)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return false, err
+		}
+	}
+	if !cancelled {
+		return true, nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE certificate_jobs SET status = 'cancelled', lease_until = NULL, lease_token = NULL, completed_at = now() WHERE id = $1`, job.ID); err != nil {
+		return false, err
+	}
+	return false, refreshBatch(ctx, tx, job.BatchID)
+}
+
 func (s *PostgresStore) IssueAward(ctx context.Context, job Job, c Certificate, pdf []byte, queueMail bool) error {
 	if pdf == nil {
 		pdf = []byte{}
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var held bool
-		err := tx.QueryRow(ctx, `SELECT true FROM certificate_jobs WHERE id = $1 AND status = 'running' AND lease_token = $2 FOR UPDATE`, job.ID, job.LeaseToken).Scan(&held)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrLeaseLost
-		}
-		if err != nil {
+		// Again: the certificate took its time to print.
+		if stands, err := awardJobStands(ctx, tx, job); err != nil || !stands {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
