@@ -584,6 +584,52 @@ func runICPC(t *testing.T, f fixture) {
 	}
 }
 
+func TestServiceAtCoder(t *testing.T) {
+	t.Parallel()
+	runAtCoder(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresAtCoder(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runAtCoder(t, f)
+}
+
+// The penalty time of the AtCoder rules is in seconds, on the table and in a
+// published version, and one second of it is news.
+func runAtCoder(t *testing.T, f fixture) {
+	pr := f.problems(t, 2)
+	atCoder := json.RawMessage(`{"preset":"atcoder"}`)
+	_, err := pr.set(t, competition.StageInput{Config: atCoder, StartsAt: sent(nil)})
+	wantFields(t, err, competition.ErrStageNeedsStart, "startsAt")
+	if _, err := pr.set(t, competition.StageInput{Config: atCoder}); err != nil {
+		t.Fatal(err)
+	}
+	pr.verdict(t, 0, pr.a, scoring.Rejected, 5)
+	pr.verdict(t, 0, pr.a, scoring.Accepted, 30)
+	pr.verdict(t, 1, pr.a, scoring.Accepted, 34)
+	wantTable(t, "less penalty time", pr.table(t), "2 100 A2", "1 100 A1")
+	check := func(version int, want ...int64) {
+		t.Helper()
+		for i, row := range f.result(t, pr.id, version).Rows {
+			if row.PenaltyTime != nil || *row.PenaltySeconds != want[i] {
+				t.Errorf("version %d: row %d %+v, want %d s", version, i+1, row, want[i])
+			}
+		}
+	}
+	f.run(t, f.get(t, pr.id))
+	f.publish(t, pr.id, "")
+	check(1, 34*60, 35*60)
+	if _, err := pr.set(t, competition.StageInput{StartsAt: sent(new(stageStart.Add(time.Second))), Reason: "Bir saniye geç"}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.get(t, pr.id).UnpublishedChanges {
+		t.Error("another second is no change")
+	}
+	f.publish(t, pr.id, "Başlangıç düzeltildi")
+	check(2, 34*60-1, 35*60-1)
+	check(1, 34*60, 35*60)
+}
+
 func TestServiceStageRefusals(t *testing.T) {
 	t.Parallel()
 	runStageRefusals(t, newFixture(t, memoryStore))

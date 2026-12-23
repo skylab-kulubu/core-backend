@@ -17,6 +17,9 @@ const (
 	// penalty time, then by the earlier last accepted submission ("The ICPC
 	// rules").
 	PresetICPC = "icpc"
+	// PresetAtCoder gives each Item its own points, and ranks equal scores by
+	// the lower penalty time in seconds ("The AtCoder rules").
+	PresetAtCoder = "atcoder"
 )
 
 const maxPenaltyMinutes = 1000
@@ -42,6 +45,12 @@ var problemsPresets = []problemsPreset{
 	{
 		key: PresetICPC, title: "ICPC",
 		config:     `{"preset": "icpc", "penaltyMinutes": 20, "compileErrorPenalty": false, "tieChain": ["penalty_time", "last_accepted"]}`,
+		ties:       []TieRule{PenaltyTime, LastAccepted, Shared},
+		needsStart: true,
+	},
+	{
+		key: PresetAtCoder, title: "AtCoder",
+		config:     `{"preset": "atcoder", "penaltyMinutes": 5, "compileErrorPenalty": false, "tieChain": ["penalty_time"]}`,
 		ties:       []TieRule{PenaltyTime, LastAccepted, Shared},
 		needsStart: true,
 	},

@@ -1338,6 +1338,9 @@ type competitionLeaderboardRowDoc struct {
 	// submissions cost, by the ICPC rules; absent under any other, and
 	// without a score. It is no part of the score.
 	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is the penalty time by the AtCoder rules, in seconds;
+	// absent as PenaltyTime is.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`

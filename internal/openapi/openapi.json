@@ -828,6 +828,11 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is the penalty time by the AtCoder rules, in seconds;\nabsent as PenaltyTime is.",
+                        "example": 963,
+                        "type": "integer"
+                    },
                     "penaltyTime": {
                         "description": "PenaltyTime is the minutes the solved Items took and their rejected\nsubmissions cost, by the ICPC rules; absent under any other, and\nwithout a score. It is no part of the score.",
                         "example": 135,
@@ -6316,6 +6321,11 @@
                         ],
                         "example": "shown",
                         "type": "string"
+                    },
+                    "penaltySeconds": {
+                        "description": "PenaltySeconds is the row's on the leaderboard; absent in a Stage\nwithout one.",
+                        "example": 963,
+                        "type": "integer"
                     },
                     "penaltyTime": {
                         "description": "PenaltyTime is the row's on the leaderboard, in minutes; absent in a\nStage without one.",

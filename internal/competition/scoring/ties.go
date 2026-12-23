@@ -20,7 +20,7 @@ const (
 	// LastAccepted is the earlier last accepted submission of those that
 	// gave points.
 	LastAccepted TieRule = "last_accepted"
-	// PenaltyTime is the lower Standing.PenaltyTime.
+	// PenaltyTime is the lower Standing.PenaltyTime, or PenaltySeconds.
 	PenaltyTime TieRule = "penalty_time"
 	// Shared breaks nothing: equal scores share a rank. It ends a chain,
 	// and is what an empty one means.

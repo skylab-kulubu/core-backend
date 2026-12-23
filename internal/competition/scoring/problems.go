@@ -142,27 +142,38 @@ func (c problemsConfig) result(start time.Time, item Item, points Points, rows [
 }
 
 // rankBy fills what breaks the standing's ties, from its Items.
-func (c problemsConfig) rankBy(s *Standing) {
+func (c problemsConfig) rankBy(start time.Time, s *Standing) {
 	// last is the last accepted submission that solved an Item, sum all of
-	// theirs, rejected the ones before them.
+	// theirs in minutes, rejected the rejected ones before them.
 	last, sum, rejected := int64(math.MinInt64), int64(0), int64(0)
 	for _, r := range s.Items {
 		if !r.Solved {
 			continue
 		}
 		at := r.AcceptedAt.UnixMicro()
-		if c.key == PresetICPC {
+		switch c.key {
+		case PresetICPC:
 			at = *r.Minute // its times are whole minutes
 			sum += at
+		case PresetAtCoder:
+			at = int64(max(0, r.AcceptedAt.Sub(start)) / time.Second)
 		}
 		last, rejected = max(last, at), rejected+int64(r.Attempts-1)
 	}
+	none := last == math.MinInt64
 	s.TieKeys = map[TieRule]int64{LastAccepted: last}
-	if c.key == PresetICPC {
+	switch c.key {
+	case PresetICPC:
 		s.PenaltyTime = new(sum + rejected*c.penaltyMinutes)
 		s.TieKeys[PenaltyTime] = *s.PenaltyTime
+	case PresetAtCoder:
+		s.PenaltySeconds = new(int64(0))
+		if !none {
+			*s.PenaltySeconds = last + rejected*c.penaltyMinutes*60
+		}
+		s.TieKeys[PenaltyTime] = *s.PenaltySeconds
 	}
-	if last == math.MinInt64 {
+	if none {
 		// Who solved nothing comes after who did, whatever a bonus gave.
 		for rule := range s.TieKeys {
 			s.TieKeys[rule] = math.MaxInt64
@@ -196,7 +207,7 @@ func (Problems) Standings(in Input) ([]Standing, error) {
 			}
 			s.Score, s.Items = sum, append(s.Items, r)
 		}
-		c.rankBy(&s)
+		c.rankBy(in.StartsAt, &s)
 		scores[entrant] = s.Score
 		out = append(out, s)
 	}

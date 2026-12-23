@@ -106,8 +106,11 @@ type Standing struct {
 	// lower one ranking first.
 	TieKeys map[TieRule]int64
 	// PenaltyTime is the minutes the solved Items took and their rejected
-	// submissions cost; nil in a strategy without one.
-	PenaltyTime *int64
+	// submissions cost, PenaltySeconds the same where the rules count
+	// seconds: the last solved Item's time and those submissions'. At most
+	// one is there.
+	PenaltyTime    *int64
+	PenaltySeconds *int64
 	// Items are the Entrant's results on every Item of the Stage, in the
 	// Items' order; none for a strategy without Items.
 	Items []ItemResult

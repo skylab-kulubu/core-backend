@@ -95,6 +95,9 @@ type ScoreBreakdown struct {
 	// PenaltyTime is the row's on the leaderboard, in minutes; absent in a
 	// Stage without one.
 	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"135"`
+	// PenaltySeconds is the row's on the leaderboard; absent in a Stage
+	// without one.
+	PenaltySeconds *int64 `json:"penaltySeconds,omitempty" example:"963"`
 	// Items are the results on the Stage's Items, in their order; absent in
 	// a Stage without any.
 	Items []scoring.ItemResult `json:"items,omitempty"`
@@ -254,7 +257,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		e := byID[place.EntrantID]
 		row := ResultRow{
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown,
-			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, Items: place.Items},
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, PenaltySeconds: place.PenaltySeconds, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
@@ -271,6 +274,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		fmt.Fprintf(places, "%d %s %d\n", row.Rank, row.EntrantID, int64(row.Score))
 		if row.PenaltyTime != nil {
 			fmt.Fprintf(places, "penalty time %d\n", *row.PenaltyTime)
+		}
+		if row.PenaltySeconds != nil {
+			fmt.Fprintf(places, "penalty seconds %d\n", *row.PenaltySeconds)
 		}
 		for _, item := range row.Items {
 			hashItem(places, item)

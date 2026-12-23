@@ -182,7 +182,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
@@ -318,6 +318,7 @@ to one Item:
 |---|---|---|
 | `fixed` | its `points` (in the Item's `config`, `1` without them) | `last_accepted`: whose last accepted submission that counted came earlier is ahead |
 | `icpc` | `1`; an Item takes no `points` | `penalty_time`, then `last_accepted` in whole minutes. See **The ICPC rules** below |
+| `atcoder` | its `points`, as `fixed` | `penalty_time` in seconds. See **The AtCoder rules** below |
 
 - The first accepted submission solves an Item. Whatever is submitted to it
   later changes nothing.
@@ -376,6 +377,29 @@ Sources, read on 2026-12-23:
   and its [team manual](https://www.domjudge.org/docs/manual/main/team.html):
   the same computation, with the penalty and whether a compile error costs one
   as settings.
+
+#### The AtCoder rules
+
+`{"preset": "atcoder", "penaltyMinutes": 5, "compileErrorPenalty": false}`:
+
+1. Most points first.
+2. Then the lower penalty time: the time from the contest's start to the last
+   question the Entrant solved, plus `penaltyMinutes` (0–1000) for each
+   rejected submission to a solved question before it was accepted. A question
+   that is not solved costs nothing, and neither does a compile error, unless
+   `compileErrorPenalty` is `true`.
+3. What is still equal shares the rank; `last_accepted` may be added to the
+   `tieChain`.
+
+The time is counted in seconds, rounded down, so it is `penaltySeconds` on
+the row, not `penaltyTime`; the Stage needs its `startsAt`. Whoever solved
+nothing comes last among equal scores, as by the ICPC rules.
+
+Source, read on 2026-12-23:
+[AtCoder Beginner Contest, "Rules"](https://atcoder.jp/contests/abc350/rules?lang=en),
+whose two examples are in the tests. It does not say what happens when the
+score and the time are both equal, nor how a part of a second is rounded:
+the shared rank and the rounding are ours.
 
 #### Verdicts
 
@@ -571,7 +595,7 @@ two publications at once one is written. In this order:
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
   Each row has `rank`, `score`, `rawScore`, `adjustments`, `items`,
-  `penaltyTime`, `displayName` and `nameState`.
+  `penaltyTime`, `penaltySeconds`, `displayName` and `nameState`.
 
 A name goes from every version at once and for good; the place and score stay:
 
