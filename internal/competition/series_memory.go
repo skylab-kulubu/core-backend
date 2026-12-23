@@ -247,16 +247,17 @@ func (s *MemoryStore) roundRows(ctx context.Context, rounds []Round) ([][]roundR
 		entrants := slices.Clone(s.entrants[r.CompetitionID])
 		s.mu.Unlock()
 		for _, row := range result.Rows {
-			var person string
+			var kind, person string
 			at := slices.IndexFunc(entrants, func(e memoryEntrant) bool { return e.ID == row.EntrantID })
 			if at >= 0 && len(entrants[at].ticketIDs) > 0 {
 				t, err := s.tickets.Get(ctx, entrants[at].ticketIDs[0])
 				if err != nil {
 					return nil, err
 				}
-				person = personKey(entrants[at].Kind, row, t.OwnerID, t.GuestEmail)
+				kind = entrants[at].Kind
+				person = personKey(kind, row, t.OwnerID, t.GuestEmail)
 			}
-			out[i] = append(out[i], newRoundRow(row, person))
+			out[i] = append(out[i], newRoundRow(row, kind, person))
 		}
 	}
 	return out, nil

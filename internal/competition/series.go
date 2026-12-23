@@ -322,6 +322,7 @@ func (r Round) in(p SeriesPeriod) bool { return r.day() >= p.StartsOn && r.day()
 // roundRow is a place in a round.
 type roundRow struct {
 	entrant     uuid.UUID
+	kind        string
 	rank        int
 	displayName string
 	nameState   string
@@ -353,17 +354,18 @@ func personKey(kind string, row ResultRow, owner *uuid.UUID, guestEmail string) 
 	return ""
 }
 
-func newRoundRow(r ResultRow, person string) roundRow {
-	return roundRow{entrant: r.EntrantID, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, hidden: r.NameHiddenInSeries, score: r.Score, awards: len(r.Awards), person: person}
+func newRoundRow(r ResultRow, kind, person string) roundRow {
+	return roundRow{entrant: r.EntrantID, kind: kind, rank: r.Rank, displayName: r.DisplayName, nameState: r.NameState, hidden: r.NameHiddenInSeries, score: r.Score, awards: len(r.Awards), person: person}
 }
 
 func sameSeries(a, b *uuid.UUID) bool { return a == b || a != nil && b != nil && *a == *b }
 
-// SeriesRow is a person's place in a Series' table.
+// SeriesRow is a person's place in a Series' table, or a team's of one round.
 type SeriesRow struct {
 	Rank int `json:"rank" example:"1"`
 	// EntrantID is the person's Entrant in the latest round they were in.
 	EntrantID uuid.UUID `json:"entrantId"`
+	Kind      string    `json:"kind" enums:"individual,team" example:"individual"`
 	// DisplayName is the name in the latest round that shows it.
 	DisplayName string `json:"displayName" example:"Ayşe Işık"`
 	NameState   string `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
@@ -425,7 +427,7 @@ func (sr Series) table(rounds [][]roundRow) []SeriesRow {
 			if p.Rounds == 0 || row.nameState == NameShown {
 				p.DisplayName, p.NameState = row.displayName, row.nameState
 			}
-			p.EntrantID, p.NameHiddenInSeries = row.entrant, p.NameHiddenInSeries || row.hidden
+			p.EntrantID, p.Kind, p.NameHiddenInSeries = row.entrant, row.kind, p.NameHiddenInSeries || row.hidden
 			p.Rounds++
 			p.points = append(p.points, sr.points(row))
 		}

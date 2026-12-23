@@ -915,7 +915,8 @@ Tickets of one person in a round count by the better place.
 
 **Teams** have no such identity: a team of one round is nobody of another, so
 a team Competition in a Series gives a row per team and round, whatever the
-teams are called.
+teams are called. Each row's `kind` is `individual` or `team`, as on the
+leaderboard; a `team`'s name cannot be hidden in the Series.
 
 **Periods** are ranges of days, both ends in, that do not overlap (at most
 100). A round is in the period its Event starts in, by the day in Istanbul;

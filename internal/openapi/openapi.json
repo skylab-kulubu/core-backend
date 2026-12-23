@@ -8747,6 +8747,14 @@
                         "description": "EntrantID is the person's Entrant in the latest round they were in.",
                         "type": "string"
                     },
+                    "kind": {
+                        "enum": [
+                            "individual",
+                            "team"
+                        ],
+                        "example": "individual",
+                        "type": "string"
+                    },
                     "nameHiddenInSeries": {
                         "description": "NameHiddenInSeries is whether the public table shows \"Gizli yarışmacı\"\nin place of DisplayName.",
                         "type": "boolean"

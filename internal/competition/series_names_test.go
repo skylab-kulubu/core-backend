@@ -223,6 +223,65 @@ func linkTicket(t *testing.T, pool *pgxpool.Pool, entrant, owner uuid.UUID) {
 	}
 }
 
+// teamWeek is a published round of the Series with one team, 5 points, of the
+// people the tickets name.
+func (f fixture) teamWeek(t *testing.T, seriesID uuid.UUID, start *time.Time, name string, tickets ...ticket.Ticket) competition.Competition {
+	t.Helper()
+	ctx := t.Context()
+	ev := f.publishedEvent(t, "AGC", start)
+	c, err := f.svc.CreateInSeries(ctx, ykMember, seriesID, ev.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Update(ctx, ykMember, c.ID, competition.UpdateInput{EntrantMode: new(competition.ModeTeam)}); err != nil {
+		t.Fatal(err)
+	}
+	var members []uuid.UUID
+	for _, tk := range tickets {
+		tk.EventID = ev.ID
+		made, err := f.tickets.Create(ctx, tk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		members = append(members, made.ID)
+	}
+	squad, err := f.svc.AddTeam(ctx, ykMember, c.ID, name, members)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SetScore(ctx, ykMember, c.ID, competition.ScoreInput{EntrantID: squad.ID, Points: pts(5)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+	return c
+}
+
+func TestServiceSeriesRowKind(t *testing.T) {
+	t.Parallel()
+	runSeriesRowKind(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresSeriesRowKind(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runSeriesRowKind(t, f)
+}
+
+// A row of the Series' table says whether it is a person's or a team's.
+func runSeriesRowKind(t *testing.T, f fixture) {
+	t.Helper()
+	f = f.withTeams()
+	sr := f.series(t)
+	ada := f.person(t, "Ada", "Lovelace")
+	f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 7})
+	f.teamWeek(t, sr.ID, istanbulTime(t, "2026-10-08T18:00:00"), "Kediler", ticket.Ticket{TicketType: ticket.Registered, OwnerID: ada.owner})
+	board, got := f.board(t, sr.ID, competition.LeaderboardFilter{})
+	wantBoard(t, "a person and a team", got, "1 Ada Lovelace 7 1", "2 Kediler 5 1")
+	if a, b := board.Rows[0].Kind, board.Rows[1].Kind; a != competition.KindIndividual || b != competition.KindTeam {
+		t.Errorf("kinds %q and %q", a, b)
+	}
+}
+
 func TestServiceSeriesHiddenTeamMember(t *testing.T) {
 	t.Parallel()
 	runSeriesHiddenTeamMember(t, newFixture(t, memoryStore))
@@ -248,36 +307,11 @@ func runSeriesHiddenTeamMember(t *testing.T, f fixture) {
 	grace := player{first: "Grace", last: "Hopper", email: "grace@example.test"}
 	_, alone := f.week(t, sr.ID, event.Event{StartDate: istanbulTime(t, "2026-10-01T18:00:00")}, weekScore{ada, 5}, weekScore{grace, 4})
 
-	ev := f.publishedEvent(t, "AGC", istanbulTime(t, "2026-10-08T18:00:00"))
-	c, err := f.svc.CreateInSeries(ctx, ykMember, sr.ID, ev.ID, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.Update(ctx, ykMember, c.ID, competition.UpdateInput{EntrantMode: new(competition.ModeTeam)}); err != nil {
-		t.Fatal(err)
-	}
-	var members []uuid.UUID
-	for _, tk := range []ticket.Ticket{
-		{TicketType: ticket.Registered, OwnerID: ada.owner},
-		{TicketType: ticket.Guest, GuestFirstName: "Grace", GuestLastName: "Hopper", GuestEmail: " Grace@Example.TEST"},
-		{TicketType: ticket.Guest, GuestFirstName: "Alan", GuestLastName: "Turing"},
-	} {
-		tk.EventID = ev.ID
-		made, err := f.tickets.Create(ctx, tk)
-		if err != nil {
-			t.Fatal(err)
-		}
-		members = append(members, made.ID)
-	}
-	squad, err := f.svc.AddTeam(ctx, ykMember, c.ID, "Kediler", members)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.SetScore(ctx, ykMember, c.ID, competition.ScoreInput{EntrantID: squad.ID, Points: pts(5)}); err != nil {
-		t.Fatal(err)
-	}
-	f.run(t, c)
-	f.publish(t, c.ID, "")
+	c := f.teamWeek(t, sr.ID, istanbulTime(t, "2026-10-08T18:00:00"), "Kediler",
+		ticket.Ticket{TicketType: ticket.Registered, OwnerID: ada.owner},
+		ticket.Ticket{TicketType: ticket.Guest, GuestFirstName: "Grace", GuestLastName: "Hopper", GuestEmail: " Grace@Example.TEST"},
+		ticket.Ticket{TicketType: ticket.Guest, GuestFirstName: "Alan", GuestLastName: "Turing"},
+	)
 
 	shown := func(what string, want ...string) {
 		t.Helper()

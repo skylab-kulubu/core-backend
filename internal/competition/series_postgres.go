@@ -353,7 +353,7 @@ func (s *PostgresStore) roundRows(ctx context.Context, rounds []Round) ([][]roun
 	}
 	for _, row := range list {
 		row.NameHiddenInSeries = hidden[row.EntrantID]
-		out[index[row.result]] = append(out[index[row.result]], newRoundRow(row.ResultRow, personKey(row.kind, row.ResultRow, row.owner, row.email)))
+		out[index[row.result]] = append(out[index[row.result]], newRoundRow(row.ResultRow, row.kind, personKey(row.kind, row.ResultRow, row.owner, row.email)))
 	}
 	return out, nil
 }
