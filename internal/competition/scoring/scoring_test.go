@@ -222,6 +222,8 @@ func TestRankAppliesDecisionsToTiesOnly(t *testing.T) {
 		"b won, then c":              {[]TieDecision{over(b, a, c), over(c, a)}, []int{3, 1, 2, 4}},
 		"in any order":               {[]TieDecision{over(c, a), over(b, a, c)}, []int{3, 1, 2, 4}},
 		"through a third":            {[]TieDecision{over(b, c), over(c, a)}, []int{3, 1, 2, 4}},
+		"a later one shares with b":  {[]TieDecision{over(b, a)}, []int{3, 1, 1, 4}},
+		"until b is decided over it": {[]TieDecision{over(b, a), over(b, c)}, []int{2, 1, 2, 4}},
 		"never past another score":   {[]TieDecision{over(d, a, b, c)}, []int{1, 1, 1, 4}},
 		"contradicting ones are off": {[]TieDecision{over(a, b), over(b, c), over(c, a)}, []int{1, 1, 1, 4}},
 		"one not in the standings":   {[]TieDecision{over(uuid.New(), a), over(a, uuid.New())}, []int{1, 1, 1, 4}},

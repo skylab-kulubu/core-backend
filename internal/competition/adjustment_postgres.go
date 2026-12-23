@@ -44,16 +44,54 @@ func lockForAdjustment(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID) 
 	return nil
 }
 
-func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjustment) (Adjustment, error) {
+func adjustmentByRequest(ctx context.Context, q querier, competitionID, actor uuid.UUID, hash string) (Adjustment, bool, error) {
+	a, err := scanAdjustment(q.QueryRow(ctx, `SELECT `+adjustmentCols+` FROM competition_adjustments
+		WHERE competition_id = $1 AND recorded_by = $2 AND request_hash = $3`, competitionID, actor, hash))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Adjustment{}, false, nil
+	}
+	return a, err == nil, err
+}
+
+func (s *PostgresStore) AdjustmentByRequest(ctx context.Context, competitionID, actor uuid.UUID, hash string) (Adjustment, bool, error) {
+	return adjustmentByRequest(ctx, s.pool, competitionID, actor, hash)
+}
+
+func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a AdjustmentWrite) (Adjustment, error) {
 	var out Adjustment
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := lockForAdjustment(ctx, tx, a.CompetitionID); err != nil {
 			return err
 		}
+		if a.RequestHash != "" && a.RecordedBy != nil {
+			// The same request at the same time wrote it while this one
+			// waited for the lock.
+			prior, found, err := adjustmentByRequest(ctx, tx, a.CompetitionID, *a.RecordedBy, a.RequestHash)
+			if err != nil {
+				return err
+			}
+			if found {
+				out = prior
+				return nil
+			}
+		}
+		// A withdrawal holds the Competition's row too, so it either came
+		// first and is seen here, or waits for the adjustment.
+		var status string
+		err := tx.QueryRow(ctx, `SELECT status FROM competition_entrants WHERE id = $2 AND competition_id = $1`,
+			a.CompetitionID, a.EntrantID).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnknownEntrant
+		}
+		if err != nil {
+			return err
+		}
+		if status != EntrantActive {
+			return ErrEntrantStatus
+		}
 		var value int64
 		if a.Kind == AdjustmentTiebreak {
 			l := stageLedger{}
-			var err error
 			if l.entrants, err = queryEntrants(ctx, tx, a.CompetitionID); err != nil {
 				return err
 			}
@@ -63,18 +101,17 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 			if l.adjustments, err = queryAdjustments(ctx, tx, a.CompetitionID); err != nil {
 				return err
 			}
-			if a.AheadOf, err = l.tiedWith(stage, a.EntrantID); err != nil {
+			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
 				return err
 			}
 		} else {
 			value = int64(*a.Points)
 		}
-		var err error
 		out, err = scanAdjustment(tx.QueryRow(ctx, `
-			INSERT INTO competition_adjustments (id, competition_id, stage_id, entrant_id, kind, value, ahead_of, reason, recorded_by, actor_basis)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))
+			INSERT INTO competition_adjustments (id, competition_id, stage_id, entrant_id, kind, value, ahead_of, reason, recorded_by, actor_basis, request_hash)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''), NULLIF($11, ''))
 			RETURNING `+adjustmentCols,
-			uuid.New(), a.CompetitionID, a.StageID, a.EntrantID, a.Kind, value, a.AheadOf, a.Reason, a.RecordedBy, a.Basis))
+			uuid.New(), a.CompetitionID, a.StageID, a.EntrantID, a.Kind, value, a.AheadOf, a.Reason, a.RecordedBy, a.Basis, a.RequestHash))
 		return err
 	})
 	if err != nil {
