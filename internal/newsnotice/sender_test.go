@@ -163,11 +163,11 @@ func TestAudiences(t *testing.T) {
 }
 
 // Every type says the same set of variables, so one contract holds for all
-// nine templates.
+// ten templates.
 func TestEveryTypeAndItsVariables(t *testing.T) {
 	t.Parallel()
 	names := []string{"Audience", "Count", "Decision", "Items", "Late", "Live", "NewsKind", "TeamName", "Title", "Url"}
-	if len(news.NoticeTemplates) != 9 {
+	if len(news.NoticeTemplates) != 10 {
 		t.Fatalf("%d types", len(news.NoticeTemplates))
 	}
 	for kind, typ := range news.NoticeTemplates {
@@ -220,6 +220,11 @@ func TestOnlyWhatStillWaits(t *testing.T) {
 	s, _, m = newSender(t, own)
 	if err := s.NewsNotice(t.Context(), "k", batch(news.NoticeApprovalRequested, news.AudienceApprovers, nil, 1)); !errors.Is(err, news.ErrNothingToTell) || len(m.calls) != 0 {
 		t.Fatalf("their own: %v %v", err, m.calls)
+	}
+	// Nor are they reminded of it.
+	s, _, m = newSender(t, own)
+	if err := s.NewsNotice(t.Context(), "k", batch(news.NoticeReminder, news.AudienceApprovers, nil, 1)); !errors.Is(err, news.ErrNothingToTell) || len(m.calls) != 0 {
+		t.Fatalf("a reminder of their own: %v %v", err, m.calls)
 	}
 	// The digest tells of what happened, whoever did it, and names 20.
 	many := make([]*news.NoticeNews, 25)

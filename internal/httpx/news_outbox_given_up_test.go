@@ -35,13 +35,13 @@ func TestNewsGiveUpsAreCountedOnTheOutboxCounter(t *testing.T) {
 	n.clock.Lock()
 	n.shift = 16 * time.Minute
 	n.clock.Unlock()
-	if r, err := n.service(failing).Pass(context.Background()); err != nil || r.NoticesRetried != 1 {
+	if r, err := n.service(failing).NoticePass(context.Background()); err != nil || r.Retried != 1 {
 		t.Fatalf("retried %+v %v", r, err)
 	}
 	n.clock.Lock()
 	n.shift = 25 * time.Hour
 	n.clock.Unlock()
-	if r, err := n.service(failing).Pass(context.Background()); err != nil || r.NoticesFailed != 1 {
+	if r, err := n.service(failing).NoticePass(context.Background()); err != nil || r.Failed != 1 {
 		t.Fatalf("given up %+v %v", r, err)
 	}
 	if got := outbox.GivenUp(outbox.NewsNotices, outbox.Expired) - failed; got != 1 {

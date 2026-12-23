@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -263,12 +264,33 @@ func uuidStrings(ids []uuid.UUID) []string {
 	return out
 }
 
+// NoticeReport is what one NoticePass did, in batches.
+type NoticeReport struct{ Sent, Unsent, Retried, Failed int }
+
+func (r NoticeReport) String() string {
+	return fmt.Sprintf("%d sent, %d unsent, %d tried again, %d given up", r.Sent, r.Unsent, r.Retried, r.Failed)
+}
+
+// NoticePass sends the due notices and deletes those done long ago. It is
+// apart from Pass: a Notify that does not answer holds no publication up.
+func (s *Service) NoticePass(ctx context.Context) (NoticeReport, error) {
+	var report NoticeReport
+	if !s.Enabled() {
+		return report, nil
+	}
+	err := s.deliverNotices(ctx, &report)
+	if _, pruned := s.store.pruneNotices(ctx, s.now().UTC().Add(-noticeKeep)); pruned != nil {
+		err = errors.Join(err, fmt.Errorf("pruning: %w", pruned))
+	}
+	return report, err
+}
+
 // deliverNotices sends the due notices until none is left (or ctx ends):
 // a batch at a time. Without a Notifier a batch due noticeUnsentAfter ago is
 // logged and counted as unsent, so nothing waits for good. A batch Notify does
 // not take is tried again with a growing pause and given up a day after it was
 // due.
-func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) error {
+func (s *Service) deliverNotices(ctx context.Context, report *NoticeReport) error {
 	for ctx.Err() == nil {
 		now := s.now().UTC().Truncate(time.Microsecond)
 		due, lease := now, now.Add(noticeLease)
@@ -293,7 +315,7 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 			}
 			attempts = max(attempts, n.Attempts)
 		}
-		outcome := NoticeSent
+		outcome, ended := NoticeSent, now
 		if s.notifier == nil {
 			s.logf("news: notice %s to %s not sent (no Notify client is configured): %d items", batch.Template, batch.Audience, len(batch.Items))
 			outcome = NoticeUnsent
@@ -301,6 +323,8 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 			sendCtx, cancel := context.WithTimeout(ctx, noticeSend)
 			err = s.notifier.NewsNotice(sendCtx, "core:news-notice:"+lead.BatchID.String(), batch)
 			cancel()
+			// The try may have taken its whole time: the pause starts now.
+			ended = s.now().UTC().Truncate(time.Microsecond)
 			switch {
 			case err == nil:
 			case ctx.Err() != nil:
@@ -321,8 +345,8 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 				for i := 0; i < attempts && wait < noticeRetryMax; i++ {
 					wait *= 2
 				}
-				report.NoticesRetried++
-				if err := s.store.retryNotices(ctx, ids, lease, now.Add(min(wait, noticeRetryMax))); err != nil {
+				report.Retried++
+				if err := s.store.retryNotices(ctx, ids, lease, ended.Add(min(wait, noticeRetryMax))); err != nil {
 					return err
 				}
 				continue
@@ -331,13 +355,13 @@ func (s *Service) deliverNotices(ctx context.Context, report *SchedulerReport) e
 		s.metrics.notice(lead.Kind, outcome)
 		switch outcome {
 		case NoticeSent:
-			report.NoticesSent++
+			report.Sent++
 		case NoticeUnsent:
-			report.NoticesUnsent++
+			report.Unsent++
 		case NoticeFailed:
-			report.NoticesFailed++
+			report.Failed++
 		}
-		if err := s.store.finishNotices(ctx, ids, lease, now, outcome); err != nil {
+		if err := s.store.finishNotices(ctx, ids, lease, ended, outcome); err != nil {
 			return err
 		}
 	}
@@ -356,7 +380,8 @@ type NoticeNews struct {
 	// Waiting is the version's state while it is the one waiting for a decision,
 	// else empty.
 	Waiting string
-	// Live: the version went out, replaced or taken off since or not.
+	// Live: the version went out with its approval, replaced or taken off
+	// since or not. One published later has a notice of its own.
 	Live        bool
 	SubmittedBy *uuid.UUID
 }
@@ -373,10 +398,10 @@ func (s *PostgresStore) NoticeNews(ctx context.Context, items []NoticeItem) ([]*
 		}
 	}
 	rows, err := s.pool.Query(ctx, `SELECT i.at, v.title, n.kind, n.owner_team_group_id,
-			CASE WHEN n.pending_version_id = v.id AND n.trashed_at IS NULL AND n.archived_at IS NULL THEN v.state ELSE '' END, v.published_at IS NOT NULL, v.submitted_by
+			CASE WHEN n.pending_version_id = v.id AND n.trashed_at IS NULL AND n.archived_at IS NULL THEN v.state ELSE '' END, (v.published_at = v.decided_at) IS TRUE, v.submitted_by
 		FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS i(news_id, version_id, at)
 		JOIN news n ON n.id = i.news_id::uuid
-		JOIN LATERAL (SELECT id, title, state, submitted_by, published_at FROM news_versions
+		JOIN LATERAL (SELECT id, title, state, submitted_by, published_at, decided_at FROM news_versions
 			WHERE news_id = n.id AND (i.version_id = '' OR id = NULLIF(i.version_id, '')::uuid)
 			ORDER BY (id = n.live_version_id) IS TRUE DESC, number DESC LIMIT 1) v ON true`, news, versions)
 	if err != nil {

@@ -511,12 +511,15 @@ injected in tests).
   forwarded it) is reminded once to its Leaders or YK; after **seven days**
   it is `dropped` and comes back as the draft (`dropped` row, a notice to
   its submitter).
-- Then the due notices go out, and those done 30 days ago are deleted.
+
+The due notices go out in a second loop (`NoticePass`, every 30 seconds),
+which also deletes those done 30 days ago: a SkyNotify that does not answer
+holds no publication up.
 
 A record whose step fails (its transaction undone) is logged, counted
-(`kind="failed"`) and passed over until the next pass; the other records,
-the other steps, the notices and the pruning go on. A pass that failed
-somewhere logs what it did beside the failure.
+(`kind="failed"`) and passed over until the next pass; the other records
+and the other steps go on. A pass that failed somewhere logs what it did
+beside the failure.
 
 Counters at `/v1/metrics` while the switch is on:
 `skylab_news_transitions_total{kind}` (published, expired, featured_ended,
@@ -862,9 +865,9 @@ picks the channels. Who that is is read when the notice goes:
 - **The submitter**, unless their account is closed.
 
 Nobody without an active account or a Primary e-mail is told, and nobody is
-asked to decide on what they submitted themselves. A version decided or
-withdrawn before its notice goes is left out of it; a notice with nothing
-left, or nobody to tell, ends `unsent`.
+asked to decide on what they submitted themselves, nor reminded of it. A
+version decided or withdrawn before its notice goes is left out of it; a
+notice with nothing left, or nobody to tell, ends `unsent`.
 
 The variables of all ten types:
 
@@ -875,7 +878,7 @@ The variables of all ten types:
 | `Title`, `NewsKind`, `TeamName` | the first one's |
 | `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`) or code (`news.mail-failed`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
 | `Late` | `yes` when the version's time had passed (`news.decided`), else empty |
-| `Live` | `yes` when the version has gone out by the time the notice goes, a narrowing since or not (`news.decided`), else empty |
+| `Live` | `yes` when the approval itself put the version out, a narrowing since or not (`news.decided`), else empty: one that goes out later has `news.published` |
 | `Audience` | `leaders`, `approvers` or `person` |
 | `Url` | the panel's page: the one News, else the queue, the list or the publisher's health; empty without `PANEL_URL` |
 
@@ -884,9 +887,9 @@ A return's or a rejection's reason stays in the panel.
 **Delivery.** A batch keeps its notices (`batch_id`): every try carries the
 same ones under the same `Idempotency-Key` for each person, and a notice
 written meanwhile goes in the next batch. What SkyNotify does not take is
-tried again (1 minute, doubling, at most an hour) and given up a day after it
-was due (`failed`); what it refuses for good ends at once. An unknown type is
-tried again: it may be seeded within the day.
+tried again (1 minute after the try ended, doubling, at most an hour) and
+given up a day after it was due (`failed`); what it refuses for good ends at
+once. An unknown type is tried again: it may be seeded within the day.
 
 **Turning it on.** With the switch off a notice is logged and ends `unsent`,
 ten minutes after it was due. The wait is for a deployment: the core being

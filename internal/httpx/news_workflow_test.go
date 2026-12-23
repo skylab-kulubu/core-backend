@@ -610,14 +610,19 @@ func TestNewsApprovalTerms(t *testing.T) {
 	}
 }
 
-// pass runs the scheduler once with the clock moved ahead by shift.
+// pass runs the scheduler and the notices once with the clock moved ahead
+// by shift.
 func (e *newsEnv) pass(shift time.Duration) news.SchedulerReport {
 	e.t.Helper()
 	e.clock.Lock()
 	e.shift = shift
 	e.clock.Unlock()
-	report, err := e.service(nil).Pass(context.Background())
+	svc := e.service(nil)
+	report, err := svc.Pass(context.Background())
 	if err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := svc.NoticePass(context.Background()); err != nil {
 		e.t.Fatal(err)
 	}
 	return report
@@ -799,13 +804,13 @@ func TestNewsNotices(t *testing.T) {
 	}
 	notifier := &fakeNotifier{}
 	svc := e.service(notifier)
-	if r, err := svc.Pass(context.Background()); err != nil || r.NoticesSent != 0 {
+	if r, err := svc.NoticePass(context.Background()); err != nil || r.Sent != 0 {
 		t.Fatalf("before 15 minutes: %+v %v", r, err)
 	}
 	e.clock.Lock()
 	e.shift = 16 * time.Minute
 	e.clock.Unlock()
-	if _, err := svc.Pass(context.Background()); err != nil {
+	if _, err := svc.NoticePass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(notifier.batches) != 1 || notifier.batches[0].Template != "news.approval-requested" || len(notifier.batches[0].Items) != 3 ||
@@ -819,7 +824,7 @@ func TestNewsNotices(t *testing.T) {
 	e.shift = 45 * time.Minute
 	e.clock.Unlock()
 	off := e.service(nil)
-	if r, err := off.Pass(context.Background()); err != nil || r.NoticesUnsent != 1 {
+	if r, err := off.NoticePass(context.Background()); err != nil || r.Unsent != 1 {
 		t.Fatalf("unsent: %+v %v", r, err)
 	}
 	if m := off.Prometheus(); !strings.Contains(m, `skylab_news_notices_total{kind="approval_requested",outcome="unsent"} 1`) {
@@ -832,7 +837,7 @@ func TestNewsNotices(t *testing.T) {
 	e.clock.Lock()
 	e.shift = 65 * time.Minute
 	e.clock.Unlock()
-	if r, _ := e.service(failing).Pass(context.Background()); r.NoticesRetried != 1 {
+	if r, _ := e.service(failing).NoticePass(context.Background()); r.Retried != 1 {
 		t.Errorf("retried %+v", r)
 	}
 	var attempts int
@@ -1058,8 +1063,7 @@ func TestNewsRestrictDropsScheduledApproval(t *testing.T) {
 }
 
 // A record whose step fails is passed over: the next one goes out, the
-// notices still go, the pass says what failed; the next pass takes it
-// again.
+// pass says what failed; the next pass takes it again.
 func TestNewsSchedulerIsolatesFailures(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
@@ -1077,7 +1081,7 @@ func TestNewsSchedulerIsolatesFailures(t *testing.T) {
 	e.shift = 3 * time.Hour
 	e.clock.Unlock()
 	report, err := e.service(nil).Pass(context.Background())
-	if err == nil || report.Failed != 1 || report.Published != 1 || report.NoticesUnsent == 0 {
+	if err == nil || report.Failed != 1 || report.Published != 1 {
 		t.Fatalf("report %+v, err %v", report, err)
 	}
 	if e.doc(ids[0])["publication"] != news.PublicationScheduled || e.doc(ids[1])["publication"] != news.PublicationLive {

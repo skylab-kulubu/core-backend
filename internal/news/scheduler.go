@@ -25,17 +25,14 @@ type SchedulerReport struct {
 	Published, Expired, FeaturedEnded, Reminded, Dropped int
 	// Failed: records whose step failed (logged, passed over until the
 	// next pass).
-	Failed                                     int
-	NoticesSent, NoticesUnsent, NoticesRetried int
-	NoticesFailed                              int
+	Failed int
 }
 
 func (r SchedulerReport) any() bool { return r != SchedulerReport{} }
 
 func (r SchedulerReport) String() string {
-	return fmt.Sprintf("%d published, %d expired, %d featuring ended, %d reminded, %d dropped, %d failed; notices %d sent, %d unsent, %d tried again, %d given up",
-		r.Published, r.Expired, r.FeaturedEnded, r.Reminded, r.Dropped, r.Failed, r.NoticesSent, r.NoticesUnsent, r.NoticesRetried,
-		r.NoticesFailed)
+	return fmt.Sprintf("%d published, %d expired, %d featuring ended, %d reminded, %d dropped, %d failed",
+		r.Published, r.Expired, r.FeaturedEnded, r.Reminded, r.Dropped, r.Failed)
 }
 
 // The scheduler's picks: each selects records whose time came, one at a
@@ -80,12 +77,12 @@ const (
 // Pass runs the scheduler once (spec §7.2, §7.4): approved versions whose
 // time came go live (never one without an approval), published News past
 // their end leave the surfaces, featurings end, versions waiting 48 hours
-// are reminded and those waiting seven days go back to their authors; then
-// the due notices go out. Two cores may run it at once: each record is
-// taken by one. A record whose step fails is logged, counted and passed
-// over until the next pass; the other records, the other steps, the
-// notices and the pruning go on. The error joins every failure. The clock
-// is the Service's (Options.Now).
+// are reminded and those waiting seven days go back to their authors. The
+// notices these write go out in NoticePass. Two cores may run it at once:
+// each record is taken by one. A record whose step fails is logged, counted
+// and passed over until the next pass; the other records and the other
+// steps go on. The error joins every failure. The clock is the Service's
+// (Options.Now).
 func (s *Service) Pass(ctx context.Context) (SchedulerReport, error) {
 	var report SchedulerReport
 	if !s.Enabled() {
@@ -136,12 +133,6 @@ func (s *Service) Pass(ctx context.Context) (SchedulerReport, error) {
 	s.metrics.addN("featured_ended", report.FeaturedEnded)
 	s.metrics.addN("reminded", report.Reminded)
 	s.metrics.addN("dropped", report.Dropped)
-	if err := s.deliverNotices(ctx, &report); err != nil {
-		errs = append(errs, fmt.Errorf("notices: %w", err))
-	}
-	if _, err := s.store.pruneNotices(ctx, s.now().UTC().Add(-noticeKeep)); err != nil {
-		errs = append(errs, fmt.Errorf("pruning notices: %w", err))
-	}
 	return report, errors.Join(errs...)
 }
 
@@ -231,18 +222,18 @@ func (s *Service) drop(w *wtx) error {
 	return w.tellSubmitter(NoticeDropped, v, "", nil, false)
 }
 
-// RunScheduler runs Pass every SchedulerInterval until ctx is cancelled;
-// the channel closes once it has stopped. Off, it does nothing.
+// RunScheduler runs Pass and, in a loop of its own, NoticePass every
+// SchedulerInterval until ctx is cancelled; the channel closes once both
+// have stopped. Off, it does nothing.
 func (s *Service) RunScheduler(ctx context.Context) <-chan struct{} {
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if !s.Enabled() {
-			return
-		}
-		ticker := time.NewTicker(SchedulerInterval)
-		defer ticker.Stop()
-		for {
+	if !s.Enabled() {
+		close(done)
+		return done
+	}
+	var loops sync.WaitGroup
+	loops.Go(func() {
+		every(ctx, func() {
 			report, err := s.Pass(ctx)
 			if err != nil && ctx.Err() == nil {
 				s.logf("news scheduler: %v", err)
@@ -252,14 +243,38 @@ func (s *Service) RunScheduler(ctx context.Context) <-chan struct{} {
 			if report.any() {
 				s.logf("news scheduler: %s", report)
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+		})
+	})
+	loops.Go(func() {
+		every(ctx, func() {
+			report, err := s.NoticePass(ctx)
+			if err != nil && ctx.Err() == nil {
+				s.logf("news notices: %v", err)
 			}
-		}
+			if report != (NoticeReport{}) {
+				s.logf("news notices: %s", report)
+			}
+		})
+	})
+	go func() {
+		defer close(done)
+		loops.Wait()
 	}()
 	return done
+}
+
+// every runs pass now and every SchedulerInterval until ctx is cancelled.
+func every(ctx context.Context, pass func()) {
+	ticker := time.NewTicker(SchedulerInterval)
+	defer ticker.Stop()
+	for {
+		pass()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // metrics count what the workflow did since the start (Prometheus).
