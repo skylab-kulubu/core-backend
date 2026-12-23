@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS access_requests (
     finished_at TIMESTAMPTZ,
     -- Who approved or denied it, until their account is erased.
     decided_by UUID,
-    CONSTRAINT access_requests_justification_check CHECK (status = 'pending' OR justification IS NULL),
+    CONSTRAINT access_requests_waiting_check CHECK (status = 'pending' OR justification IS NULL),
     CONSTRAINT access_requests_finished_check CHECK ((status = 'pending') = (finished_at IS NULL)),
     CONSTRAINT access_requests_decided_check CHECK (decided_by IS NULL OR status IN ('approved', 'denied'))
 );
