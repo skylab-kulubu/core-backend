@@ -271,6 +271,24 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## Access reviews
+
+The [access review routes](access-reviews.md#routes) use `invalid_id` with
+`param` `reviewId`, `invalid_query` with `scope`, `groupId`, `state`,
+`cursor` or `limit`, and `invalid_body`: for the decisions also when there
+are none, more than 200, one item twice or an unknown `decision`. With
+`ACCESS_REVIEWS_MODE=off` every route answers a plain 404.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `review_period` | | `opensAt` is in the past, or the review would not last 3 to 60 days, both days counted |
+| 403 | `self_review` | `items` | Among the items is the caller's own membership or assignment. Nothing was written. `items` names every item the caller may not answer, as `itemId` and `code` (`self_review` or `forbidden`) |
+| 403 | `forbidden` | `items` | The caller may not answer one of the items: they do not manage its Team, or they are no Privileged writer. Nothing was written |
+| 409 | `review_not_open` | | The review has no items yet: its first day has not come, or Keycloak could not be read whole |
+| 409 | `review_closed` | | The review takes no more answers, or is already closed or closing |
+| 409 | `review_running` | | Another review has not closed yet; one runs at a time |
+| 503 | `directory_unavailable` | | Keycloak could not be read, so core could not tell who may answer or what still exists. Nothing was written. Retry-After gives 30 seconds |
+
 ## Tickets and door
 
 Apply, Guest apply, the Ticket lists, Session check-ins (desk, scan, the

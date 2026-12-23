@@ -1,6 +1,353 @@
 {
     "components": {
         "schemas": {
+            "AccessReview": {
+                "properties": {
+                    "closedAt": {
+                        "type": "string"
+                    },
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "counts": {
+                        "$ref": "#/components/schemas/AccessReviewCounts",
+                        "description": "Counts are the caller's targets' counts added up."
+                    },
+                    "dryRun": {
+                        "description": "DryRun: a trial, its answers take nobody out.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/accessreview.Kind"
+                    },
+                    "openedAt": {
+                        "description": "OpenedAt is null while it is opening, and on a closed review that\nnever opened.",
+                        "type": "string"
+                    },
+                    "opensAt": {
+                        "type": "string"
+                    },
+                    "pending": {
+                        "description": "Pending is how many undecided items the caller may answer.",
+                        "type": "integer"
+                    },
+                    "scopes": {
+                        "items": {
+                            "$ref": "#/components/schemas/accessreview.Scope"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/accessreview.Status"
+                    },
+                    "summary": {
+                        "$ref": "#/components/schemas/AccessReviewSummary",
+                        "description": "Summary is what stays of a closed review, for a reader of Groups;\nnull otherwise."
+                    },
+                    "targets": {
+                        "description": "Targets are the Teams, packages and apps the caller sees: every one\nfor a reader of Groups, their own Teams for a Leader. Empty once the\nitems are deleted.",
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewTargetProgress"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewAnswer": {
+                "properties": {
+                    "decision": {
+                        "$ref": "#/components/schemas/accessreview.Decision"
+                    },
+                    "itemId": {
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "decision",
+                    "itemId"
+                ],
+                "type": "object"
+            },
+            "AccessReviewCounts": {
+                "properties": {
+                    "gone": {
+                        "type": "integer"
+                    },
+                    "keep": {
+                        "type": "integer"
+                    },
+                    "remove": {
+                        "type": "integer"
+                    },
+                    "undecided": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewDecider": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewDecisionReceipt": {
+                "properties": {
+                    "decidedAt": {
+                        "type": "string"
+                    },
+                    "gone": {
+                        "description": "Gone are the items whose membership or assignment ended before the\nanswer came: nothing was written for them and nothing is left to do.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "saved": {
+                        "description": "Saved is how many were written.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewDecisionsRequest": {
+                "properties": {
+                    "decisions": {
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewAnswer"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "decisions"
+                ],
+                "type": "object"
+            },
+            "AccessReviewItem": {
+                "properties": {
+                    "appName": {
+                        "description": "AppName is the app's name in core's catalogue, and Role the role, of\nan app assignment.",
+                        "type": "string"
+                    },
+                    "canDecide": {
+                        "description": "CanDecide is whether the caller may answer it now.",
+                        "type": "boolean"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "decidedAt": {
+                        "type": "string"
+                    },
+                    "decidedBy": {
+                        "$ref": "#/components/schemas/AccessReviewDecider"
+                    },
+                    "decision": {
+                        "$ref": "#/components/schemas/accessreview.Decision",
+                        "description": "Decision is null while nobody answered. DecidedBy is null too once\nthe reviewer's account was erased."
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "firstName": {
+                        "type": "string"
+                    },
+                    "gone": {
+                        "description": "Gone: the membership or the assignment ended meanwhile; there is\nnothing left to answer.",
+                        "type": "boolean"
+                    },
+                    "groupId": {
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "groupPath": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "lastName": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/accessreview.Scope"
+                    },
+                    "self": {
+                        "description": "Self: the caller's own, which someone else answers.",
+                        "type": "boolean"
+                    },
+                    "since": {
+                        "description": "Since is the last add or assignment core recorded; null when it\nrecorded none.",
+                        "type": "string"
+                    },
+                    "userId": {
+                        "description": "The person: names empty for an account core may no longer show, the\naddress masked (a***@example.com).",
+                        "type": "string"
+                    },
+                    "ytuLinked": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewItemPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "description": "NextCursor is the next page's cursor, null on the last page.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewPending": {
+                "properties": {
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "pendingItems": {
+                        "description": "PendingItems is how many undecided items the person may answer.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewStartRequest": {
+                "properties": {
+                    "closesAt": {
+                        "example": "2027-02-14",
+                        "type": "string"
+                    },
+                    "opensAt": {
+                        "description": "Days, \"2027-02-01\": from the first one's start to the last one's end\nin Istanbul.",
+                        "example": "2027-02-01",
+                        "type": "string"
+                    },
+                    "scopes": {
+                        "items": {
+                            "$ref": "#/components/schemas/accessreview.Scope"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "closesAt",
+                    "opensAt",
+                    "scopes"
+                ],
+                "type": "object"
+            },
+            "AccessReviewSummary": {
+                "properties": {
+                    "targets": {
+                        "items": {
+                            "$ref": "#/components/schemas/AccessReviewTargetCounts"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewTargetCounts": {
+                "properties": {
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "gone": {
+                        "type": "integer"
+                    },
+                    "groupId": {
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "groupPath": {
+                        "type": "string"
+                    },
+                    "keep": {
+                        "type": "integer"
+                    },
+                    "remove": {
+                        "type": "integer"
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/accessreview.Scope"
+                    },
+                    "undecided": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "AccessReviewTargetProgress": {
+                "properties": {
+                    "appName": {
+                        "description": "AppName is an app's name in core's catalogue.",
+                        "type": "string"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "gone": {
+                        "type": "integer"
+                    },
+                    "groupId": {
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "groupPath": {
+                        "type": "string"
+                    },
+                    "keep": {
+                        "type": "integer"
+                    },
+                    "pending": {
+                        "description": "Pending is how many undecided items the caller may answer.",
+                        "type": "integer"
+                    },
+                    "remove": {
+                        "type": "integer"
+                    },
+                    "scope": {
+                        "$ref": "#/components/schemas/accessreview.Scope"
+                    },
+                    "undecided": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "AccountDeletion": {
                 "properties": {
                     "awaitingManualStep": {
@@ -2090,6 +2437,10 @@
             },
             "MyCapabilities": {
                 "properties": {
+                    "accessReview": {
+                        "$ref": "#/components/schemas/AccessReviewPending",
+                        "description": "AccessReview is the open access review the caller answers in, and how\nmany items wait for them (docs/access-reviews.md); null when there is\nnone, and when it cannot be read. A hint: every answer is decided\nagain."
+                    },
                     "can": {
                         "additionalProperties": {
                             "type": "boolean"
@@ -3560,6 +3911,58 @@
                     }
                 },
                 "type": "object"
+            },
+            "accessreview.Decision": {
+                "enum": [
+                    "keep",
+                    "remove"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "Keep",
+                    "Remove"
+                ]
+            },
+            "accessreview.Kind": {
+                "enum": [
+                    "yearly",
+                    "manual"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "KindYearly",
+                    "KindManual"
+                ]
+            },
+            "accessreview.Scope": {
+                "enum": [
+                    "team_member",
+                    "role_group",
+                    "app_assignment",
+                    "admin"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "ScopeTeamMember",
+                    "ScopeRoleGroup",
+                    "ScopeAppAssignment",
+                    "ScopeAdmin"
+                ]
+            },
+            "accessreview.Status": {
+                "enum": [
+                    "opening",
+                    "open",
+                    "closing",
+                    "closed"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusOpening",
+                    "StatusOpen",
+                    "StatusClosing",
+                    "StatusClosed"
+                ]
             },
             "account.SelfDeletionStatus": {
                 "enum": [
@@ -14242,6 +14645,536 @@
     },
     "openapi": "3.1.0",
     "paths": {
+        "/access-reviews": {
+            "get": {
+                "description": "Bütün gözden geçirmeler, en yenisi önce. Grupları okuyabilen (groups:read, groups:manage ya da ADMIN, YK, DK grubu, global:read) bütün hedeflerin sayılarını görür; ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerinkini. pending, çağıranın karar verebileceği yanıtsız kalemlerdir. status: opening listesi henüz yazılmadı (ilk gün gelmedi ya da Keycloak tam okunamadı), open karar alıyor, closing artık karar almıyor, closed bitti. dryRun olan gözden geçirme denemedir, kararları kimseyi çıkarmaz. Kapandıktan 30 gün sonra kalemler silinir: targets boş kalır, kişisiz summary durur. Rotalar yalnız ACCESS_REVIEWS_MODE dry-run ya da apply iken vardır.",
+                "operationId": "listAccessReviews",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/AccessReview"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grupları okuyamıyor ve yönettiği ekip yok, ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme sunulmuyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Erişim gözden geçirmelerini listele",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            },
+            "post": {
+                "description": "opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.",
+                "operationId": "startAccessReview",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AccessReviewStartRequest",
+                                "description": "Günler ve kapsam"
+                            }
+                        }
+                    },
+                    "description": "Günler ve kapsam",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccessReview"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde geçersiz (invalid_body), ya da opensAt geçmişte veya süre 3–60 gün dışında (review_period)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme sunulmuyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kapanmamış bir gözden geçirme var (review_running)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Elle gözden geçirme başlat",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            }
+        },
+        "/access-reviews/{reviewId}/close": {
+            "post": {
+                "description": "Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan doğrudan closed olur. Geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.",
+                "operationId": "closeAccessReview",
+                "parameters": [
+                    {
+                        "description": "Gözden geçirme kimliği",
+                        "in": "path",
+                        "name": "reviewId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccessReview"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yetki yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme yok ya da sunulmuyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Zaten kapandı ya da kapanıyor (review_closed)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gözden geçirmeyi erken kapat",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            }
+        },
+        "/access-reviews/{reviewId}/decisions": {
+            "put": {
+                "description": "1–200 kaleme keep (kalsın) ya da remove (çıksın) yazar; her kalem istekte bir kez geçer. Gözden geçirme kapanana kadar karar değiştirilebilir, son yazan geçerlidir. Hepsi tek işlemde yazılır: çağıranın karar veremeyeceği tek bir kalem (kendi kalemi self_review, yetkisi olmayan forbidden) bütün isteği 403 ile geri çevirir, items hangileri olduğunu söyler ve hiçbir şey yazılmaz. Üyeliği bu arada bitmiş ya da artık listede olmayan kalem isteği geri çevirmez: gone'da döner. Ekip kalemine o ekibin üyeliğini değiştirebilen; yetki paketi ve uygulama rolü kalemine groups:manage (ya da ADMIN, YK grubu); ADMIN kalemine ADMIN'in öbür üyeleri, ADMIN'de başka kimse yoksa öteki yazabilen Privileged karar verir. Privileged okuyucu (DK, global:read) karar veremez.",
+                "operationId": "decideAccessReviewItems",
+                "parameters": [
+                    {
+                        "description": "Gözden geçirme kimliği",
+                        "in": "path",
+                        "name": "reviewId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AccessReviewDecisionsRequest",
+                                "description": "Kararlar"
+                            }
+                        }
+                    },
+                    "description": "Kararlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccessReviewDecisionReceipt"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz: 1–200 dışında, aynı kalem iki kez ya da bilinmeyen karar"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kalemlerden birine karar veremez (self_review, forbidden; items)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme yok ya da sunulmuyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme kapandı (review_closed) ya da listesi henüz yazılmadı (review_not_open)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kalemlere karar ver",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            }
+        },
+        "/access-reviews/{reviewId}/items": {
+            "get": {
+                "description": "Kapsam, sonra grup yolu ya da uygulama sırasıyla kalemler: bir kişinin bir gruptaki doğrudan üyeliği ya da kendisine verilmiş bir uygulama rolü. Grupları okuyabilen hepsini, ekip Lideri yalnız üyeliğini değiştirebildiği ekiplerin kalemlerini görür. Açık gözden geçirmede sayfadaki üyelikler Keycloak'tan yeniden okunur; bu arada bitmiş olan gone olur ve öyle kalır. since, core'un kaydındaki son eklemedir; bilinmiyorsa null. E-posta maskelidir. Hesabı kapatılmakta olan kişinin adı ve e-postası boş gelir.",
+                "operationId": "listAccessReviewItems",
+                "parameters": [
+                    {
+                        "description": "Gözden geçirme kimliği",
+                        "in": "path",
+                        "name": "reviewId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Kapsam: ekip üyeliği, yetki paketi üyeliği, kişiye verilmiş uygulama rolü, ADMIN üyeliği",
+                        "in": "query",
+                        "name": "scope",
+                        "schema": {
+                            "enum": [
+                                "team_member",
+                                "role_group",
+                                "app_assignment",
+                                "admin"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu grubun kalemleri",
+                        "in": "query",
+                        "name": "groupId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yanıtsız, yanıtlanmış ya da artık olmayan kalemler",
+                        "in": "query",
+                        "name": "state",
+                        "schema": {
+                            "enum": [
+                                "undecided",
+                                "decided",
+                                "gone"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Önceki sayfanın nextCursor'ı",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu; verilmezse 100",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "maximum": 200,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccessReviewItemPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da süzgeç (invalid_query) geçersiz; param hangisi olduğunu söyler"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Grupları okuyamıyor ve yönettiği ekip yok, ya da servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gözden geçirme yok ya da sunulmuyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Gözden geçirmenin kalemlerini listele",
+                "tags": [
+                    "Erişim gözden geçirme"
+                ]
+            }
+        },
         "/account-deletion-requests/self": {
             "post": {
                 "description": "Kişi Hesap Merkezi'nden kendi hesabını siler: hesap hemen bütün platformda kapanır, servislerdeki veriler sırayla silinir. Bu rota genel token adımından önce kayıtlıdır ve kimliği kendisi doğrular: Authorization'da Hesap Merkezi istemcisinin (account-center) Bearer access token'ı ve yeni kimlik kanıtı, ya X-Sky-Sudo (Hesap Merkezi'nin Sudo kipi token'ı, Keycloak'a sorulur) ya da X-Account-Reauth-Token (son 5 dakikada giriş yapılmış, yalnız account-center'a kesilmiş ID token); ikisi gelirse X-Sky-Sudo karar verir. Belge sayfasının (api-docs) token'ı kabul edilmez. Idempotency-Key zorunlu: 32 rastgele bayt, dolgusuz base64url (43 karakter); aynı anahtarın tekrarı aynı sonucu ve makbuzu döner. Kabul edilmiş bir anahtarın X-Sky-Sudo'lu tekrarı Sudo kanıtına bakılmadan saklı sonucu döner (silme, kanıtın bağlı olduğu oturumu kapatır). Gövde boş olmalı. Yanıttaki receipt yalnız burada verilir: durum ve yeniden deneme rotaları Authorization: DeletionReceipt <receipt> ile çağrılır. 202 silme sürüyor; 200 tamamlandı ya da elle müdahale bekliyor. Yanıt saklanmaz (no-store).",
@@ -49261,7 +50194,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {

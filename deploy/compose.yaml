@@ -113,6 +113,8 @@ services:
       MANAGEMENT_TERMS_AUTO_REMOVE: ${MANAGEMENT_TERMS_AUTO_REMOVE:-off}
       MANAGEMENT_TERMS_WEEKLY_SUMMARY: ${MANAGEMENT_TERMS_WEEKLY_SUMMARY:-on}
       SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY: ${SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY-club.management-term}
+      # Access reviews (docs/access-reviews.md).
+      ACCESS_REVIEWS_MODE: ${ACCESS_REVIEWS_MODE:-off}
       # A member's Event status mail as a Notification (docs/event-cancel.md).
       EVENT_STATUS_NOTIFICATION: ${EVENT_STATUS_NOTIFICATION:-off}
       # A member's feedback mail as a Notification (docs/event-feedback.md).

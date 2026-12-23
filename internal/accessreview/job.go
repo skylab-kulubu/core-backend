@@ -1,0 +1,416 @@
+package accessreview
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/user"
+)
+
+const (
+	// CheckInterval is how often the job looks for work.
+	CheckInterval = time.Hour
+	// compareEvery is how often an open review's items are compared with
+	// Keycloak: a look a day.
+	compareEvery = 23 * time.Hour
+	runTimeout   = 15 * time.Minute
+)
+
+// ErrLocked: another replica's job holds the lock.
+var ErrLocked = errors.New("accessreview: another run holds the lock")
+
+// Wake has the job look now, rather than at its next hour.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Maintain runs the job at start, every interval and when it is woken, until
+// ctx is cancelled; nothing while the mode is off.
+func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan struct{} {
+	done := make(chan struct{})
+	if !s.On() {
+		close(done)
+		return done
+	}
+	go func() {
+		defer close(done)
+		timer := time.NewTimer(0)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.wake:
+			case <-timer.C:
+			}
+			runCtx, cancel := context.WithTimeout(ctx, runTimeout)
+			err := s.Run(runCtx)
+			cancel()
+			if err != nil && !errors.Is(err, ErrLocked) && ctx.Err() == nil {
+				s.count(func() { s.failures++ })
+				s.logf("access reviews: run: %s", errorCode(err))
+			}
+			s.Refresh(ctx)
+			timer.Reset(interval)
+		}
+	}()
+	return done
+}
+
+func (s *Service) count(update func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	update()
+}
+
+// Run does what is due, once: starts the season's review, opens the one
+// whose first day has come, compares an open one with Keycloak, stops its
+// answers after its last moment and closes a trial. Every step is written
+// whole or not at all and looks at the row again as it writes, so a run
+// that failed or was cut short is taken up by the next.
+func (s *Service) Run(ctx context.Context) error {
+	if !s.On() {
+		return nil
+	}
+	release, locked, err := s.config.Store.Lock(ctx)
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return ErrLocked
+	}
+	defer release()
+
+	review, err := s.config.Store.Running(ctx)
+	if errors.Is(err, ErrNotFound) {
+		started, serr := s.startYearly(ctx)
+		if serr != nil || !started {
+			return serr
+		}
+		review, err = s.config.Store.Running(ctx)
+	}
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	if review.Status == StatusOpening {
+		if now.After(review.ClosesAt) {
+			// Keycloak could not be read in all that time, or core was down.
+			s.logf("access reviews: WARN review=%s closes without ever having opened", review.ID)
+			_, err := s.config.Store.Close(ctx, review.ID, StatusOpening, nil, now)
+			return err
+		}
+		if now.Before(review.OpensAt) {
+			return nil
+		}
+		return s.open(ctx, review)
+	}
+	if review.StatusAt(now) == StatusClosing {
+		return s.close(ctx, review)
+	}
+	if review.CheckedAt == nil || now.Sub(*review.CheckedAt) >= compareEvery {
+		return s.compare(ctx, review)
+	}
+	return nil
+}
+
+// startYearly starts the active season's review from its first day on. One
+// season has one, whatever became of it, and a season whose end is less than
+// MinDays away has none.
+func (s *Service) startYearly(ctx context.Context) (bool, error) {
+	seasons, err := s.config.Seasons.List(ctx, true)
+	if err != nil {
+		return false, err
+	}
+	var found []season.Season
+	for _, item := range seasons {
+		if item.Active && item.ArchivedAt == nil && item.EndDate != nil {
+			found = append(found, item)
+		}
+	}
+	now := s.now()
+	if len(found) != 1 {
+		s.warnOnce(fmt.Sprintf("%d active seasons with an end, not one: no yearly review opens", len(found)))
+		return false, nil
+	}
+	opens, closes := yearlyWindow(*found[0].EndDate)
+	if now.Before(opens) || now.After(closes) {
+		s.warnOnce("")
+		return false, nil
+	}
+	reviews, err := s.config.Store.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range reviews {
+		if r.SeasonID != nil && *r.SeasonID == found[0].ID {
+			return false, nil
+		}
+	}
+	if days(now, closes) < MinDays {
+		s.warnOnce(fmt.Sprintf("the season ends in less than %d days: its review does not open", MinDays))
+		return false, nil
+	}
+	review := Review{
+		ID: uuid.New(), Kind: KindYearly, SeasonID: &found[0].ID, Scopes: Scopes(), DryRun: s.config.Mode != ModeApply,
+		OpensAt: opens, ClosesAt: closes, CreatedAt: now,
+	}
+	created, err := s.config.Store.Create(ctx, review)
+	if created {
+		s.logf("access reviews: review=%s started kind=yearly dry_run=%t closes=%s", review.ID, review.DryRun, closes.Format(time.RFC3339))
+	}
+	return created, err
+}
+
+// warnOnce logs a standing condition when it changes, not every hour.
+func (s *Service) warnOnce(message string) {
+	s.mu.Lock()
+	repeated := s.warned == message
+	s.warned = message
+	s.mu.Unlock()
+	if !repeated && message != "" {
+		s.logf("access reviews: WARN %s", message)
+	}
+}
+
+// open writes the items of a review whose first day has come. Everything is
+// read first: a Group or a role that cannot be read leaves the review
+// opening, with nothing written, for the next look.
+func (s *Service) open(ctx context.Context, review Review) error {
+	groups, err := s.groups(ctx)
+	if err != nil {
+		return err
+	}
+	var items []Item
+	add := func(target Target, role string, person identity.Person) {
+		if person.ID == uuid.Nil || person.ID == user.DeletedSubject || person.IsServiceAccount() {
+			return
+		}
+		items = append(items, Item{Target: target, Role: role, UserID: person.ID})
+	}
+	for _, g := range groups {
+		scope, ok := s.config.Rules.ScopeOf(g.Path)
+		if !ok || !slices.Contains(review.Scopes, scope) {
+			continue
+		}
+		id, err := uuid.Parse(g.ID)
+		if err != nil {
+			return fmt.Errorf("access reviews: a group's id: %w", err)
+		}
+		members, err := s.config.Directory.Members(ctx, g.ID)
+		if err != nil {
+			return err
+		}
+		for _, person := range members {
+			add(Target{Scope: scope, GroupID: &id, GroupPath: g.Path}, "", person)
+		}
+	}
+	if slices.Contains(review.Scopes, ScopeAppAssignment) {
+		for _, app := range s.config.Apps {
+			roles, err := s.rolePeople(ctx, app.Client, app.Roles)
+			if err != nil {
+				return err
+			}
+			for _, role := range app.Roles {
+				for _, person := range roles[role] {
+					add(Target{Scope: ScopeAppAssignment, ClientID: app.Client}, role, person)
+				}
+			}
+		}
+	}
+	written, opened, err := s.config.Store.Open(ctx, review.ID, items, s.now())
+	if err == nil && opened {
+		s.logf("access reviews: review=%s opened items=%d groups=%d dry_run=%t", review.ID, written, len(groups), review.DryRun)
+	}
+	return err
+}
+
+// groups is every Group of Keycloak, or an error when a branch may be
+// missing.
+func (s *Service) groups(ctx context.Context) ([]identity.Group, error) {
+	if complete, ok := s.config.Directory.(interface {
+		ListGroupsComplete(ctx context.Context) ([]identity.Group, error)
+	}); ok {
+		return complete.ListGroupsComplete(ctx)
+	}
+	return s.config.Directory.ListGroups(ctx)
+}
+
+// rolePeople are the people clientID's roles are given to themselves, by
+// role, or an error when one of them could not be read.
+func (s *Service) rolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error) {
+	if complete, ok := s.config.Directory.(interface {
+		ClientRolePeople(ctx context.Context, clientID string, roles []string) (map[string][]identity.Person, error)
+	}); ok {
+		return complete.ClientRolePeople(ctx, clientID, roles)
+	}
+	out := map[string][]identity.Person{}
+	for _, role := range roles {
+		_, people, err := s.config.Directory.ClientRoleMappings(ctx, clientID, role)
+		if err != nil {
+			return nil, err
+		}
+		out[role] = people
+	}
+	return out, nil
+}
+
+// presence is who Keycloak has in a set of items' Groups and roles.
+type presence struct {
+	groups map[uuid.UUID]map[uuid.UUID]bool
+	roles  map[identity.ClientRole]map[uuid.UUID]bool
+	people map[uuid.UUID]identity.Person
+}
+
+// lacks reports whether item's Group or role was read without its person.
+func (p presence) lacks(item Item) bool {
+	if item.GroupID != nil {
+		members, read := p.groups[*item.GroupID]
+		return read && !members[item.UserID]
+	}
+	holders, read := p.roles[identity.ClientRole{ClientID: item.ClientID, Role: item.Role}]
+	return read && !holders[item.UserID]
+}
+
+// read reads the Groups and the roles of items that are not gone. A Group
+// Keycloak does not have is left unread, for the caller to judge.
+func (s *Service) read(ctx context.Context, items []Item) (presence, error) {
+	p := presence{groups: map[uuid.UUID]map[uuid.UUID]bool{}, roles: map[identity.ClientRole]map[uuid.UUID]bool{}, people: map[uuid.UUID]identity.Person{}}
+	set := func(people []identity.Person) map[uuid.UUID]bool {
+		out := make(map[uuid.UUID]bool, len(people))
+		for _, person := range people {
+			out[person.ID], p.people[person.ID] = true, person
+		}
+		return out
+	}
+	missing := map[uuid.UUID]bool{}
+	wanted := map[string][]string{}
+	for _, item := range items {
+		if item.GoneAt != nil {
+			continue
+		}
+		if item.GroupID == nil {
+			if !slices.Contains(wanted[item.ClientID], item.Role) {
+				wanted[item.ClientID] = append(wanted[item.ClientID], item.Role)
+			}
+			continue
+		}
+		if _, ok := p.groups[*item.GroupID]; ok || missing[*item.GroupID] {
+			continue
+		}
+		members, err := s.config.Directory.Members(ctx, item.GroupID.String())
+		if errors.Is(err, identity.ErrNotFound) {
+			missing[*item.GroupID] = true
+			continue
+		}
+		if err != nil {
+			return presence{}, err
+		}
+		p.groups[*item.GroupID] = set(members)
+	}
+	for client, roles := range wanted {
+		people, err := s.rolePeople(ctx, client, roles)
+		if err != nil {
+			return presence{}, err
+		}
+		for _, role := range roles {
+			p.roles[identity.ClientRole{ClientID: client, Role: role}] = set(people[role])
+		}
+	}
+	return p, nil
+}
+
+// compare marks the items of an open review whose membership or assignment
+// ended, a deleted Group's among them, and follows Groups that were renamed
+// or moved. Nothing is written unless all of it was read.
+func (s *Service) compare(ctx context.Context, review Review) error {
+	groups, err := s.groups(ctx)
+	if err != nil {
+		return err
+	}
+	paths := map[uuid.UUID]string{}
+	for _, g := range groups {
+		if id, err := uuid.Parse(g.ID); err == nil {
+			paths[id] = g.Path
+		}
+	}
+	items, err := s.config.Store.Items(ctx, review.ID, itemQuery{})
+	if err != nil {
+		return err
+	}
+	present, err := s.read(ctx, items)
+	if err != nil {
+		return err
+	}
+	var gone []uuid.UUID
+	moved := map[uuid.UUID]string{}
+	for _, item := range items {
+		listed := true
+		if item.GroupID != nil {
+			var path string
+			if path, listed = paths[*item.GroupID]; listed && path != item.GroupPath {
+				moved[*item.GroupID] = path
+			}
+		}
+		if item.GoneAt == nil && (!listed || present.lacks(item)) {
+			gone = append(gone, item.ID)
+		}
+	}
+	if err := s.config.Store.Checked(ctx, review.ID, gone, moved, s.now()); err != nil {
+		return err
+	}
+	s.logf("access reviews: review=%s compared items=%d gone=%d moved=%d", review.ID, len(items), len(gone), len(moved))
+	return nil
+}
+
+// close stops the answers of a review past its last moment and ends a
+// trial, with its counts. A review whose answers are for acting on stays in
+// closing: core does not act on them yet.
+func (s *Service) close(ctx context.Context, review Review) error {
+	if review.Status == StatusOpen {
+		if stopped, err := s.config.Store.StopAnswers(ctx, review.ID, s.now()); err != nil || !stopped {
+			return err
+		}
+		s.logf("access reviews: review=%s takes no more answers", review.ID)
+	}
+	if !review.DryRun {
+		s.warnOnce(fmt.Sprintf("review=%s is not a trial and waits in closing: this version takes nobody out", review.ID))
+		return nil
+	}
+	counts, err := s.config.Store.Progress(ctx, review.ID, uuid.Nil, nil)
+	if err != nil {
+		return err
+	}
+	summary := &Summary{Targets: make([]TargetCounts, 0, len(counts))}
+	for _, c := range counts {
+		summary.Targets = append(summary.Targets, c.TargetCounts)
+	}
+	closed, err := s.config.Store.Close(ctx, review.ID, StatusClosing, summary, s.now())
+	if err == nil && closed {
+		s.logf("access reviews: review=%s closed dry_run=true", review.ID)
+	}
+	return err
+}
+
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, identity.ErrIncompleteGroups), errors.Is(err, identity.ErrIncompleteRoles):
+		return "directory_incomplete"
+	case errors.Is(err, identity.ErrNotFound):
+		return "not_found"
+	}
+	return "error"
+}

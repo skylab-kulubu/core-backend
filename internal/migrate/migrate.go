@@ -2941,6 +2941,15 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	20261223180000: `
+		SELECT 1 FROM (VALUES
+			(to_regclass('public.access_reviews_one_open_idx')), (to_regclass('public.access_reviews_yearly_idx')),
+			(to_regclass('public.access_review_items_member_idx')), (to_regclass('public.access_review_items_assignment_idx')),
+			(to_regclass('public.access_review_items_user_idx')), (to_regclass('public.access_review_items_decider_idx'))
+		) AS index(found)
+		HAVING count(found) = 6 AND (SELECT count(*) FROM pg_trigger
+			WHERE tgname IN ('access_reviews_creator', 'access_review_items_decider')
+			  AND tgrelid IN (to_regclass('public.access_reviews'), to_regclass('public.access_review_items'))) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

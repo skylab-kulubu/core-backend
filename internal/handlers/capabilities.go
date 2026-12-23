@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -47,7 +48,22 @@ type CapabilitiesHandler struct {
 	workspace  WorkspaceCapabilitiesSource
 	news       NewsCapabilitiesSource
 	reports    ProblemReportTeams
+	reviews    AccessReviewSource
 	logger     *log.Logger
+}
+
+// AccessReviewSource answers the open access review as a reviewer's menu
+// shows it (accessreview.Service, docs/access-reviews.md); nil when none is
+// open or the person answers nothing in it.
+type AccessReviewSource interface {
+	PendingFor(ctx context.Context, p authz.Principal) (*accessreview.Pending, error)
+}
+
+// WithAccessReviews answers accessReview from source; without it every
+// caller's is null.
+func (h *CapabilitiesHandler) WithAccessReviews(source AccessReviewSource) *CapabilitiesHandler {
+	h.reviews = source
+	return h
 }
 
 // WithProblemReports adds the panel's two problemReport keys only while
@@ -155,13 +171,18 @@ type capabilitiesAnswer struct {
 	// target (docs/news-workflow.md): the panel's News menu. A hint: every
 	// request is decided again.
 	News news.Capabilities `json:"news"`
+	// AccessReview is the open access review the caller answers in, and how
+	// many items wait for them (docs/access-reviews.md); null when there is
+	// none, and when it cannot be read. A hint: every answer is decided
+	// again.
+	AccessReview *accessreview.Pending `json:"accessReview"`
 } //	@name	MyCapabilities
 
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
@@ -194,8 +215,22 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
 		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
-		News: h.newsOf(c, p),
+		News: h.newsOf(c, p), AccessReview: h.accessReview(c, p),
 	})
+}
+
+// accessReview never fails the answer: a read that fails answers null and
+// is logged.
+func (h *CapabilitiesHandler) accessReview(c fiber.Ctx, p authz.Principal) *accessreview.Pending {
+	if h.reviews == nil || p.ServiceAccount || p.Product != "" {
+		return nil
+	}
+	pending, err := h.reviews.PendingFor(c.Context(), p)
+	if err != nil {
+		h.logRead(c, "access_review", "teams", 0, err)
+		return nil
+	}
+	return pending
 }
 
 // newsOf never fails the answer: Teams that cannot be read answer none,
