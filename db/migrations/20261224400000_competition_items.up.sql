@@ -83,5 +83,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS competition_submissions_live_score_idx
     WHERE source = 'manual' AND item_id IS NULL AND revoked_at IS NULL;
 -- squawk-ignore require-concurrent-index-deletion -- in one transaction with its successor, so no moment is without the rule
 DROP INDEX IF EXISTS competition_submissions_live_manual_idx;
--- squawk-ignore renaming-index -- the name the released code knows
+-- squawk-ignore renaming-object -- the name the released code knows
 ALTER INDEX competition_submissions_live_score_idx RENAME TO competition_submissions_live_manual_idx;
