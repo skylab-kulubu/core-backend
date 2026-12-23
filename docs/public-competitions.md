@@ -8,6 +8,7 @@ organizers' side, publishing and hiding a name included, is
 |---|---|
 | `GET /v1/public/competitions` | the Competitions with a public result, the latest published first, a page at a time |
 | `GET /v1/public/competitions/{slug}` | one of them with its rows |
+| `GET /v1/public/competitions/{slug}/leaderboard` | its [table](#get-v1publiccompetitionsslugleaderboard): live or frozen while the organizers show it, the published result after |
 | `GET /v1/public/series/{slug}` | a [Series](#series): its periods and Seasons |
 | `GET /v1/public/series/{slug}/leaderboard` | the Series' table of a period or a Season |
 | `GET /v1/public/series/{slug}/competitions` | the published results of a period |
@@ -20,7 +21,9 @@ privacy notice says that a competition's result page shows an entrant's name,
 place and score, and a Series' table their total.** Every published result whose `publicResults` is on (the
 default) is then public at once, the ones published before included: look
 through them first, and turn `publicResults` off on the ones that should stay
-inside. Any other value stops startup. The `slug` of a Competition exists
+inside. A table the organizers open ([competitions.md](competitions.md) "Who
+sees the table") shows the same before the result is published, so the notice
+has to say that too before one is opened. Any other value stops startup. The `slug` of a Competition exists
 either way.
 
 ## What is public
@@ -33,7 +36,8 @@ Only the last published version, and only when all of this holds:
 
 Anything else is `404 not_found`, the same as a slug nobody has: the answer
 does not tell which. A score written after the publication is not in the
-answer until a new version is published.
+answer until a new version is published. The one read of a Competition without
+a published version is its table, below, while the organizers show it.
 
 The answers carry the fields below and no other. An account, Ticket, Entrant,
 Event or Competition id, an e-mail, a school, a photo, who scored or published
@@ -95,6 +99,41 @@ The same fields and `rows`, in the order of the result:
 
 A team's row shows its name and every member's. The notice people read before
 they enter a team Competition says so.
+
+## `GET /v1/public/competitions/{slug}/leaderboard`
+
+The table to show while a Competition runs, at the same address after it:
+
+```json
+{
+  "slug": "agc-hafta-1-1f9c2e",
+  "name": "AGC Hafta 1",
+  "event": { "name": "AGC Hafta 1", "startsAt": "2026-12-01T15:00:00Z" },
+  "ownerTeam": { "code": "WEBLAB", "displayName": "WEBLAB · Web Geliştirme" },
+  "state": "frozen",
+  "freezeAt": "2026-12-01T17:30:00Z",
+  "rows": [{ "rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": [] }]
+}
+```
+
+| `state` | |
+|---|---|
+| `live` | the table now. `freezeAt` is there when it will freeze: a countdown |
+| `frozen` | the table of `freezeAt`. Say that it is frozen |
+| `ended` | the Competition is over and its result not published yet: the table as it was last seen, `freezeAt` included when it was a frozen one. Say that the result is awaited |
+| `published` | the last published version, the rows of `GET /v1/public/competitions/{slug}`, with `publishedAt` and `version` |
+
+- `404` while the organizers do not show it, or show it to the participants
+  alone, and for everything "What is public" leaves out but the published
+  version.
+- `rows` are as above and hold only who has a score. `awards` is empty until
+  the result is published. Before it a name is the person's name now; a hidden
+  or an erased one is hidden here as well, in a frozen table too.
+- **After `freezeAt`, or the end, nothing tells that something was written**:
+  not a row, not the order, not a field, and not the `ETag`. The answer has no
+  "last updated" time for that reason; do not show one that suggests it.
+- No parameter changes the table: `stage`, `asOf` and any other are ignored.
+- Read it every ten seconds while it is `live`, once a minute otherwise.
 
 ## Series
 
@@ -223,13 +262,23 @@ After it the slug never changes: `409 slug_fixed`.
   included, on top of core's own minute. Each cache on the way adds its own,
   and a site that keeps the answer itself is not bound by it: see **Reading it
   from a site**. A `404` carries no `Cache-Control`.
+- A **table** (`…/leaderboard`) is kept apart, 64 at most: a live one for 10
+  seconds (`PUBLIC_COMPETITIONS_LIVE_TTL`, 1s to 1m), the others as long as any
+  answer. It is computed once in that time, however many ask at once and
+  however many scores come in: a score does not drop it. A change of who sees
+  the table does, with all of the above. A live one is answered with
+  `Cache-Control: public, max-age=10, stale-while-revalidate=10`. So a table
+  that is closed to the public, or whose freeze is moved back, may be read for
+  up to about half a minute more, and one that was frozen or published up to
+  the six minutes above.
 - A weak `ETag` over the whole answer; `If-None-Match` answers `304` until a
   new version or a gone name changes it.
 
 ## Limits
 
 120 requests a minute per client address for all these reads together, then `429`
-with `Retry-After`. The address is only counted in memory; it is neither
+with `Retry-After`. A Competition's table has 1200 of its own: a hall that
+watches one is behind one address. The address is only counted in memory; it is neither
 stored nor logged. An `Authorization` header is not read: the answer is the
 same to anyone.
 

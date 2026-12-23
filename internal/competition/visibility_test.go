@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -68,6 +69,12 @@ func shownTable(t *testing.T, raw string) string {
 		rows = append(rows, fmt.Sprintf("%d %s %s", r.Rank, r.DisplayName, r.Score))
 	}
 	return board.State + ": " + strings.Join(rows, ", ")
+}
+
+// withLate is pr with the Entrants added after its own.
+func (pr problems) withLate(ids ...uuid.UUID) problems {
+	pr.entrants = append(slices.Clone(pr.entrants), ids...)
+	return pr
 }
 
 func (f fixture) show(t *testing.T, c competition.Competition, in competition.StageInput) competition.Competition {
@@ -144,7 +151,7 @@ func runFrozenTable(t *testing.T, f fixture) {
 	f.show(t, c, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)})
 	frozen := f.open(t, c.Slug)
 	wantSeen(t, "frozen", shownTable(t, frozen), "frozen: "+before)
-	inside := pr.table(t)
+	inside := pr.withLate(late[0].ID).table(t)
 
 	var penalty competition.Adjustment
 	var accepted competition.Entry
@@ -221,7 +228,7 @@ func runFrozenTable(t *testing.T, f fixture) {
 			t.Fatalf("%s reached the frozen table:\n%s\nwas\n%s", step.what, got, frozen)
 		}
 	}
-	if got := pr.table(t); fmt.Sprint(got) == fmt.Sprint(inside) {
+	if got := pr.withLate(late[0].ID, fourth).table(t)[:3]; slices.Equal(got, inside[:3]) {
 		t.Errorf("the organizers' table did not change: %v", got)
 	}
 
