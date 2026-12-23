@@ -263,6 +263,87 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 	competitionsSampleStatus(t, post, "/competitions/{id}/restore", call(yk, post, one+"/restore", ""), fiber.StatusOK)
 }
 
+// A YK member runs a Series: makes it, writes its settings and periods, opens
+// a Competition in it, takes that out and puts it back, reads the table,
+// archives and restores the Series.
+func TestOpenAPISampleSeries(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	app := memoryApp(keys.Parse())
+	yk, nobody := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, uuid.NewString())
+	eventID := competitionsSampleEvent(t, app, yk)
+	const get, post, put, patch = fiber.MethodGet, fiber.MethodPost, fiber.MethodPut, fiber.MethodPatch
+	// sample sends the call and checks its status and, on a refusal, its code.
+	sample := func(token, method, path, target, body string, status int, code string) []byte {
+		t.Helper()
+		got := competitionsSampleStatus(t, method, path, competitionsSampleCall(t, app, token, method, target, body), status)
+		if code != "" && competitionsSampleField(t, got, "code") != code {
+			t.Errorf("%s %s: %s, want %s", method, target, got, code)
+		}
+		return got
+	}
+
+	created := sample(yk, post, "/series", "/v1/series", `{"ownerTeam":"WEBLAB","name":"AGC","scorePresets":[30,50.5]}`, fiber.StatusCreated, "")
+	sample(yk, post, "/series", "/v1/series", `{"ownerTeam":"WEBLAB","name":"AGC","slug":"agc"}`, fiber.StatusConflict, "slug_taken")
+	sample(yk, post, "/series", "/v1/series", `{"name":"AGC"}`, fiber.StatusBadRequest, "competition_invalid")
+	sample(yk, post, "/series", "/v1/series", `{"ownerTeam":"WEBLAB","name":"AGC","scorePresets":["30"]}`, fiber.StatusBadRequest, "invalid_points")
+	sample(yk, post, "/series", "/v1/series", `[]`, fiber.StatusBadRequest, "invalid_body")
+	sample(nobody, post, "/series", "/v1/series", `{"ownerTeam":"WEBLAB","name":"AGC"}`, fiber.StatusForbidden, "forbidden")
+	sample("", get, "/series", "/v1/series", "", fiber.StatusUnauthorized, "")
+	sample(yk, get, "/series", "/v1/series?ownerTeam=WEBLAB&lifecycle=all", "", fiber.StatusOK, "")
+	sample(yk, get, "/series", "/v1/series?lifecycle=gone", "", fiber.StatusBadRequest, "invalid_query")
+	if got := sample(nobody, get, "/series", "/v1/series", "", fiber.StatusOK, ""); string(got) != "[]" {
+		t.Errorf("nobody's series %s", got)
+	}
+
+	id := competitionsSampleField(t, created, "id")
+	one := "/v1/series/" + id
+	sample(yk, get, "/series/{id}", one, "", fiber.StatusOK, "")
+	sample(yk, get, "/series/{id}", "/v1/series/"+uuid.NewString(), "", fiber.StatusNotFound, "not_found")
+	sample(yk, get, "/series/{id}", "/v1/series/agc", "", fiber.StatusBadRequest, "invalid_id")
+	sample(yk, patch, "/series/{id}", one, `{"aggregation":"best_n","bestN":5,"public":true}`, fiber.StatusOK, "")
+	refused := sample(yk, patch, "/series/{id}", one, `{"name":" "}`, fiber.StatusBadRequest, "competition_invalid")
+	if !strings.Contains(string(refused), "Serinin adını girin.") {
+		t.Errorf("a series' name: %s", refused)
+	}
+	sample(nobody, patch, "/series/{id}", one, `{"public":false}`, fiber.StatusForbidden, "forbidden")
+	sample(yk, put, "/series/{id}/periods", one+"/periods", `{"periods":[{"name":"2020 Bahar","startsOn":"2020-02-01","endsOn":"2020-06-30"}]}`, fiber.StatusOK, "")
+	refused = sample(yk, put, "/series/{id}/periods", one+"/periods",
+		`{"periods":[{"name":"a","startsOn":"2020-02-01","endsOn":"2020-06-30"},{"name":"b","startsOn":"2020-06-30","endsOn":"2020-07-30"}]}`, fiber.StatusBadRequest, "competition_invalid")
+	if !strings.Contains(string(refused), `"index":1`) || !strings.Contains(string(refused), `"reason":"period_overlap"`) {
+		t.Errorf("an overlap: %s", refused)
+	}
+	sample(yk, put, "/series/{id}/periods", one+"/periods", `{"periods":[],"basedOn":"2020-01-01T00:00:00Z"}`, fiber.StatusConflict, "series_changed")
+	sample(yk, put, "/series/{id}/periods", one+"/periods", `{}`, fiber.StatusBadRequest, "invalid_body")
+
+	opened := sample(yk, post, "/series/{id}/competitions", one+"/competitions", `{"eventId":"`+eventID+`"}`, fiber.StatusCreated, "")
+	if !strings.Contains(string(opened), `"scorePresets":[30,50.5]`) || !strings.Contains(string(opened), `"seriesId":"`+id+`"`) {
+		t.Errorf("the series' competition: %s", opened)
+	}
+	sample(yk, post, "/series/{id}/competitions", one+"/competitions", `{}`, fiber.StatusBadRequest, "missing_field")
+	other := sendJSON(t, app, yk, post, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"GECEKODU"}`)
+	sample(yk, post, "/series/{id}/competitions", one+"/competitions", `{"eventId":"`+other.body["id"].(string)+`"}`, fiber.StatusConflict, "series_owner_mismatch")
+	const seriesOf = "/competitions/{id}/series"
+	of := "/v1/competitions/" + competitionsSampleField(t, opened, "id") + "/series"
+	sample(yk, put, seriesOf, of, `{"seriesId":null}`, fiber.StatusOK, "")
+	sample(yk, put, seriesOf, of, `{"seriesId":"`+id+`"}`, fiber.StatusOK, "")
+	sample(yk, put, seriesOf, of, `{}`, fiber.StatusBadRequest, "invalid_body")
+	sample(yk, put, seriesOf, of, `{"seriesId":"`+uuid.NewString()+`"}`, fiber.StatusNotFound, "series_not_found")
+
+	board := one + "/leaderboard"
+	sample(yk, get, "/series/{id}/leaderboard", board, "", fiber.StatusOK, "")
+	sample(yk, get, "/series/{id}/leaderboard", board+"?period=2020-bahar", "", fiber.StatusOK, "")
+	sample(yk, get, "/series/{id}/leaderboard", board+"?season="+uuid.NewString(), "", fiber.StatusOK, "")
+	sample(yk, get, "/series/{id}/leaderboard", board+"?season=guz", "", fiber.StatusBadRequest, "invalid_query")
+	sample(yk, get, "/series/{id}/leaderboard", board+"?period=2020-bahar&season="+uuid.NewString(), "", fiber.StatusBadRequest, "invalid_query")
+	sample(yk, get, "/series/{id}/leaderboard", board+"?period=yok", "", fiber.StatusNotFound, "period_not_found")
+	sample(nobody, get, "/series/{id}/leaderboard", board, "", fiber.StatusForbidden, "forbidden")
+	sample(yk, get, "/series/{id}/history", one+"/history", "", fiber.StatusOK, "")
+	sample(yk, post, "/series/{id}/archive", one+"/archive", "", fiber.StatusNoContent, "")
+	sample(yk, get, "/series/{id}", one, "", fiber.StatusNotFound, "not_found")
+	sample(yk, post, "/series/{id}/restore", one+"/restore", "", fiber.StatusOK, "")
+}
+
 // The old competitor rows: a person enters themselves, a YK member enters
 // someone else with a score and a win, reads them every way, edits,
 // withdraws and reinstates one.

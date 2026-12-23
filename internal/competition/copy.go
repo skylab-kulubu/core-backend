@@ -223,7 +223,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	}
 	s.competitions[w.ID] = copied
 	s.record(w.ID, audit.CopiedFrom, w.By, audit.Data{CompetitionID: &source.ID, EventID: &source.EventID})
-	return cloneCompetition(copied), nil
+	return s.withSeries(copied), nil
 }
 
 // liveEvent is an Event a write reads: ErrNotFound when it is archived.

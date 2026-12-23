@@ -16,6 +16,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 // Service is the organizers' side of competitions, and Mine a person's own.
@@ -89,6 +90,25 @@ type Service interface {
 	// ones there are and the ones to come, for good.
 	HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error
 
+	// The Series and the Competitions in them (series.go).
+	CreateSeries(ctx context.Context, p authz.Principal, in SeriesInput) (Series, error)
+	ListSeries(ctx context.Context, p authz.Principal, ownerTeam string, visibility lifecycle.Visibility) ([]Series, error)
+	GetSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
+	UpdateSeries(ctx context.Context, p authz.Principal, id uuid.UUID, in SeriesInput) (Series, error)
+	// SetSeriesPeriods replaces the whole list; *PeriodError names a refused
+	// one.
+	SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time) (Series, error)
+	ArchiveSeries(ctx context.Context, p authz.Principal, id uuid.UUID) error
+	RestoreSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
+	SeriesHistory(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
+	// SeriesLeaderboard adds up the published results only.
+	SeriesLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, f LeaderboardFilter) (SeriesLeaderboard, error)
+	// CreateInSeries is Create in the Series, by the Event's name on "".
+	CreateInSeries(ctx context.Context, p authz.Principal, seriesID, eventID uuid.UUID, name string) (Competition, error)
+	// SetSeries puts the Competition into the Series, or out of its one on
+	// nil.
+	SetSeries(ctx context.Context, p authz.Principal, id uuid.UUID, seriesID *uuid.UUID) (Competition, error)
+
 	// Mine are the Competitions the caller's own Tickets are in, the
 	// latest Event first. Not an organizer's call: any signed-in person's.
 	Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error)
@@ -117,10 +137,24 @@ type service struct {
 	store  Store
 	events event.Store
 	authz  authz.Authorizer
+	teams  *ownerteam.Rule
 }
 
-func NewService(store Store, events event.Store, az authz.Authorizer) Service {
-	return &service{store: store, events: events, authz: az}
+// Option configures the Service.
+type Option func(*service)
+
+// WithOwnerTeams checks a Series' Owner team and finds its Sub-teams by rule.
+// Without it a code is kept as given and no team has Sub-teams.
+func WithOwnerTeams(rule *ownerteam.Rule) Option {
+	return func(s *service) { s.teams = rule }
+}
+
+func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
+	s := &service{store: store, events: events, authz: az}
+	for _, option := range options {
+		option(s)
+	}
+	return s
 }
 
 // eventFor is the Competition's Event; an archived Event hides its
@@ -216,6 +250,8 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competition {
 	c.OwnerTeam = ev.OwnerTeam
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
+	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
+		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))
 	return c
 }
 
@@ -240,6 +276,10 @@ func (s *service) answer(ctx context.Context, loaded, got Competition, err error
 		return Competition{}, err
 	}
 	got.OwnerTeam, got.Can = loaded.OwnerTeam, loaded.Can
+	// An archived Series is nowhere to be read, so nothing points to it.
+	if got.seriesArchived {
+		got.SeriesID, got.ScorePresets = nil, []scoring.Points{}
+	}
 	if got.UnpublishedChanges, err = s.unpublishedChanges(ctx, got); err != nil {
 		return Competition{}, err
 	}
@@ -286,6 +326,11 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	if err := s.allow(p, ev, authz.Create); err != nil {
 		return Competition{}, err
 	}
+	return s.create(ctx, p, ev, in, nil)
+}
+
+// create is Create once the caller may, in the Series when one is given.
+func (s *service) create(ctx context.Context, p authz.Principal, ev event.Event, in CreateInput, seriesID *uuid.UUID) (Competition, error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
 		return Competition{}, err
@@ -308,9 +353,9 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	}
 	created, err := s.store.Create(ctx, Competition{
 		EventID: ev.ID, Name: name, Description: desc, EntrantMode: ModeIndividual,
-		Status: StatusDraft,
+		Status: StatusDraft, SeriesID: seriesID,
 	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1}, s.actor(p, ev))
-	return s.answer(ctx, s.of(p, ev, Competition{}), created, err)
+	return s.answer(ctx, s.of(p, ev, created), created, err)
 }
 
 func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CopyInput) (Competition, bool, error) {
@@ -380,7 +425,7 @@ func (s *service) madeCopy(ctx context.Context, p authz.Principal, target event.
 	}) {
 		return Competition{}, false, ErrConflict
 	}
-	existing, err = s.answer(ctx, s.of(p, target, Competition{}), existing, nil)
+	existing, err = s.answer(ctx, s.of(p, target, existing), existing, nil)
 	return existing, err == nil, err
 }
 

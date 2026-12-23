@@ -210,6 +210,16 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 	return out, err
 }
 
+// nameStateSQL is the state of the name of a competition_result_rows w now:
+// see resultRows.
+const nameStateSQL = `CASE WHEN w.name_state = 'shown' AND EXISTS (
+				SELECT 1 FROM competition_entrants e
+				JOIN competition_entrant_members m ON m.entrant_id = e.id
+				JOIN tickets t ON t.id = m.ticket_id
+				JOIN users u ON u.id = t.owner_id
+				WHERE e.id = w.entrant_id AND e.kind = 'individual' AND u.account_state <> 'active'
+			) THEN 'erased' ELSE w.name_state END`
+
 // resultRows are a version's rows in order. The name of a person whose
 // account is being deleted already reads as erased: the account's own reads
 // show it so too (docs/account-lifecycle.md), and the row loses it when the
@@ -217,13 +227,7 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]ResultRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT w.position, w.rank, w.entrant_id, COALESCE(w.display_name, ''),
-			CASE WHEN w.name_state = 'shown' AND EXISTS (
-				SELECT 1 FROM competition_entrants e
-				JOIN competition_entrant_members m ON m.entrant_id = e.id
-				JOIN tickets t ON t.id = m.ticket_id
-				JOIN users u ON u.id = t.owner_id
-				WHERE e.id = w.entrant_id AND e.kind = 'individual' AND u.account_state <> 'active'
-			) THEN 'erased' ELSE w.name_state END,
+			`+nameStateSQL+`,
 			COALESCE(w.team_name, ''), w.score, w.breakdown
 		FROM competition_result_rows w WHERE w.result_id = $1 ORDER BY w.position`, resultID)
 	if err != nil {

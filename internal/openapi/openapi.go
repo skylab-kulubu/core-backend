@@ -205,6 +205,13 @@ var nullableProperties = map[string][]string{
 	"eventmessage.Creator": {"id"},
 	// null clears a field of a Team's profile (docs/team-delegation.md).
 	"TeamProfileChange": {"displayNameTr", "displayNameEn", "descriptionTr", "descriptionEn", "logoMediaId"},
+	// A Series without best_n, a table of all its rounds, an Event without a
+	// date or Season, and a Competition taken out of its Series
+	// (docs/competitions.md "Series").
+	"competition.Series":            {"bestN"},
+	"competition.SeriesLeaderboard": {"period", "seasonId"},
+	"competition.Round":             {"startsAt", "seasonId"},
+	"CompetitionSeriesRequest":      {"seriesId"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,
@@ -293,6 +300,11 @@ func Build(swag []byte) ([]byte, error) {
 		if patch, ok := schemas["ProblemReportPatch"].(map[string]any); ok {
 			patch["minProperties"] = 2
 			patch["additionalProperties"] = false
+		}
+		// Points are thousandths in Go and a number in JSON; a field of its
+		// own says so with swaggertype, a list of them cannot.
+		if _, ok := schemas["scoring.Points"]; ok {
+			schemas["scoring.Points"] = map[string]any{"type": "number", "description": "At most three decimals.", "example": 50.5}
 		}
 		nullable(schemas)
 	}

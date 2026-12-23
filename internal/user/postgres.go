@@ -745,6 +745,8 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// guard, so clearing one does not check the other again.
 		`UPDATE competitions SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE competitions SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE competition_series SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE competition_series SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE competition_audit_events SET actor_id = NULL WHERE actor_id = $1`,
 		`UPDATE competition_results SET published_by = NULL WHERE published_by = $1`,
 		`UPDATE competition_entrants SET created_by = NULL WHERE created_by = $1`,

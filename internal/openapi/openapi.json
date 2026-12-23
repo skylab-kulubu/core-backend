@@ -1145,6 +1145,23 @@
                         "description": "PublicResults is whether the public pages may show the published\nresult.",
                         "type": "boolean"
                     },
+                    "scorePresets": {
+                        "description": "ScorePresets are the Series' scores to offer in a score form.",
+                        "example": [
+                            30,
+                            50,
+                            60
+                        ],
+                        "items": {
+                            "type": "number"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seriesId": {
+                        "description": "SeriesID is the Series its published results count in, null without\none or while that is archived.",
+                        "type": "string"
+                    },
                     "slug": {
                         "description": "Slug is the address of the public result; fixed with the first\npublication.",
                         "example": "agc-hafta-1-1f9c2e",
@@ -1573,6 +1590,23 @@
                 "required": [
                     "items"
                 ],
+                "type": "object"
+            },
+            "CompetitionSeriesRequest": {
+                "properties": {
+                    "seriesId": {
+                        "anyOf": [
+                            {
+                                "format": "uuid",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "SeriesID is null to take the Competition out of its Series."
+                    }
+                },
                 "type": "object"
             },
             "CompetitionStage": {
@@ -4041,6 +4075,152 @@
                 },
                 "type": "object"
             },
+            "SeriesCompetitionRequest": {
+                "properties": {
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the Event's without one.",
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SeriesCreateRequest": {
+                "properties": {
+                    "aggregation": {
+                        "enum": [
+                            "sum",
+                            "best_n",
+                            "rank_points",
+                            "count_awards"
+                        ],
+                        "example": "sum",
+                        "type": "string"
+                    },
+                    "bestN": {
+                        "description": "BestN is how many of a person's best scores best_n adds.",
+                        "example": 5,
+                        "type": "integer"
+                    },
+                    "name": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "public": {
+                        "type": "boolean"
+                    },
+                    "rankPoints": {
+                        "description": "RankPoints are the points rank_points gives for the first, second, ...\nplace.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scorePresets": {
+                        "description": "ScorePresets are the scores a score form offers.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "description": "Slug is the Series' address; without one a new Series' is made of its\nname.",
+                        "example": "agc",
+                        "type": "string"
+                    },
+                    "tieRule": {
+                        "enum": [
+                            "shared",
+                            "more_rounds"
+                        ],
+                        "example": "shared",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "SeriesPeriodsRequest": {
+                "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the updatedAt of the Series the list was made from; the\nwrite is refused when it is another by now. Without it nothing is\nchecked.",
+                        "format": "date-time",
+                        "type": "string"
+                    },
+                    "periods": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SeriesPeriod"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "SeriesUpdateRequest": {
+                "properties": {
+                    "aggregation": {
+                        "enum": [
+                            "sum",
+                            "best_n",
+                            "rank_points",
+                            "count_awards"
+                        ],
+                        "example": "sum",
+                        "type": "string"
+                    },
+                    "bestN": {
+                        "description": "BestN is how many of a person's best scores best_n adds.",
+                        "example": 5,
+                        "type": "integer"
+                    },
+                    "name": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "public": {
+                        "type": "boolean"
+                    },
+                    "rankPoints": {
+                        "description": "RankPoints are the points rank_points gives for the first, second, ...\nplace.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scorePresets": {
+                        "description": "ScorePresets are the scores a score form offers.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "description": "Slug is the Series' address; without one a new Series' is made of its\nname.",
+                        "example": "agc",
+                        "type": "string"
+                    },
+                    "tieRule": {
+                        "enum": [
+                            "shared",
+                            "more_rounds"
+                        ],
+                        "example": "shared",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "SessionRequest": {
                 "properties": {
                     "cancelled": {
@@ -5109,6 +5289,10 @@
                         "type": "string"
                     },
                     "reason": {
+                        "type": "string"
+                    },
+                    "seriesId": {
+                        "description": "SeriesID is the Series (series_attached, series_detached).",
                         "type": "string"
                     },
                     "to": {
@@ -6606,6 +6790,10 @@
             },
             "competition.Can": {
                 "properties": {
+                    "attachSeries": {
+                        "description": "AttachSeries is putting it into a Series, or taking it out of the one\nit is in; each Series' own can.attach says which take it.",
+                        "type": "boolean"
+                    },
                     "publish": {
                         "description": "Publish is publishing its results.",
                         "type": "boolean"
@@ -7185,6 +7373,275 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Round": {
+                "properties": {
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC Hafta 1",
+                        "type": "string"
+                    },
+                    "publicResults": {
+                        "description": "PublicResults is the Competition's: whether anyone may see this round.",
+                        "type": "boolean"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "startsAt": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "StartsAt is the Event's start: what puts the round in a period."
+                    },
+                    "version": {
+                        "description": "Version is the published version that counts, the last one.",
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Series": {
+                "properties": {
+                    "aggregation": {
+                        "description": "Aggregation is one of Aggregate*; BestN and RankPoints are its\nsettings.",
+                        "enum": [
+                            "sum",
+                            "best_n",
+                            "rank_points",
+                            "count_awards"
+                        ],
+                        "example": "sum",
+                        "type": "string"
+                    },
+                    "archivedAt": {
+                        "type": "string"
+                    },
+                    "archivedBy": {
+                        "type": "string"
+                    },
+                    "bestN": {
+                        "anyOf": [
+                            {
+                                "example": 5,
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "can": {
+                        "$ref": "#/components/schemas/competition.SeriesCan"
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "ownerTeam": {
+                        "example": "AGC",
+                        "type": "string"
+                    },
+                    "periods": {
+                        "description": "Periods do not overlap; the earliest comes first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SeriesPeriod"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "public": {
+                        "description": "Public is whether the public pages may show it.",
+                        "type": "boolean"
+                    },
+                    "rankPoints": {
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scorePresets": {
+                        "description": "ScorePresets are the scores its Competitions' score form offers.",
+                        "items": {
+                            "$ref": "#/components/schemas/scoring.Points"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "slug": {
+                        "example": "agc",
+                        "type": "string"
+                    },
+                    "tieRule": {
+                        "enum": [
+                            "shared",
+                            "more_rounds"
+                        ],
+                        "example": "shared",
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SeriesCan": {
+                "properties": {
+                    "attach": {
+                        "description": "Attach is putting Competitions into it and taking them out, where the\ncaller manages the Event's Competitions too.",
+                        "type": "boolean"
+                    },
+                    "manage": {
+                        "description": "Manage is its settings, its periods and archiving it.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SeriesLeaderboard": {
+                "properties": {
+                    "aggregation": {
+                        "example": "sum",
+                        "type": "string"
+                    },
+                    "competitions": {
+                        "description": "Competitions are the rounds that count, the earliest first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.Round"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "outsidePeriods": {
+                        "description": "OutsidePeriods is how many rounds that count in the Series are in none\nof its periods, so in no period's table: their Event has no start\ndate, or starts on a day between them. 0 without periods.",
+                        "example": 0,
+                        "type": "integer"
+                    },
+                    "period": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/competition.SeriesPeriod"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Period and SeasonID are what the table is of; both null for all the\nrounds."
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SeriesRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "seriesId": {
+                        "type": "string"
+                    },
+                    "tieRule": {
+                        "example": "shared",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SeriesPeriod": {
+                "properties": {
+                    "endsOn": {
+                        "example": "2027-01-31",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "2026 Güz",
+                        "type": "string"
+                    },
+                    "slug": {
+                        "description": "Slug names the period in the Series; without one it is made of Name,\nwith a number after it when another period has that.",
+                        "example": "2026-guz",
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "example": "2026-09-15",
+                        "format": "date",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SeriesRow": {
+                "properties": {
+                    "displayName": {
+                        "description": "DisplayName is the name in the latest round the person was in.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "nameState": {
+                        "enum": [
+                            "shown",
+                            "erased",
+                            "hidden"
+                        ],
+                        "example": "shown",
+                        "type": "string"
+                    },
+                    "rank": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "rounds": {
+                        "description": "Rounds is how many rounds the person was in, whether or not each adds\nto Total.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "total": {
+                        "example": 140.5,
+                        "type": "number"
                     }
                 },
                 "type": "object"
@@ -13099,6 +13556,11 @@
                     }
                 },
                 "type": "object"
+            },
+            "scoring.Points": {
+                "description": "At most three decimals.",
+                "example": 50.5,
+                "type": "number"
             },
             "season.Season": {
                 "properties": {
@@ -25133,7 +25595,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -26280,6 +26742,127 @@
                     }
                 ],
                 "summary": "Toplu puan yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/series": {
+            "put": {
+                "description": "seriesId verilen seriye bağlar (başka serideyse ondan ayırır), null seriden ayırır. Seri yarışmanın yalnız ilan edilmiş sonucunu sayar. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. İptal edilmiş yarışma değişmez. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi). Seriden ayırırken o serinin sahip ekibi için de aranır.",
+                "operationId": "setCompetitionSeries",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionSeriesRequest",
+                                "description": "Seri ya da null"
+                            }
+                        }
+                    },
+                    "description": "Seri ya da null",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin ya da serinin yarışmalarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da etkinlik yok, arşivde ya da kişi göremiyor (not_found) ya da seri yok ya da arşivde (series_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik serinin sahip ekibinin değil (series_owner_mismatch) ya da yarışma iptal edilmiş (competition_status) ya da yarışma o sırada başka bir seriye taşındı (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip listesi şu an okunamıyor (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmayı seriye bağla ya da ayır",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -49111,7 +49694,7 @@
         },
         "/public/competitions": {
             "get": {
-                "description": "Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip, etkinlik ya da dizi boş liste (henüz dizi yok, her series değeri boş liste). İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
+                "description": "Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip ya da etkinlik, bilinmeyen, herkese açık olmayan ya da arşivdeki seri boş liste. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.",
                 "operationId": "listPublicCompetitions",
                 "parameters": [
                     {
@@ -49132,7 +49715,7 @@
                         }
                     },
                     {
-                        "description": "Dizinin adresi",
+                        "description": "Herkese açık bir serinin adresi",
                         "in": "query",
                         "name": "series",
                         "schema": {
@@ -50580,6 +51163,946 @@
                 "summary": "Dönemi arşivden geri al",
                 "tags": [
                     "Dönemler"
+                ]
+            }
+        },
+        "/series": {
+            "get": {
+                "description": "Kişinin okuyabildiği seriler, ada göre; hiç yoksa boş liste. lifecycle: current (varsayılan) arşivde olmayanlar, inactive yalnız arşivdekiler, all hepsi. Okuma yetkisi: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "operationId": "listSeries",
+                "parameters": [
+                    {
+                        "description": "Sahip ekibin kodu",
+                        "in": "query",
+                        "name": "ownerTeam",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Arşiv görünümü",
+                        "in": "query",
+                        "name": "lifecycle",
+                        "schema": {
+                            "default": "current",
+                            "enum": [
+                                "current",
+                                "inactive",
+                                "all"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Series"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "lifecycle geçersiz (invalid_query)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Serileri listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Bir ekibin yarışmalarının ilan edilmiş sonuçlarını toplayan tabloyu kurar. ownerTeam ve name zorunludur; slug verilmezse addan üretilir. aggregation: sum (varsayılan, puanların toplamı), best_n (kişinin en iyi bestN puanı), rank_points (derecenin rankPoints'teki karşılığı) ya da count_awards (ödül sayısı; henüz ödül yok, 0). tieRule: shared (varsayılan, aynı derece) ya da more_rounds (daha çok yarışmaya katılan önde). scorePresets puan girişinde önerilen puanlar. public varsayılan olarak kapalıdır. Dönemler ayrı uçla yazılır. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "operationId": "createSeries",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesCreateRequest",
+                                "description": "Sahip ekip, ad ve ayarlar"
+                            }
+                        }
+                    },
+                    "description": "Sahip ekip, ad ve ayarlar",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Series"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde okunamadı (invalid_body), puan geçersiz (invalid_points), sahip ekip geçersiz (owner_team_invalid) ya da ayar hatalı (competition_invalid; reason: owner_team_required, name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin ayarlarını yönetme yetkisi yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adresi başka bir seri kullanıyor (slug_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip listesi şu an okunamıyor (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Seri oluştur",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}": {
+            "get": {
+                "description": "Serinin ayarları ve dönemleri. can.manage ayarları, can.attach yarışma bağlamayı ve ayırmayı söyler. Arşivdeki seri 404. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "operationId": "getSeries",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Series"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seriyi okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da arşivde"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Seriyi al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "patch": {
+                "description": "Gövdede verilen alanları değiştirir; tablo her okumada yeni ayarla hesaplanır. best_n bestN ister, rank_points rankPoints ister. Sahip ekip değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "operationId": "updateSeries",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesUpdateRequest",
+                                "description": "Değişecek alanlar"
+                            }
+                        }
+                    },
+                    "description": "Değişecek alanlar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Series"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, puan geçersiz (invalid_points) ya da ayar hatalı (competition_invalid; reason: name_required, name_too_long, slug_invalid, aggregation_invalid, tie_rule_invalid, best_n_invalid, rank_points_invalid, too_many_score_presets)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin ayarlarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da arşivde"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Adresi başka bir seri kullanıyor (slug_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Serinin ayarlarını değiştir",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/archive": {
+            "post": {
+                "description": "Seri okunmaz olur; yarışmaları ve bağları yerinde kalır, geri getirilince tablo da gelir. Arşivdeki seride bir şey değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "operationId": "archiveSeries",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin ayarlarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Seriyi arşivle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/competitions": {
+            "post": {
+                "description": "Etkinliğe tek aşamalı, el ile puanlı (manual) taslak bir yarışma ekler ve seriye bağlar. name verilmezse etkinliğin adıdır. Yanıttaki scorePresets serinin hazır puanlarıdır. Etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin olmalıdır. Yetki: hem etkinliğin yarışmalarını hem serinin sahip ekibinin yarışmalarını yönetmek (competition:manage, Lider ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan ekibin üyesi).",
+                "operationId": "createSeriesCompetition",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesCompetitionRequest",
+                                "description": "Etkinlik ve yarışmanın adı"
+                            }
+                        }
+                    },
+                    "description": "Etkinlik ve yarışmanın adı",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, eventId yok (missing_field) ya da ad çok uzun (competition_invalid; reason: name_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinliğin ya da serinin yarışmalarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri ya da etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik serinin sahip ekibinin değil (series_owner_mismatch)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ekip listesi şu an okunamıyor (directory_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Seriye bağlı yarışma aç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/history": {
+            "get": {
+                "description": "Serinin ayarlarını kim, ne zaman ve hangi yetkiyle (basis) değiştirdi; en yenisi önce. kind: created, updated (data.fields değişen alanların adları; dönemler periods), archived, restored. Yarışmanın bağlanması ve ayrılması yarışmanın geçmişindedir. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "operationId": "listSeriesHistory",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.HistoryEvent"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seriyi okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da arşivde"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Serinin geçmişini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/leaderboard": {
+            "get": {
+                "description": "Kişi başına toplam: yalnız ilan edilmiş son sürümler, arşivde ya da iptal edilmiş olmayan yarışmalar ve yayımlanmış etkinlikler. publicResults kapalı yarışma da sayılır (competitions[].publicResults). period dönemin slug'ı, season sezonun kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse bugünü kapsayan dönem, yoksa son başlayan dönem, o da yoksa bütün yarışmalar. Hesabıyla katılan kişi hesabıyla, misafir e-postasıyla haftalar arasında eşleşir; e-posta yanıtta yoktur. Adı silinmiş ya da gizlenmiş satır kimseyle eşleşmez, kendi satırıdır. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.",
+                "operationId": "getSeriesLeaderboard",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dönemin slug'ı",
+                        "in": "query",
+                        "name": "period",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sezon",
+                        "in": "query",
+                        "name": "season",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.SeriesLeaderboard"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz, season kimlik değil ya da period ile birlikte (invalid_query)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seriyi okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da arşivde (not_found) ya da seride böyle bir dönem yok (period_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Serinin sıralaması",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/periods": {
+            "put": {
+                "description": "Gönderilen liste serinin bütün dönemleridir, eskisinin yerine geçer. Dönem adlandırılmış bir gün aralığıdır, iki ucu da dahildir; dönemler çakışmaz. slug verilmezse addan üretilir ve seri içinde tektir. Yarışma, etkinliğinin başladığı güne göre (Europe/Istanbul) döneme düşer. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "operationId": "setSeriesPeriods",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SeriesPeriodsRequest",
+                                "description": "Dönemlerin bütün listesi"
+                            }
+                        }
+                    },
+                    "description": "Dönemlerin bütün listesi",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Series"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, liste uzun ya da bir dönem hatalı (competition_invalid; index: listedeki yeri; reason: too_many_periods, name_required, name_too_long, slug_invalid, period_slug_taken, period_dates_invalid, period_overlap)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin ayarlarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok ya da arşivde"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri basedOn okunduktan sonra değişti (series_changed); hiçbir şey yazılmadı"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Serinin dönemlerini yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/series/{id}/restore": {
+            "post": {
+                "description": "Arşivde değilse bir şey değişmez. Yetki: competition:manage (ya da ADMIN, YK grubu) ya da serinin sahip ekibinin ya da üstündeki bir ekibin Lideri; 'Yarışmaları kim yönetir' ayarı üyelere seri ayarı açmaz.",
+                "operationId": "restoreSeries",
+                "parameters": [
+                    {
+                        "description": "Seri",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Series"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Serinin ayarlarını yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Seri yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Seriyi arşivden geri getir",
+                "tags": [
+                    "Yarışmalar"
                 ]
             }
         },

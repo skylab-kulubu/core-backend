@@ -308,11 +308,13 @@ The Competition routes use `invalid_id` with `param` set to `eventId`,
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name. The routes that read a body return `invalid_body`
 when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
-(or `own_entrant`) and `404` is `not_found`.
+(or `own_entrant`) and `404` is `not_found`. The Series routes do the same;
+`GET /v1/series/{id}/leaderboard` returns `invalid_query` with `season` for
+one that is not a UUID or comes with a `period`.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
+| 400 | `competition_invalid` | `reason`: one of the values below; `index` of a refused period in the list sent | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
 | 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. On a copy: its `id` is another Competition's. Reload the Competition and check the latest change. |
 | 409 | `event_cancelled` | | The Event a Competition is created in, copied into or, archived and not cancelled itself, restored in is cancelled. |
 | 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
@@ -320,7 +322,12 @@ when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
-| 409 | `slug_taken` | | Another Competition has the `slug`. |
+| 409 | `slug_taken` | | Another Competition, or another Series, has the `slug`. |
+| 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
+| 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
+| 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
+| 404 | `period_not_found` | | The Series has no period with that `slug`. |
+| 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
@@ -354,8 +361,18 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
-| `slug_invalid` | `PATCH` | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
+| `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
+| `owner_team_required` | create a Series | `ownerTeam` is empty. |
+| `aggregation_invalid` | Series | `aggregation` is not a known rule. |
+| `tie_rule_invalid` | Series | `tieRule` is not `shared` or `more_rounds`. |
+| `best_n_invalid` | Series | `bestN` is not 1–100, or is missing with `best_n`. |
+| `rank_points_invalid` | Series | `rankPoints` has more than 100 points or a negative one, or is empty with `rank_points`. |
+| `too_many_score_presets` | Series | `scorePresets` has more than 20 scores. |
+| `too_many_periods` | periods | More than 100 periods. |
+| `period_dates_invalid` | periods | A day is missing or not a date, or the last is before the first. |
+| `period_overlap` | periods | The period shares a day with another. |
+| `period_slug_taken` | periods | Two periods have the same `slug`. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 
 Character limits count characters, not bytes. The existing

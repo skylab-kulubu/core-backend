@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
@@ -57,7 +58,25 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 func competitionError(c fiber.Ctx, err error) error {
 	var key *ticket.InvalidError
 	var scores *competition.ScoresError
+	var owner *ownerteam.Error
 	switch {
+	case errors.As(err, &owner):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "owner_team_invalid",
+			fiber.Map{"reason": owner.Reason})
+	case errors.Is(err, ownerteam.ErrUnavailable):
+		return directoryUnavailable(c)
+	case errors.Is(err, competition.ErrSeriesNotFound):
+		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seri bulunamadı ya da arşivde.", "series_not_found")
+	case errors.Is(err, competition.ErrPeriodNotFound):
+		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Seride böyle bir dönem yok.", "period_not_found")
+	case errors.Is(err, competition.ErrSeriesChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Seri siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "series_changed")
+	case errors.Is(err, competition.ErrPeriodAndSeason):
+		return badQuery(c, "season")
+	case errors.Is(err, competition.ErrSeriesOwnerMismatch):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu etkinlik serinin sahip ekibinin ya da alt ekiplerinden birinin değil.", "series_owner_mismatch")
+	case errors.Is(err, competition.ErrSeriesSlugTaken):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu adresi başka bir seri kullanıyor. Başka bir adres seçin.", "slug_taken")
 	case errors.As(err, &scores):
 		return scoresProblem(c, scores)
 	case errors.Is(err, fiber.ErrUnauthorized):
@@ -622,7 +641,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1240,6 +1259,11 @@ type competitionDoc struct {
 	EventID uuid.UUID `json:"eventId"`
 	// OwnerTeam is the Event's.
 	OwnerTeam string `json:"ownerTeam" example:"WEBLAB"`
+	// SeriesID is the Series its published results count in, null without
+	// one or while that is archived.
+	SeriesID *uuid.UUID `json:"seriesId"`
+	// ScorePresets are the Series' scores to offer in a score form.
+	ScorePresets []float64 `json:"scorePresets" example:"30,50,60"`
 	// Slug is the address of the public result; fixed with the first
 	// publication.
 	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`

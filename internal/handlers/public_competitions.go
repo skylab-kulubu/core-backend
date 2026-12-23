@@ -29,14 +29,14 @@ func NewPublicCompetitionHandler(public *competition.Public) *PublicCompetitionH
 // List is GET /v1/public/competitions.
 //
 //	@Summary		İlan edilmiş yarışmaları herkese açık listele
-//	@Description	Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip, etkinlik ya da dizi boş liste (henüz dizi yok, her series değeri boş liste). İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
+//	@Description	Sonucu ilan edilmiş ve herkese açık olan yarışmalar, son ilan edilen önce. Yalnız ilan edilen son sürüm: publicResults açık, yarışma arşivde ya da iptal edilmiş değil, etkinliği yayımlanmış ve arşivde değil. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Bilinmeyen ekip ya da etkinlik, bilinmeyen, herkese açık olmayan ya da arşivdeki seri boş liste. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
 //	@ID				listPublicCompetitions
 //	@Tags			Yarışmalar
 //	@Security
 //	@Produce		json
 //	@Param			ownerTeam		query		string	false	"Etkinliğin sahip ekibinin kodu"
 //	@Param			eventId			query		string	false	"Etkinlik"	format(uuid)
-//	@Param			series			query		string	false	"Dizinin adresi"
+//	@Param			series			query		string	false	"Herkese açık bir serinin adresi"
 //	@Param			limit			query		int		false	"Sayfa boyu; 100'den büyüğü 100 sayılır"	minimum(1)	default(20)
 //	@Param			cursor			query		string	false	"Önceki sayfanın nextCursor'ı"
 //	@Param			If-None-Match	header		string	false	"Önceki yanıtın ETag'i"

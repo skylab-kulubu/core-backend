@@ -55,15 +55,27 @@ func (s *MemoryStore) PublicCompetitions(ctx context.Context, f PublicFilter) ([
 		if f.OwnerTeam != "" && c.OwnerTeam.Code != f.OwnerTeam || f.After.Slug != "" && latestFirst(after, c) >= 0 {
 			continue
 		}
-		if f.EventID != nil {
-			if got, err := s.GetIncludingArchived(ctx, id); err != nil || got.EventID != *f.EventID {
-				continue
-			}
+		got, err := s.GetIncludingArchived(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if f.EventID != nil && got.EventID != *f.EventID || f.Series != "" && !s.inPublicSeries(got, f.Series) {
+			continue
 		}
 		out = append(out, c)
 	}
 	slices.SortFunc(out, latestFirst)
 	return out[:min(len(out), f.Limit)], nil
+}
+
+func (s *MemoryStore) inPublicSeries(c Competition, slug string) bool {
+	if c.SeriesID == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sr := s.series[*c.SeriesID]
+	return sr.Slug == slug && sr.Public && sr.ArchivedAt == nil
 }
 
 func (s *MemoryStore) PublicResult(ctx context.Context, slug string) (PublicResult, error) {
@@ -89,4 +101,4 @@ func (s *MemoryStore) PublicResult(ctx context.Context, slug string) (PublicResu
 }
 
 // newSlug is what the database's competition_new_slug makes of a name.
-func newSlug(name string) string { return slugBase(name) + "-" + uuid.NewString()[:6] }
+func newSlug(name string) string { return randomSlug(slugBase(name)) }

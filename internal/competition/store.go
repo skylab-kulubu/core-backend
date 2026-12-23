@@ -84,6 +84,16 @@ const (
 	ErrTooManyScores         InvalidReason = "too_many_scores"
 	ErrAttendanceScope       InvalidReason = "attendance_scope_invalid"
 	ErrSlugInvalid           InvalidReason = "slug_invalid"
+	ErrOwnerTeamRequired     InvalidReason = "owner_team_required"
+	ErrAggregation           InvalidReason = "aggregation_invalid"
+	ErrTieRule               InvalidReason = "tie_rule_invalid"
+	ErrBestN                 InvalidReason = "best_n_invalid"
+	ErrRankPoints            InvalidReason = "rank_points_invalid"
+	ErrScorePresets          InvalidReason = "too_many_score_presets"
+	ErrTooManyPeriods        InvalidReason = "too_many_periods"
+	ErrPeriodDates           InvalidReason = "period_dates_invalid"
+	ErrPeriodOverlap         InvalidReason = "period_overlap"
+	ErrPeriodSlugTaken       InvalidReason = "period_slug_taken"
 )
 
 // ScoreChangedError is ErrScoreChanged with the live score the write did
@@ -117,9 +127,12 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // transaction: ErrStatus when its status no longer allows them, ErrNotFound
 // when it is archived. No row lands after a cancellation did.
 type Store interface {
+	SeriesStore
+
 	// Create writes the Competition with its first Stage; by.ID is its
 	// creator. ErrNotFound when its Event is archived, event.ErrCancelled
-	// when it is cancelled.
+	// when it is cancelled. With c.SeriesID it is in that Series
+	// from the start (ErrSeriesNotFound when it is archived or gone).
 	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
 	// Copy writes w.SourceID's copy as CopyOne says, its stage dates moved
 	// by the distance between the two Events' starts, and left out when

@@ -219,7 +219,7 @@ func TestCompetitionsDownRefusesWhileCompetitionsExist(t *testing.T) {
 	}
 	// The public addresses, the published results and the lifecycle record
 	// came later and build on competitions: they go first.
-	for _, later := range []string{competitionSlugDown, competitionResultsDown, competitionAuditDown} {
+	for _, later := range []string{competitionSeriesDown, competitionSlugDown, competitionResultsDown, competitionAuditDown} {
 		if _, err := pool.Exec(ctx, readDown(t, later)); err != nil {
 			t.Fatalf("%s: %v", later, err)
 		}
@@ -227,14 +227,14 @@ func TestCompetitionsDownRefusesWhileCompetitionsExist(t *testing.T) {
 	if _, err := pool.Exec(ctx, string(down)); err != nil {
 		t.Fatalf("down on an empty module: %v", err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (20261012140000, 20261223100000, 20261223210000, 20261223230000)`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (20261012140000, 20261223100000, 20261223210000, 20261223230000, 20261224000000, 20261224000100)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 17 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 19 {
 		t.Fatalf("triggers after up again = %d, %v", n, err)
 	}
 }

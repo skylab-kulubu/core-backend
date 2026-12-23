@@ -63,6 +63,9 @@ type LatestResult struct {
 type Can struct {
 	// Publish is publishing its results.
 	Publish bool `json:"publish"`
+	// AttachSeries is putting it into a Series, or taking it out of the one
+	// it is in; each Series' own can.attach says which take it.
+	AttachSeries bool `json:"attachSeries"`
 }
 
 // ResultRow is an Entrant's place in a result: a published one, or the one a

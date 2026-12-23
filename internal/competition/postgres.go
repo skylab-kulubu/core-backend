@@ -27,7 +27,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-const competitionCols = `id, event_id, slug, name, description, entrant_mode, status, cancel_reason, public_results,
+const competitionCols = `id, event_id, series_id, slug, name, description, entrant_mode, status, cancel_reason, public_results,
 	created_by, archived_at, archived_by, created_at, updated_at`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
@@ -40,10 +40,10 @@ const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occu
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
-	err := row.Scan(&c.ID, &c.EventID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
+	err := row.Scan(&c.ID, &c.EventID, &c.SeriesID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
 		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
 	c.Status = Status(status)
-	c.Stages = []Stage{}
+	c.Stages, c.ScorePresets = []Stage{}, []scoring.Points{}
 	return c, err
 }
 
@@ -91,6 +91,8 @@ func writeErr(err error) error {
 			return ErrTicketInvalid
 		case pg.ConstraintName == "competitions_slug_key":
 			return ErrSlugTaken
+		case pg.ConstraintName == "competition_series_slug_key":
+			return ErrSeriesSlugTaken
 		case pg.Code == "23505":
 			// Another write of the same live score got in first.
 			return ErrConflict
@@ -111,11 +113,16 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 		} else if cancelled {
 			return event.ErrCancelled
 		}
+		if c.SeriesID != nil {
+			if err := holdSeries(ctx, tx, *c.SeriesID); err != nil {
+				return err
+			}
+		}
 		created, err := scanCompetition(tx.QueryRow(ctx, `
-			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by, series_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			RETURNING `+competitionCols,
-			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), by.ID))
+			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), by.ID, c.SeriesID))
 		if err != nil {
 			return err
 		}
@@ -129,13 +136,19 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 		}
 		created.Stages = []Stage{stage}
 		out = created
-		return audit.Record(ctx, tx, created.ID, audit.Created, by, audit.Data{})
+		if err := audit.Record(ctx, tx, created.ID, audit.Created, by, audit.Data{}); err != nil || c.SeriesID == nil {
+			return err
+		}
+		return audit.Record(ctx, tx, created.ID, audit.SeriesAttached, by, audit.Data{SeriesID: c.SeriesID})
 	})
-	return out, writeErr(err)
+	if err != nil || c.SeriesID == nil {
+		return out, writeErr(err)
+	}
+	return s.Get(ctx, out.ID)
 }
 
-// withRelated is list with each Competition's Stages and last published
-// result.
+// withRelated is list with each Competition's Stages, last published result
+// and what it has of its Series.
 func withRelated(ctx context.Context, q querier, list []Competition) ([]Competition, error) {
 	if len(list) == 0 {
 		return list, nil
@@ -152,6 +165,9 @@ func withRelated(ctx context.Context, q querier, list []Competition) ([]Competit
 	}
 	for i := range list {
 		list[i].LatestResult = latest[list[i].ID]
+	}
+	if err := seriesOf(ctx, q, list); err != nil {
+		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT `+stageCols+` FROM competition_stages
 		WHERE competition_id = ANY($1) ORDER BY competition_id, position`, ids)
@@ -398,12 +414,17 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID, by audit.Acto
 }
 
 func (s *PostgresStore) History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error) {
+	return s.history(ctx, "competition_id", id)
+}
+
+// history are the audit rows whose column is id, latest first.
+func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID) ([]HistoryEvent, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT a.id, a.kind, a.at, a.actor_id, COALESCE(a.actor_basis, ''), a.data,
 			COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
 		FROM competition_audit_events a
 		LEFT JOIN users u ON u.id = a.actor_id
-		WHERE a.competition_id = $1
+		WHERE a.`+column+` = $1
 		ORDER BY a.at DESC, a.id DESC`, id)
 	if err != nil {
 		return nil, err

@@ -1506,6 +1506,17 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/competitions/:id/results", comps.Results)
 		app.Post("/v1/competitions/:id/results", body16K, comps.PublishResult)
 		app.Get("/v1/competitions/:id/results/:version", comps.Result)
+		app.Put("/v1/competitions/:id/series", body16K, comps.SetSeries)
+		app.Get("/v1/series", comps.ListSeries)
+		app.Post("/v1/series", body16K, comps.CreateSeries)
+		app.Get("/v1/series/:id", comps.GetSeries)
+		app.Patch("/v1/series/:id", body16K, comps.UpdateSeries)
+		app.Put("/v1/series/:id/periods", body256K, comps.SetSeriesPeriods)
+		app.Post("/v1/series/:id/archive", body16K, comps.ArchiveSeries)
+		app.Post("/v1/series/:id/restore", body16K, comps.RestoreSeries)
+		app.Get("/v1/series/:id/history", comps.SeriesHistory)
+		app.Post("/v1/series/:id/competitions", body16K, comps.CreateInSeries)
+		app.Get("/v1/series/:id/leaderboard", comps.SeriesLeaderboard)
 		app.Post("/v1/competitions/:id/results/names/:entrantId/hide", body16K, comps.HideResultName)
 	}
 

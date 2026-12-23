@@ -44,7 +44,7 @@ Query (each optional):
 |---|---|
 | `ownerTeam` | the code of the Event's Owner team. An unknown one, or one that is no text, is an empty page. |
 | `eventId` | the Event. An unknown one is an empty page; not a UUID is `400`. |
-| `series` | the Series. None exists yet, so any value is an empty page. |
+| `series` | the `slug` of a Series that is public and not archived. Any other value is an empty page. |
 | `limit` | 1 or more, 20 by default; more than 100 is 100. |
 | `cursor` | `nextCursor` of the page before. |
 
@@ -102,7 +102,8 @@ After it the slug never changes: `409 slug_fixed`.
 - core keeps an answer in its memory for 60 seconds
   (`PUBLIC_COMPETITIONS_CACHE_TTL`, 1s to 10m) and at most 256 of them. A
   publication, a hidden name, an edited, cancelled, archived or restored
-  Competition and a deleted account drop them all at once. A change of the
+  Competition, a change of a Series or of its Competitions and a deleted
+  account drop them all at once. A change of the
   Event, an account whose deletion was just asked for, and a guest's name
   erased by the retention sweep show within that time.
 - `Cache-Control: public, max-age=60, stale-while-revalidate=300`: a cache that
