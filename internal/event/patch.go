@@ -37,10 +37,11 @@ type Patch struct {
 	// WaitlistEnabled turns the waiting list on or off (null is ErrInvalid;
 	// docs/event-capacity.md).
 	WaitlistEnabled optional.Field[bool] `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail turn the door's
-	// mails on or off (null is ErrInvalid; docs/attendance-mail.md).
+	// AttendanceWelcomeMail, AttendanceRecordedMail and
+	// AttendanceSummaryMail turn the door's mails on or off (null is ErrInvalid; docs/attendance-mail.md).
 	AttendanceWelcomeMail  optional.Field[bool] `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail optional.Field[bool] `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  optional.Field[bool] `json:"attendanceSummaryMail"`
 	// FormResponsesAutoTicket turns "Otomatik bilet gönder" on or off (null
 	// is ErrInvalid; docs/form-respondents.md).
 	FormResponsesAutoTicket optional.Field[bool] `json:"formResponsesAutoTicket"`
@@ -146,6 +147,7 @@ func (p Patch) apply(existing Event) (Event, error) {
 		{"waitlistEnabled", p.WaitlistEnabled.Null},
 		{"attendanceWelcomeMail", p.AttendanceWelcomeMail.Null},
 		{"attendanceRecordedMail", p.AttendanceRecordedMail.Null},
+		{"attendanceSummaryMail", p.AttendanceSummaryMail.Null},
 		{"notifyTicketHolders", p.NotifyTicketHolders.Null},
 		{"formResponsesAutoTicket", p.FormResponsesAutoTicket.Null},
 	} {
@@ -181,6 +183,10 @@ func (p Patch) apply(existing Event) (Event, error) {
 	if p.AttendanceRecordedMail.Set {
 		on := p.AttendanceRecordedMail.Value
 		e.AttendanceRecordedMail = &on
+	}
+	if p.AttendanceSummaryMail.Set {
+		on := p.AttendanceSummaryMail.Value
+		e.AttendanceSummaryMail = &on
 	}
 	if p.FormResponsesAutoTicket.Set {
 		on := p.FormResponsesAutoTicket.Value

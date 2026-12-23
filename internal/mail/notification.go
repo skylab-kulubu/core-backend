@@ -56,12 +56,14 @@ const EventReminderType = "event.reminder"
 
 // The door's mails (docs/attendance-mail.md): the Notification types (and
 // e-mail template keys) of "hoş geldin" on the day's first entry and of
-// "katılımın alındı" on a Session Check-in, the defaults of
-// SKYNOTIFY_ATTENDANCE_WELCOME_TEMPLATE_KEY and
-// SKYNOTIFY_ATTENDANCE_RECORDED_TEMPLATE_KEY.
+// "katılımın alındı" on a Session Check-in and of the day's summary, the
+// defaults of SKYNOTIFY_ATTENDANCE_WELCOME_TEMPLATE_KEY,
+// SKYNOTIFY_ATTENDANCE_RECORDED_TEMPLATE_KEY and
+// SKYNOTIFY_ATTENDANCE_SUMMARY_TEMPLATE_KEY.
 const (
 	AttendanceWelcomeType  = "event.attendance-welcome"
 	AttendanceRecordedType = "event.attendance-recorded"
+	AttendanceSummaryType  = "event.attendance-day-summary"
 )
 
 // DoorStaffAddedType is the Notification type (and the e-mail template key)
@@ -111,6 +113,7 @@ var eventNotificationKinds = map[string]string{
 	"event.registration-full":          "",
 	AttendanceWelcomeType:              "",
 	AttendanceRecordedType:             "",
+	AttendanceSummaryType:              "",
 }
 
 // An override changes the template key. The original type still decides
@@ -379,8 +382,8 @@ func (s *SkyNotify) tellHolder(ctx context.Context, kind, typ, idempotencyKey st
 }
 
 // AttendanceMail tells a Ticket holder of their scan at the door under the
-// template key typ (AttendanceWelcomeType's or AttendanceRecordedType's
-// key; docs/attendance-mail.md), the way EventReminder tells of tomorrow.
+// template key typ (AttendanceWelcomeType's, AttendanceRecordedType's
+// or AttendanceSummaryType's key; docs/attendance-mail.md), the way EventReminder tells of tomorrow.
 // Its variables are not all text: the programme and the Sessions are lists,
 // the counts numbers.
 func (s *SkyNotify) AttendanceMail(ctx context.Context, typ, idempotencyKey string, holder TicketHolder, vars map[string]any, source NotificationSource, expiresAt *time.Time) error {

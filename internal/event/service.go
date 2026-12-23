@@ -255,6 +255,7 @@ func (s *service) ProjectFor(p *authz.Principal, in Event) Event {
 	}
 	in.AttendanceWelcomeMail = onUnlessOff(in.AttendanceWelcomeMail)
 	in.AttendanceRecordedMail = onUnlessOff(in.AttendanceRecordedMail)
+	in.AttendanceSummaryMail = onUnlessOff(in.AttendanceSummaryMail)
 	in.FormResponsesAutoTicket = onUnlessOff(in.FormResponsesAutoTicket)
 	return in
 }

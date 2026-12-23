@@ -58,7 +58,7 @@ first due time uses the column named.
 | `feedback_mails` | `done_at IS NULL` | untried: `next_attempt_at` (its planned time); failed at least once: `created_at` (an upper bound: core keeps no first due time) | `expired` (72 h), `refused` |
 | `event_reminder_mails` | `done_at IS NULL` | `created_at` (written when it is due) | `expired` (the Event's day began), `refused` |
 | `certificate_mails` | `status = 'queued'` | `created_at` | `expired` (retry window or key limit), `refused` |
-| `attendance_mails` | `done_at IS NULL` | `created_at` + the 2-minute delay | `expired` (24 h), `refused` |
+| `attendance_mails` | `done_at IS NULL` | `created_at` + the 2-minute delay (a day's summary is due when it is written: its age reads 2 minutes low) | `expired` (24 h), `refused` |
 | `door_staff_notifications` | every row | untried: `next_attempt_at` (a draft Event's mail waits for its publication without a try); failed at least once: `created_at` + the 2-minute delay | `expired` (30 days), `refused` |
 | `co_organizer_notifications` | every row | `created_at` + the 2-minute delay | `expired` (7 days), `refused` |
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |

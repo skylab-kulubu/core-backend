@@ -1282,7 +1282,8 @@ func main() {
 	worker("event reminder", startEventReminder(workers, eventReminder, eventreminder.NewPostgresQueue(pool), events, tickets, users, sky,
 		ticketPageConfig, os.Getenv("PUBLIC_API_ORIGIN"), log.Printf))
 	// The door's mails (docs/attendance-mail.md): "hoş geldin" on the day's
-	// first entry, "katılımın alındı" on each Session Check-in.
+	// first entry, "katılımın alındı" on each Session Check-in, "günün
+	// özeti" once the day's last Session is over.
 	attendanceMail, err := attendanceMailFromEnv(os.Getenv, os.LookupEnv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1906,6 +1907,7 @@ func main() {
 		MediaDecodeMetrics:        decodeBudget,
 		MemoryMetrics:             memory,
 		EventMapMetrics:           eventMapMetrics,
+		AttendanceMailMetrics:     attendancemail.Metrics{},
 		CertificateMetrics:        certificateMetrics,
 		TicketImages:              ticketImages,
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
