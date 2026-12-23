@@ -370,11 +370,13 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 	}
 	give := func(who string) {
 		t.Helper()
-		wantStatus(t, "give "+who, e.send(yk, fiber.MethodPost, "/v1/users/"+e.people[who].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`), fiber.StatusNoContent, "")
+		got := e.send(yk, fiber.MethodPost, "/v1/users/"+e.people[who].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`)
+		wantStatus(t, "give "+who, got, fiber.StatusNoContent, "")
 	}
 	take := func(who string) {
 		t.Helper()
-		wantStatus(t, "take "+who, e.send(yk, fiber.MethodDelete, "/v1/users/"+e.people[who].String()+"/client-roles?clientId=forms&role=skyforms:access", ""), fiber.StatusNoContent, "")
+		got := e.send(yk, fiber.MethodDelete, "/v1/users/"+e.people[who].String()+"/client-roles?clientId=forms&role=skyforms:access", "")
+		wantStatus(t, "take "+who, got, fiber.StatusNoContent, "")
 	}
 	if found() {
 		t.Fatal("found before the role")
@@ -387,11 +389,32 @@ func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
 	if found() {
 		t.Error("the seat search kept its old answer after the role was taken")
 	}
-	give("service")
-	take("service")
-	if want := []bool{true, true, false, false}; !slices.Equal(audit.told, want) {
-		t.Errorf("told %v, want %v", audit.told, want)
+	wantTold := func(what string, want ...bool) {
+		t.Helper()
+		if !slices.Equal(audit.told, want) {
+			t.Errorf("%s: told %v, want %v", what, audit.told, want)
+		}
+		audit.told = nil
 	}
+	wantTold("a person", true, true)
+
+	// Known by Keycloak's link to its client, or by its name alone.
+	e.people["named"] = uuid.New()
+	e.dir.PutUser(identity.Person{ID: e.people["named"], Username: "service-account-skymail"})
+	for _, who := range []string{"service", "named"} {
+		give(who)
+		take(who)
+		wantTold(who, false, false)
+	}
+
+	// Their Team has the role: one more way to it is no news, whichever way
+	// it is given. What is taken is settled when it is told.
+	give("member")
+	wantTold("a member given it directly", false)
+	take("member")
+	got := e.send(yk, fiber.MethodPost, "/v1/apps/forms/assignments", userTarget(e, "member", "skyforms:access"))
+	wantStatus(t, "assign", got, fiber.StatusCreated, "")
+	wantTold("taken, then assigned", true, false)
 }
 
 // The code's mappings of an app role are listed, locked, and the panel
@@ -436,7 +459,9 @@ type noticed struct {
 	told []bool
 }
 
-func (n *noticed) Finish(ctx context.Context, id uuid.UUID, outcome teamaudit.Outcome, code string, after *teamaudit.State) error {
+func (n *noticed) Finish(
+	ctx context.Context, id uuid.UUID, outcome teamaudit.Outcome, code string, after *teamaudit.State,
+) error {
 	n.told = append(n.told, teamaudit.NoticeFrom(ctx))
 	return n.Writer.Finish(ctx, id, outcome, code, after)
 }

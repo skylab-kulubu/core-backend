@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/recordnotice"
@@ -43,7 +44,7 @@ func (w *world) queued(t *testing.T) (rows, due int) {
 func (w *world) told(t *testing.T, want toldCounts) {
 	t.Helper()
 	got := toldCounts{}
-	notices, err := recordnotice.New(w.pool, got)
+	notices, err := recordnotice.New(w.pool, got, identity.NewMemory())
 	if err != nil {
 		t.Fatal(err)
 	}

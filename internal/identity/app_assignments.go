@@ -651,6 +651,9 @@ func (s *service) writeApp(ctx context.Context, c appChange, add bool) error {
 	defer s.delegation.ForgetAll()
 	defer s.seats.forget()
 	defer s.appStats.forget()
+	if c.record.TargetUserID != uuid.Nil {
+		ctx = s.telling(ctx, c.record.TargetUserID, c.person, c.role, add)
+	}
 	return recordWrite(ctx, s.audit, log.Printf, c.record, func() (*teamaudit.State, error) {
 		switch {
 		case c.record.TargetUserID != uuid.Nil && add:

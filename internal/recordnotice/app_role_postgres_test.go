@@ -2,12 +2,15 @@ package recordnotice_test
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -27,6 +30,22 @@ type outbox struct {
 	t    *testing.T
 	pool *pgxpool.Pool
 	sent []notice
+	// What Keycloak says of Ada's roles ("client:role"): those she holds
+	// directly, those through a Group, or that it cannot be read.
+	direct, viaGroup map[string]bool
+	unread           error
+}
+
+func (o *outbox) EffectiveClientRoles(_ context.Context, _ uuid.UUID, client string) ([]string, error) {
+	var names []string
+	for _, held := range []map[string]bool{o.direct, o.viaGroup} {
+		for key, holds := range held {
+			if name, ok := strings.CutPrefix(key, client+":"); ok && holds {
+				names = append(names, name)
+			}
+		}
+	}
+	return names, o.unread
 }
 
 func (o *outbox) RecordNotice(_ context.Context, typ, _ string, person uuid.UUID, vars map[string]any) error {
@@ -40,7 +59,7 @@ func newOutbox(t *testing.T) *outbox {
 	if err := migrate.Apply(t.Context(), pool); err != nil {
 		t.Fatal(err)
 	}
-	return &outbox{t: t, pool: pool}
+	return &outbox{t: t, pool: pool, direct: map[string]bool{}, viaGroup: map[string]bool{}}
 }
 
 func (o *outbox) exec(sql string, args ...any) {
@@ -59,10 +78,10 @@ func (o *outbox) person(first, last string) uuid.UUID {
 	return id
 }
 
-// pass sends what waits, once its delay is over.
-func (o *outbox) pass() []notice {
+// pass sends what waits, once its delay is over, and says how much still does.
+func (o *outbox) pass() ([]notice, int) {
 	o.t.Helper()
-	notices, err := recordnotice.New(o.pool, o)
+	notices, err := recordnotice.New(o.pool, o, o)
 	if err != nil {
 		o.t.Fatal(err)
 	}
@@ -76,17 +95,17 @@ func (o *outbox) pass() []notice {
 		o.t.Fatal(err)
 	}
 	var left int
-	if err := o.pool.QueryRow(o.t.Context(), `SELECT count(*) FROM mail_outbox WHERE done_at IS NULL OR outcome NOT IN ('sent', 'skipped')`).Scan(&left); err != nil || left != 0 {
-		o.t.Fatalf("%d not settled: %v", left, err)
+	if err := o.pool.QueryRow(o.t.Context(), `SELECT count(*) FROM mail_outbox WHERE done_at IS NULL OR outcome NOT IN ('sent', 'skipped')`).Scan(&left); err != nil {
+		o.t.Fatal(err)
 	}
-	return o.sent
+	return o.sent, left
 }
 
 func (o *outbox) told(when string, want ...notice) {
 	o.t.Helper()
-	got := o.pass()
-	if len(got) != len(want) {
-		o.t.Fatalf("%s: told %+v, want %d", when, got, len(want))
+	got, left := o.pass()
+	if len(got) != len(want) || left != 0 {
+		o.t.Fatalf("%s: told %+v and %d not settled, want %d", when, got, left, len(want))
 	}
 	for i := range want {
 		if got[i].typ != want[i].typ || got[i].person != want[i].person || !maps.Equal(got[i].vars, want[i].vars) {
@@ -106,7 +125,13 @@ func TestDirectRoleChanges(t *testing.T) {
 	audit.NotifyAppRoles(true)
 	record := func(by uuid.UUID, given bool, roles ...string) teamaudit.Record {
 		now = now.Add(time.Second)
-		r := teamaudit.Record{Actor: teamaudit.Actor{ID: by, Basis: teamaudit.BasisPrivileged}, Action: teamaudit.ActionUserRoles, TargetUserID: ada}
+		for _, role := range roles {
+			o.direct[role] = given
+		}
+		r := teamaudit.Record{
+			Actor:  teamaudit.Actor{ID: by, Basis: teamaudit.BasisPrivileged},
+			Action: teamaudit.ActionUserRoles, TargetUserID: ada,
+		}
 		if state := (&teamaudit.State{Roles: roles}); given {
 			r.After = state
 		} else {
@@ -130,7 +155,8 @@ func TestDirectRoleChanges(t *testing.T) {
 	}
 	assignment := func(action teamaudit.Action, client, role string) {
 		t.Helper()
-		r := record(admin, true)
+		r := record(admin, action == teamaudit.ActionAppAssign, client+":"+role)
+		r.Before = nil
 		r.Action, r.After = action, &teamaudit.State{Client: client, Role: role}
 		write(t.Context(), r)
 	}
@@ -143,7 +169,10 @@ func TestDirectRoleChanges(t *testing.T) {
 		}
 	}
 	told := func(action, role string) notice {
-		return notice{mail.AppRoleType, ada, map[string]any{"AppName": "Panel: kısa link ve sertifika", "RoleName": role, "Action": action, "EffectiveAt": "23.12.2026", "ActorName": "Leyla Test"}}
+		return notice{mail.AppRoleType, ada, map[string]any{
+			"AppName": "Panel: kısa link ve sertifika", "RoleName": role, "Action": action,
+			"EffectiveAt": "23.12.2026", "ActorName": "Leyla Test",
+		}}
 	}
 
 	direct(true, "core:url:create")
@@ -171,6 +200,27 @@ func TestDirectRoleChanges(t *testing.T) {
 	direct(true, "core:url:delete")
 	console(false, "core:url:get", "core:url:delete")
 	o.told("given, then taken in the console")
+
+	assignment(teamaudit.ActionAppAssign, "core", "url:get")
+	o.told("assigned", told("added", "Kısa linkleri görme"))
+	direct(true, "core:url:update")
+	o.told("given", told("added", "Kısa link düzenleme"))
+	o.viaGroup["core:url:get"], o.viaGroup["core:url:update"] = true, true
+	assignment(teamaudit.ActionAppUnassign, "core", "url:get")
+	direct(false, "core:url:update")
+	o.told("taken, but their Group gives them")
+	o.viaGroup["core:url:get"], o.viaGroup["core:url:update"] = false, false
+
+	direct(true, "core:url:get")
+	o.unread = errors.New("keycloak is down")
+	if got, left := o.pass(); len(got) != 0 || left != 1 {
+		t.Fatalf("Keycloak unreadable: told %+v, %d wait; want nothing told and one waiting", got, left)
+	}
+	o.unread = nil
+	o.told("Keycloak is back", told("added", "Kısa linkleri görme"))
+	direct(false, "core:url:get")
+	o.unread = identity.ErrNotFound
+	o.told("no longer in Keycloak")
 }
 
 func TestAppRoleChanges(t *testing.T) {
@@ -182,7 +232,13 @@ func TestAppRoleChanges(t *testing.T) {
 	change := func(by uuid.UUID, action teamaudit.Action, to uuid.UUID, role string, outcome teamaudit.Outcome) {
 		t.Helper()
 		now = now.Add(time.Second)
-		r := teamaudit.Record{Actor: teamaudit.Actor{ID: by, Basis: teamaudit.BasisPrivileged}, Action: action, TargetUserID: to, After: &teamaudit.State{Client: "core", Role: role}}
+		if to == ada && outcome == teamaudit.OutcomeOK {
+			o.direct["core:"+role] = action == teamaudit.ActionAppAssign
+		}
+		r := teamaudit.Record{
+			Actor:  teamaudit.Actor{ID: by, Basis: teamaudit.BasisPrivileged},
+			Action: action, TargetUserID: to, After: &teamaudit.State{Client: "core", Role: role},
+		}
 		if to == uuid.Nil {
 			group := uuid.NewString()
 			r.GroupID, r.GroupPath, r.After.ID, r.After.Path = group, "/UYELER/ARGE/WEBLAB", group, "/UYELER/ARGE/WEBLAB"

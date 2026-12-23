@@ -40,15 +40,31 @@ done.
 
 `RoleName` is the role's label in `config/app-assignments.json` (`roleLabels`),
 never its code. A direct role of no app of the catalogue (an admin role) has no
-label and is not told. A test refuses a catalogue role without a label; should one get through,
-core says so at startup and that role's changes are not told.
+label and is not told. A test refuses a catalogue role without a label; should one get
+through, core says so at startup and that role's changes are not told.
 
 A role given to a Group is not told here: its members are told of their
 membership, and ADMIN of the Group's roles
 ([privilege-change-mail.md](privilege-change-mail.md)). A role changed in
 Keycloak's console is not told either; when the console changed the same role
 after core did, core's change is no longer told, since it is not so any more.
-A service account is told nothing.
+A service account (Keycloak's link to its client, or a user name starting
+with `service-account-`) is told nothing.
+
+Only a change of what the person can do is told. Their effective roles
+(Keycloak's composite reading: directly, through Groups, the default roles and
+composites) are read twice:
+
+- Just before the change: a role they already hold in effect, through a Group
+  say, is not news when it is given directly too. If this reading fails, the
+  change is made and not told, with a `WARN` line.
+- When the notice is sent: a role taken that a Group still gives them is not
+  told, nor one given that they no longer hold. While Keycloak cannot be read
+  the notice waits and is tried again, as when SkyNotify is unreachable.
+
+Known and accepted: a change whose audit row stays `pending` is not told even
+if it reached Keycloak, and nothing locks the reading before a change to it, so
+a Group change within the same instant can still be told, or missed, wrongly.
 
 ## Turning it on
 

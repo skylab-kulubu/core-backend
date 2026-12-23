@@ -1280,7 +1280,10 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if err != nil {
 		return err
 	}
-	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, After: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		After: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
 	if !s.directUserRoles && !person.ServiceAccount {
 		s.denyApp(ctx, r, teamaudit.BasisPrivileged, CodeDirectRoleNotAllowed)
 		return directRoleRefused()
@@ -1295,7 +1298,8 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
-	return s.writeUserRoles(ctx, r, person.ServiceAccount, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
+	ctx = s.telling(ctx, id, person, role, true)
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
 // RemoveUserExtraRole takes the role off the person, with its user.roles
@@ -1313,10 +1317,14 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 			return nil
 		}
 	}
-	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
 	// Unread, the account is taken for a person: the write is what matters.
 	person, _ := s.dir.GetUser(ctx, id)
-	return s.writeUserRoles(ctx, r, person.ServiceAccount, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+	ctx = s.telling(ctx, id, person, role, false)
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
 }
 
 // holdsDirectly reports whether the person holds role directly. The two
@@ -1327,17 +1335,45 @@ func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRo
 	return slices.Contains(roles, role), err
 }
 
+// telling is the ctx to give the person id role with, or take it off them,
+// directly: the row tells them (docs/record-notices.md) only when the change
+// can change what they hold in effect. A role their Groups give them already
+// is no news, and a service account is told nothing. When it cannot be read
+// they are told nothing either: the write is what matters.
+func (s *service) telling(ctx context.Context, id uuid.UUID, person Person, role ClientRole, give bool) context.Context {
+	if person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix) {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	held, err := HoldsInEffect(ctx, s.dir, id, role)
+	if err != nil {
+		log.Printf("WARN a role change is not told, the person's roles before it could not be read: %v", err)
+	}
+	if err != nil || held == give {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	return ctx
+}
+
+// EffectiveRoles reads the client roles a person holds in effect (Directory).
+type EffectiveRoles interface {
+	EffectiveClientRoles(ctx context.Context, userID uuid.UUID, clientID string) ([]string, error)
+}
+
+// HoldsInEffect reports whether the person holds role in effect, by any way
+// Keycloak knows (directly, through Groups, the default roles, composites)
+// or through skyforms:*. It is read now, not from a cache.
+func HoldsInEffect(ctx context.Context, roles EffectiveRoles, id uuid.UUID, role ClientRole) (bool, error) {
+	names, err := roles.EffectiveClientRoles(ctx, id, role.ClientID)
+	return err == nil && holdsSeat(names, role.Role), err
+}
+
 // writeUserRoles makes the direct role change with its row in the Team
 // audit record: no row, no change. AuditedDirectory does not record these
 // two writes: the app assignments make them too, under rows of their own.
-// The row tells the person (docs/record-notices.md), a service account not.
 // What core keeps of role holders is dropped as writeApp drops it.
-func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, serviceAccount bool, do func() error) error {
+func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, do func() error) error {
 	if s.audit == nil {
 		return teamaudit.ErrUnavailable
-	}
-	if serviceAccount {
-		ctx = teamaudit.WithoutNotice(ctx)
 	}
 	defer s.forgetAllElsewhere()
 	defer s.delegation.ForgetAll()

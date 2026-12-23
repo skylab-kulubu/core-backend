@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/recordnotice"
@@ -30,12 +31,13 @@ func (s recordStores) notify(on bool) {
 // prepareRecordNotices registers the senders of the record notices and lets
 // the writes queue them. Off, nothing is queued and what still waits is
 // settled unsent.
-func prepareRecordNotices(on bool, pool *pgxpool.Pool, stores recordStores, sky *mail.SkyNotify, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
+func prepareRecordNotices(on bool, pool *pgxpool.Pool, stores recordStores, sky *mail.SkyNotify, roles identity.EffectiveRoles,
+	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	var sender recordnotice.Mailer
 	if sky != nil {
 		sender = sky
 	}
-	notices, err := recordnotice.New(pool, sender)
+	notices, err := recordnotice.New(pool, sender, roles)
 	if on && err != nil {
 		logf("record notices: OFF, %v", err)
 	}

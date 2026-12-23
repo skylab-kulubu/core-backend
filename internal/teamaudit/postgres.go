@@ -145,7 +145,8 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 			UPDATE team_audit_records
 			SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
 			WHERE id = $1 AND outcome = 'pending'
-			RETURNING action IN ('app.assign', 'app.unassign', 'user.roles') AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
+			RETURNING action IN ('app.assign', 'app.unassign', 'user.roles')
+				AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
 			id, string(outcome), nullText(errorCode), encoded, groupID).Scan(&othersRole); err != nil {
 			return err
 		}
@@ -178,7 +179,8 @@ const (
 func RoleNamedSQL(alias, key string) string {
 	return strings.NewReplacer("{r}", alias, "{key}", key).Replace(`({r}.action IN ('app.assign', 'app.unassign')
 		AND ({r}.after->>'client') || ':' || ({r}.after->>'role') = {key}
-		OR {r}.action = 'user.roles' AND (COALESCE({r}.after->'roles' ? {key}, false) OR COALESCE({r}.before->'roles' ? {key}, false)))`)
+		OR {r}.action = 'user.roles'
+			AND (COALESCE({r}.after->'roles' ? {key}, false) OR COALESCE({r}.before->'roles' ? {key}, false)))`)
 }
 
 // tellAppRole queues the notice of app role change id. A change that undoes

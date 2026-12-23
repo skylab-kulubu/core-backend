@@ -358,7 +358,7 @@ func (r Record) withVia(ctx context.Context) Record {
 type noNoticeKey struct{}
 
 // WithoutNotice returns ctx whose changes tell nobody (NotifyAppRoles):
-// a service account's roles.
+// a service account's roles, or a role the person holds another way too.
 func WithoutNotice(ctx context.Context) context.Context {
 	return context.WithValue(ctx, noNoticeKey{}, true)
 }
