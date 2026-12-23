@@ -731,16 +731,57 @@ notification per batch:
 | `reminder` | `news.reminder` | the Leaders or YK | 48 hours waiting |
 | `decided` | `news.decided` | the submitter (not when they decided) | forwarded, approved (`late` when its time had passed), returned, rejected |
 | `dropped` | `news.dropped` | the submitter | seven days |
-| `published` | `news.published` | the submitter | live |
+| `published` | `news.published` | the submitter | live at its time; one that goes live as it is approved is told by `decided` alone |
 | `restricted` | `news.restricted-digest` | `news:approve` | restrictive changes and unpublishing, gathered until 09:00 Europe/Istanbul |
 | `sync_failing` | `news.sync-failing` | `news:approve` | a News's publication failed an hour, or stopped (the failure's class as the decision); once per failure, gathered |
 | `sync_drift` | `news.sync-drift` | `news:approve` | the publisher found a News's record written by someone else and wrote core's over it (what it found is kept with the job); gathered |
 
-The templates and the
-`Notifier` (resolving a Team's Leaders and the approvers to people, sending
-by subject) come later; until then core logs each batch and counts it
-`unsent`. A batch Notify refuses is tried again (1 minute, doubling, at most
-an hour) and given up after a day (`failed`).
+`internal/newsnotice` sends them with `NEWS_NOTIFICATION=on` (off when unset;
+any other value stops startup; it takes effect with `NEWS_WORKFLOW=on` and
+SkyNotify configured). Each person is told on their own, through
+`POST /v1/notifications` by their subject; SkyNotify reads the address and
+picks the channels. Who that is is read when the notice goes:
+
+- **The Leaders**: the Team's `LIDERLER` and `KOORDINATORLER`. Without one who
+  can be written to, those of the nearest Team above that has one, else the
+  approvers, who may decide there too.
+- **The approvers**: whoever core lets approve a News at that moment, by the
+  rule their own request would meet, looked for among the holders of
+  `news:approve` and the Privileged Groups. DK reads and is not told.
+- **The submitter**, unless their account is closed.
+
+Nobody without an active account or a Primary e-mail is told, and nobody is
+asked to decide on what they submitted themselves. A version decided or
+withdrawn before its notice goes is left out of it; a notice with nothing
+left, or nobody to tell, ends `unsent`.
+
+The variables of all nine types:
+
+| Variable | |
+|---|---|
+| `Items` | up to 20 News: `Title`, `NewsKind` (`duyuru`, `haber`), `TeamName` (empty: the club's), `Change`, `Url` |
+| `Count` | how many there are, a number; more than `Items` holds past 20 |
+| `Title`, `NewsKind`, `TeamName` | the first one's |
+| `Decision` | the first one's `Change`: `forwarded`, `approved`, `returned`, `rejected`, and the Leader's `leader_returned`, `leader_rejected` (`news.decided`); `restricted`, `unpublished` (`news.restricted-digest`); the failure's class (`news.sync-failing`); the state it waits in, `leader_review` or `in_review` (`news.reminder`) |
+| `Late` | `yes` when the version's time had passed (`news.decided`), else empty |
+| `Live` | `yes` when the version has gone out by the time the notice goes, a narrowing since or not (`news.decided`), else empty |
+| `Audience` | `leaders`, `approvers` or `person` |
+| `Url` | the panel's page: the one News, else the queue, the list or the publisher's health; empty without `PANEL_URL` |
+
+A return's or a rejection's reason stays in the panel.
+
+**Delivery.** A batch keeps its notices (`batch_id`): every try carries the
+same ones under the same `Idempotency-Key` for each person, and a notice
+written meanwhile goes in the next batch. What SkyNotify does not take is
+tried again (1 minute, doubling, at most an hour) and given up a day after it
+was due (`failed`); what it refuses for good ends at once. An unknown type is
+tried again: it may be seeded within the day.
+
+**Turning it on.** With the switch off a notice is logged and ends `unsent`,
+ten minutes after it was due. The wait is for a deployment: the core being
+replaced leaves a due notice to the new one, which sends within half a
+minute. A core from before this switch ends them at once, so deploy it off
+first and turn it on in a later deployment, once SkyNotify has the types.
 
 ## For the next tickets
 
@@ -755,7 +796,7 @@ an hour) and given up after a day (`failed`).
   the live version (`Version.Terms().Email`); the member's audience chosen at
   the Leader's forward is not taken yet (`review/forward` takes `versionId`
   and `note`).
-- **13 (Notify):** seed the templates above and implement `news.Notifier`.
+- **13 (Notify):** seed the nine types of [Notices](#notices).
 - **14, 15 (panel):** `can` (`submit`, `withdraw`, `forward`, `decide`,
   `restrict`, `unpublish`, `archive`, `unarchive`), `publication`,
   `pendingState`, `lastDecided`, the history and audit routes; the

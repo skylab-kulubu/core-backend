@@ -121,6 +121,11 @@ go the same way, each off until its stream's setting is on. A request with a
 variable missing would lose its inbox item, so every variable of a type
 always goes. See [team-workspace.md](team-workspace.md#work-notifications).
 
+The News workflow's nine `news.*` types go the same way, off until
+`NEWS_NOTIFICATION=on`: a version waiting for a Leader or an approver, the
+decision and the publication to its submitter, and the publisher's trouble to
+the approvers. See [news-workflow.md](news-workflow.md#notices).
+
 `core.guest-items-linked` goes to the inbox alone, off until
 `RECORD_NOTIFICATION=on`: guest Tickets and certificates linked to a person's
 account. `club.app-role` goes by the same setting to the person an app role was

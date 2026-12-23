@@ -3367,6 +3367,10 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 					AND pg_get_constraintdef(oid) LIKE '%award_taken%'))
 		  ) = 2`,
+	// The batch a News notice was told in.
+	20261224600000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'news_notices' AND column_name = 'batch_id'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

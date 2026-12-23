@@ -225,7 +225,7 @@ func TestNewsMemberLeaderYKChain(t *testing.T) {
 	wantNotices := []string{
 		"review_requested/leaders/" + e.ids[newsAirlab], "approval_requested/approvers",
 		"decided/person/" + e.people["member"].String() + "/forwarded",
-		"decided/person/" + e.people["member"].String() + "/approved", "published/person/" + e.people["member"].String(),
+		"decided/person/" + e.people["member"].String() + "/approved",
 	}
 	if fmt.Sprint(notices) != fmt.Sprint(wantNotices) {
 		t.Errorf("notices %v\nwant %v", notices, wantNotices)
@@ -809,11 +809,11 @@ func TestNewsNotices(t *testing.T) {
 		notifier.batches[0].Audience != news.AudienceApprovers {
 		t.Fatalf("batches %+v", notifier.batches)
 	}
-	// Without Notify: unsent, counted.
+	// Without Notify: unsent ten minutes after it was due, counted.
 	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
 	e.mustAction("leader", id, "submit", "")
 	e.clock.Lock()
-	e.shift = 40 * time.Minute
+	e.shift = 45 * time.Minute
 	e.clock.Unlock()
 	off := e.service(nil)
 	if r, err := off.Pass(context.Background()); err != nil || r.NoticesUnsent != 1 {
@@ -827,7 +827,7 @@ func TestNewsNotices(t *testing.T) {
 	id2, _ := e.mustCreate("leader", newsAirlab, fullHaber)
 	e.mustAction("leader", id2, "submit", "")
 	e.clock.Lock()
-	e.shift = time.Hour
+	e.shift = 65 * time.Minute
 	e.clock.Unlock()
 	if r, _ := e.service(failing).Pass(context.Background()); r.NoticesRetried != 1 {
 		t.Errorf("retried %+v", r)

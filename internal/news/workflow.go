@@ -534,8 +534,9 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 		if err := w.goLive(v, ReasonPublished, approver(c)); err != nil {
 			return err
 		}
+		// The decision's notice says it is live too: one notice, not two.
 		s.metrics.add("published")
-		return w.tellSubmitter(NoticePublished, v, "", &c.id, late)
+		return nil
 	})
 }
 

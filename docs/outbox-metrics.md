@@ -64,7 +64,7 @@ first due time uses the column named.
 | `door_staff_notifications` | every row | untried: `next_attempt_at` (a draft Event's mail waits for its publication without a try); failed at least once: `created_at` + the 2-minute delay | `expired` (30 days), `refused` |
 | `co_organizer_notifications` | every row | `created_at` + the 2-minute delay | `expired` (7 days), `refused` |
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
-| `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
+| `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day), `refused` |
 | `news_revalidations` | every row | `created_at` | `expired` (3 attempts, a removal's 5 over an hour; the site's own cache time refreshes the page) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
 | `mail_outbox` ([mail-outbox.md](mail-outbox.md)) | `done_at IS NULL` | `created_at`; a notice written for later (`problem_reported`, `task_assigned`, `task_reviewed`, `guest_items_linked`, `app_role_changed`, `certificate_revoked`, `competition_entry_added`, `competition_entry_removed`, and the nine `team_*` kinds of a [team's work](team-workspace.md#work-notifications)): its first try, before it `next_attempt_at` | `expired` (24 h retry window or the 48 h key limit), `refused` |
