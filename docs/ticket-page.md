@@ -297,8 +297,11 @@ too. No body, no Ticket is written and the PDF is not kept.
 - `200` `application/pdf`, `Content-Disposition: inline;
   filename="ornek-bilet-<the Event's name in ASCII>.pdf"`, `Cache-Control:
   no-store` (on every answer).
-- **Budget:** 10 a minute per person, over every Event. The previews share
-  the renderer's two places with the holders' PDFs.
+- **Budget:** 10 a minute per person, over every Event. The previews draw
+  one at a time, in one of the renderer's two places; the other stays for the
+  holders' PDFs and the ticket mail.
+- **Time:** up to 20 seconds of waiting, then up to 60 of drawing. A client
+  needs no shorter limit of its own.
 
 | Status | `code` | Extension | When |
 |---|---|---|---|

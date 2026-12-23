@@ -37,7 +37,7 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, eventID uuid.U
 	if !s.Authz.Allow(p, event.AuthzResource(ev, authz.TypeEvent, s.now()), authz.Update) {
 		return "", nil, event.ErrForbidden
 	}
-	pdf, err := s.draw(ctx, opened{ticket: ticket.Ticket{Code: SampleCode}, event: ev, holder: SampleHolder}, SampleQR)
+	pdf, err := s.draw(ctx, opened{ticket: ticket.Ticket{Code: SampleCode}, event: ev, holder: SampleHolder}, SampleQR, s.previews, s.slots)
 	if err != nil {
 		return "", nil, err
 	}

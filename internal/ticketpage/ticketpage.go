@@ -83,6 +83,9 @@ type Service struct {
 	bands   bands
 	cfg     Config
 	slots   chan struct{}
+	// previews lets one Preview at a time wait for slots, so previews never
+	// keep the holders' PDFs and the ticket mail from drawing.
+	previews chan struct{}
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 	// Entries reads what the page polls on the Event's day (CheckIns):
@@ -119,7 +122,7 @@ func New(tickets ticket.Store, events event.Store, users user.Store, qrs ticket.
 	}
 	return &Service{
 		tickets: tickets, events: events, users: users, qrs: qrs, render: render, images: images,
-		cfg: cfg, slots: make(chan struct{}, cfg.RenderSlots),
+		cfg: cfg, slots: make(chan struct{}, cfg.RenderSlots), previews: make(chan struct{}, 1),
 	}
 }
 
@@ -433,7 +436,7 @@ func (s *Service) PDF(ctx context.Context, key string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	pdf, err := s.draw(ctx, o, token)
+	pdf, err := s.draw(ctx, o, token, s.slots)
 	if err != nil {
 		return "", nil, err
 	}
@@ -441,8 +444,9 @@ func (s *Service) PDF(ctx context.Context, key string) (string, []byte, error) {
 }
 
 // draw is o as a PDF with token in its QR: ErrUnavailable without a
-// renderer, while it is busy for RenderWait, or when it fails.
-func (s *Service) draw(ctx context.Context, o opened, token string) ([]byte, error) {
+// renderer, when it fails, or without a place in each of queues, taken in
+// that order, within RenderWait.
+func (s *Service) draw(ctx context.Context, o opened, token string, queues ...chan struct{}) ([]byte, error) {
 	if s.render == nil {
 		return nil, ErrUnavailable
 	}
@@ -456,12 +460,14 @@ func (s *Service) draw(ctx context.Context, o opened, token string) ([]byte, err
 	}
 	wait, cancel := context.WithTimeout(ctx, s.cfg.RenderWait)
 	defer cancel()
-	select {
-	case s.slots <- struct{}{}:
-	case <-wait.Done():
-		return nil, ErrUnavailable
+	for _, queue := range queues {
+		select {
+		case queue <- struct{}{}:
+			defer func() { <-queue }()
+		case <-wait.Done():
+			return nil, ErrUnavailable
+		}
 	}
-	defer func() { <-s.slots }()
 	pdf, err := s.render.TaggedPDF(ctx, html, header)
 	if err != nil {
 		// Gotenberg unreachable, timed out or failing: try again later

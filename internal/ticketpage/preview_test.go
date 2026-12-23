@@ -1,10 +1,14 @@
 package ticketpage_test
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -130,6 +134,67 @@ func TestPreviewWithoutARenderer(t *testing.T) {
 	if _, _, err := none.Preview(t.Context(), authz.Principal{ID: "x"}, f.ev.ID); !errors.Is(err, event.ErrForbidden) {
 		t.Fatalf("no renderer, no right: %v", err)
 	}
+}
+
+// heldRenderer draws nothing until its caller gives up while hold is on.
+type heldRenderer struct {
+	hold  atomic.Bool
+	drawn atomic.Int32
+}
+
+func (r *heldRenderer) TaggedPDF(ctx context.Context, _, _ string) ([]byte, error) {
+	r.drawn.Add(1)
+	if r.hold.Load() {
+		<-ctx.Done()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return []byte("%PDF-1.7 bilet"), nil
+}
+
+// Previews take one of the renderer's two places between them: with one held
+// by a slow drawing and one waiting, a real ticket's PDF still draws at once.
+// A preview that is given up leaves its place.
+func TestPreviewsLeaveAPlaceForTickets(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := newFixture(t).withAuthz()
+		tk := f.guest("elif@example.com")
+		render := &heldRenderer{}
+		svc := ticketpage.New(f.store, f.events, f.users, f.signer, render, nil, ticketpage.Config{})
+		svc.Now, svc.Authz = f.svc.Now, f.svc.Authz
+
+		render.hold.Store(true)
+		ctx, giveUp := context.WithCancel(t.Context())
+		failed := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, _, err := svc.Preview(ctx, lead, f.ev.ID)
+				failed <- err
+			}()
+		}
+		synctest.Wait()
+		if n := render.drawn.Load(); n != 1 {
+			t.Fatalf("%d previews are drawing, want 1", n)
+		}
+
+		render.hold.Store(false)
+		start := time.Now()
+		if _, _, err := svc.PDF(t.Context(), tk.AccessKey); err != nil || time.Since(start) != 0 {
+			t.Fatalf("a ticket's PDF: %v after %v", err, time.Since(start))
+		}
+
+		giveUp()
+		for range 2 {
+			if err := <-failed; !errors.Is(err, ticketpage.ErrUnavailable) {
+				t.Errorf("a preview given up: %v", err)
+			}
+		}
+		if _, _, err := svc.Preview(t.Context(), lead, f.ev.ID); err != nil || time.Since(start) != 0 {
+			t.Errorf("the next preview: %v after %v", err, time.Since(start))
+		}
+	})
 }
 
 // The sample QR is none of what a door or a ticket page reads: not a Ticket
