@@ -58,7 +58,9 @@ type MemoryStore struct {
 	// hidden are the Tickets of team members whose name is not shown, by
 	// Competition; a list is never written over.
 	hidden map[uuid.UUID][]uuid.UUID
-	staff  []staffRow
+	// imports are each Competition's, the latest first, without Live.
+	imports map[uuid.UUID][]Import
+	staff   []staffRow
 }
 
 type memoryEntrant struct {
@@ -81,6 +83,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		series:       map[uuid.UUID]Series{},
 		awards:       map[uuid.UUID][]Award{},
 		hidden:       map[uuid.UUID][]uuid.UUID{},
+		imports:      map[uuid.UUID][]Import{},
 	}
 }
 
@@ -798,7 +801,7 @@ func (s *MemoryStore) setManualScore(in ManualScore) (Entry, error) {
 	rows := s.entries[in.CompetitionID]
 	live := -1
 	for i, row := range rows {
-		if row.StageID == in.StageID && row.EntrantID == in.EntrantID && row.Source == scoring.SourceManual && row.Verdict == "" && row.RevokedAt == nil {
+		if row.EntrantID == in.EntrantID && row.isLiveScore(in.StageID) {
 			live = i
 		}
 	}
@@ -817,7 +820,7 @@ func (s *MemoryStore) setManualScore(in ManualScore) (Entry, error) {
 	entry := Entry{
 		ID: uuid.New(), CompetitionID: in.CompetitionID, StageID: in.StageID, EntrantID: in.EntrantID,
 		Source: scoring.SourceManual, Points: &points, OccurredAt: now, RecordedAt: now,
-		RecordedBy: in.Actor, Basis: in.Basis, ReplacesID: replaces,
+		RecordedBy: in.Actor, Basis: in.Basis, ReplacesID: replaces, ExternalRank: in.ExternalRank,
 	}
 	if in.RestoresID != nil {
 		entry.RestoresID, entry.RestoreReason = in.RestoresID, in.Reason

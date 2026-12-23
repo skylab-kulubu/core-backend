@@ -12,13 +12,21 @@ import (
 	"github.com/google/uuid"
 )
 
-// Sources of a ledger row (spec §5.5). An import's source is "import:<batch>".
+// Sources of a ledger row (spec §5.5), beside an import's (SourceImport).
 const (
 	// SourceManual is a score an organizer typed in.
 	SourceManual = "manual"
 	// SourceNative is a submission made on the platform (tickets 16, 19).
 	SourceNative = "native"
+
+	importPrefix = "import:"
 )
+
+// SourceImport is the source of the rows an import wrote.
+func SourceImport(id uuid.UUID) string { return importPrefix + id.String() }
+
+// IsImport reports whether source is an import's.
+func IsImport(source string) bool { return strings.HasPrefix(source, importPrefix) }
 
 // Verdict is what became of a submission to an Item.
 type Verdict string
@@ -56,6 +64,9 @@ type Entry struct {
 	Source     string
 	Value      Points
 	OccurredAt time.Time
+	// ExternalRank is the place the source of an imported score gave it, 0
+	// without one.
+	ExternalRank int
 	// ItemID and Verdict are a verdict's, which has no Value; a score has
 	// neither.
 	ItemID  uuid.UUID

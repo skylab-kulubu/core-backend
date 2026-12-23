@@ -253,6 +253,20 @@ type Store interface {
 	// else). A revoked row comes back once: ErrConflict while it is back.
 	AddVerdict(ctx context.Context, w VerdictWrite) (Entry, error)
 
+	// AddImport writes the rows w.Plan makes, with their import and its row
+	// in the lifecycle record, in one transaction that holds the Competition
+	// alone: Plan sees the state the rows go into. ErrStatus when the
+	// Competition takes no scores. A request hash its author already used in
+	// the Competition writes nothing and returns that import
+	// (ErrIdempotencyConflict when it was another one).
+	AddImport(ctx context.Context, w ImportWrite) (Import, error)
+	// Imports are the Competition's, the latest first.
+	Imports(ctx context.Context, competitionID uuid.UUID) ([]Import, error)
+	// RevertImport revokes the import's live rows and marks it, with a row in
+	// the lifecycle record: ErrImportNotFound when the Competition has no
+	// such import, ErrImportReverted when it is taken back already.
+	RevertImport(ctx context.Context, competitionID, importID uuid.UUID, by audit.Actor, reason string) (Import, error)
+
 	// AddAdjustment writes a, live, in the Stage. It checks the
 	// Competition's status again (ErrStatus) and the Entrant's
 	// (ErrEntrantStatus): a write that races a cancellation or a withdrawal

@@ -33,7 +33,7 @@ const competitionCols = `id, event_id, series_id, slug, name, description, entra
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
 	starts_at, ends_at, created_at, updated_at`
 
-const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at,
+const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at, import_id, external_rank,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
 	restores_id, COALESCE(restore_reason, ''), COALESCE(request_hash, ''), item_id, COALESCE(verdict, '')`
 
@@ -60,7 +60,7 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
 	var value *int64
 	var reason *string
-	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt,
+	err := row.Scan(&e.ID, &e.CompetitionID, &e.StageID, &e.EntrantID, &e.Source, &value, &e.OccurredAt, &e.RecordedAt, &e.ImportID, &e.ExternalRank,
 		&e.RecordedBy, &e.Basis, &e.ReplacesID, &e.RevokedAt, &e.RevokedBy, &reason, &e.RevokedBasis,
 		&e.RestoresID, &e.RestoreReason, &e.RequestHash, &e.ItemID, &e.Verdict)
 	if value != nil {
@@ -788,7 +788,7 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		}
 		live, err := scanEntry(tx.QueryRow(ctx, `
 			SELECT `+entryCols+` FROM competition_submissions
-			WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND item_id IS NULL AND revoked_at IS NULL
+			WHERE stage_id = $1 AND entrant_id = $2 AND source <> 'native' AND item_id IS NULL AND revoked_at IS NULL
 			FOR UPDATE`, in.StageID, in.EntrantID))
 		hasLive := true
 		switch {
@@ -812,10 +812,10 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		}
 		out, err = scanEntry(tx.QueryRow(ctx, `
 			INSERT INTO competition_submissions (id, competition_id, stage_id, entrant_id, source, value, recorded_by, replaces_id, actor_basis,
-				restores_id, restore_reason)
-			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), $9::uuid, CASE WHEN $9::uuid IS NULL THEN NULL ELSE $10 END)
+				restores_id, restore_reason, external_rank)
+			VALUES ($1, $2, $3, $4, 'manual', $5, $6, $7, NULLIF($8, ''), $9::uuid, CASE WHEN $9::uuid IS NULL THEN NULL ELSE $10 END, $11)
 			RETURNING `+entryCols,
-			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis, in.RestoresID, in.Reason))
+			uuid.New(), in.CompetitionID, in.StageID, in.EntrantID, int64(in.Points), in.Actor, replaces, in.Basis, in.RestoresID, in.Reason, in.ExternalRank))
 		return err
 	})
 	if isLiveScoreRace(err) {
@@ -839,7 +839,7 @@ func isLiveScoreRace(err error) bool {
 func (s *PostgresStore) scoreChanged(ctx context.Context, in ManualScore) error {
 	live, err := scanEntry(s.pool.QueryRow(ctx, `
 		SELECT `+entryCols+` FROM competition_submissions
-		WHERE stage_id = $1 AND entrant_id = $2 AND source = 'manual' AND item_id IS NULL AND revoked_at IS NULL`, in.StageID, in.EntrantID))
+		WHERE stage_id = $1 AND entrant_id = $2 AND source <> 'native' AND item_id IS NULL AND revoked_at IS NULL`, in.StageID, in.EntrantID))
 	if err != nil {
 		return &ScoreChangedError{}
 	}

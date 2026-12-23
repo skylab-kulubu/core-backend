@@ -250,19 +250,26 @@ type ListRow struct {
 // header's among them: ErrImportTooLarge, ErrImportUnreadable,
 // ErrImportTooManyRows past MaxImportRows and a header, ErrImportEmpty.
 func ReadList(text string) ([]ListRow, error) {
-	records, lines, _, err := readList(text)
+	rows, _, err := ReadListUpTo(text, MaxImportBytes, MaxImportRows)
+	return rows, err
+}
+
+// ReadListUpTo is ReadList with limits of the caller's own; it says the
+// separator too.
+func ReadListUpTo(text string, maxBytes, maxRows int) ([]ListRow, rune, error) {
+	records, lines, delim, err := readList(text, maxBytes, maxRows)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := make([]ListRow, len(records))
 	for i, cells := range records {
 		out[i] = ListRow{Line: lines[i], Cells: cells}
 	}
-	return out, nil
+	return out, delim, nil
 }
 
-func readList(text string) (records [][]string, lines []int, delim rune, err error) {
-	if len(text) > MaxImportBytes {
+func readList(text string, maxBytes, maxRows int) (records [][]string, lines []int, delim rune, err error) {
+	if len(text) > maxBytes {
 		return nil, nil, 0, ErrImportTooLarge
 	}
 	// Bytes that are not UTF-8 (a CSV Excel saved in Windows-1254) become
@@ -298,7 +305,7 @@ func readList(text string) (records [][]string, lines []int, delim rune, err err
 		}
 		records = append(records, rec)
 		lines = append(lines, line)
-		if len(records) > MaxImportRows+1 {
+		if len(records) > maxRows+1 {
 			return nil, nil, 0, ErrImportTooManyRows
 		}
 	}
@@ -311,7 +318,7 @@ func readList(text string) (records [][]string, lines []int, delim rune, err err
 // parseImport reads the list: its rows, the header left out, and which
 // columns were read as what.
 func parseImport(text string) ([]importLine, ImportColumns, error) {
-	records, lines, delim, err := readList(text)
+	records, lines, delim, err := readList(text, MaxImportBytes, MaxImportRows)
 	if err != nil {
 		return nil, ImportColumns{}, err
 	}

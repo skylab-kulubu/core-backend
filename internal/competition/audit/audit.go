@@ -59,6 +59,12 @@ const (
 	StaffRevoked Kind = "staff_revoked"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
+	// ResultsImported and ImportReverted are results imported from a file and
+	// that import taken back.
+	ResultsImported Kind = "results_imported"
+	ImportReverted  Kind = "import_reverted"
+	// EmailsExported is a leaderboard downloaded with e-mail addresses.
+	EmailsExported Kind = "emails_exported"
 )
 
 // Actor is who made the change and what their right to it rested on
@@ -101,7 +107,8 @@ type Data struct {
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the
-	// published version's, the hidden name's or the Stage change's.
+	// published version's, the hidden name's, the Stage change's or the
+	// reverted import's.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`
@@ -122,6 +129,11 @@ type Data struct {
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`
+	// ImportID is the import, StageID its Stage (results_imported,
+	// import_reverted), and Rows how many ledger rows it wrote or the revert
+	// took back.
+	ImportID *uuid.UUID `json:"importId,omitempty"`
+	Rows     int        `json:"rows,omitempty" example:"40"`
 }
 
 // Changed names a changed setting, with its values.

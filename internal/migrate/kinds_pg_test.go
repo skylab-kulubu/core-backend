@@ -26,7 +26,7 @@ func TestKindsAfterAllMigrations(t *testing.T) {
 	}{
 		{"lifecycle record", "../competition/audit/audit.go",
 			`INSERT INTO competition_audit_events (id, competition_id, kind, data) VALUES (gen_random_uuid(), '` + r.competition.String() + `', $1, '{}')`,
-			[]string{"name_shown", "award_given", "member_joined", "staff_granted", "copied_from", "series_attached"}},
+			[]string{"name_shown", "award_given", "member_joined", "staff_granted", "copied_from", "series_attached", "results_imported", "emails_exported"}},
 		{"mail outbox", "../mailoutbox/mailoutbox.go",
 			`INSERT INTO mail_outbox (id, kind, ref_id) VALUES (gen_random_uuid(), $1, gen_random_uuid())`,
 			[]string{"team_meeting_changed", "team_meeting_reminder", "competition_entry_added", "problem_answered"}},

@@ -115,11 +115,11 @@ func (w ManualScores) one(item ScoreItem) ManualScore {
 	return in
 }
 
-// live are the live manual scores of the Stage in the ledger, by Entrant.
+// live are the live scores of the Stage in the ledger, by Entrant.
 func (w ManualScores) live(ledger []Entry) map[uuid.UUID]Entry {
 	out := map[uuid.UUID]Entry{}
 	for _, row := range ledger {
-		if row.StageID == w.StageID && row.Source == scoring.SourceManual && row.Verdict == "" && row.RevokedAt == nil {
+		if row.isLiveScore(w.StageID) {
 			out[row.EntrantID] = row
 		}
 	}

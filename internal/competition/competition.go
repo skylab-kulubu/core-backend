@@ -164,7 +164,13 @@ type Entry struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	Source        string    `json:"source"`
+	// Source is scoring.SourceManual or scoring.SourceImport.
+	Source string `json:"source"`
+	// ImportID is the import that wrote the row, ExternalRank the place its
+	// source gave the score; absent on a row typed in. A score that brings
+	// an imported one back keeps its ExternalRank.
+	ImportID     *uuid.UUID `json:"importId,omitempty"`
+	ExternalRank *int       `json:"externalRank,omitempty"`
 	// Points is null on a verdict: what it gives is the strategy's.
 	Points *scoring.Points `json:"points"`
 	// ItemID and Verdict are a verdict's; absent on a score.
@@ -191,6 +197,12 @@ type Entry struct {
 	// RequestHash is the digest of the Idempotency-Key of the write that
 	// wrote the row, "" without one. Never answered.
 	RequestHash string `json:"-"`
+}
+
+// isLiveScore reports whether the row is the live score of its Entrant in the
+// Stage, typed in or imported: there is at most one.
+func (e Entry) isLiveScore(stageID uuid.UUID) bool {
+	return e.StageID == stageID && e.Source != scoring.SourceNative && e.Points != nil && e.Verdict == "" && e.RevokedAt == nil
 }
 
 // Leaderboard is a Stage's live standings for its organizers.
@@ -360,6 +372,8 @@ type ManualScore struct {
 	// typed in. Then Reason is the restoration's, and never stands in for
 	// ReplacesID.
 	RestoresID *uuid.UUID
+	// ExternalRank is that row's; nil for a score typed in.
+	ExternalRank *int
 }
 
 // EntrantStatusChange is what the store writes for an Entrant's withdrawal,
