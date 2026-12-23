@@ -896,8 +896,13 @@ publisher's job that finds inscribed holding that version writes the
 there is no row, and it is written once, by whichever core finishes the job.
 The News off the surfaces (its end, `unpublish`, `archive`) cancels what has
 not gone; so does `restrict` with `withdrawEmail`. Another narrowing lets it
-go. Too late to take back is `409 news_email_already_sent`; while SkyNotify is
-being asked, or did not answer, `409 news_email_sending`.
+go, and so does a site that YK's approval leaves out or that takes the News
+off ([Another Team's site](#another-teams-site)): the News is e-mailed once,
+as inscribed has it then. When that was its only site, the News is off the
+surfaces and the e-mail is cancelled; a version that still waited for its time
+takes its request back to the draft. Too late to take back is `409
+news_email_already_sent`; while SkyNotify is being asked, or did not answer,
+`409 news_email_sending`.
 
 **The hand-over** (`Service.RunMailer`, every 15 seconds, on every core; rows
 claimed with `FOR UPDATE SKIP LOCKED` under a two-minute lease): the slug,

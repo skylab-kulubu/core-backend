@@ -119,6 +119,7 @@ func TestLateMigrationsInEitherOrder(t *testing.T) {
 		{"the News e-mail", []string{newsMailVersion + "_news_mail.down.sql"}, []string{newsMailVersion, newsMailValidateVersion}},
 		{"the imports", []string{competitionImportKindsDown, competitionImportsDown},
 			[]string{competitionImportsVersion, competitionImportsValidateVersion, competitionImportKindsVersion, competitionImportKindsValidateVersion}},
+		{"the sites a News asks", []string{newsSurfacePinsDown, newsSurfaceRequestsDown}, []string{newsSurfaceRequestsVersion, newsSurfacePinsVersion}},
 		{"who sees a table", []string{competitionVisibilityDown}, []string{competitionVisibilityVersion}},
 	} {
 		t.Run(late.name, func(t *testing.T) {
