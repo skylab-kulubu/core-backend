@@ -33,8 +33,9 @@ sweep is on, and the command. Until it is `apply`, an apply run, the
 command's `--apply --allow-large --rule` included, only counts what the
 News rules (below) find: the rule is recorded and logged as `dry_run` (or
 `would_refuse_large`), nothing is deleted, and its rows raise no `overdue`.
-With `RETENTION_SWEEP_MODE` at `dry-run` or `off` it deletes nothing either
-way.
+With it `apply`, the daily run deletes when `RETENTION_SWEEP_MODE` is `apply`
+too; the command's `--apply` deletes at any `RETENTION_SWEEP_MODE`, as for
+every rule.
 
 **Apply also changes two hourly cleanups**, because only apply has something
 that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):

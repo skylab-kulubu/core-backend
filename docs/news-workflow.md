@@ -42,7 +42,9 @@ and `approved_email`, `published_at`, `reminded_at`, `featured_ended_at`, and
 `sync_failing` and `sync_drift` ([Publisher](#publisher)); `20261205120000` makes the
 narrowing check hold the Media and the terms too (below). `20261224610000`
 adds `news_mail_outbox`, the versions' `leader_email` and `email_due`, and the
-notice kind `mail_failed` ([E-mail](#e-mail)).
+notice kind `mail_failed` ([E-mail](#e-mail)). `20261224900000` adds the
+versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
+its down refuses while a version says it, and a code rollback needs none.
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -1098,16 +1100,24 @@ What goes by itself, and when:
 | `news_consistency_checks` | 90 days | the publisher |
 
 The sweep's rules ([retention-sweep.md](retention-sweep.md)) delete
-nothing until `NEWS_RETENTION=apply` with `RETENTION_SWEEP_MODE=apply`
-(`news_mail_outbox_age` follows the second alone).
+nothing until `NEWS_RETENTION=apply`: then the daily run does with
+`RETENTION_SWEEP_MODE=apply`, and the command's `--apply` whatever that is
+(`news_mail_outbox_age` does not follow `NEWS_RETENTION`).
 
 **Account erasure** (`anonymize_core`, `internal/user/news_erasure.go`), in
-its one transaction, the affected News locked first:
+its one transaction, the affected News locked before the person's row, the
+order the publisher holds them in:
 
 - The person's drafts never sent are deleted (`state` `draft`, no
-  `submitted_at`, theirs), with a News that was nothing else. A draft
-  somebody else wrote on last, or an import made, stays without them. An
-  editor open on a deleted draft gets `412`; a News that had been sent
+  `submitted_at`, theirs), with a News that was nothing else, but only where it
+  is known that nobody else wrote any of it: `news_versions.others_wrote` is
+  `false`. It becomes `true`, for good, once somebody other than its maker
+  saves the draft, and is `true` from the start when the draft was made from a
+  version somebody else made or wrote on (returned to the Leader who sent a
+  member's text, taken back, restored, or changed over the live version).
+  `NULL` is not known: a version from before migration `20261224900000`, or a
+  draft made from one. Such drafts, and an import's, stay without the person.
+  An editor open on a deleted draft gets `412`; a News that had been sent
   before keeps the version that came back, to restore from.
 - Everything sent stays, and what readers see does not change. The person's
   columns become `NULL`: `news` `created_by`, `trashed_by`, `unpublished_by`,
@@ -1124,7 +1134,8 @@ its one transaction, the affected News locked first:
 - inscribed is not called: it holds no person (the byline is the Team's).
 
 The proof counts `news_drafts_deleted`, `news_records_deleted`,
-`news_rows_anonymized`, `news_events_anonymized` and `news_notices_deleted`
+`news_rows_anonymized`, `news_events_anonymized`, `news_notices_deleted` and
+`news_notes_cleared`, the others' notes that named them
 ([account-lifecycle.md](account-lifecycle.md)).
 
 ## Against the industry

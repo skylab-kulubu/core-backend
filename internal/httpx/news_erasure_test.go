@@ -61,3 +61,122 @@ func TestNewsAfterItsWriterIsErased(t *testing.T) {
 		t.Fatalf("the draft after version %d: %v", named, d["number"])
 	}
 }
+
+// Every way a draft is made or written says whether anybody but its maker
+// wrote any of it, whoever saved it last; the erasure of its maker leaves such
+// a draft, with what the other wrote.
+func TestNewsDraftKeepsWhatOthersWrote(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.setting("leader", newsAirlab, `{"newsMemberAuthoring":"members"}`)
+	ctx := context.Background()
+	says := func(what, id, want string) {
+		t.Helper()
+		var got string
+		if err := e.pool.QueryRow(ctx, `SELECT COALESCE(v.others_wrote::text, 'null') FROM news n JOIN news_versions v ON v.id = n.draft_version_id
+			WHERE n.id = $1`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q (%v), want %s", what, got, err, want)
+		}
+	}
+	save := func(as, id, patch string) {
+		t.Helper()
+		etag := e.send(as, fiber.MethodGet, "/v1/news/"+id, "").etag
+		wantStatus(t, as+" saves", e.patch(as, id, etag, patch).rawResponse, 200, "")
+	}
+	// written is a News the member wrote, sent by who.
+	written := func(who string) string {
+		t.Helper()
+		id, _ := e.mustCreate("member", newsAirlab, fullHaber)
+		e.mustAction(who, id, "submit", "")
+		return id
+	}
+	back := func(as, id, action string) {
+		t.Helper()
+		e.mustAction(as, id, action, `{"versionId":"`+e.pending(id)+`","note":"kısalt"}`)
+	}
+
+	// The Leader rewrites the member's draft, the member changes one letter.
+	edited, _ := e.mustCreate("member", newsAirlab, fullHaber)
+	says("a new draft", edited, "false")
+	save("member", edited, `{"title":"Atölye"}`)
+	says("its maker saves", edited, "false")
+	save("leader", edited, `{"body":"<p>Liderin metni</p>"}`)
+	says("another saves", edited, "true")
+	save("member", edited, `{"title":"Atölyeler"}`)
+	says("its maker saves last", edited, "true")
+	e.mustAction("member", edited, "submit", "")
+	back("leader", edited, "review/return")
+	says("the copy of what two wrote", edited, "true")
+
+	// What the member wrote comes back in the Leader's name.
+	sent := written("leader")
+	back("yk", sent, "return")
+	says("returned to the Leader who sent it", sent, "true")
+	withdrawn := written("member")
+	e.mustAction("leader", withdrawn, "withdraw", "")
+	says("withdrawn by the Leader", withdrawn, "true")
+	archived := written("leader")
+	e.mustAction("yk", archived, "archive", "")
+	says("archived while it waited", archived, "true")
+
+	own := written("member")
+	back("leader", own, "review/return")
+	says("returned to who wrote it", own, "false")
+	r := e.sendToken(e.token("leader"), fiber.MethodPost, "/v1/news/"+own+"/versions/1/restore", "",
+		map[string]string{"If-Match": e.send("leader", fiber.MethodGet, "/v1/news/"+own, "").etag})
+	wantStatus(t, "restores over it", r.rawResponse, 200, "")
+	says("a version restored over it by another", own, "true")
+
+	// A draft over the live version starts from its text.
+	live := e.livePublished(newsAirlab, fullHaber)
+	save("leader", live, `{"title":"Yine"}`)
+	says("over one's own version", live, "false")
+	theirs := e.livePublished(newsAirlab, fullHaber)
+	save("member", theirs, `{"title":"Yine"}`)
+	says("over another's version", theirs, "true")
+
+	// Not known stays not known.
+	unknown, _ := e.mustCreate("member", newsAirlab, fullHaber)
+	if _, err := e.pool.Exec(ctx, `UPDATE news_versions SET others_wrote = NULL WHERE news_id = $1`, unknown); err != nil {
+		t.Fatal(err)
+	}
+	save("member", unknown, `{"title":"Atölye"}`)
+	says("one from before", unknown, "null")
+	e.mustAction("member", unknown, "submit", "")
+	back("leader", unknown, "review/return")
+	says("the copy of one from before", unknown, "null")
+
+	dropped := written("leader")
+	e.pass(8 * 24 * time.Hour)
+	says("dropped after a week", dropped, "true")
+	e.pass(0)
+
+	// The versions that came back are gone, as the sweep does in a year: the
+	// drafts alone hold the text.
+	if _, err := e.pool.Exec(ctx, `DELETE FROM news_versions WHERE state IN ('returned', 'withdrawn', 'dropped')`); err != nil {
+		t.Fatal(err)
+	}
+	store := user.NewPostgresStore(e.pool)
+	for _, who := range []string{"member", "leader"} {
+		if _, err := store.RequestDeletion(ctx, e.people[who], nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.AnonymizeAccount(ctx, e.people[who], time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, id := range map[string]string{"edited": edited, "sent": sent, "withdrawn": withdrawn, "archived": archived, "own": own,
+		"theirs": theirs, "unknown": unknown, "dropped": dropped} {
+		d, _ := e.doc(id)["draft"].(map[string]any)
+		want := "<p>Gövde metni</p>"
+		if name == "edited" {
+			want = "<p>Liderin metni</p>"
+		}
+		if d == nil || d["body"] != want || d["createdBy"] != nil {
+			t.Errorf("%s: the draft left is %v", name, d)
+		}
+	}
+	if d := e.doc(live)["draft"]; d != nil {
+		t.Errorf("the Leader's own draft is left: %v", d)
+	}
+}
