@@ -183,7 +183,9 @@ type Options struct {
 	// Privileged's alone, as before.
 	Delegation *TeamDelegation
 	// TeamAudit receives the denied rows of delegated writes (the changes
-	// themselves are recorded by AuditedDirectory). Nil records none.
+	// themselves are recorded by AuditedDirectory) and the rows of a role
+	// given to, or taken from, a person directly. Nil records none and
+	// refuses a direct role change (teamaudit.ErrUnavailable).
 	TeamAudit teamaudit.Writer
 	// DirectUserRoles lets a client role be given to a person directly
 	// (DIRECT_USER_ROLES=on). Off, the default, a role
@@ -1271,6 +1273,8 @@ func roleDiff(before, after []ClientRole) (added, removed []ClientRole) {
 	return added, removed
 }
 
+// AddUserExtraRole gives the role to the person directly, with a user.roles
+// row in the Team audit record. A role rule's refusal is a denied row.
 func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1282,15 +1286,26 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if err != nil {
 		return err
 	}
+	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, After: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
 	if !s.directUserRoles && !person.ServiceAccount {
+		s.denyApp(ctx, r, teamaudit.BasisPrivileged, CodeDirectRoleNotAllowed)
 		return directRoleRefused()
 	}
 	if err := s.noKeycloakAdminRole(ctx, []ClientRole{role}); err != nil {
+		var rule *RoleRuleError
+		if errors.As(err, &rule) {
+			s.denyApp(ctx, r, teamaudit.BasisPrivileged, rule.Code)
+		}
 		return err
 	}
-	return s.dir.AddUserExtraRole(ctx, id, role)
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
+		return nil
+	}
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
+// RemoveUserExtraRole takes the role off the person, with its user.roles
+// row. A role the person's Groups carry stays.
 func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
@@ -1298,7 +1313,32 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 	if err := namedRole(role); err != nil {
 		return err
 	}
-	return s.dir.RemoveUserExtraRole(ctx, id, role)
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && !held {
+		// A role or client Keycloak does not know keeps its refusal below.
+		if _, err := s.dir.RoleProtection(ctx, role); err == nil {
+			return nil
+		}
+	}
+	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+}
+
+// holdsDirectly reports whether the person holds role directly. The two
+// writes above skip a change that is already so, with no row; when it
+// cannot be read they write as if it were not.
+func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRole) (bool, error) {
+	roles, err := s.dir.UserExtraRoles(ctx, id)
+	return slices.Contains(roles, role), err
+}
+
+// writeUserRoles makes the direct role change with its row in the Team
+// audit record: no row, no change. AuditedDirectory does not record these
+// two writes: the app assignments make them too, under rows of their own.
+func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, do func() error) error {
+	if s.audit == nil {
+		return teamaudit.ErrUnavailable
+	}
+	return recordWrite(ctx, s.audit, log.Printf, r, func() (*teamaudit.State, error) { return nil, do() })
 }
 
 func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) (Person, error) {
