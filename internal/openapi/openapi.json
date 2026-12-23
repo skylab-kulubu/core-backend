@@ -101,7 +101,7 @@
                         "uniqueItems": false
                     },
                     "remaining": {
-                        "description": "Remaining is how many the request did not come to: send it again.",
+                        "description": "Remaining is how many the request did not come to: send it again as\nlong as it falls.",
                         "type": "integer"
                     },
                     "removed": {
@@ -14944,7 +14944,7 @@
         },
         "/access-reviews/{reviewId}/apply": {
             "post": {
-                "description": "Çağıranın bu gözden geçirmede verdiği \"çıkar\" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.",
+                "description": "Çağıranın bu gözden geçirmede verdiği \"çıkar\" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. remaining bir öncekinden küçük değilse ilerleme yoktur (aynı kalemler uygulanamıyordur): istemci yinelemeyi bırakır. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.",
                 "operationId": "applyAccessReview",
                 "parameters": [
                     {

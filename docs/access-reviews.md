@@ -19,13 +19,21 @@ Code: `internal/accessreview`; routes: `/v1/access-reviews`; tables:
 | `dry-run` | reviews open and take answers; each is a **trial** (`dryRun`): it closes with its counts and takes nobody out, whatever the mode is by then. No mail goes. A review started in `apply` that ends while the mode is `dry-run` takes nobody out either |
 | `apply` | a review started in this mode mails its reviewers, and the people answered `remove` are taken out |
 
-Any other value stops core. Turned off while a review runs, the review stays
-as it is; turned on again, the job takes it up where its dates say. The
-answers of one that closed more than seven days ago are not carried out any
-more: it closes with them counted as `failed`.
+Any other value stops core.
 
-To stop removals at once, set `dry-run`. The version before `apply` existed
-does not start with it: set `dry-run` before going back to it.
+**To pause, set `off`.** Nobody is taken out and no mail goes; the review and
+its answers stay as they are. Back in `apply`, the job goes on where the
+review's dates say. Come back within seven days of its last moment: after
+that its answers are not carried out any more, and it closes with them
+counted as `failed`. `dry-run` is no pause: a review whose last moment has
+passed closes at the next look, and its `remove` answers are dropped for
+good.
+
+The version before `apply` existed does not start with it: set `off` before
+going back to it.
+
+In `apply` without `SKYNOTIFY_URL` people are taken out that no reviewer was
+mailed about; core logs a WARN as it starts.
 
 Turning the switch on opens nothing by itself unless the active season's
 last 30 days have begun. The order to roll out in: a manual three-day review
@@ -173,6 +181,17 @@ Whatever cannot be read leaves the person where they are, as `failed`. A
 failed one is tried once more a day later, and the review stays in `closing`
 until then. The try is written before the removal is made: a run cut short
 goes on with the ones not tried, and the one it was at is tried the next day.
+When Keycloak took the person out but its answer was lost, the item counts as
+`removed` all the same, at once or when it is next found gone: the last
+removal in the Team audit record, a `pending` one included, is then the
+review's.
+
+`skipped_added_again` and `skipped_now_management` read the Team audit
+record, and so does `since`. A member added in Keycloak's own console is in
+it only with `KEYCLOAK_CONSOLE_AUDIT=on` ([console-audit.md](console-audit.md));
+without it the older answer `remove` is carried out. An app role given to a
+person in the console is never seen as given again, with or without it.
+
 A Leader's removals share the limit of their other changes
 ([team-delegation.md](team-delegation.md)); past it the job goes on a minute
 later.
@@ -181,8 +200,12 @@ later.
 `POST …/apply`: every item whose last answer is theirs and `remove`, by the
 same rules, up to 50 a request. `notApplied` names those that were not, with
 the reason; they are tried again at the close. `remaining` above 0 asks for
-the request again. The job and these requests take turns: one that finds the
-other at work for five seconds is `review_busy`.
+the request again, but only while it falls: the same failures come first each
+time, so a client stops when `remaining` is no smaller than the time before.
+The item is locked and its answer read again right before the person is taken
+out: another reviewer's answer given meanwhile stands. The job and these
+requests take turns: one that finds the other at work for five seconds is
+`review_busy`.
 
 ## Mails
 

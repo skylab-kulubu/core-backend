@@ -253,7 +253,7 @@ func (h *AccessReviewsHandler) Close(c fiber.Ctx) error {
 // Apply answers POST /v1/access-reviews/{reviewId}/apply.
 //
 //	@Summary		Kendi çıkarma kararlarını şimdi uygula
-//	@Description	Çağıranın bu gözden geçirmede verdiği "çıkar" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.
+//	@Description	Çağıranın bu gözden geçirmede verdiği "çıkar" (remove) kararlarını dönem kapanmadan, tek tek ve onun şimdiki yetkisiyle uygular; başkasının son sözünü söylediği kaleme dokunmaz. Uygulanmayanlar notApplied listesinde nedeniyle durur ve kapanışta yeniden denenir. Bir istek en çok 50 kalem işler; kalan varsa remaining sıfırdan büyüktür, istek yinelenir. remaining bir öncekinden küçük değilse ilerleme yoktur (aynı kalemler uygulanamıyordur): istemci yinelemeyi bırakır. Deneme (dryRun) olan gözden geçirmede kullanılamaz. Yetki: kalemin kararını verebilmek.
 //	@ID				applyAccessReview
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak

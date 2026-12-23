@@ -173,7 +173,7 @@ func (s *PostgresStore) AddMissing(ctx context.Context, id uuid.UUID, clients []
 // Checked records what a comparison with Keycloak found: the items whose
 // membership or assignment ended, and the Groups under a new path. An item
 // once gone stays gone.
-func (s *PostgresStore) Checked(ctx context.Context, id uuid.UUID, gone []uuid.UUID, paths map[uuid.UUID]string, now time.Time) error {
+func (s *PostgresStore) Checked(ctx context.Context, id uuid.UUID, gone, removed []uuid.UUID, paths map[uuid.UUID]string, now time.Time) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE access_reviews SET checked_at = $2 WHERE id = $1`, id, now); err != nil {
 			return err
@@ -183,7 +183,7 @@ func (s *PostgresStore) Checked(ctx context.Context, id uuid.UUID, gone []uuid.U
 			ORDER BY id FOR UPDATE`, id, gone, keys(paths)); err != nil {
 			return err
 		}
-		if err := markGone(ctx, tx, gone, now); err != nil {
+		if err := markGone(ctx, tx, gone, removed, now); err != nil {
 			return err
 		}
 		for group, path := range paths {
@@ -196,21 +196,24 @@ func (s *PostgresStore) Checked(ctx context.Context, id uuid.UUID, gone []uuid.U
 	})
 }
 
-// MarkGone records that the items' memberships or assignments ended.
-func (s *PostgresStore) MarkGone(ctx context.Context, items []uuid.UUID, now time.Time) error {
-	return markGone(ctx, s.pool, items, now)
+// MarkGone records that the items' memberships or assignments ended;
+// removed are those of them the review itself ended.
+func (s *PostgresStore) MarkGone(ctx context.Context, items, removed []uuid.UUID, now time.Time) error {
+	return markGone(ctx, s.pool, items, removed, now)
 }
 
 func markGone(ctx context.Context, db interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, items []uuid.UUID, now time.Time) error {
+}, items, removed []uuid.UUID, now time.Time) error {
 	if len(items) == 0 {
 		return nil
 	}
 	// In Decide's order, or the two could each wait for the other.
-	_, err := db.Exec(ctx, `UPDATE access_review_items i SET gone_at = $2
+	_, err := db.Exec(ctx, `UPDATE access_review_items i SET gone_at = $2,
+			apply_outcome = CASE WHEN i.id = ANY($3) THEN 'removed' ELSE i.apply_outcome END,
+			applied_at = CASE WHEN i.id = ANY($3) THEN COALESCE(i.applied_at, $2) ELSE i.applied_at END
 		FROM (SELECT id FROM access_review_items WHERE id = ANY($1) AND gone_at IS NULL ORDER BY id FOR UPDATE) AS found
-		WHERE i.id = found.id`, items, now)
+		WHERE i.id = found.id`, items, now, removed)
 	return err
 }
 

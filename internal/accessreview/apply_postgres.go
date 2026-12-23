@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
@@ -44,12 +45,13 @@ func (s *PostgresStore) GiveUp(ctx context.Context, review uuid.UUID, now time.T
 }
 
 // Try records a try of one removal before it is made; false when there is
-// none to make (its person's account was erased meanwhile).
-func (s *PostgresStore) Try(ctx context.Context, item uuid.UUID, now time.Time) (bool, error) {
+// none to make: its person's account was erased meanwhile, or it was tried
+// after before, which Due's list, read earlier, may not know.
+func (s *PostgresStore) Try(ctx context.Context, item uuid.UUID, before, now time.Time) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE access_review_items
 		SET apply_outcome = 'failed', apply_attempts = apply_attempts + 1, applied_at = $3
 		WHERE id = $1 AND decision = 'remove' AND gone_at IS NULL
-		  AND (apply_outcome IS NULL OR (apply_outcome = 'failed' AND apply_attempts < $2))`, item, maxTries, now)
+		  AND (apply_outcome IS NULL OR (apply_outcome = 'failed' AND apply_attempts < $2 AND applied_at <= $4))`, item, maxTries, now, before)
 	return tag.RowsAffected() == 1, err
 }
 
@@ -63,10 +65,55 @@ func (s *PostgresStore) Untry(ctx context.Context, item Item) error {
 // Applied records what became of a removal. A person taken out, or found
 // out, is gone from the review.
 func (s *PostgresStore) Applied(ctx context.Context, item uuid.UUID, outcome Outcome, now time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE access_review_items SET apply_outcome = $2, applied_at = $3,
+	return applied(ctx, s.pool, item, outcome, now)
+}
+
+func applied(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, item uuid.UUID, outcome Outcome, now time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE access_review_items SET apply_outcome = $2, applied_at = $3,
 			gone_at = CASE WHEN $2 IN ('removed', 'gone') THEN COALESCE(gone_at, $3) ELSE gone_at END
 		WHERE id = $1`, item, string(outcome), now)
 	return err
+}
+
+// Held is an item locked while its person is taken out, in a transaction of
+// its own: an answer to it waits, and then finds the item gone or answers it.
+type Held struct {
+	tx   pgx.Tx
+	item uuid.UUID
+}
+
+// Hold locks an item for the removal by answered. nil when that is not the
+// item's answer any more, or the item is gone.
+func (s *PostgresStore) Hold(ctx context.Context, item, by uuid.UUID) (*Held, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	held := &Held{tx: tx, item: item}
+	tag, err := tx.Exec(ctx, `SELECT FROM access_review_items
+		WHERE id = $1 AND decision = 'remove' AND decided_by = $2 AND gone_at IS NULL FOR UPDATE`, item, by)
+	if err != nil || tag.RowsAffected() == 0 {
+		held.Release()
+		return nil, err
+	}
+	return held, nil
+}
+
+// Applied records what became of the removal and lets the item go.
+func (h *Held) Applied(ctx context.Context, outcome Outcome, now time.Time) error {
+	if err := applied(ctx, h.tx, h.item, outcome, now); err != nil {
+		return err
+	}
+	return h.tx.Commit(ctx)
+}
+
+// Release lets the item go as it was; nothing after Applied.
+func (h *Held) Release() {
+	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
+	defer cancel()
+	_ = h.tx.Rollback(ctx)
 }
 
 // RemovalsBy are the items by answered remove, in itemOrder, that nobody

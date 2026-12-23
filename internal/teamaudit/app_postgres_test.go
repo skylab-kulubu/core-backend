@@ -2,7 +2,9 @@ package teamaudit_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
@@ -78,6 +80,23 @@ func TestPostgresAppRows(t *testing.T) {
 	}
 	if len(latest) != 2 || ids[assigned] != teamaudit.ActionAppAssign || ids[userRemoved] != teamaudit.ActionAppUnassign {
 		t.Errorf("latest %+v (assigned %s, user %s/%s)", latest, assigned, userAssigned, userRemoved)
+	}
+
+	// The last removals of a person: a lost answer's counts, a refused one
+	// and an older one do not, and it says how it came.
+	member := teamaudit.Record{Actor: actor, Action: teamaudit.ActionMemberRemove, GroupID: groupID, GroupPath: group.GroupPath, TargetUserID: person}
+	finish(member, teamaudit.OutcomeOK, "")
+	if _, err := w.Begin(teamaudit.WithVia(ctx, teamaudit.ViaAccessReview), member); err != nil {
+		t.Fatal(err)
+	}
+	finish(member, teamaudit.OutcomeFailed, "keycloak_403")
+	removals, err := w.LastRemovals(ctx, []uuid.UUID{person}, time.Now().Add(-time.Hour))
+	if err != nil || len(removals) != 2 || !slices.Contains(removals, teamaudit.Removal{UserID: person, GroupID: uuid.MustParse(groupID), Via: teamaudit.ViaAccessReview}) ||
+		!slices.Contains(removals, teamaudit.Removal{UserID: person, Client: "forms", Role: "skyforms:access"}) {
+		t.Errorf("removals %+v %v", removals, err)
+	}
+	if removals, err := w.LastRemovals(ctx, []uuid.UUID{person}, time.Now().Add(time.Hour)); err != nil || len(removals) != 0 {
+		t.Errorf("later ones %+v %v", removals, err)
 	}
 
 	for name, q := range map[string]string{
