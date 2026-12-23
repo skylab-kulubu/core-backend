@@ -402,6 +402,7 @@ cannot be read answers none and is logged.
 | 422 | `news_note_required` | returning and rejecting say why |
 | 422 | `news_not_restrictive` | `/restrict` asked for more than a narrowing |
 | 422 | `news_email_not_requested` | YK approves an e-mail the version did not ask for |
+| 422 | `news_email_decision_required` | the version asks for an e-mail and the approval does not say whether it goes |
 | 422 | `news_email_audience_required` | the request does not say who it goes to |
 | 422 | `news_email_audience_not_allowed` | a Leader's own Teams only; a member chooses none |
 | 409 | `news_email_already_sent` | the News went, or is about to go, to this audience; or it is too late to take the e-mail back |
@@ -456,7 +457,8 @@ already waits for the Leader stays, and its submitter may take it back.
 **YK's approval** `{versionId, surfaces?, email?: {approved}, publishAt?,
 featuredUntil?, note?}`: the surfaces a non-empty part of those asked
 (`422 news_surface_not_allowed` otherwise: YK narrows, never adds); the
-e-mail kept or taken off, never added (`422 news_email_not_requested`);
+e-mail kept or taken off, never added (`422 news_email_not_requested`), and
+never passed over in silence (`422 news_email_decision_required`);
 `publishAt` and `featuredUntil` replace the version's (left out: as written;
 `null`: at once, not featured): the time at most 90 days ahead and before
 the version's end, the featuring within 30 days of the publication and at
@@ -757,7 +759,9 @@ from Teams to every member clears the Teams too:
 
 A Team's audience is its members and those of the Teams below it. A Leader's
 edit keeps an audience YK chose, but only YK submits it. YK keeps the request
-or takes it off at approval, never adds one.
+or takes it off at approval, never adds one, and has to say which: with
+e-mails on, an approval without `email` is `422 news_email_decision_required`.
+The panel shows the audience beside that choice.
 
 **Once.** A News goes to an audience once: while an e-mail to the same Teams
 (in any order) waits, goes or went, another request for them is
@@ -799,7 +803,8 @@ first: `state` (`waiting`: approved, its version not published yet;
 `sentFormat` as it went, `taskId`, `code`, `counts` (`total`,
 `alreadyReceived`, …) and `delivery`, which core reads from SkyNotify after a
 minute, every five minutes the first day, then hourly for a week or until the
-send is over.
+send is over. `maybeSent` marks a `cancelled` or `failed` one that may have
+gone all the same: a try got no answer. It is not asked about again.
 
 | Route | What |
 |---|---|
@@ -821,16 +826,18 @@ startup. It takes effect with `NEWS_WORKFLOW=on`, a publisher
 (`409 news_email_off`), and a version that asked before is approved without
 its e-mail, with the warning `news_email_off`. A core with the switch off
 leaves the rows alone but for those a day old: while one deployment replaces
-another, the new one sends them. Turn it on once SkyNotify takes approved
-sends (`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
+another, the new one sends them. Turn it on once the panel's approval shows
+the audience and sends its answer, SkyNotify takes approved sends
+(`SKYNOTIFY_NEWS_SEND=on`) and core's service account has
 `skynotify:news:send`.
 
 **Records.** `news_mail_outbox` keeps who asked and who approved; account
-erasure empties both (SkyNotify is then told of a deleted user and of nobody),
+erasure empties both, and an account erased, or waiting to be, when its
+version is published is not written there (SkyNotify is then told of a deleted user and of nobody),
 and a row that ended goes three years later
 ([retention-sweep.md](retention-sweep.md)). Audit rows: `email_sent`,
 `email_failed`, `email_cancelled` (the scheduler's and publisher's as
-`system`), `email_test`.
+`system`; `sync.maybeSent` when it may have gone), `email_test`.
 
 ## Notices
 

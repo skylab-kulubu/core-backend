@@ -168,9 +168,15 @@ func (e *newsEnv) submitted(extra string) string {
 	return id
 }
 
+// approved is YK's approval, the e-mail too if the version asks for one.
 func (e *newsEnv) approved(id string) {
 	e.t.Helper()
-	if r := e.approve("yk", id, ""); r.status != 200 {
+	extra := ""
+	pending, _ := e.doc(id)["pending"].(map[string]any)
+	if asked, _ := pending["email"].(map[string]any); asked["requested"] == true {
+		extra = `,"email":{"approved":true}`
+	}
+	if r := e.approve("yk", id, extra); r.status != 200 {
 		e.t.Fatalf("approve: %d %s", r.status, r.body)
 	}
 }
@@ -387,15 +393,17 @@ func TestNewsEmailSecondRequestIsRefusedAtApproval(t *testing.T) {
 		'full', 's', 1, 'sent', now(), now(), now(), gen_random_uuid()`, id, e.ids[newsAirlab]); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, "approved", e.approve("yk", id, "").rawResponse, 409, news.CodeEmailAlreadySent)
+	wantStatus(t, "approved", e.approve("yk", id, `,"email":{"approved":true}`).rawResponse, 409, news.CodeEmailAlreadySent)
 	wantStatus(t, "approved without it", e.approve("yk", id, `,"email":{"approved":false}`).rawResponse, 200, "")
 }
 
-// YK takes the e-mail off at approval: nothing is sent.
+// YK takes the e-mail off at approval: nothing is sent. An approval that says
+// nothing of the e-mail does not pass.
 func TestNewsEmailTakenOffAtApproval(t *testing.T) {
 	t.Parallel()
 	e, _, _ := newsPublishingEnv(t)
 	id := e.submitted("")
+	wantStatus(t, "nothing said of the e-mail", e.approve("yk", id, "").rawResponse, 422, news.CodeEmailDecisionRequired)
 	if r := e.approve("yk", id, `,"email":{"approved":false}`); r.status != 200 {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
@@ -602,6 +610,48 @@ func TestNewsEmailWithdrawn(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	e.wantMails("gone meanwhile", racing, news.MailSent)
+
+	// Refused meanwhile, it did not go; its answer lost, it may have, and
+	// both the record and its audit row say so. Nobody asks again.
+	maybe := func(id string) (shown, audited bool) {
+		m := e.mails(id)[0]
+		if m["state"] != news.MailCancelled {
+			t.Fatalf("%v", m)
+		}
+		if err := e.pool.QueryRow(context.Background(), `SELECT COALESCE((sync ->> 'maybeSent')::boolean, false) FROM news_events
+			WHERE news_id = $1 AND kind = 'email_cancelled'`, id).Scan(&audited); err != nil {
+			t.Fatal(err)
+		}
+		shown, _ = m["maybeSent"].(bool)
+		return shown, audited
+	}
+	turnedDown := live(true)
+	e.notify.set(func() {
+		e.notify.refuse = refused(409, "news_send.not_published")
+		e.notify.during = func() { e.mustAction("leader", turnedDown, "unpublish", "") }
+	})
+	e.mailPass(0)
+	if shown, audited := maybe(turnedDown); shown || !audited {
+		t.Fatalf("refused while it was cancelled: shown %t, audited %t", shown, audited)
+	}
+	lost := live(true)
+	e.notify.set(func() { e.notify.refuse, e.notify.lose = nil, true })
+	if r := e.mailPass(0); r.Retried != 1 {
+		t.Fatalf("%+v", r)
+	}
+	e.mustAction("leader", lost, "unpublish", "")
+	if shown, audited := maybe(lost); !shown || !audited {
+		t.Fatalf("the answer lost: shown %t, audited %t", shown, audited)
+	}
+	tries := len(e.notify.tries)
+	if e.mailPass(2 * time.Hour); len(e.notify.tries) != tries {
+		t.Fatalf("asked again: %v", e.notify.tries)
+	}
+	untried := live(true)
+	e.mustAction("leader", untried, "unpublish", "")
+	if shown, audited := maybe(untried); shown || audited {
+		t.Fatalf("never tried: shown %t, audited %t", shown, audited)
+	}
 }
 
 // The count and the test: whoever writes, reviews or approves asks; the test
@@ -710,18 +760,41 @@ func TestNewsEmailOff(t *testing.T) {
 // them.
 func TestNewsEmailForgetsAnErasedAccount(t *testing.T) {
 	t.Parallel()
+	for name, c := range map[string]struct{ published, erased bool }{
+		"erased after the publication":  {published: true, erased: true},
+		"erased before it":              {erased: true},
+		"waiting to be erased, then it": {},
+	} {
+		t.Run(name, func(t *testing.T) { newsEmailForgets(t, c.published, c.erased) })
+	}
+}
+
+func newsEmailForgets(t *testing.T, published, erased bool) {
+	t.Parallel()
 	e, _, _ := newsPublishingEnv(t)
 	id := e.submitted("")
 	e.approved(id)
-	e.publish(0)
+	if published {
+		e.publish(0)
+	}
 	users, ctx := user.NewPostgresStore(e.pool), context.Background()
 	for _, name := range []string{"leader", "yk"} {
 		if _, err := users.RequestDeletion(ctx, e.people[name], nil); err != nil {
 			t.Fatal(err)
 		}
+		if !erased {
+			continue
+		}
 		if err := users.AnonymizeAccount(ctx, e.people[name], time.Now().UTC(), nil); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if !published {
+		e.publish(0)
+	}
+	var named int
+	if err := e.pool.QueryRow(ctx, `SELECT num_nonnulls(approved_by, requested_by) FROM news_mail_outbox WHERE news_id = $1`, id).Scan(&named); err != nil || named != 0 {
+		t.Fatalf("%d people named, %v", named, err)
 	}
 	if r := e.mailPass(0); r.Sent != 1 {
 		t.Fatalf("%+v", r)

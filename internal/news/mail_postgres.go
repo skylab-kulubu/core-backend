@@ -28,6 +28,9 @@ type EmailSend struct {
 	// did.
 	TaskID *uuid.UUID `json:"taskId,omitempty"`
 	Code   string     `json:"code,omitempty"`
+	// MaybeSent: cancelled or failed, though a try got no answer: SkyNotify
+	// may have sent it.
+	MaybeSent bool `json:"maybeSent,omitempty"`
 	// Counts are who it went to when it was handed over; Delivery how the
 	// sending went since.
 	Counts    *EmailSendCounts `json:"counts,omitempty"`
@@ -38,6 +41,10 @@ type EmailSend struct {
 	unanswered   bool
 	claimedUntil *time.Time
 }
+
+// unsure: SkyNotify may have it. A try had no answer, or has none yet: it is
+// under way, or its core stopped in the middle.
+func (m EmailSend) unsure() bool { return m.unanswered || m.claimedUntil != nil }
 
 // EmailSendCounts are a send's recipients: Total the audience, of whom
 // AlreadyReceived had this News by an earlier send.
@@ -96,6 +103,11 @@ func oweMails(ctx context.Context, tx pgx.Tx, newsID uuid.UUID, number int, slug
 		if err != nil {
 			return err
 		}
+		for _, person := range []**uuid.UUID{&o.by, &o.request} {
+			if err := forgetErased(ctx, tx, person); err != nil {
+				return err
+			}
+		}
 		key := e.Audience.key()
 		if _, err := tx.Exec(ctx, `INSERT INTO news_mail_outbox (id, news_id, version_id, version_number, audience_key, idempotency_key,
 				audience, format, subject, preheader, slug, inscribed_version, self_approved, approved_by, requested_by, created_at,
@@ -105,6 +117,24 @@ func oweMails(ctx context.Context, tx pgx.Tx, newsID uuid.UUID, number int, slug
 			inscribed, o.self, o.by, o.request, now); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// forgetErased empties person if their account was erased, or waits for it,
+// since the version named them. An erasure under way is waited for; one that
+// comes later finds the row written.
+func forgetErased(ctx context.Context, tx pgx.Tx, person **uuid.UUID) error {
+	if *person == nil {
+		return nil
+	}
+	erased := false
+	err := tx.QueryRow(ctx, `SELECT account_state <> 'active' FROM users WHERE id = $1 FOR SHARE`, **person).Scan(&erased)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if erased {
+		*person = nil
 	}
 	return nil
 }
@@ -151,6 +181,7 @@ func (s *PostgresStore) mails(ctx context.Context, q querier, newsID uuid.UUID) 
 			&status, &recipients, &checked, &m.CreatedAt, &m.DoneAt, &m.unanswered, &m.claimedUntil); err != nil {
 			return m, err
 		}
+		m.MaybeSent = (m.State == MailCancelled || m.State == MailFailed) && m.unsure()
 		if err := json.Unmarshal(audience, &m.Audience); err != nil {
 			return m, err
 		}
@@ -172,15 +203,20 @@ func (s *PostgresStore) mails(ctx context.Context, q querier, newsID uuid.UUID) 
 }
 
 // cancelMails takes back every e-mail of the record that has not gone, each
-// with its audit row. A try under way may still have gone: its answer is
-// recorded all the same.
+// with its audit row. One SkyNotify may have already says so there; the answer
+// of a try under way is recorded all the same. It is not asked about again:
+// before inscribed has the News off, asking could send it.
 func (w *wtx) cancelMails(ev Event) error {
-	scan := func(row pgx.Row) (Version, error) {
-		var v Version
-		return v, row.Scan(&v.ID, &v.Number)
+	type cancelled struct {
+		Version
+		maybeSent bool
+	}
+	scan := func(row pgx.Row) (cancelled, error) {
+		var c cancelled
+		return c, row.Scan(&c.ID, &c.Number, &c.maybeSent)
 	}
 	rows, err := w.tx.Query(w.ctx, `UPDATE news_versions SET email_due = false
-		WHERE news_id = $1 AND email_due AND state IN ('live', 'superseded') RETURNING id, number`, w.n.ID)
+		WHERE news_id = $1 AND email_due AND state IN ('live', 'superseded') RETURNING id, number, false`, w.n.ID)
 	if err != nil {
 		return err
 	}
@@ -189,15 +225,18 @@ func (w *wtx) cancelMails(ev Event) error {
 		return err
 	}
 	if rows, err = w.tx.Query(w.ctx, `UPDATE news_mail_outbox SET state = 'cancelled', done_at = $2
-		WHERE news_id = $1 AND state = 'pending' RETURNING version_id, version_number`, w.n.ID, w.now); err != nil {
+		WHERE news_id = $1 AND state = 'pending' RETURNING version_id, version_number, unanswered OR claimed_until IS NOT NULL`, w.n.ID, w.now); err != nil {
 		return err
 	}
 	pending, err := collect(rows, scan)
 	if err != nil {
 		return err
 	}
-	for _, v := range append(due, pending...) {
-		if err := w.versionEvent(EventEmailCancelled, v, ev); err != nil {
+	for _, c := range append(due, pending...) {
+		if ev.Sync = nil; c.maybeSent {
+			ev.Sync = map[string]any{"maybeSent": true}
+		}
+		if err := w.versionEvent(EventEmailCancelled, c.Version, ev); err != nil {
 			return err
 		}
 	}
@@ -323,7 +362,12 @@ func (s *PostgresStore) finishMail(ctx context.Context, m newsMail, now time.Tim
 			last_code = NULLIF($6, ''), task_id = $7, sent_format = NULLIF($8, ''), counts = $9::jsonb, check_at = $10
 			WHERE id = $1 AND claimed_until = $2 AND state = ANY($11::text[])`,
 			m.id, m.lease, r.state, now, status, r.code, r.task, r.format, counts, check, from)
-		if err != nil || tag.RowsAffected() != 1 {
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			// Cancelled meanwhile, and refused: this try did not send it.
+			_, err := tx.Exec(ctx, `UPDATE news_mail_outbox SET claimed_until = NULL WHERE id = $1 AND claimed_until = $2`, m.id, m.lease)
 			return err
 		}
 		held = true

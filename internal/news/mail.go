@@ -107,6 +107,7 @@ const (
 	CodeEmailOff                = "news_email_off"
 	CodeEmailAudienceNotAllowed = "news_email_audience_not_allowed"
 	CodeEmailAudienceRequired   = "news_email_audience_required"
+	CodeEmailDecisionRequired   = "news_email_decision_required"
 	CodeEmailAlreadySent        = "news_email_already_sent"
 	CodeEmailSending            = "news_email_sending"
 	CodeEmailTestLimit          = "news_email_test_limit"
@@ -278,7 +279,8 @@ func (s *Service) passOn(w *wtx, v Version, in *ForwardEmail) (*Email, error) {
 }
 
 // approvedMail is the request the approval keeps: nil when there is none, YK
-// took it off, or e-mails are off (the answer warns).
+// took it off, or e-mails are off (the answer warns). With e-mails on, an
+// approval that does not answer the request is refused.
 func (s *Service) approvedMail(w *wtx, v Version, in *EmailDecision) (*Email, string, error) {
 	e := v.request()
 	switch {
@@ -293,6 +295,9 @@ func (s *Service) approvedMail(w *wtx, v Version, in *EmailDecision) (*Email, st
 	case s.mail == nil:
 		w.warnings = append(w.warnings, Warning{Code: WarnEmailOff, Field: "email", Detail: "News e-mails are off: approved without the e-mail"})
 		return nil, EmailDecisionRemoved, nil
+	case in == nil:
+		// Whoever approves was not shown the request, or did not answer it.
+		return nil, "", fieldProblem(422, CodeEmailDecisionRequired, "email", "the version asks for an e-mail: approve it or take it off")
 	case e.Audience.empty():
 		return nil, "", errAudienceRequired
 	case !e.CommercialContentAbsent:
@@ -315,7 +320,7 @@ func (w *wtx) withdrawMail(live *Email, ev Event) (bool, error) {
 		case m.State == MailWaiting:
 			// One approved for later goes with its version, not with the live one.
 			waits = waits || m.CreatedAt != nil
-		case m.State == MailPending && (m.unanswered || m.claimedUntil != nil && m.claimedUntil.After(w.now)):
+		case m.State == MailPending && m.unsure():
 			return false, fieldProblem(409, CodeEmailSending, "withdrawEmail", "the e-mail is going out")
 		case m.State == MailPending:
 			waits = true
