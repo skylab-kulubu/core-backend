@@ -41,7 +41,7 @@ func TestEventStatusRefusalsCarryTheirProblemCode(t *testing.T) {
 		}, fiber.StatusServiceUnavailable, "renderer_unavailable"},
 		{"template refused without one", func(c fiber.Ctx) error {
 			return certError(c, certificate.ErrInvalid)
-		}, fiber.StatusBadRequest, "bad_request"},
+		}, fiber.StatusBadRequest, "certificate_invalid"},
 		{"competitor on a draft", func(c fiber.Ctx) error {
 			return competitorError(c, fmt.Errorf("%w: %w", competitor.ErrInvalid, event.ErrNotPublished))
 		}, fiber.StatusBadRequest, "event_not_published"},

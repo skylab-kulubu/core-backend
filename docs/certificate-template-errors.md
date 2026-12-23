@@ -166,7 +166,7 @@ The text of a PDF background can become layers the editor edits (certificate edi
 - `page` is the layout's page in px (300–4000, else `layout_size_invalid`); `placement` the background's (`layout_background_placement_invalid` when it is not one); without it, as a layout without a placement prints a PDF (above).
 - `existingElements` is how many elements the draft keeps; with the new ones they stay within 100 (`layout_element_count`).
 - `templateId` (optional) is as the list's `?template=`: an element set in a certificate font has its `fontMediaId`.
-- A malformed body (a kind core does not know, a kind for a piece not chosen, over 500 ids) is a `400` with `bad_request`; a body over 256 KiB is `413`.
+- A malformed body (a kind core does not know, a kind for a piece not chosen, over 500 ids) is `400 invalid_body` when it cannot be decoded, else `400 certificate_invalid`; a body over 256 KiB is `413 body_too_large` with `max`.
 - The list marks pieces past the first 100 convertible ones `limit`, but a conversion takes any convertible piece: its bound is on the elements it makes (lines joined into a paragraph are one) with `existingElements`.
 - The new PDF is the caller's upload: someone who may read the PDF but may not upload a certificate asset is `403`, before pdf-tools does anything.
 
