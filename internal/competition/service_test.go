@@ -167,8 +167,8 @@ func TestServiceValidatesTheCompetition(t *testing.T) {
 		{competition.CreateInput{Name: "  "}, competition.ErrNameRequired},
 		{competition.CreateInput{Name: atLimit.Name + "ş"}, competition.ErrNameTooLong},
 		{competition.CreateInput{Name: "x", Description: atLimit.Description + "ğ"}, competition.ErrDescriptionTooLong},
-		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeTeam}, competition.ErrTeamModeUnavailable},
-		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeBoth}, competition.ErrTeamModeUnavailable},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeTeam, TeamMin: 3, TeamMax: 2}, competition.ErrTeamSize},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeBoth, TeamMax: 101}, competition.ErrTeamSize},
 		{competition.CreateInput{Name: "x", EntrantMode: "pairs"}, competition.ErrEntrantModeInvalid},
 	} {
 		_, err := f.svc.Create(t.Context(), agcLeader, f.event.ID, tc.in)

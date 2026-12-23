@@ -107,7 +107,7 @@ const (
 	// EventMessagePeriod runs from submission, including withdrawn messages.
 	EventMessagePeriod = 365 * day
 	// CompetitionResultNamePeriod: a guest's name in a published competition
-	// result (competition_result_rows), once their Ticket has lost its
+	// result (competition_result_rows, competition_result_members), once their Ticket has lost its
 	// identity (GuestIdentityPeriod): the same run, for a result published
 	// at least a day before.
 	CompetitionResultNamePeriod = day
@@ -429,7 +429,8 @@ func linkedGuestRules() []Rule {
 // the published competition results (docs/competitions.md "Result
 // publication"): a guest whose identity guest_identity emptied, earlier in
 // the same run, or a member's Ticket without its owner. The place and score
-// stay, and so does a team's name. Account erasure clears a person's own rows
+// stay, and so does a team's name; its members' names go as a person's
+// (competition_result_member_names). Account erasure clears a person's own rows
 // itself; this rule also finds what a publication wrote while a sweep's
 // statement was emptying the Ticket.
 func competitionResultRules() []Rule {
@@ -444,6 +445,15 @@ func competitionResultRules() []Rule {
 				WHERE ce.id = rr.entrant_id AND ce.kind = 'individual' AND CASE ct.ticket_type
 					WHEN 'GUEST' THEN btrim(ct.guest_first_name || ct.guest_last_name) = ''
 					ELSE ct.owner_id IS NULL END)`,
+		set: `display_name = NULL, name_state = 'erased'`,
+	}, {
+		Name: "competition_result_member_names", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_result_members", alias: "rm", key: "ctid", Period: CompetitionResultNamePeriod,
+		where: `rm.name_state = 'shown'
+			AND (SELECT cr.published_at FROM competition_results cr WHERE cr.id = rm.result_id) < $1
+			AND EXISTS (SELECT 1 FROM tickets ct WHERE ct.id = rm.ticket_id AND CASE ct.ticket_type
+				WHEN 'GUEST' THEN btrim(ct.guest_first_name || ct.guest_last_name) = ''
+				ELSE ct.owner_id IS NULL END)`,
 		set: `display_name = NULL, name_state = 'erased'`,
 	}}
 }

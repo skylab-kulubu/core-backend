@@ -3100,6 +3100,43 @@ $guard$)
 				OR (conrelid = to_regclass('public.competition_audit_events')
 					AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check')))
 		  ) = 3`,
+	// Team Entrants: their limits and names, their members in a published
+	// result, the hidden ones and the record's kinds.
+	20261224100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_hidden_members') IS NOT NULL
+		  AND to_regclass('public.competition_result_members_ticket_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name IN ('team_min', 'team_max')
+		  ) = 2
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_entrants_team_name_key') AND indisunique AND indisvalid
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_result_members')
+			  AND tgname = 'competition_result_members_append_only'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competitions') AND conname = 'competitions_team_size_check')
+			   OR (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_team_name_check')
+			   OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+				AND pg_get_constraintdef(oid) LIKE '%''member_joined''%')
+		  ) = 3`,
+	// The constraints 20261224100000 added NOT VALID, validated.
+	20261224100100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competitions') AND conname = 'competitions_team_size_check')
+				OR (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_team_name_check')
+				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+					AND pg_get_constraintdef(oid) LIKE '%''member_joined''%'))
+		  ) = 3`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

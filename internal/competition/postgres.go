@@ -26,7 +26,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-const competitionCols = `id, event_id, series_id, slug, name, description, entrant_mode, status, cancel_reason, public_results,
+const competitionCols = `id, event_id, series_id, slug, name, description, entrant_mode, team_min, team_max, status, cancel_reason, public_results,
 	created_by, archived_at, archived_by, created_at, updated_at`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
@@ -39,7 +39,7 @@ const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occu
 func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
-	err := row.Scan(&c.ID, &c.EventID, &c.SeriesID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
+	err := row.Scan(&c.ID, &c.EventID, &c.SeriesID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &status, &c.CancelReason,
 		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
 	c.Status = Status(status)
 	c.Stages, c.ScorePresets = []Stage{}, []scoring.Points{}
@@ -88,6 +88,8 @@ func writeErr(err error) error {
 			return ErrTicketTaken
 		case pg.ConstraintName == "competition_entrant_member_same_event":
 			return ErrTicketInvalid
+		case pg.ConstraintName == "competition_entrants_team_name_key":
+			return ErrTeamNameTaken
 		case pg.ConstraintName == "competitions_slug_key":
 			return ErrSlugTaken
 		case pg.ConstraintName == "competition_series_slug_key":
@@ -113,10 +115,10 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 			}
 		}
 		created, err := scanCompetition(tx.QueryRow(ctx, `
-			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by, series_id)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, created_by, series_id, team_min, team_max)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			RETURNING `+competitionCols,
-			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), by.ID, c.SeriesID))
+			uuid.New(), c.EventID, c.Name, c.Description, c.EntrantMode, string(c.Status), by.ID, c.SeriesID, c.TeamMin, c.TeamMax))
 		if err != nil {
 			return err
 		}
@@ -300,10 +302,19 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 				}
 			}
 		}
+		// Whoever adds an Entrant holds the same row, shared.
+		if err := in.checkEntrantSettings(old, func() (has bool, err error) {
+			err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_entrants WHERE competition_id = $1)`, id).Scan(&has)
+			return has, err
+		}); err != nil {
+			return err
+		}
 		edited, fields := in.apply(old)
 		if _, err := tx.Exec(ctx, `
-			UPDATE competitions SET name = $2, description = $3, public_results = $4, slug = $5, updated_at = now()
-			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults, edited.Slug); err != nil {
+			UPDATE competitions SET name = $2, description = $3, public_results = $4, slug = $5,
+				entrant_mode = $6, team_min = $7, team_max = $8, updated_at = now()
+			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults, edited.Slug,
+			edited.EntrantMode, edited.TeamMin, edited.TeamMax); err != nil {
 			return err
 		}
 		if len(fields) == 0 {
@@ -415,7 +426,7 @@ func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID
 
 func (s *PostgresStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error) {
 	// Only an active Ticket becomes an Entrant (docs/ticket-cancellation.md).
-	rows, err := s.pool.Query(ctx, `SELECT id, event_id FROM tickets WHERE id = ANY($1) AND status = 'active'`, ids)
+	rows, err := s.pool.Query(ctx, `SELECT id, event_id, owner_id FROM tickets WHERE id = ANY($1) AND status = 'active'`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +434,7 @@ func (s *PostgresStore) Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketR
 	out := []TicketRef{}
 	for rows.Next() {
 		var ref TicketRef
-		if err := rows.Scan(&ref.ID, &ref.EventID); err != nil {
+		if err := rows.Scan(&ref.ID, &ref.EventID, &ref.OwnerID); err != nil {
 			return nil, err
 		}
 		out = append(out, ref)
@@ -460,6 +471,9 @@ func (s *PostgresStore) AddIndividuals(ctx context.Context, competitionID uuid.U
 // insertIndividuals writes one individual Entrant per Ticket within tx and
 // returns their ids in the Tickets' order.
 func insertIndividuals(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error) {
+	if err := checkKind(ctx, tx, competitionID, KindIndividual); err != nil {
+		return nil, err
+	}
 	ids := make([]uuid.UUID, len(ticketIDs))
 	batch := &pgx.Batch{}
 	for i, tid := range ticketIDs {
@@ -545,7 +559,9 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at,
 			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''), e.name_hidden,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
-			t.guest_first_name, t.guest_last_name, t.owner_id
+			t.guest_first_name, t.guest_last_name, t.owner_id,
+			EXISTS (SELECT 1 FROM competition_hidden_members h
+				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id)
 		FROM competition_entrants e
 		LEFT JOIN competition_entrant_members m ON m.entrant_id = e.id
 		LEFT JOIN tickets t ON t.id = m.ticket_id
@@ -564,9 +580,10 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var state *string
 		var first, last string
 		var owner *uuid.UUID
+		var hidden bool
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt,
 			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
-			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner); err != nil {
+			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden); err != nil {
 			return nil, err
 		}
 		if n := len(out); n == 0 || out[n-1].ID != e.ID {
@@ -584,7 +601,7 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		cur.Members = append(cur.Members, Member{
 			TicketID: *ticketID, TicketType: *ticketType,
 			DisplayName: memberName(*ticketType, accountState, first, last, deref(guestFirst), deref(guestLast)),
-			OwnerID:     owner,
+			OwnerID:     owner, NameHidden: hidden,
 		})
 	}
 	if err := rows.Err(); err != nil {

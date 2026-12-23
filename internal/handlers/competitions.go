@@ -33,8 +33,15 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrNameTooLong:           fmt.Sprintf("Yarışma adını en fazla %d karakter olacak şekilde kısaltın.", competition.MaxNameRunes),
 	competition.ErrDescriptionTooLong:    fmt.Sprintf("Açıklamayı en fazla %d karakter olacak şekilde kısaltın.", competition.MaxDescriptionRunes),
 	competition.ErrReasonTooLong:         fmt.Sprintf("Gerekçeyi en fazla %d karakter olacak şekilde kısaltın.", competition.MaxReasonRunes),
-	competition.ErrTeamModeUnavailable:   "Takım katılımı henüz desteklenmiyor. Bireysel katılımı seçin.",
-	competition.ErrEntrantModeInvalid:    "Katılım türü geçersiz. Bireysel katılımı seçin.",
+	competition.ErrEntrantModeInvalid:    "Katılım türü geçersiz. Bireysel, takım ya da ikisini seçin.",
+	competition.ErrTeamSize:              fmt.Sprintf("Takım üye sayısı 1–%d arasında olur, en azı en çoğundan büyük olamaz.", competition.MaxTeamSize),
+	competition.ErrTeamNameRequired:      "Takımın adını girin.",
+	competition.ErrTeamNameTooLong:       fmt.Sprintf("Takım adını en fazla %d karakter olacak şekilde kısaltın.", competition.MaxTeamNameRunes),
+	competition.ErrTeamNameInvalid:       "Takım adında kullanılamayan bir karakter var. Adı yeniden yazın.",
+	competition.ErrTeamEmpty:             "Takımda en az bir üye kalmalı. Takımı çıkarmak için yarışmadan çekin.",
+	competition.ErrNotTeam:               "Bu yarışmacı takım değil; adı ve üyeleri değişmez.",
+	competition.ErrTicketNotMember:       "Çıkarılacak kişi bu takımda değil. Takımı yenileyin.",
+	errEntrantKind:                       "Yarışmacı türü geçersiz. Takım için kind değerini team gönderin.",
 	competition.ErrTicketListEmpty:       "Yarışmacı eklemek için en az bir bilet seçin.",
 	competition.ErrTooManyTickets:        fmt.Sprintf("Tek seferde en fazla %d bilet seçin.", competition.MaxEntrantsPerRequest),
 	competition.ErrTicketIDRequired:      "Kimliği eksik biletleri listeden çıkarıp yeniden seçin.",
@@ -51,6 +58,10 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrSlugInvalid:           fmt.Sprintf("Adres yalnız küçük harf (a-z), rakam ve kısa çizgi içerir, en fazla %d karakterdir.", competition.MaxSlugLength),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
+
+// errEntrantKind is a new Entrant's kind that is none, or a teamName for a
+// person's.
+const errEntrantKind competition.InvalidReason = "entrant_kind_invalid"
 
 // competitionError answers the service's errors. A 400 or 409 carries a
 // code the panel can branch on.
@@ -118,6 +129,12 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu yarışmacının derecesini paylaşan başka yarışmacı yok. Sıralamayı yenileyin.", "not_tied")
 	case errors.Is(err, competition.ErrEntrantStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacının durumu bu işleme uygun değil. Listeyi yenileyin.", "entrant_status")
+	case errors.Is(err, competition.ErrEntrantMode):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu yarışma bu türde yarışmacı almıyor. Yarışmanın katılım türünü kontrol edin.", "entrant_mode")
+	case errors.Is(err, competition.ErrEntrantsExist):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacısı olan yarışmanın katılım türü değişmez.", "entrants_exist")
+	case errors.Is(err, competition.ErrTeamNameTaken):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu yarışmada aynı adda bir takım var. Başka bir ad seçin.", "team_name_taken")
 	case errors.Is(err, competition.ErrEntrantTicket):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Yarışmacının bileti etkin değil. Bileti olmadan yarışmaya geri alınamaz.", "entrant_ticket_inactive")
 	case errors.Is(err, competition.ErrTicketTaken):
@@ -200,13 +217,17 @@ func pathID(c fiber.Ctx, name string) (uuid.UUID, bool) {
 type competitionCreateBody struct {
 	Name        string `json:"name" example:"AGC Hafta 1"`
 	Description string `json:"description"`
-	EntrantMode string `json:"entrantMode" example:"individual"`
+	EntrantMode string `json:"entrantMode" enums:"individual,team,both" example:"individual"`
+	// TeamMin and TeamMax are how many members a team should have, 1-100; 0
+	// or absent for no limit.
+	TeamMin int `json:"teamMin" example:"2"`
+	TeamMax int `json:"teamMax" example:"4"`
 } //	@name	CompetitionCreateRequest
 
 // Create is POST /v1/events/{eventId}/competitions.
 //
 //	@Summary		Yarışma oluştur
-//	@Description	Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode boş ya da individual (team ve both henüz yok, 400). Taslak etkinliğe de eklenir. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğe taslak (draft) durumunda bir yarışma ekler; ilk aşaması el ile puanlıdır (manual). name 1–200, description en çok 5000 karakter; entrantMode individual (boşsa da), team ya da both. teamMin ve teamMax bir takımın en az ve en çok üye sayısı (1–100, 0 sınır yok); yalnız ilan önizlemesinde uyarır. Taslak etkinliğe de eklenir. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				createCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -215,7 +236,7 @@ type competitionCreateBody struct {
 //	@Param			eventId	path		string					true	"Etkinlik"	format(uuid)
 //	@Param			body	body		CompetitionCreateRequest	true	"Ad, açıklama, katılımcı türü"
 //	@Success		201		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, team_mode_unavailable, entrant_mode_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da entrantMode geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, entrant_mode_invalid, team_size_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Etkinliğin yarışmalarını yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -235,7 +256,7 @@ func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, eventID, competition.CreateInput{
-		Name: body.Name, Description: body.Description, EntrantMode: body.EntrantMode,
+		Name: body.Name, Description: body.Description, EntrantMode: body.EntrantMode, TeamMin: body.TeamMin, TeamMax: body.TeamMax,
 	})
 	if err != nil {
 		return competitionError(c, err)
@@ -354,6 +375,12 @@ type competitionUpdateBody struct {
 	// PublicResults is whether the public pages may show the published
 	// result.
 	PublicResults *bool `json:"publicResults"`
+	// EntrantMode, TeamMin and TeamMax change while the Competition is a
+	// draft or open; EntrantMode only without Entrants. A limit of 0 is taken
+	// off.
+	EntrantMode *string `json:"entrantMode" enums:"individual,team,both" example:"team"`
+	TeamMin     *int    `json:"teamMin" example:"2"`
+	TeamMax     *int    `json:"teamMax" example:"4"`
 	// Slug is the address of the public result; it does not change once a
 	// result is published.
 	Slug *string `json:"slug" example:"agc-hafta-1"`
@@ -362,7 +389,7 @@ type competitionUpdateBody struct {
 // Update is PATCH /v1/competitions/{id}.
 //
 //	@Summary		Yarışmayı düzenle
-//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği, slug herkese açık sonucun adresi (a-z, rakam ve kısa çizgi, en çok 100 karakter). Slug verilmeden değişen ad, adres core'un eski addan ürettiği ise adresi de yeni addan üretir; ilk ilandan sonra adres hiç değişmez. entrantMode (individual, team, both), teamMin ve teamMax (1–100, 0 sınırı kaldırır) yalnız draft ve open durumunda değişir (409 competition_status); yarışmacı varken, çekilen ve diskalifiye edilen dahil, entrantMode değişmez (409 entrants_exist). İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				updateCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -371,11 +398,11 @@ type competitionUpdateBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionUpdateRequest	true	"Değişecek alanlar"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, slug_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; ad, açıklama, katılım türü, takım sınırı ya da adres geçersiz (competition_invalid; reason: name_required, name_too_long, description_too_long, entrant_mode_invalid, team_size_invalid, slug_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş (competition_status), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma iptal edilmiş ya da durumu katılım türünün ve takım sınırının değişmesine izin vermiyor (competition_status), yarışmacı varken katılım türü değişmez (entrants_exist), adresi başka bir yarışma kullanıyor (slug_taken) ya da sonuç ilan edildiği için adres değişmez (slug_fixed)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id} [patch]
 func (h *CompetitionHandler) Update(c fiber.Ctx) error {
@@ -386,6 +413,7 @@ func (h *CompetitionHandler) Update(c fiber.Ctx) error {
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.Update(c.Context(), p, id, competition.UpdateInput{
 			Name: body.Name, Description: body.Description, PublicResults: body.PublicResults, Slug: body.Slug,
+			EntrantMode: body.EntrantMode, TeamMin: body.TeamMin, TeamMax: body.TeamMax,
 		})
 		return got, fiber.StatusOK, err
 	})
@@ -578,7 +606,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -599,13 +627,17 @@ func (h *CompetitionHandler) History(c fiber.Ctx) error {
 
 // entrantsBody is POST /v1/competitions/{id}/entrants's body.
 type entrantsBody struct {
+	// Kind is individual (the default, one Entrant per Ticket) or team (one
+	// Entrant of all the Tickets, with TeamName).
+	Kind      string      `json:"kind" enums:"individual,team" example:"team"`
+	TeamName  string      `json:"teamName" example:"Kediler"`
 	TicketIDs []uuid.UUID `json:"ticketIds"`
 } //	@name	CompetitionEntrantsRequest
 
 // AddEntrants is POST /v1/competitions/{id}/entrants.
 //
 //	@Summary		Katılımcı ekle
-//	@Description	Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. kind team ise biletlerin hepsi teamName adlı tek takım olur: ad 1–100 karakter, büyük/küçük harf ayrılmadan yarışmada tekil (409 team_name_taken). Yarışmanın entrantMode değeri türü almalı (409 entrant_mode). Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionEntrants
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -614,11 +646,11 @@ type entrantsBody struct {
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionEntrantsRequest	true	"Eklenecek biletler"
 //	@Success		201		{array}		competition.Entrant
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz; bilet listesi geçersiz (competition_invalid; reason: ticket_list_empty, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid; takımda ayrıca team_name_required, team_name_too_long, team_name_invalid; tür geçersizse ya da bireysel eklemede teamName varsa entrant_kind_invalid)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status) ya da bilet zaten katılımcı (ticket_taken)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status), bilet zaten katılımcı (ticket_taken), yarışma bu türü almıyor (entrant_mode) ya da takım adı kullanılıyor (team_name_taken)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entrants [post]
 func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
@@ -627,8 +659,61 @@ func (h *CompetitionHandler) AddEntrants(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		if body.Kind == competition.KindTeam {
+			team, err := h.svc.AddTeam(c.Context(), p, id, body.TeamName, body.TicketIDs)
+			return []competition.Entrant{team}, fiber.StatusCreated, err
+		}
+		if body.Kind != "" && body.Kind != competition.KindIndividual || body.TeamName != "" {
+			return nil, 0, errEntrantKind
+		}
 		added, err := h.svc.AddEntrants(c.Context(), p, id, body.TicketIDs)
 		return added, fiber.StatusCreated, err
+	})
+}
+
+// entrantBody is PATCH /v1/competitions/{id}/entrants/{entrantId}'s body: what
+// is given changes.
+type entrantBody struct {
+	TeamName        *string     `json:"teamName" example:"Kediler"`
+	AddTicketIDs    []uuid.UUID `json:"addTicketIds"`
+	RemoveTicketIDs []uuid.UUID `json:"removeTicketIds"`
+	Reason          string      `json:"reason" example:"Takım değiştirdi"`
+} //	@name	CompetitionEntrantUpdateRequest
+
+// ChangeEntrant is PATCH /v1/competitions/{id}/entrants/{entrantId}.
+//
+//	@Summary		Takımı düzenle
+//	@Description	Takımın adını değiştirir, üye ekler ve çıkarır; hepsi birlikte ya da hiçbiri. Yalnız takım yarışmacısında (bireyselde entrant_not_team). Çıkarılan bilet başka bir yarışmacıya eklenebilir; takımın puanı takımda kalır. Takımda en az bir üye kalır (team_empty); takımı çıkarmak için withdraw kullanılır. Her giriş, çıkış ve ad değişikliği geçmişe yazılır ve silinmez (member_joined, member_left, entrant_renamed); reason isteğe bağlı, en çok 1000 karakter. Üyeler yarışma draft, open ya da running iken, ad iptal edilmemiş yarışmada değişir (409 competition_status). Çekilmiş ya da diskalifiye edilmiş takım da düzenlenir. Kimse üyesi olduğu takımı düzenleyemez, kendini var olan bir takıma ekleyemez (403 own_entrant). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@ID				updateCompetitionEntrant
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id			path		string							true	"Yarışma"	format(uuid)
+//	@Param			entrantId	path		string							true	"Takım"	format(uuid)
+//	@Param			body		body		CompetitionEntrantUpdateRequest	true	"Değişecek alanlar"
+//	@Success		200		{object}	competition.Entrant
+//	@Failure		400		{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz; ad ya da bilet listesi geçersiz (competition_invalid; reason: team_name_required, team_name_too_long, team_name_invalid, team_empty, entrant_not_team, ticket_not_member, too_many_tickets, ticket_id_required, duplicate_ticket, ticket_invalid, reason_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da kişi takımın üyesi (own_entrant)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma, etkinliği ya da yarışmacı yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status), bilet zaten bir yarışmacıda (ticket_taken) ya da takım adı kullanılıyor (team_name_taken)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/entrants/{entrantId} [patch]
+func (h *CompetitionHandler) ChangeEntrant(c fiber.Ctx) error {
+	entrantID, ok := pathID(c, "entrantId")
+	if !ok {
+		return badID(c, "entrantId")
+	}
+	var body entrantBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		team, err := h.svc.ChangeTeam(c.Context(), p, id, entrantID, competition.TeamInput{
+			Name: body.TeamName, AddTicketIDs: body.AddTicketIDs, RemoveTicketIDs: body.RemoveTicketIDs, Reason: body.Reason,
+		})
+		return team, fiber.StatusOK, err
 	})
 }
 
@@ -644,7 +729,7 @@ type entrantsFromAttendanceBody struct {
 // /v1/competitions/{id}/entrants/from-attendance.
 //
 //	@Summary		Gelenleri yarışmacı yap
-//	@Description	Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Etkinliğin etkin biletlerinden yarışmacı olmayanların her biri için bir bireysel yarışmacı ekler, misafirler dahil. scope checked_in: gelenler, yani canlı (iptal edilmemiş, arşivde olmayan) bir oturumda yoklaması olan biletler; etkinliğin canlı oturumu yoksa kapıda alana giriş kaydı olanlar (sertifika kuralının ölçüsü). Canlı oturumu olan etkinlikte yalnız alana giriş yetmez. all: hepsi. İki kapsamda da bileti zaten bir yarışmacıda olan (çekilen ve diskalifiye edilen dahil) ile hesabı silinen kişinin bileti eklenmez, skipped'te sayılır; istek güvenle tekrarlanır. added yeni yarışmacılardır, biletlerin sırasıyla; eklenecek bilet yoksa boş. Hepsi tek işlemde yazılır. Yalnız takım alan yarışmada 409 entrant_mode. Yarışma draft, open ya da running olmalı (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionEntrantsFromAttendance
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -657,7 +742,7 @@ type entrantsFromAttendanceBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışmanın durumu izin vermiyor (competition_status) ya da yarışma yalnız takım alıyor (entrant_mode)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/entrants/from-attendance [post]
 func (h *CompetitionHandler) AddEntrantsFromAttendance(c fiber.Ctx) error {

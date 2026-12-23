@@ -36,6 +36,11 @@ const (
 	// and taken out of it.
 	SeriesAttached Kind = "series_attached"
 	SeriesDetached Kind = "series_detached"
+	// MemberJoined and MemberLeft are a Ticket put into a team, or taken out
+	// of it, after the team was made; EntrantRenamed is a team's new name.
+	MemberJoined   Kind = "member_joined"
+	MemberLeft     Kind = "member_left"
+	EntrantRenamed Kind = "entrant_renamed"
 	// CopiedFrom is the first row of a copy, in place of Created.
 	CopiedFrom Kind = "copied_from"
 )
@@ -53,9 +58,13 @@ type Data struct {
 	// Fields are the names of the fields an edit changed, never their
 	// values (updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
-	// EntrantID is whose status changed (entrant_status), or whose name was
-	// taken off (name_hidden).
+	// EntrantID is whose status changed (entrant_status), whose name was
+	// taken off (name_hidden), or the team (member_joined, member_left,
+	// entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
+	// TicketID is the member's (member_joined, member_left, and name_hidden
+	// for one member of a team).
+	TicketID *uuid.UUID `json:"ticketId,omitempty"`
 	// From and To are the status before and after (status,
 	// entrant_status), Reason the cancellation's, the Entrant change's, the
 	// published version's or the hidden name's.

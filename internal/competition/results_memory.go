@@ -102,6 +102,17 @@ func (s *MemoryStore) Result(ctx context.Context, competitionID uuid.UUID, versi
 			row.NameState = NameErased
 			row.showName("")
 		}
+		members := slices.Clone(out.Rows[i].Members)
+		for j := range members {
+			m, err := s.member(ctx, members[j].TicketID)
+			if err != nil {
+				return Result{}, err
+			}
+			if members[j].NameState == NameShown && m.DisplayName == user.DeletedDisplayName {
+				members[j].NameState, members[j].DisplayName = NameErased, user.DeletedDisplayName
+			}
+		}
+		out.Rows[i].Members = members
 	}
 	return out, s.namePublisher(ctx, &out.ResultVersion)
 }

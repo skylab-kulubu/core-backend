@@ -12,7 +12,7 @@ import (
 // CopyForEvent copies the source Event's current Competitions and their
 // stages into the copy Event, inside the caller's transaction (event copy;
 // copying one Competition into another Event is to use it too). A copied Competition starts as a draft with
-// its name, description, entrant mode and whether its results are public;
+// its name, description, entrant mode, team limits and whether its results are public;
 // each stage keeps its position,
 // name, strategy, config and config version, its dates moved by shift.
 // Entrants and their members, submissions, adjustments, results, the
@@ -21,7 +21,7 @@ import (
 // of their lifecycle record's first row.
 func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift func(time.Time) time.Time, by *uuid.UUID) error {
 	rows, err := tx.Query(ctx, `
-		SELECT id, name, description, entrant_mode, public_results FROM competitions
+		SELECT id, name, description, entrant_mode, team_min, team_max, public_results FROM competitions
 		WHERE event_id = $1 AND archived_at IS NULL
 		ORDER BY created_at, id`, source)
 	if err != nil {
@@ -29,7 +29,7 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 	}
 	competitions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Competition, error) {
 		var c Competition
-		err := row.Scan(&c.ID, &c.Name, &c.Description, &c.EntrantMode, &c.PublicResults)
+		err := row.Scan(&c.ID, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &c.PublicResults)
 		return c, err
 	})
 	if err != nil {
@@ -38,9 +38,9 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 	for _, c := range competitions {
 		copiedID := uuid.New()
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results, created_by)
-			VALUES ($1, $2, $3, $4, $5, 'draft', $6, (SELECT id FROM users WHERE id = $7))`,
-			copiedID, copy, c.Name, c.Description, c.EntrantMode, c.PublicResults, by); err != nil {
+			INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results, created_by, team_min, team_max)
+			VALUES ($1, $2, $3, $4, $5, 'draft', $6, (SELECT id FROM users WHERE id = $7), $8, $9)`,
+			copiedID, copy, c.Name, c.Description, c.EntrantMode, c.PublicResults, by, c.TeamMin, c.TeamMax); err != nil {
 			return err
 		}
 		if err := audit.Record(ctx, tx, copiedID, audit.CopiedFrom, audit.Actor{ID: by},

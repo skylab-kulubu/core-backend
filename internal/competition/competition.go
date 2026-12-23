@@ -61,10 +61,14 @@ type Competition struct {
 	ScorePresets []scoring.Points `json:"scorePresets"`
 	// Slug is the address of its public result (Public); it is fixed with
 	// the first publication.
-	Slug         string  `json:"slug" example:"agc-hafta-1-1f9c2e"`
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	EntrantMode  string  `json:"entrantMode"`
+	Slug        string `json:"slug" example:"agc-hafta-1-1f9c2e"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	EntrantMode string `json:"entrantMode"`
+	// TeamMin and TeamMax are how many members a team should have, null
+	// without a limit. They only warn (ResultPreview); no write is refused.
+	TeamMin      *int    `json:"teamMin" example:"2"`
+	TeamMax      *int    `json:"teamMax" example:"4"`
 	Status       Status  `json:"status"`
 	CancelReason string  `json:"cancelReason,omitempty"`
 	Stages       []Stage `json:"stages"`
@@ -106,7 +110,7 @@ type Stage struct {
 	UpdatedAt     time.Time       `json:"updatedAt"`
 }
 
-// Entrant is one row of the standings: a person, or later a team.
+// Entrant is one row of the standings: a person, or a team.
 type Entrant struct {
 	ID            uuid.UUID `json:"id"`
 	CompetitionID uuid.UUID `json:"competitionId"`
@@ -138,6 +142,9 @@ type Member struct {
 	// OwnerID is a registered Ticket's owner: nobody writes a score of an
 	// Entrant they are in (ErrOwnEntrant). Never answered.
 	OwnerID *uuid.UUID `json:"-"`
+	// NameHidden is whether the published results do not show this member of
+	// a team by name, on their objection (Service.HideMemberName).
+	NameHidden bool `json:"nameHidden,omitempty"`
 }
 
 // Entry is one ledger row: a score typed in, later a submission or an
@@ -185,6 +192,7 @@ type Leaderboard struct {
 type LeaderboardRow struct {
 	Rank        *int      `json:"rank"`
 	EntrantID   uuid.UUID `json:"entrantId"`
+	Kind        string    `json:"kind" enums:"individual,team" example:"individual"`
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
 	// Score has the penalties and bonuses in it.
@@ -232,6 +240,8 @@ type CreateInput struct {
 	Name        string
 	Description string
 	EntrantMode string
+	// TeamMin and TeamMax are the team limits, 0 for none.
+	TeamMin, TeamMax int
 }
 
 // UpdateInput changes what is given.
@@ -239,6 +249,12 @@ type UpdateInput struct {
 	Name          *string
 	Description   *string
 	PublicResults *bool
+	// EntrantMode, TeamMin and TeamMax (0 takes the limit off) change while
+	// the Competition is a draft or open, EntrantMode only without Entrants
+	// (ErrEntrantsExist).
+	EntrantMode *string
+	TeamMin     *int
+	TeamMax     *int
 	// Slug changes only until the first publication (ErrSlugFixed). Until
 	// then a new Name alone also changes a slug core made of the old one.
 	Slug *string
@@ -256,6 +272,15 @@ func (in UpdateInput) apply(c Competition) (Competition, []string) {
 	}
 	if in.PublicResults != nil && *in.PublicResults != c.PublicResults {
 		c.PublicResults, fields = *in.PublicResults, append(fields, "publicResults")
+	}
+	if in.EntrantMode != nil && *in.EntrantMode != c.EntrantMode {
+		c.EntrantMode, fields = *in.EntrantMode, append(fields, "entrantMode")
+	}
+	if in.TeamMin != nil && !sameInt(teamLimit(*in.TeamMin), c.TeamMin) {
+		c.TeamMin, fields = teamLimit(*in.TeamMin), append(fields, "teamMin")
+	}
+	if in.TeamMax != nil && !sameInt(teamLimit(*in.TeamMax), c.TeamMax) {
+		c.TeamMax, fields = teamLimit(*in.TeamMax), append(fields, "teamMax")
 	}
 	if in.Slug != nil && *in.Slug != c.Slug {
 		c.Slug, fields = *in.Slug, append(fields, "slug")
@@ -331,6 +356,8 @@ type CandidateFilter struct {
 type TicketRef struct {
 	ID      uuid.UUID
 	EventID uuid.UUID
+	// OwnerID is a registered Ticket's owner.
+	OwnerID *uuid.UUID
 }
 
 // memberName is how an Entrant member is shown: a registered Ticket's owner

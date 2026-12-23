@@ -12,7 +12,7 @@ import (
 // PreviewResult is GET /v1/competitions/{id}/results/preview.
 //
 //	@Summary		Sonucu önizle
-//	@Description	Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish alır. warnings ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar). Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu, takımların üyeleri ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish alır. warnings ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar), team_too_small ve team_too_large (üye sayısı teamMin altında ya da teamMax üstünde olan takımlar). Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				previewCompetitionResult
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -122,23 +122,32 @@ func (h *CompetitionHandler) Result(c fiber.Ctx) error {
 	})
 }
 
+// nameHideBody is POST
+// /v1/competitions/{id}/results/names/{entrantId}/hide's body.
+type nameHideBody struct {
+	Reason string `json:"reason" example:"Kişinin itirazı"`
+	// TicketID is the member of a team whose name goes; without it the
+	// Entrant's own name does.
+	TicketID *uuid.UUID `json:"ticketId"`
+} //	@name	CompetitionNameHideRequest
+
 // HideResultName is POST
 // /v1/competitions/{id}/results/names/{entrantId}/hide.
 //
 //	@Summary		İlan edilen sonuçtan adı kaldır
-//	@Description	Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. Takımda ticketId verilirse yalnız o üyenin adı kalkar, takımın adı durur; verilmezse takımın adı kalkar, üyelerinki durur. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden) ve orada kalır: gerekçeye kişi adı yazılmaz. Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				hideCompetitionResultName
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Accept			json
 //	@Param			id			path	string						true	"Yarışma"	format(uuid)
 //	@Param			entrantId	path	string						true	"Yarışmacı"	format(uuid)
-//	@Param			body		body	CompetitionReasonRequest	true	"Kaldırma nedeni"
+//	@Param			body		body	CompetitionNameHideRequest	true	"Kaldırma nedeni, takım üyesinde bileti"
 //	@Success		204	"Ad kaldırıldı"
 //	@Failure		400	{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ad kaldırma yetkisi yok (forbidden)"
-//	@Failure		404	{object}	openapi.Problem	"Yarışma yok, yarışmacı yarışmanın değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Yarışma yok, yarışmacı yarışmanın değil, ticketId takımın üyesi değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/results/names/{entrantId}/hide [post]
 func (h *CompetitionHandler) HideResultName(c fiber.Ctx) error {
@@ -146,11 +155,14 @@ func (h *CompetitionHandler) HideResultName(c fiber.Ctx) error {
 	if !ok {
 		return badID(c, "entrantId")
 	}
-	var body reasonBody
+	var body nameHideBody
 	if err := c.Bind().Body(&body); err != nil {
 		return badBody(c)
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		if body.TicketID != nil {
+			return nil, fiber.StatusNoContent, h.svc.HideMemberName(c.Context(), p, id, entrantID, *body.TicketID, body.Reason)
+		}
 		return nil, fiber.StatusNoContent, h.svc.HideName(c.Context(), p, id, entrantID, body.Reason)
 	})
 }

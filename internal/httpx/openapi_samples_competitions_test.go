@@ -105,7 +105,7 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(yk, post, byEvent, `{"name":"AGC Hafta 1","description":"İlk hafta"}`), fiber.StatusCreated)
 	id := competitionsSampleField(t, created, "id")
 	competitionsSampleStatus(t, post, "/events/{eventId}/competitions",
-		call(yk, post, byEvent, `{"name":"Takım","entrantMode":"team"}`), fiber.StatusBadRequest)
+		call(yk, post, byEvent, `{"name":"Takım","entrantMode":"pairs"}`), fiber.StatusBadRequest)
 	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call(yk, get, byEvent+"?lifecycle=all", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call(yk, get, byEvent+"?lifecycle=gone", ""), fiber.StatusBadRequest)
 	competitionsSampleStatus(t, get, "/events/{eventId}/competitions", call("", get, byEvent, ""), fiber.StatusUnauthorized)
@@ -240,6 +240,52 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 	competitionsSampleStatus(t, post, "/competitions/{id}/archive", call(yk, post, one+"/archive", ""), fiber.StatusNoContent)
 	competitionsSampleStatus(t, get, "/competitions/{id}/leaderboard", call(yk, get, one+"/leaderboard", ""), fiber.StatusNotFound)
 	competitionsSampleStatus(t, post, "/competitions/{id}/restore", call(yk, post, one+"/restore", ""), fiber.StatusOK)
+}
+
+// A YK member makes a team Competition: adds a team, renames it, hides one
+// member's name and is refused what a team does not take.
+func TestOpenAPISampleCompetitionTeams(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	app := memoryApp(keys.Parse())
+	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
+	eventID := competitionsSampleEvent(t, app, yk)
+	if applied := sendJSON(t, app, yk, fiber.MethodPost, "/v1/events/"+eventID+"/applications/guest",
+		`{"firstName":"Ada","lastName":"Lovelace","email":"ada@example.com"}`); applied.status != fiber.StatusCreated && applied.status != fiber.StatusOK {
+		t.Fatalf("guest apply %d %v", applied.status, applied.body)
+	}
+	call := func(method, target, body string) *http.Response {
+		return competitionsSampleCall(t, app, yk, method, target, body)
+	}
+	const (
+		get, post, patch = fiber.MethodGet, fiber.MethodPost, fiber.MethodPatch
+		entrants         = "/competitions/{id}/entrants"
+	)
+	id := competitionsSampleField(t, competitionsSampleStatus(t, post, "/events/{eventId}/competitions",
+		call(post, "/v1/events/"+eventID+"/competitions", `{"name":"Hackathon","entrantMode":"team","teamMin":2,"teamMax":4}`), fiber.StatusCreated), "id")
+	one := "/v1/competitions/" + id
+	ticketID := competitionsSampleField(t, competitionsSampleStatus(t, get, "/competitions/{id}/entrant-candidates",
+		call(get, one+"/entrant-candidates", ""), fiber.StatusOK), "ticketId")
+	competitionsSampleStatus(t, post, entrants, call(post, one+"/entrants", `{"ticketIds":["`+ticketID+`"]}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, post, entrants, call(post, one+"/entrants", `{"teamName":"Kediler","ticketIds":["`+ticketID+`"]}`), fiber.StatusBadRequest)
+	teamID := competitionsSampleField(t, competitionsSampleStatus(t, post, entrants,
+		call(post, one+"/entrants", `{"kind":"team","teamName":"Kediler","ticketIds":["`+ticketID+`"]}`), fiber.StatusCreated), "id")
+	competitionsSampleStatus(t, patch, "/competitions/{id}", call(patch, one, `{"entrantMode":"both"}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, patch, "/competitions/{id}", call(patch, one, `{"teamMax":0}`), fiber.StatusOK)
+
+	const team = "/competitions/{id}/entrants/{entrantId}"
+	target := one + "/entrants/" + teamID
+	competitionsSampleStatus(t, patch, team, call(patch, target, `{"teamName":"Köpekler","reason":"Ad değişti"}`), fiber.StatusOK)
+	competitionsSampleStatus(t, patch, team, call(patch, target, `{"removeTicketIds":["`+ticketID+`"]}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, patch, team, call(patch, target, `{"addTicketIds":["`+ticketID+`"]}`), fiber.StatusConflict)
+	competitionsSampleStatus(t, patch, team, call(patch, one+"/entrants/"+uuid.NewString(), `{"teamName":"x"}`), fiber.StatusNotFound)
+
+	const hide = "/competitions/{id}/results/names/{entrantId}/hide"
+	name := one + "/results/names/" + teamID + "/hide"
+	competitionsSampleStatus(t, post, hide, call(post, name, `{"reason":"İtiraz","ticketId":"`+uuid.NewString()+`"}`), fiber.StatusNotFound)
+	competitionsSampleStatus(t, post, hide, call(post, name, `{"reason":"İtiraz","ticketId":"`+ticketID+`"}`), fiber.StatusNoContent)
+	competitionsSampleStatus(t, get, entrants, call(get, one+"/entrants", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitions/{id}/history", call(get, one+"/history", ""), fiber.StatusOK)
 }
 
 // A YK member runs a Series: makes it, writes its settings and periods, opens

@@ -54,7 +54,8 @@ type LatestResult struct {
 	PublishedAt time.Time `json:"publishedAt"`
 	// standingsHash is its places and scores' (draft.standingsHash).
 	standingsHash string
-	// names are the names it still shows, by Entrant.
+	// names are the names it still shows, by Entrant and by a team member's
+	// Ticket.
 	names map[uuid.UUID]string
 }
 
@@ -78,12 +79,23 @@ type ResultRow struct {
 	// kullanıcı" once it is erased, "Gizli yarışmacı" once it is hidden.
 	DisplayName string `json:"displayName" example:"Ayşe Işık"`
 	NameState   string `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
-	TeamName    string `json:"teamName,omitempty"`
+	// TeamName is a team's name while it is shown, absent for a person.
+	TeamName string `json:"teamName,omitempty"`
+	// Members are who was in the team, absent for a person.
+	Members []ResultMember `json:"members,omitempty"`
 	// Score has the penalties and bonuses in it.
 	Score scoring.Points `json:"score" swaggertype:"number" example:"50.5"`
 	ScoreBreakdown
 
 	tieKeys map[scoring.TieRule]int64
+}
+
+// ResultMember is a member of a team in a result: the name of the moment of
+// the publication, which goes as a ResultRow's does.
+type ResultMember struct {
+	TicketID    uuid.UUID `json:"ticketId"`
+	DisplayName string    `json:"displayName" example:"Ayşe Işık"`
+	NameState   string    `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
 }
 
 // ScoreBreakdown is what a result row's score is made of.
@@ -97,13 +109,9 @@ type ScoreBreakdown struct {
 // showName fills DisplayName from the state of the name the row was stored
 // with.
 func (r *ResultRow) showName(stored string) {
-	switch r.NameState {
-	case NameShown:
-		r.DisplayName = stored
-	case NameHidden:
-		r.DisplayName = HiddenDisplayName
-	default:
-		r.DisplayName = user.DeletedDisplayName
+	r.DisplayName = shownName(r.NameState, stored)
+	if r.NameState != NameShown {
+		r.TeamName = ""
 	}
 }
 
@@ -150,11 +158,15 @@ const (
 	WarningUnscoredEntrants = "unscored_entrants"
 	// WarningSharedRanks: Entrants that share their rank with another.
 	WarningSharedRanks = "shared_ranks"
+	// WarningTeamTooSmall and WarningTeamTooLarge: teams in the result with
+	// fewer members than teamMin, or more than teamMax.
+	WarningTeamTooSmall = "team_too_small"
+	WarningTeamTooLarge = "team_too_large"
 )
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 }
 
@@ -204,11 +216,12 @@ type NameHiding struct {
 type draft struct {
 	stage Stage
 	// basedOn is the digest of everything the result comes from: the Stage,
-	// the Entrants and their status, every score and adjustment (a tiebreak
+	// the Entrants, their status and who is in a team, every score and adjustment (a tiebreak
 	// included) and whether it is live, and the version it would follow. So
 	// it changes with any of them, and with a publication.
 	basedOn string
-	// standingsHash is the digest of the places and scores alone; the names
+	// standingsHash is the digest of the places and scores, and of who is in a
+	// team, alone; the names
 	// are compared on their own (nothingNew).
 	standingsHash string
 	rows          []ResultRow
@@ -246,14 +259,14 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		}
 		e := byID[place.EntrantID]
 		row := ResultRow{
-			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown,
+			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, Members: resultMembers(e),
 			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments},
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
 		case e.NameHidden:
 			row.NameState = NameHidden
-		case e.DisplayName == user.DeletedDisplayName:
+		case e.Kind == KindIndividual && e.DisplayName == user.DeletedDisplayName:
 			row.NameState = NameErased
 		}
 		row.showName(e.DisplayName)
@@ -262,6 +275,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 			d.shared = append(d.shared, e.ID)
 		}
 		fmt.Fprintf(places, "%d %s %d\n", row.Rank, row.EntrantID, int64(row.Score))
+		digestMembers(places, e)
 	}
 	d.standingsHash = digestOf(places)
 	return d, nil
@@ -277,6 +291,7 @@ func (l stageLedger) digest(stage Stage, latest *LatestResult) string {
 	fmt.Fprintf(h, "version %d\nstage %s %s %d %q\n", version, stage.ID, stage.Strategy, stage.ConfigVersion, stage.Config)
 	for _, e := range sortedByID(l.entrants, func(e Entrant) uuid.UUID { return e.ID }) {
 		fmt.Fprintf(h, "entrant %s %s\n", e.ID, e.Status)
+		digestMembers(h, e)
 	}
 	for _, row := range sortedByID(l.entries, func(e Entry) uuid.UUID { return e.ID }) {
 		fmt.Fprintf(h, "entry %s %t\n", row.ID, row.RevokedAt == nil)
@@ -287,6 +302,16 @@ func (l stageLedger) digest(stage Stage, latest *LatestResult) string {
 	return digestOf(h)
 }
 
+// digestMembers adds who is in a team; a person's Entrant adds nothing.
+func digestMembers(h hash.Hash, e Entrant) {
+	if e.Kind != KindTeam {
+		return
+	}
+	for _, m := range sortedByID(e.Members, func(m Member) uuid.UUID { return m.TicketID }) {
+		fmt.Fprintf(h, "member %s\n", m.TicketID)
+	}
+}
+
 func digestOf(h hash.Hash) string { return hex.EncodeToString(h.Sum(nil)) }
 
 func sortedByID[T any](list []T, id func(T) uuid.UUID) []T {
@@ -295,12 +320,18 @@ func sortedByID[T any](list []T, id func(T) uuid.UUID) []T {
 	})
 }
 
-// shownNames are the names the rows show, by Entrant.
+// shownNames are the names the rows show, by Entrant and by a team member's
+// Ticket.
 func shownNames(rows []ResultRow) map[uuid.UUID]string {
 	out := map[uuid.UUID]string{}
 	for _, r := range rows {
 		if r.NameState == NameShown {
 			out[r.EntrantID] = r.DisplayName
+		}
+		for _, m := range r.Members {
+			if m.NameState == NameShown {
+				out[m.TicketID] = m.DisplayName
+			}
 		}
 	}
 	return out
@@ -404,6 +435,13 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	if len(d.shared) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningSharedRanks, EntrantIDs: d.shared})
 	}
+	small, large := teamsOutOfSize(c, d.rows)
+	if len(small) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningTeamTooSmall, EntrantIDs: small})
+	}
+	if len(large) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningTeamTooLarge, EntrantIDs: large})
+	}
 	return out, nil
 }
 
@@ -440,20 +478,36 @@ func (s *service) Result(ctx context.Context, p authz.Principal, id uuid.UUID, v
 // Competition: it is heard before a result is published, and on an archived
 // or cancelled one or one of an archived Event too.
 func (s *service) HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error {
-	c, err := s.store.GetIncludingArchived(ctx, id)
+	in, err := s.nameHiding(ctx, p, id, entrantID, reason)
 	if err != nil {
 		return err
+	}
+	return s.store.HideName(ctx, in)
+}
+
+func (s *service) HideMemberName(ctx context.Context, p authz.Principal, id, entrantID, ticketID uuid.UUID, reason string) error {
+	in, err := s.nameHiding(ctx, p, id, entrantID, reason)
+	if err != nil {
+		return err
+	}
+	return s.store.HideMemberName(ctx, in, ticketID)
+}
+
+func (s *service) nameHiding(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (NameHiding, error) {
+	c, err := s.store.GetIncludingArchived(ctx, id)
+	if err != nil {
+		return NameHiding{}, err
 	}
 	ev, err := s.visibleEvent(ctx, p, c.EventID, s.events.GetIncludingArchived)
 	if err != nil {
-		return err
+		return NameHiding{}, err
 	}
 	if err := s.allow(p, ev, authz.Delete); err != nil {
-		return err
+		return NameHiding{}, err
 	}
 	why, err := cleanReason(reason)
 	if err != nil {
-		return err
+		return NameHiding{}, err
 	}
-	return s.store.HideName(ctx, NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: s.actor(p, ev)})
+	return NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: s.actor(p, ev)}, nil
 }

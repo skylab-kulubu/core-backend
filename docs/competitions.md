@@ -4,7 +4,7 @@
 append-only ledger** ([ADR 0068](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0068-competitions-belong-to-an-event-and-score-through-strategies.md), e-skylab). The Event gives it its Owner team,
 Season and Tickets; the Competition stores none of them again. This first
 slice is what AGC's weekly event needs: one Stage scored by hand
-(`manual`), with penalties, bonuses and tie decisions, individual Entrants from the Event's Tickets, guests included, and
+(`manual`), with penalties, bonuses and tie decisions, people and teams of the Event's Tickets as its Entrants, guests included, and
 the organizers' live table, and publishes the result in versions
 ([public-competitions.md](public-competitions.md) shows them to anyone). A
 **Series** adds the published results of a team's Competitions up. A person
@@ -50,9 +50,9 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual`, `team` or `both`), `teamMin` and `teamMax` (how many members a team should have, 1–100, `null` without a limit; **Teams**), `status`, `stages`, `ownerTeam` (the Event's, read-only), `slug` (the address of the public result, [public-competitions.md](public-competitions.md)), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status), `seriesId` (its Series; `null` without one or while that is archived), `scorePresets` (the Series' scores to offer in a score form, `[]` without), `can.attachSeries` (the caller may put it into a Series, or take it out of the one it is in, an archived one too) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
-| Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
+| Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`), or a team of them (**Teams**); an individual's `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
 
 **Points** are numbers with at most three decimals (`30`, `50.5`, `0.125`),
@@ -126,6 +126,44 @@ each time with a reason (1–1000 characters):
   `statusChangedAt`, `statusChangedBy`, `statusBasis`. Every change is in the
   **History**.
 
+### Teams
+
+A team is one Entrant of one or more Tickets with a `teamName`: one score, one
+place. A Ticket is in one Entrant of the Competition at a time, alone or in a
+team (`409 ticket_taken`).
+
+`entrantMode` says what the Competition takes: people, teams or both; adding
+the other kind is `409 entrant_mode`. It changes, like `teamMin` and
+`teamMax`, only while the Competition is `draft` or `open`
+(`409 competition_status`), and only without Entrants, the ones that are out
+included (`409 entrants_exist`). In `PATCH` a limit of `0` takes it off.
+**The limits stop nothing**: a team below or above them is a warning in the
+result preview. A Competition of people ignores them.
+
+`POST …/entrants` with `{kind: "team", teamName, ticketIds}` makes one team of
+all the Tickets. The name is 1–100 characters, its runs of spaces made one,
+and the Competition's own, case aside (`409 team_name_taken`); a team that is
+out keeps its name.
+
+`PATCH …/entrants/{entrantId}` with
+`{teamName?, addTicketIds?, removeTicketIds?, reason?}` renames a team and
+moves members, all or none:
+
+- Members change while the Competition is `draft`, `open` or `running`, the
+  name until it is cancelled. A team that is out changes too.
+- Whoever leaves may join another team. The score stays the team's.
+- Nobody is left in a team of nobody: `400`, `reason: team_empty`. Withdraw
+  the team instead.
+- `GET …/entrants` answers who is in the team now. Who joined and who left
+  after it was made, when, by whom and why stays in the **History**, whose
+  rows are never deleted.
+- Nobody changes a team they are in, nor puts their own Ticket into one that
+  is there (`403 own_entrant`). A score, an adjustment and a status of the
+  team follow the same rule.
+
+Since an Entrant is never deleted, a person added on their own to a `both`
+Competition cannot join a team of it later: withdraw frees no Ticket.
+
 ### Adding who came
 
 `POST …/entrants/from-attendance` adds an individual Entrant for each active
@@ -154,17 +192,18 @@ cancelled Ticket and one on the waiting list are neither.
 | Route | Body | Answer |
 |---|---|---|
 | `GET /v1/events/{eventId}/competitions[?lifecycle=current\|inactive\|all]` | | `200` list (oldest first) |
-| `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?}` | `201` Competition; `404` without the Event |
+| `POST /v1/events/{eventId}/competitions` | `{name, description?, entrantMode?, teamMin?, teamMax?}` | `201` Competition; `404` without the Event |
 | `GET /v1/competitions/me` | | `200` the caller's own list, see **A person's own list** below |
 | `GET /v1/competitions/{id}` | | `200` |
-| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
+| `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?, slug?, entrantMode?, teamMin?, teamMax?}` | `200`; `slug` is `a-z`, digits and single dashes, at most 100 characters; without it a new `name` also makes a new one, unless an organizer gave the one it has. `409 slug_taken` when another Competition has it, `409 slug_fixed` once a result is published |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
 | `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. A bad `checkedIn` is `400` |
-| `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..]}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
+| `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event `400` |
+| `PATCH /v1/competitions/{id}/entrants/{entrantId}` | `{teamName?, addTicketIds?, removeTicketIds?, reason?}` | `200` the team. See **Teams** above |
 | `POST /v1/competitions/{id}/entrants/from-attendance` | `{scope: "checked_in"\|"all"}` | `200` `{added, skipped}`. See **Adding who came** above |
 | `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |
@@ -175,11 +214,11 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
+| `GET /v1/competitions/{id}/leaderboard` | | `200` `{competitionId, stageId, strategy, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one |
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
-| `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason}` | `204`; an Entrant of another Competition: `404` |
+| `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason, ticketId?}` | `204`; an Entrant of another Competition, or a `ticketId` that was never in the team: `404` |
 | `PUT /v1/competitions/{id}/series` | `{seriesId}` (`null` takes it out) | `200` the Competition. See **Series** below |
 
 The `/v1/series…` routes are under **Series**.
@@ -306,7 +345,9 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 | `published` | a version of the result was published | `version`; `reason` when it has one |
-| `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason` |
+| `member_joined`, `member_left` | a Ticket was put into a team, or taken out of it, after the team was made | `entrantId`, `ticketId`; `reason` when it has one |
+| `entrant_renamed` | a team got another name | `entrantId`; `reason` when it has one |
+| `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason`; `ticketId` when it is one member's of a team |
 | `series_attached`, `series_detached` | the Competition was put into a Series, or taken out of it; moving it to another is both | `seriesId` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
@@ -398,11 +439,12 @@ warnings}`. It works in every status. The rows are the active Entrants with a
 score, in the leaderboard's order (the same computation, with penalties,
 bonuses and tiebreaks). Warnings stop nothing: `unscored_entrants` are active
 Entrants left out for want of a score, `shared_ranks` those that share a
-rank; each names its `entrantIds`.
+rank, `team_too_small` and `team_too_large` the teams of the result with fewer
+members than `teamMin` or more than `teamMax`; each names its `entrantIds`.
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
-and adjustment (tiebreaks too) and whether it is live, every Entrant and its
-status, and the last published version. `POST …/results` sends it back, and
+and adjustment (tiebreaks too) and whether it is live, every Entrant, its
+status and who is in a team, and the last published version. `POST …/results` sends it back, and
 core computes it again in the transaction that writes, holding the
 Competition's row. So an organizer publishes what they saw or nothing, and of
 two publications at once one is written. In this order:
@@ -416,7 +458,7 @@ two publications at once one is written. In this order:
 
 - Publishing a `running` Competition closes it in the same transaction, with
   a `status` row of its own in the history.
-- What counts as a change is a place, a score or a name. So a corrected name
+- What counts as a change is a place, a score, a name or who is in a team. So a corrected name
   is published as a new version. An erased or hidden name is no change, and
   neither are a penalty and a bonus that cancel out. `basedOn` does not cover
   names: a version takes them as they are when it is written.
@@ -427,7 +469,8 @@ two publications at once one is written. In this order:
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
   Each row has `rank`, `score`, `rawScore`, `adjustments`, `displayName` and
-  `nameState`.
+  `nameState`; a team's also `teamName` and `members`, each with `ticketId`,
+  `displayName` and `nameState` of their own.
 
 A name goes from every version at once and for good; the place and score stay:
 
@@ -444,7 +487,12 @@ the name. It works on an archived or cancelled Competition and on one of an
 archived Event as well. A second time is `204` and leaves no row in the
 history. Its `reason` stays in the history, account erasure included, and no
 public route answers it: nobody's name is written in it either. A team's name is not a person's and is not
-erased with a member's account.
+erased with a member's account; the member's own name in `members` is.
+
+With a `ticketId` the route hides one member's name (`nameHidden` in the
+team's `members`), in every version and in whatever team of the Competition
+they are; the team's name stays. Without it the team's own name goes,
+`teamName` too, and the members' stay.
 
 ## Series
 
@@ -596,3 +644,13 @@ keeps periods apart; the database keeps their slugs and order. Its constraints
 on the older tables come `NOT VALID`;
 `20261224000100_competition_series_validate` validates them. The down
 migration refuses while a Series exists.
+
+Migration `20261224100000_competition_teams` adds `competitions.team_min` and
+`team_max`, the rule and the uniqueness of a team's name,
+`competition_result_members` (a team's members in a version, which only lose
+a name, once) and `competition_hidden_members`.
+`competition_entrant_members` holds who is in an Entrant now. Its constraints
+on the older tables come `NOT VALID`;
+`20261224100100_competition_teams_validate` validates them. The down
+migration refuses while a team, one of its changes or a hidden member's name
+exists.

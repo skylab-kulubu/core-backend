@@ -85,7 +85,7 @@ func newCopyDatabase(t *testing.T) copyDatabase {
 	// A Competition with two stages, an entrant and a score; a cancelled
 	// one; an archived one.
 	running, archived := uuid.New(), uuid.New()
-	exec(`INSERT INTO competitions (id, event_id, name, description, entrant_mode, status, public_results) VALUES ($1, $2, 'CTF', 'Bayrak yakala', 'individual', 'running', false)`, running, d.source.ID)
+	exec(`INSERT INTO competitions (id, event_id, name, description, entrant_mode, team_min, team_max, status, public_results) VALUES ($1, $2, 'CTF', 'Bayrak yakala', 'both', 2, 4, 'running', false)`, running, d.source.ID)
 	exec(`INSERT INTO competitions (id, event_id, name, status, cancel_reason) VALUES ($1, $2, 'İptal', 'cancelled', 'Gerekçe')`, uuid.New(), d.source.ID)
 	exec(`INSERT INTO competitions (id, event_id, name, archived_at) VALUES ($1, $2, 'Arşiv', now())`, archived, d.source.ID)
 	stage := uuid.New()
@@ -152,12 +152,13 @@ func TestPostgresCopy(t *testing.T) {
 	}
 	var name, description, mode, status string
 	var public bool
+	var least, most int
 	var createdBy *uuid.UUID
-	if err := d.pool.QueryRow(ctx, `SELECT name, description, entrant_mode, status, public_results, created_by FROM competitions WHERE event_id = $1 AND name = 'CTF'`, c.ID).
-		Scan(&name, &description, &mode, &status, &public, &createdBy); err != nil {
+	if err := d.pool.QueryRow(ctx, `SELECT name, description, entrant_mode, team_min, team_max, status, public_results, created_by FROM competitions WHERE event_id = $1 AND name = 'CTF'`, c.ID).
+		Scan(&name, &description, &mode, &least, &most, &status, &public, &createdBy); err != nil {
 		t.Fatal(err)
 	}
-	if description != "Bayrak yakala" || mode != "individual" || status != "draft" || public || createdBy == nil || createdBy.String() != d.yk.ID {
+	if description != "Bayrak yakala" || mode != "both" || least != 2 || most != 4 || status != "draft" || public || createdBy == nil || createdBy.String() != d.yk.ID {
 		t.Fatalf("competition %s %s %s %v", description, mode, status, createdBy)
 	}
 	// The cancelled one comes back a draft without its reason; the archived
