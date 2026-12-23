@@ -97,7 +97,7 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 		for _, item := range strings.Split(raw, ",") {
 			st := workspace.TaskStatus(strings.TrimSpace(item))
 			if st != workspace.TaskDraft && st != workspace.TaskPublished {
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, "status")
 			}
 			q.Statuses = append(q.Statuses, st)
 		}
@@ -105,13 +105,13 @@ func (h *WorkspaceHandler) ListTasks(c fiber.Ctx) error {
 	if raw := strings.TrimSpace(c.Query("season")); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "season")
 		}
 		q.SeasonID = &id
 	}
 	if raw := strings.TrimSpace(c.Query("scope")); raw != "" {
 		if _, err := uuid.Parse(raw); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "scope")
 		}
 		q.Scope = raw
 	}
@@ -149,7 +149,7 @@ func (h *WorkspaceHandler) CreateTask(c fiber.Ctx) error {
 	}
 	var in workspace.TaskInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	t, err := h.svc.CreateTask(c.Context(), p, c.Params("groupId"), in)
 	if err != nil {
@@ -214,7 +214,7 @@ func (h *WorkspaceHandler) UpdateTask(c fiber.Ctx) error {
 	}
 	var in workspace.TaskInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	t, err := h.svc.UpdateTask(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -341,7 +341,7 @@ func (h *WorkspaceHandler) ExtendTask(c fiber.Ctx) error {
 	}
 	var in workspace.ExtensionInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.Extend(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -379,7 +379,7 @@ func (h *WorkspaceHandler) Submit(c fiber.Ctx) error {
 	}
 	var in workspace.SubmissionInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.Submit(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -475,7 +475,7 @@ func (h *WorkspaceHandler) UpdateAssignment(c fiber.Ctx) error {
 	}
 	var in workspace.AssignmentInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.UpdateAssignment(c.Context(), p, c.Params("groupId"), id, person, in)
 	if err != nil {
@@ -514,7 +514,7 @@ func (h *WorkspaceHandler) Review(c fiber.Ctx) error {
 	}
 	var in workspace.ReviewInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.Review(c.Context(), p, c.Params("groupId"), id, person, in)
 	if err != nil {
@@ -586,7 +586,7 @@ func (h *WorkspaceHandler) AddComment(c fiber.Ctx) error {
 	}
 	var body commentBody
 	if err := decodeStrict(c.Body(), &body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.AddComment(c.Context(), p, c.Params("groupId"), id, person, body.Body)
 	if err != nil {

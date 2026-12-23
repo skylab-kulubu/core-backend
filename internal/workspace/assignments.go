@@ -283,7 +283,7 @@ func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error 
 func extensionDue(t Task, due time.Time, now time.Time) (time.Time, error) {
 	due = due.UTC().Truncate(time.Minute)
 	if !due.After(now) || due.Before(t.DueAt) {
-		return time.Time{}, ErrInvalid
+		return time.Time{}, invalid("dueAt")
 	}
 	return due, nil
 }
@@ -308,10 +308,16 @@ func (s *Service) Review(ctx context.Context, p authz.Principal, groupID string,
 	comment := cleanText(in.Comment, true)
 	now := s.now().UTC()
 	switch {
-	case in.Version < 1, in.Decision != DecisionAccept && in.Decision != DecisionReturn, utf8.RuneCountInString(comment) > MaxComment,
-		in.Score != nil && (t.MaxScore == nil || *in.Score < 0 || *in.Score > *t.MaxScore),
-		in.DueAt != nil && in.Decision != DecisionReturn:
-		return AssignmentDetail{}, ErrInvalid
+	case in.Version < 1:
+		return AssignmentDetail{}, invalid("version")
+	case in.Decision != DecisionAccept && in.Decision != DecisionReturn:
+		return AssignmentDetail{}, invalid("decision")
+	case utf8.RuneCountInString(comment) > MaxComment:
+		return AssignmentDetail{}, invalid("comment")
+	case in.Score != nil && (t.MaxScore == nil || *in.Score < 0 || *in.Score > *t.MaxScore):
+		return AssignmentDetail{}, invalid("score")
+	case in.DueAt != nil && in.Decision != DecisionReturn:
+		return AssignmentDetail{}, invalid("dueAt")
 	}
 	var extension *time.Time
 	if in.DueAt != nil {
@@ -350,7 +356,7 @@ func (s *Service) UpdateAssignment(ctx context.Context, p authz.Principal, group
 		return AssignmentDetail{}, problem(http.StatusConflict, CodeTaskNotOpen, "the task is not published or is archived")
 	}
 	if !in.DueAt.Set && in.Excused == nil {
-		return AssignmentDetail{}, ErrInvalid
+		return AssignmentDetail{}, invalid("")
 	}
 	now := s.now().UTC()
 	if in.DueAt.Value != nil {
@@ -390,7 +396,7 @@ func (s *Service) Extend(ctx context.Context, p authz.Principal, groupID string,
 	}
 	now := s.now().UTC()
 	if in.DueAt == nil || !in.DueAt.After(now) || !in.DueAt.After(t.DueAt) {
-		return Extensions{}, ErrInvalid
+		return Extensions{}, invalid("dueAt")
 	}
 	due := in.DueAt.UTC().Truncate(time.Minute)
 	n, err := s.store.ExtendMissing(ctx, t.ID, due, c.id, now)
@@ -453,7 +459,7 @@ func (s *Service) AddComment(ctx context.Context, p authz.Principal, groupID str
 	}
 	body = cleanText(body, true)
 	if body == "" || utf8.RuneCountInString(body) > MaxComment {
-		return Comment{}, ErrInvalid
+		return Comment{}, invalid("body")
 	}
 	comment, err := s.store.AddComment(ctx, a.ID, c.id, body, s.now().UTC())
 	if err != nil {

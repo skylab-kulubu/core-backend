@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -124,19 +125,21 @@ func TestInputs(t *testing.T) {
 	str := func(s string) *string { return &s }
 	num := func(n int) *int { return &n }
 	base := Series{Title: "Haftalık", Weekday: 2, StartTime: "18:00", DurationMinutes: 90, StartsOn: "2026-12-01"}
-	for name, in := range map[string]SeriesInput{
-		"empty title":      {Title: str("  ")},
-		"weekday 0":        {Weekday: num(0)},
-		"clock":            {StartTime: str("24:00")},
-		"duration":         {DurationMinutes: num(4)},
-		"end before start": {EndsOn: str("2026-11-30")},
-		"end too far":      {EndsOn: str("2028-12-01")},
-		"javascript url":   {OnlineURL: str("javascript:alert(1)")},
-		"url with user":    {OnlineURL: str("https://a:b@meet.example.test")},
+	for name, c := range map[string]struct {
+		in    SeriesInput
+		field string
+	}{
+		"empty title":      {SeriesInput{Title: str("  ")}, "title"},
+		"weekday 0":        {SeriesInput{Weekday: num(0)}, "weekday"},
+		"clock":            {SeriesInput{StartTime: str("24:00")}, "startTime"},
+		"duration":         {SeriesInput{DurationMinutes: num(4)}, "durationMinutes"},
+		"end before start": {SeriesInput{EndsOn: str("2026-11-30")}, "endsOn"},
+		"end too far":      {SeriesInput{EndsOn: str("2028-12-01")}, "endsOn"},
+		"javascript url":   {SeriesInput{OnlineURL: str("javascript:alert(1)")}, "onlineUrl"},
+		"url with user":    {SeriesInput{OnlineURL: str("https://a:b@meet.example.test")}, "onlineUrl"},
 	} {
-		if _, err := in.applyTo(base); err != ErrInvalid {
-			t.Errorf("%s: %v", name, err)
-		}
+		_, err := c.in.applyTo(base)
+		wantInvalid(t, name, err, c.field)
 	}
 	got, err := SeriesInput{Title: str(" Haftalık\ttoplantı\x00 "), OnlineURL: str("https://meet.example.test/x"), EndsOn: str("")}.applyTo(base)
 	if err != nil || got.Title != "Haftalık toplantı" || got.EndsOn != nil {
@@ -152,8 +155,53 @@ func TestInputs(t *testing.T) {
 	if m2, err := (MeetingInput{StartsAt: &moved}).applyTo(m); err != nil || m2.DurationMinutes() != 60 {
 		t.Fatalf("moved %+v %v", m2, err)
 	}
-	if _, err := (MeetingInput{DurationMinutes: num(721)}).applyTo(m); err != ErrInvalid {
-		t.Fatalf("too long: %v", err)
+	_, err = MeetingInput{DurationMinutes: num(721)}.applyTo(m)
+	wantInvalid(t, "too long", err, "durationMinutes")
+	_, err = MeetingInput{EndsAt: &start}.applyTo(m)
+	wantInvalid(t, "ends as it starts", err, "endsAt")
+	_, err = MeetingInput{Agenda: str(strings.Repeat("a", MaxAgenda+1))}.applyTo(m)
+	wantInvalid(t, "long agenda", err, "agenda")
+}
+
+// wantInvalid checks that err refuses field, and is ErrInvalid.
+func wantInvalid(t *testing.T, name string, err error, field string) {
+	t.Helper()
+	var invalid *InvalidError
+	if !errors.As(err, &invalid) || invalid.Field != field || !errors.Is(err, ErrInvalid) {
+		t.Errorf("%s: %v, want %s refused", name, err, field)
+	}
+}
+
+// Which kind of task takes what: the field named is the one to change.
+func TestSubmissionRefusalsNameTheField(t *testing.T) {
+	t.Parallel()
+	file, link := []uuid.UUID{uuid.New()}, []string{"https://github.com/x/y"}
+	for _, c := range []struct {
+		name  string
+		kind  SubmissionType
+		in    SubmissionInput
+		field string
+	}{
+		{"a file task without files", SubmitFile, SubmissionInput{}, "files"},
+		{"a link for a file task", SubmitFile, SubmissionInput{Files: file, Links: link}, "links"},
+		{"the zero file", SubmitFile, SubmissionInput{Files: []uuid.UUID{uuid.Nil}}, "files"},
+		{"a link task without links", SubmitLink, SubmissionInput{}, "links"},
+		{"a file for a link task", SubmitLink, SubmissionInput{Files: file, Links: link}, "files"},
+		{"no link", SubmitLink, SubmissionInput{Links: []string{"x"}}, "links"},
+		{"a text task without text", SubmitText, SubmissionInput{Text: "  "}, "text"},
+		{"a link for a text task", SubmitText, SubmissionInput{Text: "x", Links: link}, "links"},
+		{"a file for a task that takes none", SubmitNone, SubmissionInput{Files: file}, "files"},
+		{"a long text", SubmitNone, SubmissionInput{Text: strings.Repeat("a", MaxSubmissionText+1)}, "text"},
+	} {
+		_, err := c.in.check(c.kind)
+		wantInvalid(t, c.name, err, c.field)
+	}
+	for kind, in := range map[SubmissionType]SubmissionInput{
+		SubmitFile: {Files: file, Text: "note"}, SubmitLink: {Links: link, Text: "note"}, SubmitText: {Text: "x"}, SubmitNone: {},
+	} {
+		if _, err := in.check(kind); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
 	}
 }
 
