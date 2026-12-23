@@ -3242,6 +3242,10 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competitions') AND tgname = 'competitions_set_slug'
 		  )`,
+	// The batch a News notice was told in.
+	20261224600000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'news_notices' AND column_name = 'batch_id'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

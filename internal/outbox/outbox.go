@@ -97,7 +97,7 @@ var (
 		// refusal a person has to look at.
 		{NewsPublications, []Reason{Refused}},
 		// A notice Notify does not take is tried for a day.
-		{NewsNotices, []Reason{Expired}},
+		{NewsNotices, expiredOrRefused},
 		{NewsRevalidations, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
 		{MailOutbox, expiredOrRefused},

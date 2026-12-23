@@ -44,7 +44,7 @@ type Options struct {
 	// Revalidate are the hooks of the surfaces whose sites are told about a
 	// change (RevalidateHooksFromEnv); none tells no site.
 	Revalidate map[string]RevalidateHook
-	// Notifier sends the notices through Notify (ticket 13); nil logs and
+	// Notifier sends the notices through Notify (newsnotice.Sender); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
 	// Names reads the names of the people an answer names (its people):

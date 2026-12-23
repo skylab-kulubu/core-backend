@@ -65,6 +65,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/newsnotice"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
@@ -320,6 +321,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	taskNotices, err := teamTaskNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	newsNotices, err := newsNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1696,10 +1701,6 @@ func main() {
 		}
 		newsAuthors.svc = newsSvc
 		newsTeams.news = newsSvc
-		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
-		// approved versions at their time, ends, featurings, reminders,
-		// drops and the notices. Off, it does nothing.
-		worker("news scheduler", newsSvc.RunScheduler(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))
@@ -1733,6 +1734,16 @@ func main() {
 		TeamLogos: media.NewTeamLogos(mediaStore,
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
 	})
+	if newsSvc != nil {
+		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
+			Records: news.NewPostgresStore(pool), Mailer: sky, Directory: dir, People: teammail.DirectoryPeople{Directory: dir, Accounts: users},
+			Principals: identityService, Authz: az, LeaderSubgroups: authzPolicy.LeaderSubgroups, PrivilegedRoots: privilegedRoots,
+			PanelURL: os.Getenv("PANEL_URL"), Logf: log.Printf}, log.Printf)
+		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
+		// approved versions at their time, ends, featurings, reminders,
+		// drops and the notices. Off, it does nothing.
+		worker("news scheduler", newsSvc.RunScheduler(workers))
+	}
 	var personalReports *problemreport.Service
 	var reportTeams handlers.ProblemReportTeams
 	var reportImageReader handlers.ProblemReportImages
