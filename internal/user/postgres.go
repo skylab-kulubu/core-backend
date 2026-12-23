@@ -793,6 +793,16 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_tasks SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE team_tasks SET updated_by = NULL WHERE updated_by = $1`,
 		`UPDATE team_tasks SET archived_by = NULL WHERE archived_by = $1`,
+		// Team polls (docs/team-workspace.md "Polls"): the person's votes
+		// go, and with them their part in an open poll's counts; a closed
+		// poll keeps its totals. Options and polls forget who wrote them.
+		`DELETE FROM team_poll_votes WHERE user_id = $1`,
+		`UPDATE team_poll_options SET proposed_by = NULL WHERE proposed_by = $1`,
+		`UPDATE team_poll_options SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_polls SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_polls SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_polls SET closed_by = NULL WHERE closed_by = $1`,
+		`UPDATE team_polls SET archived_by = NULL WHERE archived_by = $1`,
 		// Remove a person's reports, including their device details and
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,
@@ -809,7 +819,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 			return err
 		}
 	}
-	if err := clearTeamMinutes(ctx, tx, id, addresses, at); err != nil {
+	if err := clearTeamTexts(ctx, tx, id, addresses, at); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
