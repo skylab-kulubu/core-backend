@@ -214,6 +214,10 @@ func TestService_AnswerFileRefusesAZIPThatIsNoDOCX(t *testing.T) {
 			"[Content_Types].xml": `<Types><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`,
 			"xl/workbook.xml":     `<workbook/>`,
 		}),
+		"pptx": zipFile(t, map[string]string{
+			"[Content_Types].xml":  `<Types><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
+			"ppt/presentation.xml": `<p:presentation/>`,
+		}),
 	} {
 		_, err := pm.svc.UploadForPurpose(context.Background(), signedIn("64646464-6464-6464-6464-646464646464"), "answer_file", uploaded("cv.docx", docxMIME, data))
 		if !errors.Is(err, media.ErrTypeNotAllowed) {

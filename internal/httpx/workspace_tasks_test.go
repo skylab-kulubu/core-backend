@@ -93,9 +93,14 @@ func (e *workspaceEnv) upload(as string) rawResponse {
 // uploadFile sends data under name as a team_submission Media as as.
 func (e *workspaceEnv) uploadFile(as, name string, data []byte) rawResponse {
 	e.t.Helper()
+	return e.uploadPurpose(as, media.PurposeTeamSubmission, name, data)
+}
+
+func (e *workspaceEnv) uploadPurpose(as, purpose, name string, data []byte) rawResponse {
+	e.t.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
-	if err := form.WriteField("purpose", media.PurposeTeamSubmission); err != nil {
+	if err := form.WriteField("purpose", purpose); err != nil {
 		e.t.Fatal(err)
 	}
 	part, err := form.CreateFormFile("file", name)

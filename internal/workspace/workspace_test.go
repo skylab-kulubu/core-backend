@@ -105,16 +105,17 @@ func TestSeasonFor(t *testing.T) {
 func TestSettingsOf(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		attrs  map[string]string
-		late   int
-		excuse bool
+		attrs   map[string]string
+		late    int
+		excuse  bool
+		members bool
 	}{
-		{nil, 10, true},
-		{map[string]string{AttrLateMinutes: "15", AttrAbsenceNoticeExcused: "FALSE"}, 15, false},
-		{map[string]string{AttrLateMinutes: "-1", AttrAbsenceNoticeExcused: "no"}, 10, true},
-		{map[string]string{AttrLateMinutes: "999"}, 10, true},
+		{nil, 10, true, true},
+		{map[string]string{AttrLateMinutes: "15", AttrAbsenceNoticeExcused: "FALSE", AttrMemberResources: " False"}, 15, false, false},
+		{map[string]string{AttrLateMinutes: "-1", AttrAbsenceNoticeExcused: "no", AttrMemberResources: "no"}, 10, true, true},
+		{map[string]string{AttrLateMinutes: "999"}, 10, true, true},
 	} {
-		if got := SettingsOf(c.attrs); got.LateAfterMinutes != c.late || got.AbsenceNoticeExcused != c.excuse {
+		if got := SettingsOf(c.attrs); got.LateAfterMinutes != c.late || got.AbsenceNoticeExcused != c.excuse || got.MemberResources != c.members {
 			t.Errorf("%v: %+v", c.attrs, got)
 		}
 	}
