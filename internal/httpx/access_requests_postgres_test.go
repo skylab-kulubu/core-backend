@@ -89,10 +89,21 @@ func (d *lostGroups) GroupsForUser(ctx context.Context, id uuid.UUID) ([]identit
 }
 
 // faultyTeams answers that a Group is gone while lone404, as one failed read
-// of Keycloak would.
+// of Keycloak would, and still knows the Team renamed by its path of before.
 type faultyTeams struct {
 	*identity.TeamDelegation
 	lone404 bool
+	renamed string
+}
+
+func (f *faultyTeams) RequestTeams(ctx context.Context) (map[string]identity.RequestTeam, error) {
+	teams, err := f.TeamDelegation.RequestTeams(ctx)
+	if team, ok := teams[f.renamed]; ok {
+		teams = maps.Clone(teams)
+		team.Group.Path += "-ESKI"
+		teams[f.renamed] = team
+	}
+	return teams, err
 }
 
 func (f *faultyTeams) WorkspaceGroupGone(ctx context.Context, id string) (bool, error) {
@@ -715,6 +726,7 @@ func TestAccessRequestDigest(t *testing.T) {
 	// failed mail is tried again under its key, and tells of what came since
 	// too: that has no mail of its own any more.
 	e.asked("newcomer", empty, "")
+	e.now = e.now.Add(time.Minute)
 	e.asked("outsider", empty, "")
 	e.post.err, e.post.keys = &mail.SendError{Status: 503}, nil
 	e.wantMails("a failed one", e.mails(0))
@@ -843,4 +855,73 @@ func TestAccessRequestMailWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.wantMails("one leads again", e.mails(time.Hour), "exleader new")
+}
+
+// A row that finds no one to go to does not go round and round.
+func TestAccessRequestMailRounds(t *testing.T) {
+	e := newRequestsEnv(t, true)
+	const web, board, empty = "/UYELER/ARGE/WEBLAB", "/UYELER/YK", "/UYELER/ARGE/BOSLAB"
+	e.put(identity.Group{Name: "BOSLAB", Path: empty, Attributes: map[string]string{"public_listing": "true"}})
+	e.join("closed", "closing")
+	for _, who := range []string{"closed", "closing"} {
+		if err := e.dir.AddMember(t.Context(), e.ids[board], e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disable := func(who string) {
+		t.Helper()
+		if err := e.dir.DisableUser(t.Context(), e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// counted checks counters, each a number of steps the worker took.
+	counted := func(what string, lines ...string) {
+		t.Helper()
+		metrics := e.svc.Prometheus()
+		for _, line := range lines {
+			if !strings.Contains(metrics, "skylab_access_request_"+line+"\n") {
+				t.Errorf("%s: no %s in\n%s", what, line, metrics)
+			}
+		}
+	}
+
+	// A closed account of the board is never written to; one closed while its
+	// mail waited moves on once, and the others are not told twice.
+	disable("closed")
+	e.asked("newcomer", empty, "")
+	e.wantMails("the board", e.mails(0), "yk new", "closing new")
+	e.asked("outsider", empty, "")
+	e.wantMails("the second", e.mails(time.Hour))
+	disable("closing")
+	e.wantMails("one closed since", e.mails(23*time.Hour), "yk new")
+	counted("one closed since", `mails_total{result="skipped_inactive"} 1`, `mails_total{result="moved"} 0`, `approvers_total{to="board"} 3`)
+	disable("yk")
+	e.asked("exLeader", empty, "")
+	e.wantMails("a board nobody reads", e.mails(25*time.Hour))
+	counted("a board nobody reads", `mails_total{result="skipped_inactive"} 1`, `approvers_total{to="board"} 3`, `approvers_total{to="none"} 1`)
+	var left int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM access_request_mails`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d mails left: %v", left, err)
+	}
+
+	// A Team renamed in Keycloak: until core reads the Teams again its Leader
+	// is found and may not decide. A pass moves the row twice at most, and the
+	// 72 hours end it.
+	e.asked("newcomer", web, "")
+	e.wantMails("the Leaders", e.mails(0), "webleader new", "webcoord new")
+	if err := e.dir.RemoveMember(t.Context(), e.ids[web+"/KOORDINATORLER"], e.people["webCoord"]); err != nil {
+		t.Fatal(err)
+	}
+	asked := e.now
+	e.asked("outsider", web, "")
+	e.wantMails("the next", e.mails(0))
+	e.teams.renamed = e.ids[web]
+	e.wantMails("renamed", e.mails(24*time.Hour))
+	counted("renamed", `mails_total{result="moved"} 2`)
+	e.wantMails("still renamed", e.mails(time.Hour))
+	counted("still renamed", `mails_total{result="moved"} 4`)
+	e.now = asked.Add((24 + 73) * time.Hour)
+	e.svc.Sweep(t.Context())
+	e.wantMails("given up", e.mails(0))
+	counted("given up", `mails_total{result="moved"} 4`, `mails_total{result="expired"} 1`)
 }

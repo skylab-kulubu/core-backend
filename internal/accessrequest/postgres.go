@@ -287,14 +287,19 @@ func (s *PostgresStore) CompleteMail(ctx context.Context, m Mail, out outcome, n
 			return err
 		}
 		if len(out.moved) > 0 {
-			// They have not been told, so no mail about the same request takes
-			// them for one who has: they may lead again by the time it goes.
+			// One who may not decide any more has not been told, so no mail about
+			// the same request takes them for one who has: they may lead again
+			// by the time it goes.
 			if _, err := tx.Exec(ctx, `UPDATE access_request_mails SET found = array_remove(found, $2)
-				WHERE request_id IN (SELECT request_id FROM access_request_mails WHERE id = ANY($1)) AND $2 = ANY (found)`, out.moved, m.RecipientID); err != nil {
+				WHERE NOT $3 AND request_id IN (SELECT request_id FROM access_request_mails WHERE id = ANY($1)) AND $2 = ANY (found)`,
+				out.moved, m.RecipientID, out.unreachable); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE access_request_mails SET recipient_id = NULL, occurred_at = $3, next_attempt_at = $3, attempts = 0, claimed_at = NULL
-				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now); err != nil {
+			// The 72 hours go on from when it could go to them, so moving never
+			// starts them again.
+			if _, err := tx.Exec(ctx, `UPDATE access_request_mails SET recipient_id = NULL, next_attempt_at = $3, attempts = 0, claimed_at = NULL,
+					occurred_at = GREATEST(occurred_at, (SELECT quiet_until FROM access_request_approvers WHERE recipient_id = $4))
+				WHERE id = ANY($1) AND claimed_at = $2`, out.moved, m.ClaimedAt, now.Add(out.wait), m.RecipientID); err != nil {
 				return err
 			}
 		}

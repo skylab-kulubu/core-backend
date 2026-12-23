@@ -133,14 +133,15 @@ Without `PANEL_URL` the approvers' mails have no button.
 3. without one, or with `TEAM_DELEGATION` off, the board: every member of `/YK`
    and `/UYELER/YK`.
 
-A Leader whose account is not active or has no address does not count, nor
-does the person who asks. When the Leaders cannot be read three times running,
-the fourth try goes to the board and is counted.
+One whose account is not active or has no address does not count, a Leader or
+one of the board, nor does the person who asks. When the Leaders cannot be read
+three times running, the fourth try goes to the board and is counted.
 
 They are found when the request or its reminder is queued, and looked at again
 when the mail goes. One who may not decide the request any more, or who cannot
 be written to, has no mail about it: the approvers of that moment are found,
-and those who had no mail of their own about it have one.
+and those who had no mail of their own about it have one. This never starts the
+72 hours below again, and happens to a mail once a pass for the same person.
 
 The queue is `access_request_mails`: first one row for the request, then one
 for each approver, so a failure repeats one mail only. `access_request_approvers`
@@ -200,7 +201,7 @@ Per process, while on:
 - `skylab_access_request_mails_total{result}`: `sent`, `failed` (tried again),
   `rejected`, `expired` (72 hours), `skipped_closed` (nothing waits any more),
   `skipped_inactive`, `skipped_no_email`, `moved` (the recipient may not decide
-  any more).
+  any more; many in a day mean Keycloak and core disagree about a Team).
 - `skylab_access_request_approvers_total{to}`, per request and reminder:
   `leaders`, `leaders_above`, `board`, `board_leaders_unread`, `none` (nobody
   could be written to; the request still waits in the panel).

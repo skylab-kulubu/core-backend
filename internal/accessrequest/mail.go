@@ -160,6 +160,11 @@ func (s *Service) Work(ctx context.Context) <-chan struct{} {
 // backoff; the error is the store's.
 func (s *Service) Pass(ctx context.Context) error {
 	store := s.config.Store
+	// A row moves away from the same person once in a pass. The Teams are kept
+	// for a while, so after a rename whoever is found by them may not decide
+	// by their own Groups, and would be found again.
+	type leaving struct{ request, person uuid.UUID }
+	moved := map[leaving]bool{}
 	for range maxSends {
 		m, err := store.ClaimMail(ctx, s.now(), lease)
 		if err != nil || m == nil {
@@ -174,6 +179,16 @@ func (s *Service) Pass(ctx context.Context) error {
 			out = outcome{result: mailFailed}
 		}
 		s.counts.mail(out.result, 1)
+		for _, row := range m.Rows {
+			if !slices.Contains(out.moved, row.ID) {
+				continue
+			}
+			from := leaving{row.RequestID, *m.RecipientID}
+			if moved[from] {
+				out.wait = retryFirst
+			}
+			moved[from] = true
+		}
 		if out.result == mailRejected {
 			outbox.GaveUp(outbox.AccessRequestMails, outbox.Refused, 1)
 		}
@@ -200,9 +215,11 @@ type outcome struct {
 	result string
 	// approvers were found: each has a row in place of the mail's.
 	approvers []uuid.UUID
-	// moved are the rows whose recipient may not decide any more: the
-	// approvers are found again.
-	moved []uuid.UUID
+	// moved are the rows whose recipient may not decide any more, or cannot
+	// be written to (unreachable): the approvers are found again, after wait.
+	moved       []uuid.UUID
+	unreachable bool
+	wait        time.Duration
 	// told are the requests an approver has been told of.
 	told []uuid.UUID
 }
@@ -390,7 +407,7 @@ func (s *Service) digest(ctx context.Context, m Mail) (outcome, error) {
 		return outcome{}, err
 	}
 
-	var out outcome
+	out := outcome{unreachable: skipped != ""}
 	notice := noticeReminder
 	for _, row := range m.Rows {
 		i := slices.IndexFunc(due, func(r Request) bool { return r.ID == row.RequestID })
@@ -416,7 +433,7 @@ func (s *Service) digest(ctx context.Context, m Mail) (outcome, error) {
 	}
 	waiting := append(due, s.alsoTheirs(ctx, *m.RecipientID, others, teams)...)
 	first := slices.MinFunc(waiting, func(a, b Request) int {
-		return cmp.Or(a.ExpiresAt.Compare(b.ExpiresAt), a.CreatedAt.Compare(b.CreatedAt))
+		return cmp.Or(a.ExpiresAt.Compare(b.ExpiresAt), a.CreatedAt.Compare(b.CreatedAt), bytes.Compare(a.ID[:], b.ID[:]))
 	})
 	in := mail.AccessRequest{Notice: notice, Waiting: len(waiting),
 		RequesterName: s.config.Mail.People.DisplayName(ctx, first.RequesterID), ExpiresAt: first.ExpiresAt.In(istanbul).Format(dateLayout)}
@@ -568,7 +585,11 @@ func (s *Service) approvers(ctx context.Context, r Request, teams map[string]ide
 	var ids []uuid.UUID
 	for _, root := range s.config.Mail.boards() {
 		members, err := known.read(root, func() ([]uuid.UUID, error) {
-			return (teammail.DirectoryRosters{Directory: s.config.Mail.Directory}).MemberIDs(ctx, root)
+			ids, err := (teammail.DirectoryRosters{Directory: s.config.Mail.Directory}).MemberIDs(ctx, root)
+			if err != nil {
+				return nil, err
+			}
+			return s.reachable(ctx, ids)
 		})
 		if err != nil {
 			return nil, "", err
@@ -609,7 +630,7 @@ func (s *Service) leadersOf(ctx context.Context, team string) ([]uuid.UUID, erro
 	if err != nil {
 		return nil, err
 	}
-	var out []uuid.UUID
+	var ids []uuid.UUID
 	for _, child := range children {
 		if !slices.Contains(config.LeaderSubgroups, child.Name) {
 			continue
@@ -619,16 +640,24 @@ func (s *Service) leadersOf(ctx context.Context, team string) ([]uuid.UUID, erro
 			return nil, err
 		}
 		for _, p := range members {
-			if slices.Contains(out, p.ID) {
-				continue
+			if !slices.Contains(ids, p.ID) {
+				ids = append(ids, p.ID)
 			}
-			to, skip, err := config.People.Recipient(ctx, p.ID)
-			if err != nil {
-				return nil, err
-			}
-			if skip == "" && !to.ServiceAccount {
-				out = append(out, p.ID)
-			}
+		}
+	}
+	return s.reachable(ctx, ids)
+}
+
+// reachable are those of ids who can be written to.
+func (s *Service) reachable(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	var out []uuid.UUID
+	for _, id := range ids {
+		to, skip, err := s.config.Mail.People.Recipient(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if skip == "" && !to.ServiceAccount {
+			out = append(out, id)
 		}
 	}
 	return out, nil
