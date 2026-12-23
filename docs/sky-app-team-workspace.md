@@ -464,7 +464,9 @@ Not in core yet; the fields are not decided, so the app must not guess them:
   SkyNotify inbox sky-app already reads; nothing new on core's side. The
   first three (`team.task.assigned`, `team.task.returned`,
   `team.task.reviewed`) go while core runs with `TEAM_TASK_NOTIFICATION=on`
-  ([team-workspace.md](team-workspace.md#task-notifications)).
+  ([team-workspace.md](team-workspace.md#task-notifications)); the meetings',
+  dues', polls', notices' and Leaders' each while their own setting is on
+  ([team-workspace.md](team-workspace.md#work-notifications)).
 
 This page and the contract tests grow with each of them.
 

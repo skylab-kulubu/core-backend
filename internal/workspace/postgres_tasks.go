@@ -117,6 +117,12 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 	if err != nil {
 		return Task{}, err
 	}
+	var before map[uuid.UUID]time.Time
+	if from == TaskPublished {
+		if before, err = s.duesBefore(ctx, tx, `a.task_id = $1`, t.ID); err != nil {
+			return Task{}, err
+		}
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE team_tasks SET season_id = $4, title = $5, description = $6, due_at = $7, close_at = $8, submission_type = $9,
 			max_score = $10, leaders_included = $11, updated_by = $12, updated_at = $13, module_id = $14
@@ -141,6 +147,9 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 		if err := syncModules(ctx, tx, &t.ID, was, t.ModuleID); err != nil {
 			return Task{}, err
 		}
+	}
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return Task{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Task{}, err
@@ -585,6 +594,11 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 	if err := s.queueReviewed(ctx, tx, assignmentID); err != nil {
 		return err
 	}
+	if next == AssignmentReturned && s.notifyTasks.Load() {
+		if err := dropDueMove(ctx, tx, assignmentID); err != nil {
+			return err
+		}
+	}
 	if err := syncModules(ctx, tx, &task, module); err != nil {
 		return err
 	}
@@ -604,7 +618,11 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 	if err != nil {
 		return err
 	}
+	var before map[uuid.UUID]time.Time
 	if due.Set {
+		if before, err = s.duesBefore(ctx, tx, `a.id = $1`, assignmentID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE team_task_assignments SET due_at = $2, updated_by = $3, updated_at = $4 WHERE id = $1`,
 			assignmentID, due.Value, by, now); err != nil {
 			return err
@@ -626,6 +644,9 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 			return err
 		}
 	}
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -633,14 +654,26 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 // (assigned, in the scope) to due, only forward: a person whose own due is
 // later already keeps it. It answers how many moved.
 func (s *PostgresStore) ExtendMissing(ctx context.Context, taskID uuid.UUID, due time.Time, by uuid.UUID, now time.Time) (int, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE team_task_assignments a SET due_at = $2, updated_by = $3, updated_at = $4
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	before, err := s.duesBefore(ctx, tx, `a.task_id = $1`, taskID)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE team_task_assignments a SET due_at = $2, updated_by = $3, updated_at = $4
 		FROM team_tasks t
 		WHERE t.id = a.task_id AND a.task_id = $1 AND a.status = 'assigned' AND NOT a.out_of_scope AND a.user_id IS NOT NULL
 		  AND GREATEST(COALESCE(a.due_at, t.due_at), t.due_at) < $2`, taskID, due, by, now)
 	if err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), nil
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), tx.Commit(ctx)
 }
 
 // Comments are an assignment's conversation, oldest first.

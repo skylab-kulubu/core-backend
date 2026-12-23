@@ -364,7 +364,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
 | `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
-| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_*_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
 | `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |

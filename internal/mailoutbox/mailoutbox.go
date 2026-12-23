@@ -76,7 +76,26 @@ const (
 	// ref is the competitor.
 	KindCompetitionEntryAdded   Kind = "competition_entry_added"
 	KindCompetitionEntryRemoved Kind = "competition_entry_removed"
+
+	// What a Team's people are told of its work (docs/team-workspace.md
+	// "Work notifications"). The ref of a meeting's minutes, a poll opened
+	// and a notice written is that record; every other's is a
+	// team_work_notices row, which names what it is about and the time it
+	// stands for. All are written due later and say what holds then.
+	KindTeamMeetingReminder  Kind = "team_meeting_reminder"
+	KindTeamMinutesPublished Kind = "team_minutes_published"
+	KindTeamTaskDueSoon      Kind = "team_task_due_soon"
+	KindTeamTaskChanged      Kind = "team_task_changed"
+	KindTeamPollOpened       Kind = "team_poll_opened"
+	KindTeamPollClosing      Kind = "team_poll_closing"
+	KindTeamNoticePosted     Kind = "team_notice_posted"
+	KindTeamWeeklyDigest     Kind = "team_weekly_digest"
+	KindTeamStatusReminder   Kind = "team_status_reminder"
 )
+
+// TeamWorkKinds are the kinds of a Team's work.
+var TeamWorkKinds = []Kind{KindTeamMeetingReminder, KindTeamMinutesPublished, KindTeamTaskDueSoon, KindTeamTaskChanged,
+	KindTeamPollOpened, KindTeamPollClosing, KindTeamNoticePosted, KindTeamWeeklyDigest, KindTeamStatusReminder}
 
 // RecordNoticeDelay is how long a notice of a person's own record waits
 // (docs/record-notices.md), so that what one pass links is one notice and
@@ -150,9 +169,9 @@ var ErrLeaseLost = errors.New("mailoutbox: lease lost")
 // ErrSuperseded: the row was replaced while it was being sent (Replace).
 var ErrSuperseded = errors.New("mailoutbox: row superseded")
 
-// noAnswer is the code of a try SkyNotify did not answer: it may have taken
+// NoAnswer is the code of a try SkyNotify did not answer: it may have taken
 // the mail, or still be working on it.
-const noAnswer = "skynotify_unreachable"
+const NoAnswer = "skynotify_unreachable"
 
 // Deliverer sends one kind's mail for ref under key. It returns nil once
 // SkyNotify took it, ErrNothingToSend when nothing is owed any more,
@@ -248,6 +267,25 @@ func EnqueueAt(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, due tim
 	return tag.RowsAffected() == 1, nil
 }
 
+// EnqueueEach is EnqueueAt for each of refs in one statement, the row of
+// refs[i] due at dues[i]. It answers how many rows it wrote.
+func EnqueueEach(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, dues []time.Time) (int64, error) {
+	if len(refs) != len(dues) {
+		return 0, errors.New("mailoutbox: a due for each ref")
+	}
+	if len(refs) == 0 {
+		return 0, nil
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO mail_outbox (id, kind, ref_id, next_attempt_at)
+		SELECT gen_random_uuid(), $1, r.id, r.due FROM unnest($2::uuid[], $3::timestamptz[]) AS r(id, due)
+		ON CONFLICT DO NOTHING`, string(kind), refs, dues)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 // Row is a claimed row.
 type Row struct {
 	ID           uuid.UUID
@@ -298,7 +336,8 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved} {
+	kinds := append([]Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved}, TeamWorkKinds...)
+	for _, kind := range kinds {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
@@ -433,7 +472,7 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Du
 	}
 	code := "failed"
 	if errors.As(err, &refused) {
-		code = noAnswer
+		code = NoAnswer
 		if refused.Status != 0 {
 			code = "skynotify_" + strconv.Itoa(refused.Status)
 		}

@@ -220,27 +220,35 @@ func (n *TaskNotices) read(ctx context.Context, ref uuid.UUID, fresh bool) (t Ta
 		}
 		return t, a, team, err
 	}
+	team, err = n.topTeam(ctx, t.TeamGroupID, fresh)
+	return t, a, team, err
+}
+
+// topTeam is the notice's Team where it is now: ErrNothingToSend while its
+// workspace is closed, errNotInTeam when the directory finds no such top
+// Team. fresh as read's.
+func (n *TaskNotices) topTeam(ctx context.Context, teamID uuid.UUID, fresh bool) (identity.WorkspaceGroup, error) {
 	if !n.svc.config.Enabled() {
-		return t, a, team, mailoutbox.ErrNothingToSend
+		return identity.WorkspaceGroup{}, mailoutbox.ErrNothingToSend
 	}
-	id := t.TeamGroupID.String()
+	id := teamID.String()
 	g, err := n.svc.dir.WorkspaceGroup(ctx, id)
 	switch {
 	case errors.Is(err, identity.ErrNotFound):
 		if fresh {
 			if err := n.svc.gone(ctx, id); err != nil {
-				return t, a, team, err
+				return identity.WorkspaceGroup{}, err
 			}
 		}
-		return t, a, team, errNotInTeam
+		return identity.WorkspaceGroup{}, errNotInTeam
 	case err != nil:
-		return t, a, team, unavailable(err)
+		return identity.WorkspaceGroup{}, unavailable(err)
 	case !g.TopTeam():
-		return t, a, team, errNotInTeam
+		return identity.WorkspaceGroup{}, errNotInTeam
 	case !n.svc.config.Opens(g.Code):
-		return t, a, team, mailoutbox.ErrNothingToSend
+		return identity.WorkspaceGroup{}, mailoutbox.ErrNothingToSend
 	}
-	return t, a, g, nil
+	return g, nil
 }
 
 // send posts the notice: ids, names and the person's due, never the score,
@@ -254,12 +262,25 @@ func (n *TaskNotices) send(ctx context.Context, typ, key string, team identity.W
 	if !ok {
 		return errors.New("workspace: the person's preference is unknown")
 	}
-	name := strings.TrimSpace(team.DisplayName.TR)
-	if name == "" {
-		name = team.Code
+	due := dueOf(t, a.extendedTo)
+	var expires *time.Time
+	if typ == mail.TeamTaskDueSoonType {
+		expires = &due
 	}
 	return n.mail.TeamTask(ctx, typ, key, mail.TeamTask{
-		Person: *a.UserID, Channels: channels, TeamID: team.ID, TeamName: name, TaskID: t.ID, TaskTitle: t.Title,
-		DueAt: dueOf(t, a.extendedTo).In(Istanbul).Format("02.01.2006 15:04"),
+		Person: *a.UserID, Channels: channels, TeamID: team.ID, TeamName: noticeTeamName(team), TaskID: t.ID, TaskTitle: t.Title,
+		DueAt: noticeTime(due), ExpiresAt: expires,
 	})
 }
+
+// noticeTeamName names a Team in a notice: its Turkish name, else its code.
+func noticeTeamName(team identity.WorkspaceGroup) string {
+	if name := strings.TrimSpace(team.DisplayName.TR); name != "" {
+		return name
+	}
+	return team.Code
+}
+
+// noticeTime and noticeDay are a time in a notice's text.
+func noticeTime(at time.Time) string { return at.In(Istanbul).Format("02.01.2006 15:04") }
+func noticeDay(at time.Time) string  { return at.In(Istanbul).Format("02.01.2006") }
