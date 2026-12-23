@@ -260,10 +260,10 @@ type Store interface {
 	// the Competition writes nothing and returns that import
 	// (ErrIdempotencyConflict when it was another one).
 	AddImport(ctx context.Context, w ImportWrite) (Import, error)
-	// ExportEmails are the addresses behind the Entrants' Tickets, by
+	// ExportEmails are the addresses behind the entrants' Tickets, by
 	// Entrant, none for a deleted account, with a row in the lifecycle
-	// record that they were taken.
-	ExportEmails(ctx context.Context, competitionID uuid.UUID, by audit.Actor) (map[uuid.UUID][]string, error)
+	// record of how many were taken.
+	ExportEmails(ctx context.Context, competitionID uuid.UUID, entrants []uuid.UUID, by audit.Actor) (map[uuid.UUID][]string, error)
 	// Imports are the Competition's, the latest first.
 	Imports(ctx context.Context, competitionID uuid.UUID) ([]Import, error)
 	// RevertImport revokes the import's live rows and marks it, with a row in

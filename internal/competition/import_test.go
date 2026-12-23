@@ -527,7 +527,16 @@ func runExportLeaderboard(t *testing.T, f fixture) {
 	f = f.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy(), authz.WithTeamSettings(allMembers{})))
 	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
 	a, b := f.guest(t, "Ada", "Lovelace"), f.registered(t, "Linus", "Torvalds")
-	team := f.team(t, c.ID, "Kediler", a.ID, b.ID)
+	deleted := f.registered(t, "Alan", "Turing")
+	team := f.team(t, c.ID, "Kediler", a.ID, b.ID, deleted.ID)
+	// Neither a deleted account nor an Entrant that is not in the file.
+	if _, err := f.users.RequestDeletion(ctx, *deleted.OwnerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	gone := f.team(t, c.ID, "Gidenler", f.guest(t, "Giden", "Kişi").ID)
+	if _, err := f.svc.Withdraw(ctx, agcLeader, c.ID, gone.ID, "Gelmedi"); err != nil {
+		t.Fatal(err)
+	}
 	owner, err := f.users.Get(ctx, *b.OwnerID)
 	if err != nil {
 		t.Fatal(err)
@@ -557,7 +566,7 @@ func runExportLeaderboard(t *testing.T, f fixture) {
 		t.Fatal(err)
 	}
 	got := with.Emails[team.ID]
-	if len(got) != 2 || !slices.Contains(got, a.GuestEmail) || !slices.Contains(got, owner.Email) || kinds() != 1 {
-		t.Fatalf("addresses %v, %d rows", got, kinds())
+	if len(with.Emails) != 1 || len(got) != 2 || !slices.Contains(got, a.GuestEmail) || !slices.Contains(got, owner.Email) || kinds() != 1 {
+		t.Fatalf("addresses %v, %d rows", with.Emails, kinds())
 	}
 }
