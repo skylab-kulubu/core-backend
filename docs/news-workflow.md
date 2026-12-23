@@ -634,6 +634,124 @@ skipped, superseded, retried, stopped, drift, recreated, missing),
 `skylab_news_consistency_checked_timestamp_seconds`,
 `skylab_news_consistency_failed`.
 
+## SkyApp
+
+SkyApp reads published News from inscribed's `news` collection and writes
+through the [routes](#routes) above. A draft, or a version waiting for a
+decision, is never in inscribed.
+
+### Reading
+
+No sign-in is needed.
+
+| Request | What |
+|---|---|
+| `GET https://api.yildizskylab.com/api/cms/collections/news?surfaces=uygulama&sort=publishedAt:desc&offset=0&limit=50` | the News that target the app, the latest publication first: `{items, total, offset, limit}` |
+| `GET https://api.yildizskylab.com/api/cms/collections/news/{slug}` | one record, whatever surfaces it targets; `404` when there is none, or it was taken off |
+| `GET https://api.yildizskylab.com/v1/news/featured?surface=uygulama` | the News featured in the app now, at most five ([Routes](#routes)); the rest of each is its record, by `slug` |
+
+- **Filters** are exact: `surfaces`, `kind` (`haber`, `duyuru`), `tags`,
+  `author`, `ownerTeam`, `relatedTeams`, `eventId`, `seasonId`, `featured`,
+  `audience` and `coreId`. A list field (`surfaces`, `tags`, `relatedTeams`) matches
+  when it contains the value. Several filters are all required. An unknown
+  field, or one that is not a filter (`expiresAt`), is `400`.
+- **Sort** takes `publishedAt`, `createdAt`, `updatedAt` or `slug`, each with
+  `:asc` or `:desc`; without it the list is in `slug` order. `createdAt` is
+  when the record was written to inscribed (for an imported News, the day of
+  the import), so the date to show and sort by is `data.publishedAt`. The
+  parameter has no `data.` prefix: `sort=data.publishedAt:desc` is `400`.
+- **Pages**: `limit` is 50 when left out and at most 100 (a larger one is
+  taken as 100); `total` counts what the filters match. Filter by `surfaces`
+  in the request, not after it: otherwise other surfaces' News fill the page.
+- **Cache**: `public, max-age=60, stale-while-revalidate=300`. With the
+  publisher's own pass (every 10 seconds), an approved News may take a minute
+  or more to show.
+- **Taken off** (its end passed, unpublished, archived): the record leaves
+  the list and its address is `404`. An imported duyuru is the exception: it
+  stays listed after its `expiresAt`, so the app marks a past `expiresAt`
+  itself. A signed-in caller with `content:write` still gets an archived
+  record by its address, with `isArchived: true`: do not show it as
+  published.
+
+An answer (made-up values):
+
+```json
+{
+  "items": [
+    {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "collectionKey": "news",
+      "slug": "bahar-donemi-kayitlari-acildi",
+      "data": {
+        "title": "Bahar dönemi kayıtları açıldı",
+        "summary": "Kayıtlar 5 Mart'a kadar açık.",
+        "body": "<p>Kayıtlar açıldı. <a href=\"https://example.com/kayit\">Ayrıntılar</a></p>",
+        "kind": "duyuru",
+        "author": "SKY LAB",
+        "audience": "herkes",
+        "publishedAt": "2027-02-20T15:00:00Z",
+        "expiresAt": "2027-03-05T20:59:00Z",
+        "featured": true,
+        "featuredUntil": "2027-02-27T20:59:00Z",
+        "heroImage": "https://example.com/kapak.jpg",
+        "heroAlt": "Kayıt masasında bekleyen öğrenciler",
+        "cta": {"href": "https://example.com/basvuru", "label": "Başvur"},
+        "tags": ["kayıt"],
+        "surfaces": ["ana-site", "uygulama"],
+        "canonicalUrl": "https://yildizskylab.com/duyurular/bahar-donemi-kayitlari-acildi",
+        "coreId": "22222222-2222-4222-8222-222222222222",
+        "coreVersion": 1
+      },
+      "version": 1,
+      "translationGroupId": "33333333-3333-4333-8333-333333333333",
+      "createdAt": "2027-02-20T15:00:08.123456Z",
+      "updatedAt": "2027-02-20T15:00:08.123456Z"
+    }
+  ],
+  "total": 1,
+  "offset": 0,
+  "limit": 50
+}
+```
+
+`title`, `body`, `kind`, `author`, `audience`, `featured`, `publishedAt`,
+`surfaces`, `coreId` and `coreVersion` are in every record core publishes.
+Every other field ([Publisher](#publisher), "The record") is left out when it
+has no value. Ignore a field you do not know.
+
+`body` is HTML with the tags listed under [Checks](#checks). Plain text made
+from it loses its links and images, and must decode HTML entities, numeric
+ones included: core writes a double quote as `&#34;` and an apostrophe as
+`&#39;`. Links open in the browser.
+
+### Writing
+
+inscribed takes writes to `news` from core's publisher alone. Anyone else who
+writes there directly gets:
+
+| Caller | `PUT`, `DELETE` `…/news/{slug}` | `POST …/news/` |
+|---|---|---|
+| no token, or one inscribed does not accept | `401` | `401` |
+| signed in without `content:write` | `403`, no body | `403`, no body |
+| signed in with `content:write` (a Site editor) | `403`, `{"title": "Forbidden", "status": 403, "detail": …}` | `400`: the collection takes no generated slugs, which is checked before the right |
+
+None of these is worth a retry. An app that writes News calls core with the
+person's own token:
+
+1. `GET /v1/users/me/capabilities` → `news`: show the write button when
+   `mode` is `on` and `canManage` is true or `writableTeams` is not empty.
+2. `POST /v1/news` for a new News. To edit one, `GET /v1/news/{coreId}` (the
+   record's `data.coreId`) and, when `can.write`, `PATCH
+   /v1/news/{id}/draft` with `If-Match: "<revision>"`. Only the fields sent
+   change.
+3. `POST /v1/news/{id}/submit` with the new revision in `If-Match`. A
+   member's version goes to the Team's Leaders, a Leader's to YK.
+4. `POST /v1/news/{id}/approve` `{"versionId": "<pendingVersionId>"}` only
+   when `can.approve`.
+
+The live News stays as it is until the new version is approved
+([Transitions](#transitions), [Problem codes](#problem-codes)).
+
 ## Notices
 
 Written with the transition in `news_notices` (kind, News, version,
