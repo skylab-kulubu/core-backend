@@ -82,3 +82,51 @@ func TestCompetitionVerdictSubtasksMigration(t *testing.T) {
 		t.Fatalf("down with subtasks: %v", err)
 	}
 }
+
+// 20261224400200 and 20261224400300 came after later versions. A database that
+// has those already runs them last, an empty one in their order: both end with
+// the same schema.
+func TestCompetitionVerdictSubtasksInEitherOrder(t *testing.T) {
+	pool := postgresPool(t)
+	ctx := context.Background()
+	schema := func() string {
+		t.Helper()
+		var out string
+		if err := pool.QueryRow(ctx, `
+			SELECT string_agg(line, E'\n' ORDER BY line) FROM (
+				SELECT concat_ws(' ', 'column', table_name, column_name, udt_name, is_nullable, column_default)
+				FROM information_schema.columns WHERE table_schema = 'public'
+				UNION ALL
+				SELECT concat_ws(' ', 'constraint', conrelid::regclass, conname, convalidated, pg_get_constraintdef(oid))
+				FROM pg_constraint WHERE connamespace = 'public'::regnamespace
+				UNION ALL
+				SELECT concat_ws(' ', 'index', indexdef) FROM pg_indexes WHERE schemaname = 'public'
+				UNION ALL
+				SELECT concat_ws(' ', 'trigger', pg_get_triggerdef(oid)) FROM pg_trigger WHERE NOT tgisinternal
+			) lines (line)`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	inOrder := schema()
+	for _, q := range []string{
+		readDown(t, verdictSubtasksDown),
+		`DELETE FROM schema_migrations WHERE version IN (` + verdictSubtasksVersion + `, ` + verdictSubtasksValidateVersion + `)`,
+	} {
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if schema() == inOrder {
+		t.Fatal("the subtasks are still there")
+	}
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, verdictSubtasksVersion) || !recorded(t, pool, verdictSubtasksValidateVersion) {
+		t.Fatalf("after the later versions: %v", err)
+	}
+	if last := schema(); last != inOrder {
+		t.Errorf("run last:\n%s\nin order:\n%s", last, inOrder)
+	}
+}
