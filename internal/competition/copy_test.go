@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func copyAt(t *testing.T, s string) *time.Time {
@@ -45,7 +46,12 @@ func (f fixture) copyOf(t *testing.T, source uuid.UUID, target event.Event) comp
 
 func TestServiceCopy(t *testing.T) {
 	t.Parallel()
-	runCopy(t, newFixture(t, memoryStore))
+	f := newFixture(t, memoryStore)
+	// The history names who copied by their account.
+	if _, _, err := f.users.Upsert(t.Context(), user.User{ID: uuid.MustParse(agcLeader.ID), Email: "lider@example.test", FirstName: "Org"}); err != nil {
+		t.Fatal(err)
+	}
+	runCopy(t, f)
 }
 
 func TestPostgresCopyCompetition(t *testing.T) {
