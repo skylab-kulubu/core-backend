@@ -40,6 +40,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS competition_entrants_team_name_key
     ON competition_entrants (competition_id, lower(team_name)) WHERE kind = 'team';
 
 -- Every kind of the record so far, the ones the awards write included.
+-- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it
 ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_kind_check;
 ALTER TABLE competition_audit_events
     ADD CONSTRAINT competition_audit_events_kind_check CHECK (kind IN (
