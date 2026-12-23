@@ -101,15 +101,16 @@ zero-width character (U+200B–U+200D, U+2060, U+FEFF) is
 `400 event_attendee_note_invalid`.
 
 - `POST /v1/events` and `PUT /v1/events/{id}` take it (left out keeps it);
-  `PATCH` writes it, `null` or `""` clears it. A copy does not take it (the
-  Wi-Fi changes).
+  `PATCH` writes it, `null` or `""` clears it. A copy takes it only
+  with `includeAttendeeNote` ([event-copy.md](event-copy.md)); the panel's
+  copy form has that box ticked at first.
 - **Only who may edit the Event, or read its Tickets (DK, read-only), reads
   it**: their Event answer carries `attendeeNote` (`""` for none). Every other answer, the public ones, the
   lists, the door's and sky-app's, leaves the key out: the stored field never
   goes into JSON by itself (`Event.AttendeeNote` is `json:"-"`; `ProjectFor`
   copies it for an editor).
 - It goes in the welcome mail alone (`AttendeeNote`; SkyNotify masks no
-  variable, [ADR 0074](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0074-skymail-records-opens-and-clicks-per-person-and-members-object-in-account-center.md) 2026-11-24 ek: it is mail content whoever holds
+  variable, [ADR 0074](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0074-skymail-records-opens-and-clicks-per-person-and-members-object-in-account-center.md): it is mail content whoever holds
   `mails:read` reads, and its links are tracked as any other), with
   `AttendeeNoteParts`: the same text cut at its `http(s)://`
   addresses (`[{Text, Url}]`, trailing punctuation left out) for the template

@@ -1,7 +1,6 @@
 # An Event's capacity and waiting list
 
-kontenjan-iptal-hatirlatma 06 and 07: an
-Event's `capacity` bounds its active Tickets; once full, a registration goes
+An Event's `capacity` bounds its active Tickets; once full, a registration goes
 on its waiting list (a `waitlisted` Ticket, [ticket-cancellation.md](ticket-cancellation.md)),
 and a place that frees goes to the longest waiting, by itself.
 
@@ -69,7 +68,7 @@ Ticket was written), as many as there are free places (all of them once
   Once it starts the list stays as it is (kept, never deleted).
 - Two cancellations at once promote two different people: each waits for
   the Event's lock and counts again.
-- Account erasure (KVKK) cancels the person's waitlisted Tickets (a
+- Account erasure cancels the person's waitlisted Tickets (a
   member's, and the guest Tickets of their addresses) before they lose
   their holder; promotion skips any row without an owner or an address.
 - The Event's row is locked `FOR NO KEY UPDATE`: the writers of its Tickets
