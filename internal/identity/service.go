@@ -130,6 +130,7 @@ type service struct {
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
 	directUserRoles       bool
+	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
 	memberSeats           bool
 	seats                 *seatCache
@@ -199,6 +200,10 @@ type Options struct {
 	// reaches a person only through a Group; a client's service account
 	// still takes one. Taking a role off a person is always allowed.
 	DirectUserRoles bool
+	// RoleNotices is whether people are told of their direct role changes
+	// (RECORD_NOTIFICATION). On, the person's roles in effect are read
+	// before a role is given to them (givingRole).
+	RoleNotices bool
 	// AdminGroups reads whether a Group holds a Keycloak administration
 	// role (realm-management): core changes no membership there. Nil reads
 	// nothing and refuses nothing (memory setups).
@@ -335,6 +340,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		delegation:            options.Delegation,
 		audit:                 options.TeamAudit,
 		directUserRoles:       options.DirectUserRoles,
+		roleNotices:           options.RoleNotices,
 		adminGroups:           options.AdminGroups,
 		userSync:              options.UserSync,
 		memberSeats:           !options.NoMemberSeatSearch,
@@ -1310,7 +1316,10 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if err != nil {
 		return err
 	}
-	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, After: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		After: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
 	if !s.directUserRoles && !person.ServiceAccount {
 		s.denyApp(ctx, r, teamaudit.BasisPrivileged, CodeDirectRoleNotAllowed)
 		return directRoleRefused()
@@ -1325,6 +1334,7 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
+	ctx = roleChangeOf(s.givingRole(ctx, id, role), person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
@@ -1343,7 +1353,13 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 			return nil
 		}
 	}
-	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
+	// Unread, the account is taken for a person: the write is what matters.
+	person, _ := s.dir.GetUser(ctx, id)
+	ctx = roleChangeOf(ctx, person)
 	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
 }
 
@@ -1355,13 +1371,55 @@ func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRo
 	return slices.Contains(roles, role), err
 }
 
+// givingRole is the ctx to give the person id role directly with: a role they
+// hold in effect already, through a Group say, is no news to them
+// (docs/record-notices.md). Unreadable, they are told: one notice too many
+// is better than none. With the notices off nothing is read. A role taken
+// needs no reading here: it is settled when the notice is sent.
+func (s *service) givingRole(ctx context.Context, id uuid.UUID, role ClientRole) context.Context {
+	if !s.roleNotices {
+		return ctx
+	}
+	if held, _ := HoldsInEffect(ctx, s.dir, id, role); held {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	return ctx
+}
+
+// roleChangeOf is the ctx to change the person's direct roles with: a service
+// account is told nothing.
+func roleChangeOf(ctx context.Context, person Person) context.Context {
+	if person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix) {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	return ctx
+}
+
+// EffectiveRoles reads the client roles a person holds in effect (Directory).
+type EffectiveRoles interface {
+	EffectiveClientRoles(ctx context.Context, userID uuid.UUID, clientID string) ([]string, error)
+}
+
+// HoldsInEffect reports whether the person holds role in effect, by any way
+// Keycloak knows (directly, through Groups, the default roles, composites)
+// or through skyforms:*. It is read now, not from a cache.
+func HoldsInEffect(ctx context.Context, roles EffectiveRoles, id uuid.UUID, role ClientRole) (bool, error) {
+	names, err := roles.EffectiveClientRoles(ctx, id, role.ClientID)
+	return err == nil && holdsSeat(names, role.Role), err
+}
+
 // writeUserRoles makes the direct role change with its row in the Team
 // audit record: no row, no change. AuditedDirectory does not record these
 // two writes: the app assignments make them too, under rows of their own.
+// What core keeps of role holders is dropped as writeApp drops it.
 func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, do func() error) error {
 	if s.audit == nil {
 		return teamaudit.ErrUnavailable
 	}
+	defer s.forgetAllElsewhere()
+	defer s.delegation.ForgetAll()
+	defer s.seats.forget()
+	defer s.appStats.forget()
 	return recordWrite(ctx, s.audit, log.Printf, r, func() (*teamaudit.State, error) { return nil, do() })
 }
 

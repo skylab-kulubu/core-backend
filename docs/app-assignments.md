@@ -150,7 +150,8 @@ Group counts. A person given Forms' seat is found by the picker at once.
 ## Telling the person
 
 With `RECORD_NOTIFICATION=on` a person given an app role directly, or losing
-one, is told by inbox and e-mail, unless they changed it themself
+one, is told by inbox and e-mail, unless they changed it themself or a Group of
+theirs gives them the role anyway
 ([record-notices.md](record-notices.md#app-roles)). A Group's app role tells
 its members nothing.
 

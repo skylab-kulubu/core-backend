@@ -1,8 +1,9 @@
 // Package recordnotice tells a person what others did to their own records
 // (docs/record-notices.md): guest Tickets and certificates linked to their
 // account, an app role given to them or taken back, their certificate
-// revoked, a competition entry made or removed for them. The change queues the notice in its own transaction (mail_outbox);
-// a Deliverer of each kind reads here what it says when it is sent.
+// revoked, a competition entry made or removed for them. The change queues
+// the notice in its own transaction (mail_outbox); a Deliverer of each kind
+// reads here what it says when it is sent.
 package recordnotice
 
 import (
@@ -17,9 +18,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // Mailer posts a notice (mail.SkyNotify).
@@ -34,14 +37,15 @@ type Notices struct {
 	pool     *pgxpool.Pool
 	mail     Mailer
 	events   *event.PostgresStore
+	roles    identity.EffectiveRoles
 	apps     []authz.App
 	location *time.Location
 }
 
-// New sends the notices queued in pool through sender.
-func New(pool *pgxpool.Pool, sender Mailer) (*Notices, error) {
-	if pool == nil || sender == nil {
-		return nil, errors.New("record notices need the database and SkyNotify")
+// New sends the notices queued in pool through sender. roles is Keycloak.
+func New(pool *pgxpool.Pool, sender Mailer, roles identity.EffectiveRoles) (*Notices, error) {
+	if pool == nil || sender == nil || roles == nil {
+		return nil, errors.New("record notices need the database, SkyNotify and Keycloak")
 	}
 	apps, err := authz.LoadApps()
 	if err != nil {
@@ -51,7 +55,7 @@ func New(pool *pgxpool.Pool, sender Mailer) (*Notices, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Notices{pool: pool, mail: sender, events: event.NewPostgresStore(pool), apps: apps, location: location}, nil
+	return &Notices{pool: pool, mail: sender, roles: roles, events: event.NewPostgresStore(pool), apps: apps, location: location}, nil
 }
 
 // Deliverers are the senders, by the kind each one sends.
@@ -95,39 +99,55 @@ func (n *Notices) guestItemsLinked(ctx context.Context, person uuid.UUID, key st
 	return n.mail.RecordNotice(ctx, mail.GuestItemsLinkedType, key, person, map[string]any{"Count": count})
 }
 
-// appRoleChanged tells the person of audit row ref which app role they were
-// given or lost, when and by whom (no name for an account that is not
-// active). Only the last change of a role is told; a person whose account is
-// being erased is told nothing.
+// appRoleChanged tells the person of audit row ref (an app assignment or a
+// direct role change) which app role they were given or lost, when and by
+// whom (no name for an account that is not active). Only the last change of a
+// role is told, none that Keycloak's console has changed since, and none that
+// left the person's access as it was: a role taken that they still hold in
+// effect, one given that they do not. While Keycloak cannot say, the notice
+// waits; a person or app it does not know is asked for twice. A person whose account is being erased is told nothing.
 func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string) error {
 	var person uuid.UUID
 	var assigned bool
-	var client, role, actor string
+	var name, actor string
 	var at time.Time
+	var tries int
 	err := n.pool.QueryRow(ctx, `
-		SELECT r.target_user_id, r.action = 'app.assign', r.after->>'client', r.after->>'role', r.occurred_at,
-			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), '')
+		SELECT r.target_user_id, `+teamaudit.RoleGivenSQL+`, `+teamaudit.RoleKeySQL+`, r.occurred_at,
+			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), ''),
+			COALESCE((SELECT max(m.attempts) FROM mail_outbox m WHERE m.kind = $2 AND m.ref_id = r.id AND m.done_at IS NULL), 0)
 		FROM team_audit_records r
 		LEFT JOIN users a ON a.id = r.actor_id AND a.account_state = 'active'
-		WHERE r.id = $1 AND r.outcome = 'ok' AND r.action IN ('app.assign', 'app.unassign') AND r.target_user_id IS NOT NULL
+		WHERE r.id = $1 AND r.outcome = 'ok' AND r.target_user_id IS NOT NULL
+		  AND r.action IN ('app.assign', 'app.unassign', 'user.roles')
 		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = r.target_user_id AND u.account_state <> 'active')
 		  AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = r.target_user_id)
 		  AND NOT EXISTS (
 			SELECT 1 FROM team_audit_records later
-			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.action IN ('app.assign', 'app.unassign')
-			  AND later.after->>'client' = r.after->>'client' AND later.after->>'role' = r.after->>'role'
-			  AND later.occurred_at > r.occurred_at)`, ref).Scan(&person, &assigned, &client, &role, &at, &actor)
+			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.occurred_at > r.occurred_at
+			  AND `+teamaudit.RoleNamedSQL("later", teamaudit.RoleKeySQL)+`)`,
+		ref, string(mailoutbox.KindAppRoleChanged)).Scan(&person, &assigned, &name, &at, &actor, &tries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mailoutbox.ErrNothingToSend
 	}
 	if err != nil {
 		return err
 	}
+	client, role, _ := strings.Cut(name, ":")
 	app, _ := authz.AppOf(n.apps, client)
 	label := app.RoleLabel(role)
 	if label == "" {
-		// No label, or the catalogue has dropped the app or the role since.
+		// No label: a role of no app of the catalogue, or one it has
+		// dropped since.
 		return mailoutbox.ErrNothingToSend
+	}
+	held, err := identity.HoldsInEffect(ctx, n.roles, person, identity.ClientRole{ClientID: client, Role: role})
+	if errors.Is(err, identity.ErrNotFound) && tries > 1 || err == nil && held != assigned {
+		// The person or the app is gone from Keycloak, or nothing changed.
+		return mailoutbox.ErrNothingToSend
+	}
+	if err != nil {
+		return err
 	}
 	action := "removed"
 	if assigned {

@@ -6,7 +6,7 @@ records:
 | Notification type | Told when | Where |
 | --- | --- | --- |
 | `core.guest-items-linked` | the user sync linked guest Tickets or certificates to their account ([guest-account-links.md](guest-account-links.md)) | inbox |
-| `club.app-role` | somebody gave them an app role directly, or took it back ([app-assignments.md](app-assignments.md)) | inbox and e-mail |
+| `club.app-role` | somebody gave them an app role directly, or took it back, as an app assignment ([app-assignments.md](app-assignments.md)) or by `POST` / `DELETE /v1/users/{id}/client-roles` | inbox and e-mail |
 | `core.certificate-revoked` | somebody revoked their certificate and issued no other | inbox and e-mail; a guest by e-mail alone |
 | `competition.entry-added`, `competition.entry-removed` | somebody entered them in a competition or brought their entry back; somebody took it out | inbox and e-mail |
 
@@ -37,16 +37,38 @@ command `guest-account-link -apply` queues nothing.
 `AppName`, `RoleName`, `Action` (`added` or `removed`), `EffectiveAt`
 (`22.12.2026`, Istanbul) and `ActorName` (empty when the account that made the
 change is not active) always go. A role given and taken back within the two
-minutes, or taken and given back, is told as neither.
+minutes, or taken and given back, is told as neither, whichever way each was
+done.
 
 `RoleName` is the role's label in `config/app-assignments.json` (`roleLabels`),
-never its code. A test refuses a role without a label; should one get through,
-core says so at startup and that role's changes are not told.
+never its code. A direct role of no app of the catalogue (an admin role) has no
+label and is not told. A test refuses a catalogue role without a label; should one get
+through, core says so at startup and that role's changes are not told.
 
 A role given to a Group is not told here: its members are told of their
 membership, and ADMIN of the Group's roles
 ([privilege-change-mail.md](privilege-change-mail.md)). A role changed in
-Keycloak's console is not told either.
+Keycloak's console is not told either; when the console changed the same role
+after core did, core's change is no longer told, since it is not so any more.
+A service account (Keycloak's link to its client, or a user name starting
+with `service-account-`) is told nothing.
+
+Only a change of what the person can do is told. Their effective roles
+(Keycloak's composite reading: directly, through Groups, the default roles and
+composites) are read twice, and not at all with the setting off:
+
+- Just before a role is given: one they already hold in effect, through a Group
+  say, is not news when it is given directly too. If this reading fails, the
+  role is given and told.
+- When the notice is sent: a role taken that a Group still gives them is not
+  told, nor one given that they no longer hold. While Keycloak cannot be read
+  the notice waits and is tried again, as when SkyNotify is unreachable; a
+  person or client Keycloak does not know (404) is asked for once more, then
+  the notice is dropped.
+
+Known and accepted: a change whose audit row stays `pending` is not told even
+if it reached Keycloak, and nothing locks the reading before a change to it, so
+a Group change within the same instant can still be told, or missed, wrongly.
 
 ## Revoked certificates
 

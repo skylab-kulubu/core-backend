@@ -9,6 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
@@ -28,22 +29,28 @@ func TestRecordNotificationOn(t *testing.T) {
 }
 
 // Every kind has a sender whether the notices are on or not: off, and
-// without SkyNotify, it settles what still waits.
+// without SkyNotify or Keycloak, it settles what still waits.
 func TestPrepareRecordNotices(t *testing.T) {
 	t.Parallel()
-	pool := &pgxpool.Pool{}
+	pool, keycloak := &pgxpool.Pool{}, identity.NewMemory()
 	for name, tc := range map[string]struct {
 		on, sends bool
 		sky       *mail.SkyNotify
+		roles     identity.EffectiveRoles
 		logs      int
 	}{
-		"off":               {sky: &mail.SkyNotify{}},
-		"on":                {on: true, sends: true, sky: &mail.SkyNotify{}, logs: 1},
-		"without SkyNotify": {on: true, logs: 1},
+		"off":               {sky: &mail.SkyNotify{}, roles: keycloak},
+		"on":                {on: true, sends: true, sky: &mail.SkyNotify{}, roles: keycloak, logs: 1},
+		"without SkyNotify": {on: true, roles: keycloak, logs: 1},
+		"without Keycloak":  {on: true, sky: &mail.SkyNotify{}, logs: 1},
 	} {
 		logs := 0
 		deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
-		prepareRecordNotices(tc.on, pool, recordStores{links: guestlink.NewPostgres(pool), audit: teamaudit.NewPostgres(pool), certificates: certificate.NewPostgresStore(pool), competitors: competitor.NewPostgresStore(pool)}, tc.sky, deliverers, func(string, ...any) { logs++ })
+		stores := recordStores{links: guestlink.NewPostgres(pool), audit: teamaudit.NewPostgres(pool), certificates: certificate.NewPostgresStore(pool), competitors: competitor.NewPostgresStore(pool)}
+		on := prepareRecordNotices(tc.on, pool, stores, tc.sky, tc.roles, deliverers, func(string, ...any) { logs++ })
+		if on != tc.sends {
+			t.Errorf("%s: on = %v", name, on)
+		}
 		if logs != tc.logs {
 			t.Errorf("%s: %d log lines", name, logs)
 		}
