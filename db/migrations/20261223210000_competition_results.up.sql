@@ -6,12 +6,17 @@
 -- tie_keys and breakdown keep what the place and the score came from.
 --
 -- competitions.public_results is whether the public pages may show the last
--- version; its default is constant, so no row is rewritten. New tables and
--- one column: the release before runs on the new schema and writes neither.
+-- version. competition_entrants.name_hidden is a person's objection to their
+-- name in the published results: it outlives every version. Both defaults are
+-- constant, so no row is rewritten. New tables and two columns: the release
+-- before runs on the new schema and writes neither.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE competitions
     ADD COLUMN IF NOT EXISTS public_results BOOLEAN NOT NULL DEFAULT true;
+
+ALTER TABLE competition_entrants
+    ADD COLUMN IF NOT EXISTS name_hidden BOOLEAN NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS competition_results (
     id UUID PRIMARY KEY,

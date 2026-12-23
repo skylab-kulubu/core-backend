@@ -36,7 +36,7 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 		return 0, err
 	}
 	l := stageLedger{entrants: entrants, entries: s.entries[c.ID], adjustments: s.adjustments[c.ID]}
-	d, err := l.draft(c, s.hiddenNames(c.ID))
+	d, err := l.draft(c)
 	if err != nil {
 		return 0, err
 	}
@@ -56,7 +56,7 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 		s.record(c.ID, audit.Status, p.By, audit.Data{From: string(c.Status), To: string(StatusClosed)})
 		c.Status, c.UpdatedAt = StatusClosed, now
 	}
-	c.LatestResult = &LatestResult{Version: version, PublishedAt: now, standingsHash: d.standingsHash}
+	c.LatestResult = &LatestResult{Version: version, PublishedAt: now, standingsHash: d.standingsHash, names: shownNames(d.rows)}
 	s.competitions[c.ID] = c
 	s.record(c.ID, audit.Published, p.By, audit.Data{Version: version, Reason: p.Reason})
 	return version, nil
@@ -106,44 +106,23 @@ func (s *MemoryStore) namePublisher(ctx context.Context, v *ResultVersion) error
 func (s *MemoryStore) HideName(_ context.Context, in NameHiding) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	published, changed := false, false
+	entrants := s.entrants[in.CompetitionID]
+	at := slices.IndexFunc(entrants, func(e memoryEntrant) bool { return e.ID == in.EntrantID })
+	if at < 0 {
+		return ErrNotFound
+	}
+	if entrants[at].NameHidden {
+		return nil
+	}
+	entrants[at].NameHidden = true
 	for _, r := range s.results[in.CompetitionID] {
 		for i := range r.Rows {
-			row := &r.Rows[i]
-			if row.EntrantID != in.EntrantID {
-				continue
-			}
-			published = true
-			if row.NameState == NameShown {
-				row.NameState, changed = NameHidden, true
+			if row := &r.Rows[i]; row.EntrantID == in.EntrantID && row.NameState == NameShown {
+				row.NameState = NameHidden
 				row.showName("")
 			}
 		}
 	}
-	if !published {
-		return ErrNotFound
-	}
-	if changed {
-		s.record(in.CompetitionID, audit.NameHidden, in.By, audit.Data{EntrantID: &in.EntrantID, Reason: in.Reason})
-	}
+	s.record(in.CompetitionID, audit.NameHidden, in.By, audit.Data{EntrantID: &in.EntrantID, Reason: in.Reason})
 	return nil
-}
-
-func (s *MemoryStore) HiddenNames(_ context.Context, competitionID uuid.UUID) ([]uuid.UUID, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.hiddenNames(competitionID), nil
-}
-
-// hiddenNames is HiddenNames for a caller that holds mu.
-func (s *MemoryStore) hiddenNames(competitionID uuid.UUID) []uuid.UUID {
-	var out []uuid.UUID
-	for _, r := range s.results[competitionID] {
-		for _, row := range r.Rows {
-			if row.NameState == NameHidden {
-				out = append(out, row.EntrantID)
-			}
-		}
-	}
-	return out
 }

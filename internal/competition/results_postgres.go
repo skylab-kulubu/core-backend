@@ -30,9 +30,32 @@ func latestResults(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 		if err := rows.Scan(&id, &latest.Version, &latest.PublishedAt, &latest.standingsHash); err != nil {
 			return nil, err
 		}
+		latest.names = map[uuid.UUID]string{}
 		out[id] = &latest
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	names, err := q.Query(ctx, `
+		SELECT r.competition_id, w.entrant_id, w.display_name FROM competition_result_rows w
+		JOIN competition_results r ON r.id = w.result_id
+		WHERE r.competition_id = ANY($1) AND w.name_state = 'shown'
+		  AND r.version = (SELECT max(l.version) FROM competition_results l WHERE l.competition_id = r.competition_id)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer names.Close()
+	for names.Next() {
+		var id, entrant uuid.UUID
+		var name string
+		if err := names.Scan(&id, &entrant, &name); err != nil {
+			return nil, err
+		}
+		if latest := out[id]; latest != nil {
+			latest.names[entrant] = name
+		}
+	}
+	return out, names.Err()
 }
 
 // lockToPublish holds the Competition alone, for a publication within tx, and
@@ -86,11 +109,7 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		if err != nil {
 			return err
 		}
-		hidden, err := queryHiddenNames(ctx, tx, c.ID)
-		if err != nil {
-			return err
-		}
-		d, err := l.draft(c, hidden)
+		d, err := l.draft(c)
 		if err != nil {
 			return err
 		}
@@ -211,41 +230,28 @@ func (s *PostgresStore) Result(ctx context.Context, competitionID uuid.UUID, ver
 func (s *PostgresStore) HideName(ctx context.Context, in NameHiding) error {
 	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// A publication holds the same row: it either comes first, and its
-		// row is hidden here, or sees the hidden name.
+		// row is hidden here, or sees the mark.
 		if _, err := lockCompetition(ctx, tx, in.CompetitionID); err != nil {
 			return err
 		}
-		var published bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM competition_result_rows w JOIN competition_results r ON r.id = w.result_id
-				WHERE r.competition_id = $1 AND w.entrant_id = $2)`, in.CompetitionID, in.EntrantID).Scan(&published); err != nil {
-			return err
-		}
-		if !published {
+		var hidden bool
+		err := tx.QueryRow(ctx, `SELECT name_hidden FROM competition_entrants WHERE id = $1 AND competition_id = $2 FOR UPDATE`,
+			in.EntrantID, in.CompetitionID).Scan(&hidden)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		tag, err := tx.Exec(ctx, `
+		if err != nil || hidden {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE competition_entrants SET name_hidden = true, updated_at = clock_timestamp() WHERE id = $1`, in.EntrantID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
 			UPDATE competition_result_rows SET display_name = NULL, name_state = 'hidden'
-			WHERE entrant_id = $1 AND name_state = 'shown'`, in.EntrantID)
-		if err != nil || tag.RowsAffected() == 0 {
+			WHERE entrant_id = $1 AND name_state = 'shown'`, in.EntrantID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, in.CompetitionID, audit.NameHidden, in.By,
 			audit.Data{EntrantID: &in.EntrantID, Reason: in.Reason})
 	}))
-}
-
-func (s *PostgresStore) HiddenNames(ctx context.Context, competitionID uuid.UUID) ([]uuid.UUID, error) {
-	return queryHiddenNames(ctx, s.pool, competitionID)
-}
-
-func queryHiddenNames(ctx context.Context, q querier, competitionID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.Query(ctx, `
-		SELECT DISTINCT w.entrant_id FROM competition_result_rows w
-		JOIN competition_results r ON r.id = w.result_id
-		WHERE r.competition_id = $1 AND w.name_state = 'hidden'`, competitionID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }

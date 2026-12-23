@@ -54,6 +54,16 @@ func TestPostgresResultNameHiding(t *testing.T) {
 	runResultNameHiding(t, f)
 }
 
+func TestServiceResultNameCorrection(t *testing.T) {
+	t.Parallel()
+	runResultNameCorrection(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresResultNameCorrection(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runResultNameCorrection(t, f)
+}
+
 func TestServiceResultAuthority(t *testing.T) {
 	t.Parallel()
 	runResultAuthority(t, newFixture(t, memoryStore))
@@ -368,9 +378,6 @@ func runResultNameHiding(t *testing.T, f fixture) {
 	f = f.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy(), authz.WithTeamSettings(allMembers{})))
 	c, e := f.scoredEntrants(t, 60, 50)
 	f.run(t, c)
-	if err := f.svc.HideName(ctx, agcLeader, c.ID, e[1], "İtiraz"); !errors.Is(err, competition.ErrNotFound) {
-		t.Errorf("before a publication: %v", err)
-	}
 	f.publish(t, c.ID, "")
 	current := latest(t, f, c.ID, e[1])
 	if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: e[1], ReplacesID: &current.ID, Points: pts(70), Reason: "Yanlış"}); err != nil {
@@ -424,6 +431,88 @@ func runResultNameHiding(t *testing.T, f fixture) {
 	}
 	f.publish(t, c.ID, "Puan düzeltildi")
 	hidden(3, 1, 70)
+
+	// An objection before the first version: no version ever shows the name.
+	c, e = f.scoredEntrants(t, 60, 50)
+	if err := f.svc.HideName(ctx, agcLeader, c.ID, e[1], "İtiraz"); err != nil {
+		t.Fatalf("before a publication: %v", err)
+	}
+	entrants, err := f.svc.Entrants(ctx, agcLeader, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entrant := range entrants {
+		if entrant.NameHidden != (entrant.ID == e[1]) || entrant.DisplayName == competition.HiddenDisplayName {
+			t.Errorf("entrant %+v", entrant)
+		}
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+	hidden(1, 2, 50)
+
+	// Archiving the Event hides its Competitions, not an objection's way in.
+	if err := f.events.Archive(ctx, f.event.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.HideName(ctx, agcMember, c.ID, e[0], "İtiraz"); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("a member, archived Event: %v", err)
+	}
+	if err := f.svc.HideName(ctx, agcLeader, c.ID, e[0], "İtiraz"); err != nil {
+		t.Errorf("archived Event: %v", err)
+	}
+	result, err := f.store.Result(ctx, c.ID, 1)
+	if err != nil || result.Rows[0].NameState != competition.NameHidden {
+		t.Errorf("archived Event: %+v %v", result, err)
+	}
+}
+
+// A corrected name alone is a new version; a name gone on either side is
+// none.
+func runResultNameCorrection(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	ada, linus := f.registered(t, "Ada", "Lovelase"), f.registered(t, "Linus", "Torvald")
+	c := f.create(t)
+	added, err := f.svc.AddEntrants(ctx, agcLeader, c.ID, []uuid.UUID{ada.ID, linus.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, points := range []float64{80, 60} {
+		if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: added[i].ID, Points: pts(points)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+	rename := func(owner *uuid.UUID, first, last string) {
+		t.Helper()
+		u, err := f.users.Get(ctx, *owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.FirstName, u.LastName = first, last
+		if _, err := f.users.UpdateProfile(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.svc.HideName(ctx, agcLeader, c.ID, added[1].ID, "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	rename(linus.OwnerID, "Linus", "Torvalds")
+	if preview := f.preview(t, c.ID); !preview.NothingToPublish || f.get(t, c.ID).UnpublishedChanges {
+		t.Errorf("a hidden name's correction: %+v", preview)
+	}
+	rename(ada.OwnerID, "Ada", "Lovelace")
+	if preview := f.preview(t, c.ID); preview.NothingToPublish || !f.get(t, c.ID).UnpublishedChanges {
+		t.Errorf("a corrected name: %+v", preview)
+	}
+	second := f.publish(t, c.ID, "Ad düzeltildi")
+	if second.Version != 2 || second.Rows[0].DisplayName != "Ada Lovelace" || f.result(t, c.ID, 1).Rows[0].DisplayName != "Ada Lovelase" {
+		t.Errorf("second version %+v", second)
+	}
+	if f.get(t, c.ID).UnpublishedChanges {
+		t.Error("the published name is still a change")
+	}
 }
 
 // Who publishes: Privileged, the Team's Leader and, with the Team's setting

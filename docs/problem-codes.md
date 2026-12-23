@@ -211,7 +211,7 @@ when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status or the published version changed. Nothing is written; show the new preview and ask again. |
-| 409 | `nothing_to_publish` | | The places and scores are the last published version's, or there is no scored Entrant for a first one. |
+| 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 

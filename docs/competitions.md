@@ -49,7 +49,7 @@ allowed. Rows written before the basis was kept have neither.
 
 | Thing | What |
 |---|---|
-| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places or scores are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
+| Competition | `name` (1–200), `description` (≤ 5000), `entrantMode` (`individual` only for now), `status`, `stages`, `ownerTeam` (the Event's, read-only), `publicResults` (whether the public pages may show the published result; `true` until an organizer turns it off), `latestResult` (`{version, publishedAt}` or `null`), `unpublishedChanges` (the places, scores or names are other than the last version's; `false` without one or once cancelled), `can.publish` (the caller may publish, whatever the status) |
 | Stage | one per Competition for now (`position` 1, `strategy` `manual`, `config` `{}`); the panel does not show it |
 | Entrant | one Ticket of the Event (`REGISTERED` or `GUEST`); `displayName` is the person's name now, `Silinmiş kullanıcı` once their account is being deleted or a guest's name was erased |
 | Entry | one ledger row: `source` `manual`, `points`, who and when and on what `basis`; a correction revokes the row with its reason (and the revoker's `revokedBasis`) and writes a new one that names it (`replacesId`). Nothing is edited or deleted |
@@ -178,7 +178,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/results/preview` | | `200` what publishing now would write, and its `basedOn`. See **Result publication** below |
 | `POST /v1/competitions/{id}/results` | `{basedOn, reason?}` | `201` the new version with its rows |
 | `GET /v1/competitions/{id}/results`, `/results/{version}` | | `200` the versions, latest first, without their rows; one version with them |
-| `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason}` | `204`; an Entrant in no version: `404` |
+| `POST /v1/competitions/{id}/results/names/{entrantId}/hide` | `{reason}` | `204`; an Entrant of another Competition: `404` |
 
 Errors are RFC 9457 problem details with a `code`
 ([problem-codes.md](problem-codes.md) "Competitions").
@@ -302,7 +302,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 | `published` | a version of the result was published | `version`; `reason` when it has one |
-| `name_hidden` | a name was taken off the published result | `entrantId`, `reason` |
+| `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason` |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
@@ -406,13 +406,18 @@ two publications at once one is written. In this order:
 |---|---|
 | `409 competition_status` | the Competition is not `running` or `closed`, or is archived |
 | `409 result_changed` | `basedOn` is not the present one: show the new preview |
-| `409 nothing_to_publish` | the places and scores are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
+| `409 nothing_to_publish` | the places, scores and names are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
 | `400 reason_required` | a second or later version without `reason` (at most 1000 characters; optional in the first) |
 
 - Publishing a `running` Competition closes it in the same transaction, with
   a `status` row of its own in the history.
-- What counts as a change is a place or a score. A name that changed since,
-  or a penalty and a bonus that cancel out, is nothing to publish.
+- What counts as a change is a place, a score or a name. So a corrected name
+  is published as a new version. An erased or hidden name is no change, and
+  neither are a penalty and a bonus that cancel out. `basedOn` does not cover
+  names: a version takes them as they are when it is written.
+- `reason` is kept with the version and never edited, account erasure
+  included. **Nobody's name is written in it.** Only the organizers' routes
+  answer it, never a public one.
 - A later version may be empty: it takes back a result whose Entrants are all
   out.
 - A version keeps who published it and on what `basis`, as the ledger does.
@@ -428,9 +433,11 @@ A name goes from every version at once and for good; the place and score stay:
 | `hidden` | `Gizli yarışmacı` | an organizer took it off on the person's objection: `POST …/results/names/{entrantId}/hide` with a `reason` |
 
 Only the organizers hide a name (as they archive), never a member through the
-team setting. It works on an archived or cancelled Competition too, and the
-next versions do not show the name either. A name already gone is `204` and
-leaves no row in the history. A team's name is not a person's and is not
+team setting. The mark is the Entrant's (`nameHidden` in `GET …/entrants`),
+so it is set before a result is published too, and then no version ever shows
+the name. It works on an archived or cancelled Competition and on one of an
+archived Event as well. A second time is `204` and leaves no row in the
+history. A team's name is not a person's and is not
 erased with a member's account.
 
 ## Storage
@@ -485,7 +492,7 @@ Migration `20261223190000_competition_score_requests` adds the same column to
 author and Entrant. The down migration refuses while a row has one.
 
 Migration `20261223210000_competition_results` adds `competition_results`,
-`competition_result_rows` (**Result publication**) and
-`competitions.public_results`. The database refuses every change to a version
+`competition_result_rows` (**Result publication**),
+`competitions.public_results` and `competition_entrants.name_hidden`. The database refuses every change to a version
 but forgetting its publisher, and every change to a row but losing its name,
-once. The down migration refuses while a result exists.
+once. The down migration refuses while a result or a hidden name exists.

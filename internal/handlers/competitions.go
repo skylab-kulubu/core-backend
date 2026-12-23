@@ -1181,7 +1181,7 @@ type competitionDoc struct {
 	PublicResults bool `json:"publicResults"`
 	// LatestResult is the last published version, null until one is.
 	LatestResult *competition.LatestResult `json:"latestResult"`
-	// UnpublishedChanges is whether the standings changed since that
+	// UnpublishedChanges is whether places, scores or names changed since that
 	// version; false without one.
 	UnpublishedChanges bool `json:"unpublishedChanges"`
 	// Can is what the caller may do, whatever the status.

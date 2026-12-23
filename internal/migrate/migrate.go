@@ -3026,7 +3026,8 @@ $guard$)
 			WHERE indexrelid = to_regclass('public.competition_submissions_request_key') AND indisunique AND indisvalid
 			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash, entrant_id) WHERE (request_hash IS NOT NULL)')`,
 	// A Competition's published results, their rows, the triggers that keep
-	// both as published, and whether the public pages may show them.
+	// both as published, whether the public pages may show them, and the
+	// Entrants whose name they do not show.
 	20261223210000: `
 		SELECT 1
 		WHERE to_regclass('public.competition_results') IS NOT NULL
@@ -3035,6 +3036,10 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'public_results' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants' AND column_name = 'name_hidden' AND is_nullable = 'NO'
 		  )
 		  AND (
 			SELECT count(*) FROM pg_trigger

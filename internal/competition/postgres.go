@@ -505,7 +505,7 @@ func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) (
 func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entrant, error) {
 	rows, err := q.Query(ctx, `
 		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at,
-			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''),
+			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''), e.name_hidden,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id
 		FROM competition_entrants e
@@ -527,7 +527,7 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var first, last string
 		var owner *uuid.UUID
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt,
-			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis,
+			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
 			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner); err != nil {
 			return nil, err
 		}

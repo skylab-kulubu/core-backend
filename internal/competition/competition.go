@@ -64,8 +64,8 @@ type Competition struct {
 	PublicResults bool `json:"publicResults"`
 	// LatestResult is the last published version, null until one is.
 	LatestResult *LatestResult `json:"latestResult"`
-	// UnpublishedChanges is whether the standings are other than the last
-	// published version's; false without one.
+	// UnpublishedChanges is whether the places, scores or names are other
+	// than the last published version's; false without one.
 	UnpublishedChanges bool `json:"unpublishedChanges"`
 	// Can is what the caller may do.
 	Can        Can        `json:"can"`
@@ -107,6 +107,9 @@ type Entrant struct {
 	// StatusBasis is what the changer's right rested on, as an Entry's
 	// Basis.
 	StatusBasis string `json:"statusBasis,omitempty"`
+	// NameHidden is whether the published results do not show the name, on
+	// the person's objection (Service.HideName).
+	NameHidden bool `json:"nameHidden"`
 	// DisplayName is the person's name, or the team's.
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`

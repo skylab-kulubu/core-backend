@@ -43,7 +43,7 @@ type publishResultBody struct {
 // PublishResult is POST /v1/competitions/{id}/results.
 //
 //	@Summary		Sonucu ilan et
-//	@Description	Önizlenen sonucu yarışmanın yeni sürümü olarak yazar: sıra, puan ve o anki adlar. Yazılan sürüm değişmez; düzeltme, gerekçesiyle yeni bir sürümdür. basedOn önizlemenin verdiği özettir: o günden beri puan, düzeltme, eşitlik kararı ya da yarışmacı durumu değiştiyse ya da başka bir sürüm ilan edildiyse hiçbir şey yazılmaz (409 result_changed); önizleme yenilenir. Yarışma running ya da closed olmalı; running ise aynı işlemde closed olur. Taslak, açık, iptal edilmiş ya da arşivdeki yarışma 409 competition_status. İlk sürümde reason isteğe bağlı, sonrakilerde zorunlu (400 reason_required), en çok 1000 karakter. Sıra ve puanlar son sürümle aynıysa ya da ilk ilanda puanı olan yarışmacı yoksa 409 nothing_to_publish. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Önizlenen sonucu yarışmanın yeni sürümü olarak yazar: sıra, puan ve o anki adlar. Yazılan sürüm değişmez; düzeltme, gerekçesiyle yeni bir sürümdür. basedOn önizlemenin verdiği özettir: o günden beri puan, düzeltme, eşitlik kararı ya da yarışmacı durumu değiştiyse ya da başka bir sürüm ilan edildiyse hiçbir şey yazılmaz (409 result_changed); önizleme yenilenir. Yarışma running ya da closed olmalı; running ise aynı işlemde closed olur. Taslak, açık, iptal edilmiş ya da arşivdeki yarışma 409 competition_status. İlk sürümde reason isteğe bağlı, sonrakilerde zorunlu (400 reason_required), en çok 1000 karakter; gerekçeye kişi adı yazılmaz: sürümle birlikte değişmeden kalır. Sıra, puan ve adlar son sürümle aynıysa (silinen ve gizlenen ad fark sayılmaz) ya da ilk ilanda puanı olan yarışmacı yoksa 409 nothing_to_publish. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				publishCompetitionResult
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -126,7 +126,7 @@ func (h *CompetitionHandler) Result(c fiber.Ctx) error {
 // /v1/competitions/{id}/results/names/{entrantId}/hide.
 //
 //	@Summary		İlan edilen sonuçtan adı kaldır
-//	@Description	Yarışmacının adını itirazı üzerine ilan edilen bütün sürümlerden kaldırır; yerine 'Gizli yarışmacı' görünür, sonraki sürümlerde de öyle kalır. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden). Ad zaten kaldırılmış ya da silinmişse değişiklik olmadan 204. Yarışma iptal edilmiş ya da arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden). Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				hideCompetitionResultName
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -138,7 +138,7 @@ func (h *CompetitionHandler) Result(c fiber.Ctx) error {
 //	@Failure		400	{object}	openapi.Problem	"id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Ad kaldırma yetkisi yok (forbidden)"
-//	@Failure		404	{object}	openapi.Problem	"Yarışma yok, yarışmacı ilan edilen hiçbir sürümde yok, etkinlik arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+//	@Failure		404	{object}	openapi.Problem	"Yarışma yok, yarışmacı yarışmanın değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/results/names/{entrantId}/hide [post]
 func (h *CompetitionHandler) HideResultName(c fiber.Ctx) error {

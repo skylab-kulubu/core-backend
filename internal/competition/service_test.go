@@ -28,6 +28,7 @@ var (
 type userStore interface {
 	competition.UserReader
 	Upsert(ctx context.Context, u user.User) (user.User, bool, error)
+	UpdateProfile(ctx context.Context, u user.User) (user.User, error)
 	RequestDeletion(ctx context.Context, id uuid.UUID, requestedBy *uuid.UUID) (user.DeletionRequest, error)
 }
 

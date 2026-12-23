@@ -80,8 +80,8 @@ type Service interface {
 	PublishResult(ctx context.Context, p authz.Principal, id uuid.UUID, in PublishInput) (Result, error)
 	Results(ctx context.Context, p authz.Principal, id uuid.UUID) ([]ResultVersion, error)
 	Result(ctx context.Context, p authz.Principal, id uuid.UUID, version int) (Result, error)
-	// HideName takes an Entrant's name off every published version, for
-	// good.
+	// HideName keeps an Entrant's name off every published version, the
+	// ones there are and the ones to come, for good.
 	HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error
 
 	// Mine are the Competitions the caller's own Tickets are in, the
@@ -122,10 +122,15 @@ func NewService(store Store, events event.Store, az authz.Authorizer) Service {
 // Competitions (spec §7), and so does a draft from whoever may not see it
 // (ADR 0066, event.VisibleTo).
 func (s *service) eventFor(ctx context.Context, p authz.Principal, eventID uuid.UUID) (event.Event, error) {
+	return s.visibleEvent(ctx, p, eventID, s.events.Get)
+}
+
+// visibleEvent is the Event get reads, as p may see it.
+func (s *service) visibleEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, get func(context.Context, uuid.UUID) (event.Event, error)) (event.Event, error) {
 	if eventID == uuid.Nil {
 		return event.Event{}, ErrNotFound
 	}
-	ev, err := s.events.Get(ctx, eventID)
+	ev, err := get(ctx, eventID)
 	if errors.Is(err, event.ErrNotFound) {
 		return event.Event{}, ErrNotFound
 	}

@@ -54,6 +54,8 @@ type LatestResult struct {
 	PublishedAt time.Time `json:"publishedAt"`
 	// standingsHash is its places and scores' (draft.standingsHash).
 	standingsHash string
+	// names are the names it still shows, by Entrant.
+	names map[uuid.UUID]string
 }
 
 // Can is what the caller may do with a Competition whatever its status: the
@@ -186,8 +188,8 @@ type Publication struct {
 	By            audit.Actor
 }
 
-// NameHiding is what the store writes for a name taken off a Competition's
-// published results.
+// NameHiding is what the store writes for an Entrant whose name the
+// published results do not show.
 type NameHiding struct {
 	CompetitionID uuid.UUID
 	EntrantID     uuid.UUID
@@ -203,8 +205,8 @@ type draft struct {
 	// included) and whether it is live, and the version it would follow. So
 	// it changes with any of them, and with a publication.
 	basedOn string
-	// standingsHash is the digest of the places and scores alone: two
-	// versions with the same one say the same. Names are not in it.
+	// standingsHash is the digest of the places and scores alone; the names
+	// are compared on their own (nothingNew).
 	standingsHash string
 	rows          []ResultRow
 	unscored      []uuid.UUID
@@ -212,9 +214,9 @@ type draft struct {
 }
 
 // draft computes the result of c's first Stage by the leaderboard's ranking:
-// the active Entrants with a score. An Entrant in hidden stays without its
-// name.
-func (l stageLedger) draft(c Competition, hidden []uuid.UUID) (draft, error) {
+// the active Entrants with a score. A hidden name (Entrant.NameHidden) is not
+// shown.
+func (l stageLedger) draft(c Competition) (draft, error) {
 	stage, err := stageOf(c, nil)
 	if err != nil {
 		return draft{}, err
@@ -246,7 +248,7 @@ func (l stageLedger) draft(c Competition, hidden []uuid.UUID) (draft, error) {
 			tieKeys: standings[i].TieKeys,
 		}
 		switch {
-		case slices.Contains(hidden, e.ID):
+		case e.NameHidden:
 			row.NameState = NameHidden
 		case e.DisplayName == user.DeletedDisplayName:
 			row.NameState = NameErased
@@ -290,14 +292,35 @@ func sortedByID[T any](list []T, id func(T) uuid.UUID) []T {
 	})
 }
 
+// shownNames are the names the rows show, by Entrant.
+func shownNames(rows []ResultRow) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	for _, r := range rows {
+		if r.NameState == NameShown {
+			out[r.EntrantID] = r.DisplayName
+		}
+	}
+	return out
+}
+
 // nothingNew reports whether publishing d after latest would say nothing: the
-// places and scores are latest's, or there is no version yet and nobody has a
-// score. A later version may be empty: it takes a wrong result back.
+// places, scores and names are latest's, or there is no version yet and
+// nobody has a score. A name counts only where both show one: an erased or
+// hidden name is no change. A later version may be empty: it takes a wrong
+// result back.
 func (d draft) nothingNew(latest *LatestResult) bool {
 	if latest == nil {
 		return len(d.rows) == 0
 	}
-	return latest.standingsHash == d.standingsHash
+	if latest.standingsHash != d.standingsHash {
+		return false
+	}
+	for id, name := range shownNames(d.rows) {
+		if published, ok := latest.names[id]; ok && published != name {
+			return false
+		}
+	}
+	return true
 }
 
 // refuse is why the publication may not write d after latest, the same in
@@ -336,8 +359,8 @@ func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageL
 	return l, nil
 }
 
-// unpublishedChanges reports whether c's standings are other than its last
-// published version's. Without one it is false, and so it is once the
+// unpublishedChanges reports whether c's places, scores or names are other
+// than its last published version's. Without one it is false, and so it is once the
 // Competition is cancelled: nothing more is published.
 func (s *service) unpublishedChanges(ctx context.Context, c Competition) (bool, error) {
 	if c.LatestResult == nil || c.Status == StatusCancelled {
@@ -347,7 +370,7 @@ func (s *service) unpublishedChanges(ctx context.Context, c Competition) (bool, 
 	if err != nil {
 		return false, err
 	}
-	d, err := l.draft(c, nil)
+	d, err := l.draft(c)
 	if err != nil {
 		return false, err
 	}
@@ -363,11 +386,7 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return ResultPreview{}, err
 	}
-	hidden, err := s.store.HiddenNames(ctx, c.ID)
-	if err != nil {
-		return ResultPreview{}, err
-	}
-	d, err := l.draft(c, hidden)
+	d, err := l.draft(c)
 	if err != nil {
 		return ResultPreview{}, err
 	}
@@ -415,15 +434,23 @@ func (s *service) Result(ctx context.Context, p authz.Principal, id uuid.UUID, v
 
 // HideName is the organizers' own, as archiving is: Delete, never a member's
 // through the Team's setting. An objection does not wait for the
-// Competition: it is heard on an archived or cancelled one too.
+// Competition: it is heard before a result is published, and on an archived
+// or cancelled one or one of an archived Event too.
 func (s *service) HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error {
-	c, by, err := s.loadToChange(ctx, p, id, authz.Delete, true)
+	c, err := s.store.GetIncludingArchived(ctx, id)
 	if err != nil {
+		return err
+	}
+	ev, err := s.visibleEvent(ctx, p, c.EventID, s.events.GetIncludingArchived)
+	if err != nil {
+		return err
+	}
+	if err := s.allow(p, ev, authz.Delete); err != nil {
 		return err
 	}
 	why, err := cleanReason(reason)
 	if err != nil {
 		return err
 	}
-	return s.store.HideName(ctx, NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: by})
+	return s.store.HideName(ctx, NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: s.actor(p, ev)})
 }

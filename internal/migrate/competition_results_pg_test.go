@@ -43,6 +43,13 @@ func TestCompetitionResultsMigration(t *testing.T) {
 		t.Fatalf("public_results %v %v", public, err)
 	}
 
+	if err := exec(`UPDATE competition_entrants SET name_hidden = true WHERE id = $1`, r.entrant); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec(readDown(t, competitionResultsDown)); err == nil || !strings.Contains(err.Error(), "hidden entrant names exist") {
+		t.Fatalf("down with a hidden name: %v", err)
+	}
+
 	hash := strings.Repeat("a", 64)
 	result := uuid.New()
 	insert := func(id uuid.UUID, version int, basis, reason, hash string, by any) error {

@@ -200,14 +200,11 @@ type Store interface {
 	// with its rows in order (ErrNotFound).
 	Results(ctx context.Context, competitionID uuid.UUID) ([]ResultVersion, error)
 	Result(ctx context.Context, competitionID uuid.UUID, version int) (Result, error)
-	// HideName takes the Entrant's name off every published version and
-	// writes it in the lifecycle record: ErrNotFound when it is in none.
-	// Names already gone stay as they are; with none left to take off
-	// nothing is written.
+	// HideName marks the Entrant (NameHidden), takes its name off every
+	// published version and writes it in the lifecycle record, in the
+	// Competition's row's order with Publish: ErrNotFound when it is not of
+	// the Competition. A second time writes nothing.
 	HideName(ctx context.Context, in NameHiding) error
-	// HiddenNames are the Entrants with a hidden name in a published
-	// version: the next ones do not show it either.
-	HiddenNames(ctx context.Context, competitionID uuid.UUID) ([]uuid.UUID, error)
 	// Candidates are the Tickets of the Event, oldest first, as Candidate
 	// says, the Competition's Entrants marked.
 	Candidates(ctx context.Context, competitionID, eventID uuid.UUID) ([]Candidate, error)
