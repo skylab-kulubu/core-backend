@@ -113,6 +113,9 @@ func (c problemsConfig) readItem(item json.RawMessage) (itemWorth, error) {
 // hundredth is the least a subtask's score differs by.
 const hundredth Points = Scale / 100
 
+// subtaskScore is what a score counts as: rounded to hundredths, half up.
+func subtaskScore(p Points) Points { return (p + hundredth/2) / hundredth * hundredth }
+
 func validSubtasks(points []Points) bool {
 	sum := Points(0)
 	for _, p := range points {
@@ -134,8 +137,8 @@ func (Problems) ValidateItem(config, item json.RawMessage) error {
 }
 
 // ValidSubtasks takes them for a rejected submission in ioi: one score for
-// each subtask of the Item, at most its points, and not all of them, since
-// that is an accepted one.
+// each subtask of the Item, at most its points, and not all of them once
+// they are rounded, since that is an accepted one.
 func (Problems) ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool {
 	if len(scores) == 0 {
 		return true
@@ -148,12 +151,14 @@ func (Problems) ValidSubtasks(config, item json.RawMessage, v Verdict, scores []
 	if err != nil || len(scores) != len(worth.subtasks) {
 		return false
 	}
+	solved := true
 	for i, p := range scores {
 		if p < 0 || p > worth.subtasks[i] {
 			return false
 		}
+		solved = solved && subtaskScore(p) == worth.subtasks[i]
 	}
-	return !slices.Equal(scores, worth.subtasks)
+	return !solved
 }
 
 // verdicts are the verdicts that count, by Entrant and Item: on an Item of
@@ -189,9 +194,8 @@ func bySubtask(item Item, subtasks []Points, rows []Entry) ItemResult {
 			if e.Verdict == Accepted {
 				got = all
 			} else if i < len(e.Subtasks) {
-				// Rounded to two decimals; the subtask may give less by now
-				// than when this was written.
-				got = min(all, (e.Subtasks[i]+hundredth/2)/hundredth*hundredth)
+				// The subtask may give less by now than when this was written.
+				got = min(all, subtaskScore(e.Subtasks[i]))
 			}
 			r.Subtasks[i] = max(r.Subtasks[i], got)
 		}

@@ -470,12 +470,13 @@ A submission that solved every subtask is an `accepted` verdict. Any other
 one is `rejected`, with what it got from each subtask in `subtasks`:
 `{"verdict": "rejected", "subtasks": [10, 12.5, 0]}`. Without `subtasks` it
 got nothing. A list of another length, a score above the subtask's points,
-every point there is, or a list with another verdict or preset is `400
-competition_invalid`, `reason: verdict_subtasks_invalid`.
+every point there is (once rounded), or a list with another verdict or preset
+is `400 competition_invalid`, `reason: verdict_subtasks_invalid`.
 
-When the subtasks change later the rows stay as they are: a score counts up
-to what the subtask gives now, a new subtask has none, and an `accepted` row
-has them all.
+**Once there are submissions, add a new subtask at the end and do not change
+the order: scores are read by their place in the list.** When the subtasks
+change later the rows stay as they are: a score counts up to what the subtask
+gives now, a new subtask has none, and an `accepted` row has them all.
 
 In `items` each question has `subtasks`, the best of each, in place of
 `minute` and `acceptedAt`; `solved` is whether all of them are full, and

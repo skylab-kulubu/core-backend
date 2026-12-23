@@ -613,6 +613,8 @@ func TestProblemsValidSubtasks(t *testing.T) {
 		{ioi, item, Rejected, []Points{0, 0}, true},
 		{ioi, `{}`, Rejected, []Points{99_990}, true},
 		{ioi, item, Rejected, []Points{30_000, 70_000}, false}, // is accepted
+		{ioi, item, Rejected, []Points{29_996, 70_000}, false}, // and so is this: 30 when rounded
+		{ioi, item, Rejected, []Points{29_994, 70_000}, true},  // 29.99
 		{ioi, item, Accepted, []Points{30_000, 70_000}, false},
 		{ioi, item, CompileError, []Points{0, 0}, false},
 		{ioi, item, Rejected, []Points{30_000}, false},
