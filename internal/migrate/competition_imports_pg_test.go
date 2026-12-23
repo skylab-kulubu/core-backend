@@ -71,11 +71,11 @@ func TestCompetitionImportsMigration(t *testing.T) {
 	refused("an import on a typed row", "competition_submissions_import_check", row("manual", &id, new(1), nil))
 	refused("a row that says nothing", "competition_submissions_import_check", row(imported, &id, nil, nil))
 	refused("place 0", "competition_submissions_external_rank_check", row(imported, &id, new(1), new(0)))
-	refused("an import that is not there", "competition_submissions_import_id_fkey", row("import:"+unknown.String(), &unknown, new(1), nil))
 	refused("an imported score beside a typed one", "competition_submissions_live_manual_idx", row(imported, &id, new(1), new(1)))
 	if err := exec(`UPDATE competition_submissions SET revoked_at = now(), revoke_reason = 'x'`); err != nil {
 		t.Fatal(err)
 	}
+	refused("an import that is not there", "competition_submissions_import_id_fkey", row("import:"+unknown.String(), &unknown, new(1), nil))
 	if err := row(imported, &id, new(1), new(1)); err != nil {
 		t.Fatal(err)
 	}
