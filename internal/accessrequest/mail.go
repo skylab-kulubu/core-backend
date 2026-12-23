@@ -191,7 +191,19 @@ func (s *Service) handle(ctx context.Context, m Mail) (result string, recipients
 	if r.StatusAt(s.now()) != want {
 		return mailSkippedClosed, nil, nil
 	}
+	var groups []identity.Group
+	if m.RecipientID == nil || want != StatusPending {
+		// Who has joined the Team another way needs no answer, nor do its
+		// approvers.
+		groups, err = s.config.Groups.GroupsForUser(ctx, r.RequesterID)
+		if err != nil && !errors.Is(err, identity.ErrNotFound) {
+			return "", nil, err
+		}
+	}
 	if m.RecipientID != nil {
+		if directlyIn(groups, r) {
+			return mailSkippedClosed, nil, nil
+		}
 		result, err = s.send(ctx, m, r)
 		return result, nil, err
 	}
@@ -199,7 +211,7 @@ func (s *Service) handle(ctx context.Context, m Mail) (result string, recipients
 	if err != nil {
 		return "", nil, err
 	}
-	if r, err = s.current(ctx, r, teams); err != nil {
+	if r, err = s.current(ctx, r, teams, groups); err != nil {
 		return "", nil, err
 	}
 	accounts, err := s.config.Accounts.Accounts(ctx, []uuid.UUID{r.RequesterID})

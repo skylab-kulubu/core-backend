@@ -34,6 +34,7 @@ type requestsEnv struct {
 	delegation *identity.TeamDelegation
 	post       *requestPost
 	leaders    *leaderReads
+	teams      *faultyTeams
 	logs       bytes.Buffer
 	now        time.Time
 }
@@ -72,6 +73,20 @@ func (d *leaderReads) Subgroups(ctx context.Context, id string) ([]identity.Grou
 	return d.Directory.Subgroups(ctx, id)
 }
 
+// faultyTeams answers that a Group is gone while lone404, as one failed read
+// of Keycloak would.
+type faultyTeams struct {
+	*identity.TeamDelegation
+	lone404 bool
+}
+
+func (f *faultyTeams) WorkspaceGroupGone(ctx context.Context, id string) (bool, error) {
+	if f.lone404 {
+		return true, nil
+	}
+	return f.TeamDelegation.WorkspaceGroupGone(ctx, id)
+}
+
 func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
 	t.Helper()
 	e := &requestsEnv{delegationEnv: newDelegationEnv(t, delegationSetup{}), now: time.Now()}
@@ -84,8 +99,9 @@ func newRequestsEnv(t *testing.T, delegated bool) *requestsEnv {
 	e.person("dk", "/UYELER/DK")
 	deps, delegation, policy := e.postgresDeps(delegated)
 	e.post, e.leaders = &requestPost{sent: map[string]mail.AccessRequest{}}, &leaderReads{Directory: e.dir}
+	e.teams = &faultyTeams{TeamDelegation: delegation}
 	svc, err := accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(e.pool),
-		Memberships: deps.Identity, Teams: delegation, Groups: e.dir, Accounts: e.rows,
+		Memberships: deps.Identity, Teams: e.teams, Groups: e.dir, Accounts: e.rows,
 		Mail: accessrequest.MailConfig{Mailer: e.post, People: teammail.DirectoryPeople{Directory: e.dir, Accounts: e.rows}, Directory: e.leaders,
 			LeadersDecide: delegated, LeaderSubgroups: policy.LeaderSubgroups, PrivilegedRoots: policy.PrivilegedRoots,
 			PanelURL: "https://panel.test", AccountCenterURL: "https://my.test"},
@@ -237,10 +253,37 @@ func TestAccessRequestDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	audited = len(e.audit.Rows())
+	e.teams.lone404 = true
 	wantStatus(t, "approve a member", e.decide("yk", id, "approve"), 200, "")
+	e.teams.lone404 = false
 	e.row(id, accessrequest.StatusApproved, "yk")
 	if n := len(e.audit.Rows()) - audited; n != 0 {
 		t.Errorf("%d writes for a member", n)
+	}
+
+	// Joined another way: the request is over the next time somebody reads
+	// it, and a denial comes too late.
+	for who, read := range map[string]func(id string){
+		"exLeader": func(id string) {
+			wantStatus(t, "deny one who joined", e.decide("yk", id, "deny"), 409, "access_request_closed")
+		},
+		"frontMember": func(id string) {
+			if _, there := e.list("yk")[id]; there {
+				t.Error("one who joined still waits")
+			}
+		},
+		"yk": func(string) {
+			if got := e.send(e.token("yk"), fiber.MethodGet, myRequests, ""); !strings.Contains(string(got.body), `"approved"`) {
+				t.Errorf("one's own after joining: %s", got.body)
+			}
+		},
+	} {
+		id := e.asked(who, "/UYELER/ARGE/MOBILAB", "neden")
+		if err := e.dir.AddMember(t.Context(), e.ids["/UYELER/ARGE/MOBILAB"], e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+		read(id)
+		e.row(id, accessrequest.StatusApproved, "")
 	}
 
 	// Nobody decides their own.
@@ -276,7 +319,7 @@ func TestAccessRequestDecisions(t *testing.T) {
 			t.Errorf("a log line holds %q:\n%s", private, e.logs.String())
 		}
 	}
-	for _, line := range []string{`{result="created"} 4`, `{result="approved"} 2`, `{result="already_open"} 1`, `{result="target_refused"} 7`} {
+	for _, line := range []string{`{result="created"} 7`, `{result="approved"} 5`, `{result="already_open"} 1`, `{result="target_refused"} 7`} {
 		if !strings.Contains(e.svc.Prometheus(), "skylab_access_requests_total"+line) {
 			t.Errorf("no %s in\n%s", line, e.svc.Prometheus())
 		}
@@ -514,6 +557,18 @@ func TestAccessRequestMails(t *testing.T) {
 	wantStatus(t, "cancel", e.send(e.token("frontMember"), fiber.MethodDelete, myRequests+"/"+cancelled, ""), 204, "")
 	e.wantMails("a cancelled one", e.mails(0))
 
+	// Joined another way before the mail went: none, and none about a denial.
+	joined := e.asked("member", mob, "")
+	refused := e.asked("webCoord", mob, "")
+	wantStatus(t, "deny", e.decide("yk", refused, "deny"), 200, "")
+	for _, who := range []string{"member", "webCoord"} {
+		if err := e.dir.AddMember(t.Context(), e.ids[mob], e.people[who]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.wantMails("those who joined", e.mails(0))
+	e.row(joined, accessrequest.StatusApproved, "")
+
 	// The person learns of a denial, not who denied it.
 	wantStatus(t, "deny", e.decide("webLeader", late, "deny"), 200, "")
 	got = e.mails(0)
@@ -559,7 +614,7 @@ func TestAccessRequestMails(t *testing.T) {
 
 	metrics := e.svc.Prometheus()
 	for _, line := range []string{
-		`mails_total{result="rejected"} 1`, `mails_total{result="failed"} 4`, `mails_total{result="expired"} 1`, `mails_total{result="skipped_closed"} 1`,
+		`mails_total{result="rejected"} 1`, `mails_total{result="failed"} 4`, `mails_total{result="expired"} 1`, `mails_total{result="skipped_closed"} 4`,
 		`approvers_total{to="leaders"} 2`, `approvers_total{to="leaders_above"} 1`, `approvers_total{to="board"} 4`, `approvers_total{to="board_leaders_unread"} 1`, `approvers_total{to="none"} 0`,
 	} {
 		if !strings.Contains(metrics, "skylab_access_request_"+line+"\n") {

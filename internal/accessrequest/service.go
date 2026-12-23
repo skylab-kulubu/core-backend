@@ -16,6 +16,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"golang.org/x/sync/errgroup"
 )
 
 // Memberships decides who may change a Group's membership and makes the add
@@ -33,6 +34,7 @@ type Teams interface {
 	RequestTeams(ctx context.Context) (map[string]identity.RequestTeam, error)
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
 	WorkspaceGroupGone(ctx context.Context, id string) (bool, error)
+	IsTeam(g identity.Group) bool
 }
 
 // Groups reads the Groups a person is directly in (identity.Directory).
@@ -247,7 +249,6 @@ func (s *Service) Create(ctx context.Context, p authz.Principal, groupRef, why s
 	s.refused("create", groupRef, err)
 	if err == nil {
 		s.counts.add(resultCreated, 1)
-		s.forgetPending()
 	}
 	return out, err
 }
@@ -311,9 +312,13 @@ func (s *Service) ListMine(ctx context.Context, p authz.Principal) ([]Mine, erro
 	if err != nil {
 		return nil, err
 	}
+	groups, err := s.config.Groups.GroupsForUser(ctx, id)
+	if err != nil {
+		return nil, unread(err, "groups")
+	}
 	out := make([]Mine, 0, len(rows))
 	for _, r := range rows {
-		if r, err = s.current(ctx, r, teams); err != nil {
+		if r, err = s.current(ctx, r, teams, groups); err != nil {
 			return nil, err
 		}
 		out = append(out, mine(r, teamName(r, teams), now))
@@ -321,12 +326,20 @@ func (s *Service) ListMine(ctx context.Context, p authz.Principal) ([]Mine, erro
 	return out, nil
 }
 
-// current is r, ended as void when its Team is protected now or gone: missing
-// from the realm's Groups and unknown when asked for alone, since one 404 may
-// be a passing fault.
-func (s *Service) current(ctx context.Context, r Request, teams map[string]identity.RequestTeam) (Request, error) {
+// current is r as groups, the Groups the person is directly in, and teams make
+// it. It ends as approved when they have joined the Team another way, and as
+// void when the Team is protected now or gone: missing from the realm's Groups
+// and unknown when asked for alone, since one 404 may be a passing fault.
+func (s *Service) current(ctx context.Context, r Request, teams map[string]identity.RequestTeam, groups []identity.Group) (Request, error) {
 	now := s.now()
 	if r.StatusAt(now) != StatusPending {
+		return r, nil
+	}
+	if directlyIn(groups, r) {
+		if err := s.end(ctx, r.ID, StatusApproved, resultApproved); err != nil {
+			return r, err
+		}
+		r.Status, r.FinishedAt = StatusApproved, &now
 		return r, nil
 	}
 	team, known := teams[r.GroupID.String()]
@@ -340,18 +353,22 @@ func (s *Service) current(ctx context.Context, r Request, teams map[string]ident
 	if !void {
 		return r, nil
 	}
-	if err := s.void(ctx, r.ID); err != nil {
+	if err := s.end(ctx, r.ID, StatusVoid, resultVoid); err != nil {
 		return r, err
 	}
 	r.Status, r.FinishedAt = StatusVoid, &now
 	return r, nil
 }
 
-func (s *Service) void(ctx context.Context, id uuid.UUID) error {
-	ended, err := s.config.Store.End(ctx, id, StatusVoid, nil, s.now())
+func directlyIn(groups []identity.Group, r Request) bool {
+	return slices.ContainsFunc(groups, func(g identity.Group) bool { return g.ID == r.GroupID.String() })
+}
+
+// end ends a request nobody decided.
+func (s *Service) end(ctx context.Context, id uuid.UUID, status Status, result string) error {
+	ended, err := s.config.Store.End(ctx, id, status, nil, s.now())
 	if ended {
-		s.counts.add(resultVoid, 1)
-		s.forgetPending()
+		s.counts.add(result, 1)
 	}
 	return err
 }
@@ -380,7 +397,6 @@ func (s *Service) Cancel(ctx context.Context, p authz.Principal, id uuid.UUID) e
 		return errClosed
 	}
 	s.counts.add(resultCancelled, 1)
-	s.forgetPending()
 	return nil
 }
 
@@ -407,18 +423,12 @@ type Item struct {
 	CanDecide bool `json:"canDecide"`
 } //	@name	AccessRequest
 
-// List are the waiting requests the caller may decide, newest first; a
-// Privileged reader sees every one. Those of an account that is not active
-// are left out.
-func (s *Service) List(ctx context.Context, p authz.Principal) ([]Item, error) {
-	caller, err := person(p)
-	if err != nil {
-		return nil, err
-	}
-	out := []Item{}
+// seen are the waiting requests p may see, newest first, and what p may do
+// with each one's Group. Those of an account that is not active are left out.
+func (s *Service) seen(ctx context.Context, p authz.Principal) ([]Request, map[string]identity.MembershipAccess, map[uuid.UUID]user.Account, error) {
 	rows, err := s.config.Store.Waiting(ctx, s.now())
 	if err != nil || len(rows) == 0 {
-		return out, err
+		return nil, nil, nil, err
 	}
 	var groupIDs []string
 	for _, r := range rows {
@@ -428,35 +438,71 @@ func (s *Service) List(ctx context.Context, p authz.Principal) ([]Item, error) {
 	}
 	access, err := s.config.Memberships.MembershipAccessTo(ctx, p, groupIDs)
 	if err != nil {
-		return nil, unread(err, "access")
+		return nil, nil, nil, unread(err, "access")
 	}
 	rows = slices.DeleteFunc(rows, func(r Request) bool { return !access[r.GroupID.String()].Read })
 	if len(rows) == 0 {
-		return out, nil
+		return nil, nil, nil, nil
+	}
+	accounts, err := s.config.Accounts.Accounts(ctx, requesters(rows))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rows = slices.DeleteFunc(rows, func(r Request) bool { return !isActive(accounts[r.RequesterID]) })
+	return rows, access, accounts, nil
+}
+
+// requesters are the people of rows, each once.
+func requesters(rows []Request) []uuid.UUID {
+	var out []uuid.UUID
+	for _, r := range rows {
+		if !slices.Contains(out, r.RequesterID) {
+			out = append(out, r.RequesterID)
+		}
+	}
+	return out
+}
+
+// groupReads is how many people's Groups List reads at once.
+const groupReads = 8
+
+// List are the waiting requests the caller may decide, newest first; a
+// Privileged reader sees every one.
+func (s *Service) List(ctx context.Context, p authz.Principal) ([]Item, error) {
+	caller, err := person(p)
+	if err != nil {
+		return nil, err
+	}
+	out := []Item{}
+	rows, access, accounts, err := s.seen(ctx, p)
+	if err != nil || len(rows) == 0 {
+		return out, err
 	}
 	teams, err := s.teams(ctx)
 	if err != nil {
 		return nil, err
 	}
-	people := make([]uuid.UUID, 0, len(rows))
-	for _, r := range rows {
-		people = append(people, r.RequesterID)
+	people := requesters(rows)
+	groups := make([][]identity.Group, len(people))
+	var reads errgroup.Group
+	reads.SetLimit(groupReads)
+	for i, id := range people {
+		reads.Go(func() error {
+			// One whose Groups cannot be read stays in the list: the
+			// approval reads them again.
+			groups[i], _ = s.config.Groups.GroupsForUser(ctx, id)
+			return nil
+		})
 	}
-	accounts, err := s.config.Accounts.Accounts(ctx, people)
-	if err != nil {
-		return nil, err
-	}
+	_ = reads.Wait()
 	for _, r := range rows {
-		a := accounts[r.RequesterID]
-		if !isActive(a) {
-			continue
-		}
-		if r, err = s.current(ctx, r, teams); err != nil {
+		if r, err = s.current(ctx, r, teams, groups[slices.Index(people, r.RequesterID)]); err != nil {
 			return nil, err
 		}
 		if r.Status != StatusPending {
 			continue
 		}
+		a := accounts[r.RequesterID]
 		out = append(out, Item{ID: r.ID, GroupID: r.GroupID, TeamName: teamName(r, teams),
 			Requester:     Requester{Name: strings.TrimSpace(a.User.FirstName + " " + a.User.LastName), Email: identity.MaskEmail(a.User.Email), YTULinked: a.User.YTULinked},
 			Justification: r.Justification, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt.In(istanbul),
@@ -495,12 +541,19 @@ func (s *Service) decidable(ctx context.Context, p authz.Principal, id uuid.UUID
 		// Told below what became of it.
 		return r, caller, false, nil
 	}
-	gone, goneErr := s.config.Teams.WorkspaceGroupGone(ctx, ref)
-	if goneErr != nil {
-		return r, caller, false, unread(goneErr, "group")
-	}
-	if err != nil && !protected && !gone {
-		return r, caller, false, fmt.Errorf("%w: group", ErrUnavailable)
+	gone := false
+	switch {
+	case errors.Is(err, identity.ErrNotFound):
+		// One 404 may be a passing fault: asked for again.
+		if gone, err = s.config.Teams.WorkspaceGroupGone(ctx, ref); err != nil {
+			return r, caller, false, unread(err, "group")
+		}
+		if !gone {
+			return r, caller, false, fmt.Errorf("%w: group", ErrUnavailable)
+		}
+	case !protected:
+		// Moved out of the Teams.
+		gone = !s.config.Teams.IsTeam(decision.Group)
 	}
 	leader = decision.Basis == teamaudit.BasisLeader
 	if !gone && !protected && !leader {
@@ -510,7 +563,7 @@ func (s *Service) decidable(ctx context.Context, p authz.Principal, id uuid.UUID
 		}
 	}
 	if gone || protected {
-		if err := s.void(ctx, id); err != nil {
+		if err := s.end(ctx, id, StatusVoid, resultVoid); err != nil {
 			return r, caller, false, err
 		}
 		return r, caller, false, errVoid
@@ -519,9 +572,13 @@ func (s *Service) decidable(ctx context.Context, p authz.Principal, id uuid.UUID
 }
 
 // Deny ends a waiting request; the person may ask for the Team again after
-// DeniedCooldown.
+// DeniedCooldown. One of a person who has joined the Team meanwhile ends as
+// approved instead (errClosed).
 func (s *Service) Deny(ctx context.Context, p authz.Principal, id uuid.UUID) (Decided, error) {
 	r, caller, _, err := s.decidable(ctx, p, id)
+	if err == nil && r.Status != StatusDenied {
+		err = s.closeJoined(ctx, r)
+	}
 	if err == nil && r.Status != StatusDenied {
 		var ended bool
 		if ended, err = s.config.Store.End(ctx, id, StatusDenied, &caller, s.now()); err == nil && !ended {
@@ -529,7 +586,7 @@ func (s *Service) Deny(ctx context.Context, p authz.Principal, id uuid.UUID) (De
 		}
 		if ended {
 			s.counts.add(resultDenied, 1)
-			s.forgetPending()
+			s.forgetPending(caller)
 		}
 	}
 	if err != nil {
@@ -537,6 +594,25 @@ func (s *Service) Deny(ctx context.Context, p authz.Principal, id uuid.UUID) (De
 		return Decided{}, err
 	}
 	return Decided{ID: id, Status: StatusDenied}, nil
+}
+
+// closeJoined ends r as approved, and answers errClosed, when the person is
+// directly in the Team already.
+func (s *Service) closeJoined(ctx context.Context, r Request) error {
+	if r.StatusAt(s.now()) != StatusPending {
+		return nil
+	}
+	groups, err := s.config.Groups.GroupsForUser(ctx, r.RequesterID)
+	if err != nil && !errors.Is(err, identity.ErrNotFound) {
+		return fmt.Errorf("%w: groups", ErrUnavailable)
+	}
+	if !directlyIn(groups, r) {
+		return nil
+	}
+	if err := s.end(ctx, r.ID, StatusApproved, resultApproved); err != nil {
+		return err
+	}
+	return errClosed
 }
 
 // approveTimeout bounds an approval: it holds the request's row while it
@@ -577,7 +653,7 @@ func (s *Service) approve(ctx context.Context, p authz.Principal, caller, id uui
 	if err != nil {
 		return err
 	}
-	s.forgetPending()
+	s.forgetPending(caller)
 	switch end {
 	case StatusApproved:
 		s.counts.add(resultApproved, 1)
@@ -603,7 +679,7 @@ func (s *Service) add(ctx context.Context, p authz.Principal, r Request, leader 
 	if err != nil {
 		return "", fmt.Errorf("%w: groups", ErrUnavailable)
 	}
-	if slices.ContainsFunc(groups, func(g identity.Group) bool { return g.ID == ref }) {
+	if directlyIn(groups, r) {
 		return StatusApproved, nil
 	}
 	if leader {
@@ -619,39 +695,46 @@ func (s *Service) add(ctx context.Context, p authz.Principal, r Request, leader 
 	return StatusApproved, nil
 }
 
-// pendingTTL is how long a caller's PendingFor is kept: every page of the
-// panel asks for it.
-const pendingTTL = 30 * time.Second
+// A caller's PendingFor is kept: every page of the panel asks for it. One that
+// failed is kept shorter, and a read waits pendingTimeout at most.
+const (
+	pendingTTL        = 30 * time.Second
+	pendingFailureTTL = 10 * time.Second
+	pendingTimeout    = 3 * time.Second
+)
 
 type pendingCount struct {
 	n       int
 	expires time.Time
 }
 
-// PendingFor is how many waiting requests the caller may decide: the panel's
-// badge.
+// PendingFor is how many waiting requests the caller may decide, for the
+// panel's badge: a hint, which List corrects. A failure is answered once, then
+// 0 while it is kept.
 func (s *Service) PendingFor(ctx context.Context, p authz.Principal) (int, error) {
 	caller, err := person(p)
 	if err != nil {
 		return 0, nil
 	}
-	now := s.now()
 	s.mu.Lock()
 	kept, ok := s.pending[caller]
 	s.mu.Unlock()
-	if ok && now.Before(kept.expires) {
+	if ok && s.now().Before(kept.expires) {
 		return kept.n, nil
 	}
-	items, err := s.List(ctx, p)
+	ctx, cancel := context.WithTimeout(ctx, pendingTimeout)
+	defer cancel()
+	n, ttl := 0, pendingTTL
+	rows, access, _, err := s.seen(ctx, p)
 	if err != nil {
-		return 0, err
+		ttl = pendingFailureTTL
 	}
-	n := 0
-	for _, i := range items {
-		if i.CanDecide {
+	for _, r := range rows {
+		if access[r.GroupID.String()].Write && r.RequesterID != caller {
 			n++
 		}
 	}
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, c := range s.pending {
@@ -659,14 +742,15 @@ func (s *Service) PendingFor(ctx context.Context, p authz.Principal) (int, error
 			delete(s.pending, id)
 		}
 	}
-	s.pending[caller] = pendingCount{n: n, expires: now.Add(pendingTTL)}
-	return n, nil
+	s.pending[caller] = pendingCount{n: n, expires: now.Add(ttl)}
+	return n, err
 }
 
-func (s *Service) forgetPending() {
+// forgetPending drops the caller's own count: they decided one.
+func (s *Service) forgetPending(caller uuid.UUID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	clear(s.pending)
+	delete(s.pending, caller)
 }
 
 // ExpiryInterval is how often Maintain runs: a justification goes within the
