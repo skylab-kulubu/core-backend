@@ -129,7 +129,11 @@ type StageInput struct {
 	Config   json.RawMessage
 	// StartsAt and EndsAt are taken off with null.
 	StartsAt, EndsAt optional.Field[time.Time]
-	// Reason is needed once the change is a rescore (rescoreNeedsReason).
+	// Visibility and FreezeAt say who sees the table (showTo).
+	Visibility *string
+	FreezeAt   optional.Field[time.Time]
+	// Reason is needed once the change is a rescore (rescoreNeedsReason), or
+	// changes who sees the table while the Competition runs or is closed.
 	Reason string
 }
 
@@ -264,6 +268,9 @@ func (st Stage) check(ledger []Entry) error {
 	if st.StartsAt != nil && st.EndsAt != nil && !st.EndsAt.After(*st.StartsAt) {
 		return ErrStageDates
 	}
+	if st.FreezeAt != nil && !st.during(*st.FreezeAt) {
+		return &SettingError{Reason: ErrFreeze, Fields: []string{"freezeAt"}}
+	}
 	items, ok := strategy.(scoring.ItemStrategy)
 	if !ok {
 		return nil
@@ -349,8 +356,9 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 // changeStage writes change to the Stage with the caller's right to the
 // Competition, in every status that takes a score, and returns the
 // Competition as it was. change names the changed fields in data and says
-// whether they change how the Stage is scored; every change is a new config
-// version, so a result previewed before it is not the one published after.
+// whether they change how the Stage is scored; every change but one of who
+// sees the table is a new config version, so a result previewed before it is
+// not the one published after.
 func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, reason string,
 	change func(stage *Stage, ledger []Entry, data *audit.Data) (rescore bool, err error)) (Competition, error) {
 	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
@@ -370,11 +378,14 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		if err != nil || len(data.Fields) == 0 {
 			return audit.Data{}, err
 		}
-		if rescore && reason == "" && rescoreNeedsReason(status, *stage, ledger) {
+		if reason == "" && (rescore && rescoreNeedsReason(status, *stage, ledger) ||
+			shows(data.Fields) && (status == StatusRunning || status == StatusClosed)) {
 			return audit.Data{}, ErrReasonRequired
 		}
-		stage.ConfigVersion++
-		data.ConfigVersion = stage.ConfigVersion
+		if scores(data.Fields) {
+			stage.ConfigVersion++
+			data.ConfigVersion = stage.ConfigVersion
+		}
 		return data, nil
 	})
 }
@@ -409,7 +420,11 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 				*date.at = at
 			}
 		}
-		return true, stage.check(ledger)
+		rescore := scores(data.Fields)
+		if err := in.showTo(stage, data); err != nil {
+			return false, err
+		}
+		return rescore, stage.check(ledger)
 	})
 	if err != nil {
 		return Competition{}, err

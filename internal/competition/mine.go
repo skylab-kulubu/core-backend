@@ -11,8 +11,8 @@ import (
 
 // MyCompetition is a Competition one of the caller's Tickets is an active
 // Entrant of (GET /v1/competitions/me, docs/mobile-competitions.md). It
-// carries no score but a published result's: the live standings are the
-// organizers' alone.
+// carries no score but a published result's: the table before it, for who may
+// see one, is Public.MyLeaderboard's.
 type MyCompetition struct {
 	Competition MyCompetitionInfo  `json:"competition"`
 	Event       MyCompetitionEvent `json:"event"`
@@ -66,9 +66,18 @@ type MyResult struct {
 // Mine is the caller's own list. Only a person has one: their Tickets say
 // which Competitions they are in, so no organizer's right is asked.
 func (s *service) Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error) {
-	id, err := uuid.Parse(p.ID)
-	if err != nil || id == uuid.Nil || p.ServiceAccount || p.Product != "" {
-		return nil, ErrForbidden
+	id, err := ownID(p)
+	if err != nil {
+		return nil, err
 	}
 	return s.store.ListByTicketOwner(ctx, id)
+}
+
+// ownID is the person p is, ErrForbidden for a service.
+func ownID(p authz.Principal) (uuid.UUID, error) {
+	id, err := uuid.Parse(p.ID)
+	if err != nil || id == uuid.Nil || p.ServiceAccount || p.Product != "" {
+		return uuid.Nil, ErrForbidden
+	}
+	return id, nil
 }

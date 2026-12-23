@@ -3481,6 +3481,21 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
+	// Who sees a Stage's table, when it freezes, when a Competition was closed
+	// and how a Stage was scored before.
+	20261224790000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_stage_past_settings') IS NOT NULL
+		  AND to_regclass('public.competition_stage_past_settings_stage_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'closed_at'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_stages')
+			  AND conname IN ('competition_stages_visibility_check', 'competition_stages_freeze_check')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

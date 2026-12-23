@@ -121,9 +121,15 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE competition_stages SET strategy = $2, config = $3, config_version = $4, starts_at = $5, ends_at = $6, updated_at = now()
-			WHERE id = $1`, stageID, st.Strategy, []byte(st.Config), st.ConfigVersion, st.StartsAt, st.EndsAt); err != nil {
+			UPDATE competition_stages SET strategy = $2, config = $3, config_version = $4, starts_at = $5, ends_at = $6,
+				visibility = $7, freeze_at = $8, updated_at = now()
+			WHERE id = $1`, stageID, st.Strategy, []byte(st.Config), st.ConfigVersion, st.StartsAt, st.EndsAt, st.Visibility, st.FreezeAt); err != nil {
 			return err
+		}
+		if keepsPast(old, st, ledger) {
+			if err := keepPast(ctx, tx, old); err != nil {
+				return err
+			}
 		}
 		if err := writeItems(ctx, tx, old.items, st.items); err != nil {
 			return err

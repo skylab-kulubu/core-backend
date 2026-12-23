@@ -82,12 +82,14 @@ type Data struct {
 	// award_updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
 	// Changes are the values of those of Fields that decide how a Stage is
-	// scored, so that who changed a result by them can be seen and undone.
+	// scored or who sees its table, so that who changed a result or showed
+	// one by them can be seen and undone.
 	// Of any other field there is only the name: what a person typed is not
 	// kept here.
 	Changes []Change `json:"changes,omitempty"`
 	// StageID is the Stage whose setting or Items an edit changed, ItemID
-	// the Item of them, and ConfigVersion the Stage's after it (updated).
+	// the Item of them, and ConfigVersion the Stage's after it, absent when
+	// it is still scored the same (updated).
 	StageID       *uuid.UUID `json:"stageId,omitempty"`
 	ItemID        *uuid.UUID `json:"itemId,omitempty"`
 	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`

@@ -147,6 +147,7 @@ type PublicStore interface {
 	// PublicResult is the one with that slug, ErrNotFound without one.
 	PublicResult(ctx context.Context, slug string) (PublicResult, error)
 	PublicSeriesStore
+	PublicTableStore
 }
 
 // Public serves the public pages from memory: an answer is read from the
@@ -155,11 +156,31 @@ type PublicStore interface {
 type Public struct {
 	store PublicStore
 	cache *publicCache
+	// tables are the Competitions' tables (visibleTable), a live one for its
+	// own, shorter time. A write to the ledger does not drop them: they are
+	// computed once in that time however many scores come in, and how fast a
+	// frozen one is answered does not tell that something was written.
+	tables *publicCache
 }
 
-// NewPublic keeps an answer for ttl at most.
-func NewPublic(store PublicStore, ttl time.Duration) *Public {
-	return &Public{store: store, cache: newPublicCache(ttl, publicCacheSize)}
+// DefaultLiveTTL is how long a live table is kept.
+const DefaultLiveTTL = 10 * time.Second
+
+// PublicOption configures Public.
+type PublicOption func(*Public)
+
+// WithLiveTTL keeps a live table for ttl at most.
+func WithLiveTTL(ttl time.Duration) PublicOption {
+	return func(p *Public) { p.tables.ttl = ttl }
+}
+
+// NewPublic keeps an answer for ttl at most, a live table for DefaultLiveTTL.
+func NewPublic(store PublicStore, ttl time.Duration, options ...PublicOption) *Public {
+	p := &Public{store: store, cache: newPublicCache(ttl, publicCacheSize), tables: newPublicCache(DefaultLiveTTL, tableCacheSize)}
+	for _, option := range options {
+		option(p)
+	}
+	return p
 }
 
 // List is a page of the public results.
@@ -208,6 +229,7 @@ func (p *Public) Result(ctx context.Context, slug string) (PublicResult, error) 
 func (p *Public) Forget() {
 	if p != nil {
 		p.cache.clear()
+		p.tables.clear()
 	}
 }
 
@@ -235,6 +257,22 @@ func (s watchedStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput, 
 func (s watchedStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
 	defer s.public.Forget()
 	return s.Store.Transition(ctx, id, from, to, reason, by)
+}
+
+// ChangeStage forgets for who sees the table alone: a rescore, like a score,
+// shows when the kept table's time is up.
+func (s watchedStore) ChangeStage(ctx context.Context, competitionID, stageID uuid.UUID, by audit.Actor, change StageChange) error {
+	shown := false
+	defer func() {
+		if shown {
+			s.public.Forget()
+		}
+	}()
+	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(status Status, stage *Stage, ledger []Entry) (audit.Data, error) {
+		data, err := change(status, stage, ledger)
+		shown = shows(data.Fields)
+		return data, err
+	})
 }
 
 func (s watchedStore) Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error {
