@@ -5,8 +5,8 @@
 // A change reaches it one of four ways: a credential event of Keycloak's
 // (CredentialChanged), the user sync's comparison of the addresses
 // (TellAddressChanges), core's own administrator writes (AccountChanged) and
-// an administrator's in Keycloak's console (ConsoleChanged). Each queues a mail_outbox row of kind security_notice, which DeliverMail
-// sends.
+// an administrator's in Keycloak's console (ConsoleChanged). Each queues a
+// mail_outbox row of kind security_notice, which DeliverMail sends.
 package securitynotice
 
 import (
