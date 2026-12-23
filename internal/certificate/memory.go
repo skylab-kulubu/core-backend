@@ -162,7 +162,7 @@ func (s *MemoryStore) ListByEvent(_ context.Context, eventID uuid.UUID) ([]Certi
 	return out, nil
 }
 
-func (s *MemoryStore) Revoke(_ context.Context, serial string) (Certificate, error) {
+func (s *MemoryStore) Revoke(_ context.Context, serial string, _ uuid.UUID) (Certificate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, rec := range s.byID {
