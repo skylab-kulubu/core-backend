@@ -381,24 +381,16 @@ func (s *MemoryStore) FailJob(_ context.Context, jobID, leaseToken uuid.UUID, er
 	return nil
 }
 
-// overtakenLocked is whether a reissue's failed job would issue a second
-// certificate (PostgresStore.RetryBatch).
+// overtakenLocked is whether nothing is to come of a failed job
+// (PostgresStore.RetryBatch).
 func (s *MemoryStore) overtakenLocked(failed Job) bool {
 	batch := s.batches[failed.BatchID]
-	if batch.Reason != "reissue" {
-		return false
-	}
-	for _, job := range s.jobs {
-		if job.TicketID == failed.TicketID && (job.Status == "queued" || job.Status == "running") {
-			return true
-		}
-	}
 	active, revoked := false, false
 	for _, rec := range s.byID {
 		if rec.cert.TicketID != failed.TicketID {
 			continue
 		}
-		if rec.cert.IssuedAt.After(batch.CreatedAt) && (rec.cert.JobID == nil || *rec.cert.JobID != failed.ID) {
+		if batch.Reason == "reissue" && rec.cert.IssuedAt.After(batch.CreatedAt) && (rec.cert.JobID == nil || *rec.cert.JobID != failed.ID) {
 			return true
 		}
 		active = active || rec.cert.RevokedAt == nil
@@ -407,22 +399,47 @@ func (s *MemoryStore) overtakenLocked(failed Job) bool {
 	return revoked && !active
 }
 
+// waitsLocked is whether another job waits to take the place a reissue's
+// failed job was to take.
+func (s *MemoryStore) waitsLocked(failed Job) bool {
+	if s.batches[failed.BatchID].Reason != "reissue" {
+		return false
+	}
+	for _, job := range s.jobs {
+		if job.TicketID == failed.TicketID && (job.Status == "queued" || job.Status == "running") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *MemoryStore) RetryBatch(_ context.Context, batchID uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	found := false
+	found, ended := false, false
 	now := time.Now().UTC()
 	for id, job := range s.jobs {
-		if job.BatchID == batchID && job.Status == "failed" && !s.overtakenLocked(job) {
+		if job.BatchID != batchID || job.Status != "failed" {
+			continue
+		}
+		switch {
+		case s.overtakenLocked(job):
+			job.Status, job.CompletedAt = "cancelled", &now
+			ended = true
+		case s.waitsLocked(job):
+			continue
+		default:
 			job.Status, job.NextAttemptAt, job.CompletedAt, job.ErrorCode = "queued", now, nil, ""
-			s.jobs[id] = job
 			found = true
 		}
+		s.jobs[id] = job
+	}
+	if found || ended {
+		s.refreshBatchLocked(batchID)
 	}
 	if !found {
 		return ErrConflict
 	}
-	s.refreshBatchLocked(batchID)
 	return nil
 }
 

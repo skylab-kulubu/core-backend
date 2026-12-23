@@ -72,9 +72,17 @@ new one was issued issues another.
 The serial takes the place of an `Idempotency-Key`: a key knows one person's
 repeat, not that two people asked for the same certificate.
 
-`POST /v1/certificate-batches/{id}/retry` leaves out a failed reissue or Award
-job whose certificate another request issued since, whose replacement waits, or
-whose certificate a person revoked since. With none left it is `409`.
+`POST /v1/certificate-batches/{id}/retry` queues a batch's failed jobs again,
+but for these:
+
+- a job whose certificate a person revoked since the batch was made, of any
+  kind, is `cancelled`, as is a reissue or Award job whose certificate another
+  request issued since. They no longer count as failed;
+- a reissue or Award job whose replacement waits stays `failed`: that one may
+  fail too.
+
+With none to queue it is `409`, and what it cancelled stays cancelled. The
+batch it answers tells how many wait (`queuedCount`).
 
 Revoking a certificate cancels the job that waits to take its place, a reissue
 too. A reissue asked for after the revocation brings the certificate back.

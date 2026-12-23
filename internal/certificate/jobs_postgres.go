@@ -268,7 +268,8 @@ func (s *PostgresStore) FailJob(ctx context.Context, jobID, leaseToken uuid.UUID
 }
 
 func (s *PostgresStore) RetryBatch(ctx context.Context, batchID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	var again bool
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// SyncAwards' lock, for an Award's batch: nothing else is queued or
 		// revoked while the jobs are chosen.
 		if _, err := tx.Exec(ctx, `
@@ -276,46 +277,59 @@ func (s *PostgresStore) RetryBatch(ctx context.Context, batchID uuid.UUID) error
 			WHERE competition_id = (SELECT competition_id FROM certificate_batches WHERE id = $1) FOR UPDATE`, batchID); err != nil {
 			return err
 		}
-		// unreplaced's lock, for a participation certificate's reissue.
+		// unreplaced's and Revoke's lock.
 		if _, err := tx.Exec(ctx, `
 			SELECT 1 FROM certificates WHERE id IN (
 				SELECT c.id FROM certificates c JOIN certificate_jobs j ON j.event_id=c.event_id AND j.ticket_id=c.ticket_id
 				JOIN certificate_batches b ON b.id=j.batch_id
-				WHERE j.batch_id=$1 AND j.status='failed' AND b.reason='reissue' AND c.award_id IS NOT DISTINCT FROM b.award_id)
+				WHERE j.batch_id=$1 AND j.status='failed' AND c.award_id IS NOT DISTINCT FROM b.award_id)
 			ORDER BY id FOR UPDATE`, batchID); err != nil {
 			return err
 		}
-		// A reissue and an Award's job replace the certificate that stands. One
-		// whose certificate another request issued since would issue and mail a
-		// second one, and one whose certificate a person revoked since would
-		// bring it back. Any other job finds the certificate and ends with it.
+		// Nothing is to come of a job whose certificate a person revoked since,
+		// nor of a reissue or an Award's job whose certificate another request
+		// issued since: it would issue and mail a second one. They end here, so
+		// that they are not counted as failed for good. Any other job finds the
+		// certificate and ends with it.
+		ended, err := tx.Exec(ctx, `
+			UPDATE certificate_jobs j SET status='cancelled',lease_until=NULL,completed_at=now()
+			FROM certificate_batches b
+			WHERE j.batch_id=$1 AND b.id=j.batch_id AND j.status='failed' AND EXISTS (
+				SELECT 1 FROM certificates c
+				WHERE c.event_id=j.event_id AND c.ticket_id=j.ticket_id AND c.award_id IS NOT DISTINCT FROM b.award_id
+				  AND ((b.award_id IS NOT NULL OR b.reason='reissue') AND c.issued_at>b.created_at AND c.job_id IS DISTINCT FROM j.id
+					OR c.revoked_at>b.created_at AND c.superseded_by_result_id IS NULL AND NOT EXISTS (
+						SELECT 1 FROM certificates a
+						WHERE a.event_id=c.event_id AND a.ticket_id=c.ticket_id AND a.award_id IS NOT DISTINCT FROM c.award_id AND a.revoked_at IS NULL)))`, batchID)
+		if err != nil {
+			return err
+		}
+		// One whose replacement only waits stays failed: that one may fail too.
 		tag, err := tx.Exec(ctx, `
 			UPDATE certificate_jobs j SET status='queued',next_attempt_at=now(),lease_until=NULL,error_code='',completed_at=NULL
 			FROM certificate_batches b
 			WHERE j.batch_id=$1 AND b.id=j.batch_id AND j.status='failed'
-			  AND (b.award_id IS NULL AND b.reason<>'reissue'
-				OR NOT EXISTS (
-					SELECT 1 FROM certificates c
-					WHERE c.event_id=j.event_id AND c.ticket_id=j.ticket_id AND c.award_id IS NOT DISTINCT FROM b.award_id
-					  AND (c.issued_at>b.created_at AND c.job_id IS DISTINCT FROM j.id
-						OR c.revoked_at>b.created_at AND c.superseded_by_result_id IS NULL AND NOT EXISTS (
-							SELECT 1 FROM certificates a
-							WHERE a.event_id=c.event_id AND a.ticket_id=c.ticket_id AND a.award_id IS NOT DISTINCT FROM c.award_id AND a.revoked_at IS NULL)))
-				AND NOT EXISTS (
-					SELECT 1 FROM certificate_jobs o JOIN certificate_batches ob ON ob.id=o.batch_id
-					WHERE o.event_id=j.event_id AND o.ticket_id=j.ticket_id AND o.status IN ('queued','running')
-					  AND ob.award_id IS NOT DISTINCT FROM b.award_id))`, batchID)
+			  AND (b.award_id IS NULL AND b.reason<>'reissue' OR NOT EXISTS (
+				SELECT 1 FROM certificate_jobs o JOIN certificate_batches ob ON ob.id=o.batch_id
+				WHERE o.event_id=j.event_id AND o.ticket_id=j.ticket_id AND o.status IN ('queued','running')
+				  AND ob.award_id IS NOT DISTINCT FROM b.award_id))`, batchID)
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrConflict
-		}
-		if _, err := tx.Exec(ctx, `UPDATE certificate_batches SET status='queued',completed_at=NULL WHERE id=$1`, batchID); err != nil {
-			return err
+		again = tag.RowsAffected() > 0
+		if !again && ended.RowsAffected() == 0 {
+			return nil
 		}
 		return refreshBatch(ctx, tx, batchID)
 	})
+	if err != nil {
+		return err
+	}
+	// The cancelled jobs stay so.
+	if !again {
+		return ErrConflict
+	}
+	return nil
 }
 
 func (s *PostgresStore) FinalizeAttendance(ctx context.Context, eventID, by uuid.UUID) (time.Time, error) {

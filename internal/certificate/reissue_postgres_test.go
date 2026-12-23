@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
+	"github.com/skylab-kulubu/core-backend/internal/dashboard"
 )
 
 var once = certificate.ReissueInput{UnlessReplaced: true}
@@ -151,6 +152,97 @@ func TestRevocationCancelsTheWaitingReissue(t *testing.T) {
 	}
 }
 
+// fail ends a batch's jobs as failed for good.
+func (f *awardFixture) fail(t *testing.T, batch uuid.UUID) {
+	t.Helper()
+	f.exec(t, `UPDATE certificate_jobs SET status = 'failed', completed_at = now() WHERE batch_id = $1`, batch)
+	f.exec(t, `UPDATE certificate_batches SET status = 'failed', queued_count = 0, failed_count = total_count WHERE id = $1`, batch)
+}
+
+// counts checks a batch as its people see it.
+func (f *awardFixture) counts(t *testing.T, when string, id uuid.UUID, status string, queued, issued, failed int) {
+	t.Helper()
+	b, err := f.svc.GetBatch(context.Background(), f.leader, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Status != status || b.QueuedCount != queued || b.IssuedCount != issued || b.FailedCount != failed {
+		t.Fatalf("%s: %s, %d queued, %d issued, %d failed; want %s, %d, %d, %d", when, b.Status, b.QueuedCount, b.IssuedCount, b.FailedCount, status, queued, issued, failed)
+	}
+}
+
+// toldFailed is how many failed participation jobs the home page and the Event's
+// summary count.
+func (f *awardFixture) toldFailed(t *testing.T) (home, summary int) {
+	t.Helper()
+	ctx := context.Background()
+	byEvent, err := dashboard.NewPostgresStore(f.pool).FailedCertificateJobs(ctx, []uuid.UUID{f.eventID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := f.svc.Summary(ctx, f.leader, f.eventID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return byEvent[f.eventID], s.FailedCount
+}
+
+// A participation job that failed gives no certificate to somebody whose
+// certificate was issued by hand and then revoked, and is no longer counted
+// as failed.
+func TestRetryAfterARevocationByHand(t *testing.T) {
+	ctx := context.Background()
+	f := newAwardFixture(t)
+	batch, err := f.svc.QueueManual(ctx, f.leader, f.eventID, f.adaTicket, "Katıldı")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.fail(t, batch.ID)
+	if home, summary := f.toldFailed(t); home != 1 || summary != 1 {
+		t.Fatalf("failed: home %d, summary %d", home, summary)
+	}
+	if err := f.svc.Revoke(ctx, f.leader, f.participation(t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RetryBatch(ctx, f.leader, batch.ID); !errors.Is(err, certificate.ErrConflict) {
+		t.Fatalf("retry: %v", err)
+	}
+	f.counts(t, "after the retry", batch.ID, "cancelled", 0, 0, 0)
+	if home, summary := f.toldFailed(t); home != 0 || summary != 0 {
+		t.Fatalf("still counted as failed: home %d, summary %d", home, summary)
+	}
+	f.work(t)
+	if got := f.standing(t); len(got) != 0 {
+		t.Fatalf("back after the revocation: %v", got)
+	}
+}
+
+// Of a batch's failed jobs the retry takes the one that still has something
+// to issue.
+func TestRetryOfAPartlyOvertakenBatch(t *testing.T) {
+	ctx := context.Background()
+	f := newAwardFixture(t)
+	result := f.publish(t, f.teamSecond())
+	first := f.issue(t).Batches[0].ID
+	f.fail(t, first)
+	// One of the two gets the certificate by another request.
+	if _, err := certificate.NewPostgresStore(f.pool).Create(ctx, certificate.Certificate{
+		EventID: f.eventID, TicketID: f.canTicket, OwnerID: &f.can, Serial: "BASKA", RecipientName: "Can Yılmaz",
+		Award: &certificate.CertificateAward{CompetitionID: f.competition, ResultID: result, AwardID: f.second, Title: "İkincilik", Rank: 2, CompetitionName: "AGC Hafta 5", TeamName: "Takım 42"},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.svc.RetryBatch(ctx, f.leader, first)
+	if err != nil || got.QueuedCount != 1 {
+		t.Fatalf("retry: %+v %v", got, err)
+	}
+	f.work(t)
+	f.counts(t, "after the retry", first, "completed", 0, 1, 0)
+	if n := f.count(t, `SELECT count(*) FROM certificates WHERE kind = 'award'`); n != 2 || len(f.active(t, f.guestT)) != 1 {
+		t.Fatalf("%d certificates, want one for each", n)
+	}
+}
+
 // A failed reissue tried again after another one issued the certificate, while
 // one waits, or after a revocation issues nothing.
 func TestRetryOfAReissueOvertaken(t *testing.T) {
@@ -166,8 +258,7 @@ func TestRetryOfAReissueOvertaken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.exec(t, `UPDATE certificate_jobs SET status = 'failed', completed_at = now() WHERE batch_id = $1`, batch.ID)
-		f.exec(t, `UPDATE certificate_batches SET status = 'failed', queued_count = 0, failed_count = 1 WHERE id = $1`, batch.ID)
+		f.fail(t, batch.ID)
 		return batch.ID
 	}
 	for name, c := range map[string]struct {
@@ -188,8 +279,10 @@ func TestRetryOfAReissueOvertaken(t *testing.T) {
 			t.Fatal(err)
 		}
 		refused(first, "another one waits")
+		f.counts(t, name+", another one waits", first, "failed", 0, 0, 1)
 		f.work(t)
 		refused(first, "another one issued it")
+		f.counts(t, name+", another one issued it", first, "cancelled", 0, 0, 0)
 
 		last := c.active()[0]
 		second := failed(last)
@@ -207,6 +300,7 @@ func TestRetryOfAReissueOvertaken(t *testing.T) {
 			t.Fatal(err)
 		}
 		refused(third, "revoked since")
+		f.counts(t, name+", revoked since", third, "cancelled", 0, 0, 0)
 		f.work(t)
 		if got := c.active(); len(got) != 0 {
 			t.Fatalf("%s: back after the revocation: %v", name, got)

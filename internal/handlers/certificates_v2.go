@@ -297,7 +297,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 // RetryBatch is POST /v1/certificate-batches/{id}/retry.
 //
 //	@Summary		Sertifika partisinin başarısız işlerini yeniden dene
-//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; sertifikası sonradan başka bir istekle verilmiş, elle iptal edilmiş ya da yenisi kuyrukta olan iş alınmaz; alınacak işi olmayan parti 409. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; partiden sonra sertifikası elle iptal edilmiş iş ile, yeniden verme ya da derece işiyse sertifikası sonradan başka bir istekle verilmiş iş alınmaz, cancelled olur ve başarısız sayılmaz. Yeniden verme ya da derece işinin yenisi kuyruktaysa iş failed kalır. Kuyruğa alınacak işi olmayan parti 409; cancelled olanlar öyle kalır. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				retryCertificateBatch
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak

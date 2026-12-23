@@ -416,9 +416,10 @@ type JobStore interface {
 	RenewJobLease(ctx context.Context, jobID, leaseToken uuid.UUID, lease time.Duration) error
 	CompleteJob(ctx context.Context, jobID, leaseToken, certificateID uuid.UUID) error
 	FailJob(ctx context.Context, jobID, leaseToken uuid.UUID, errorCode string, retryAt time.Time, terminal bool) error
-	// RetryBatch queues the batch's failed jobs again, but for those whose
-	// certificate was issued or revoked since by another request; ErrConflict
-	// when none is left.
+	// RetryBatch queues the batch's failed jobs again. It cancels those whose
+	// certificate another request issued or a person revoked since, and leaves
+	// those whose replacement waits. ErrConflict when it queued none; the
+	// cancelled ones stay cancelled then too.
 	RetryBatch(ctx context.Context, batchID uuid.UUID) error
 	FinalizeAttendance(ctx context.Context, eventID, by uuid.UUID) (time.Time, error)
 	AttendanceFinalizedAt(ctx context.Context, eventID uuid.UUID) (*time.Time, error)

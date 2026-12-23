@@ -402,6 +402,13 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 		replaceSerial = active.Serial
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
+	} else if batch.Reason == "reissue" {
+		// Revoked before the reissue was asked for, or since the job started.
+		// The revocation cancels the job with the certificate, so a job still
+		// held is the former.
+		if err := s.jobs.RenewJobLease(ctx, job.ID, job.LeaseToken, jobLease); err != nil {
+			return err
+		}
 	}
 	ev, item, version, ok, err := s.jobSubject(ctx, job, batch)
 	if err != nil || !ok {

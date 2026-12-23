@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 )
 
@@ -51,5 +53,65 @@ func TestMemoryReissueUnlessReplaced(t *testing.T) {
 	work(0)
 	if _, standing := f.certificates(t, svc); standing != 0 {
 		t.Fatalf("%d certificates after the revocation", standing)
+	}
+}
+
+// renewedThen runs then once, right after a lease was renewed.
+type renewedThen struct {
+	*certificate.MemoryStore
+	then func()
+}
+
+func (r *renewedThen) RenewJobLease(ctx context.Context, jobID, leaseToken uuid.UUID, lease time.Duration) error {
+	err := r.MemoryStore.RenewJobLease(ctx, jobID, leaseToken, lease)
+	if then := r.then; then != nil {
+		r.then = nil
+		then()
+	}
+	return err
+}
+
+// A certificate revoked just after the worker took its reissue up, before it
+// read the certificate, stays revoked and mails nothing.
+func TestRevocationAsTheReissueStarts(t *testing.T) {
+	ctx := context.Background()
+	f := newFenceFixture(t)
+	sent := &recMail{}
+	jobs := &renewedThen{MemoryStore: f.store}
+	svc := f.replica(&recRender{}, sent, jobs)
+	if _, err := svc.Finalize(ctx, f.leader, f.ev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := svc.ProcessNext(ctx, 10); err != nil || n != 1 {
+		t.Fatalf("first issuance: %d %v", n, err)
+	}
+	listed, err := svc.ListByEvent(ctx, f.leader, f.ev.ID)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("issued %+v %v", listed, err)
+	}
+	if _, err := svc.Reissue(ctx, f.leader, listed[0].Serial, certificate.ReissueInput{}); err != nil {
+		t.Fatal(err)
+	}
+	sent.n = 0
+	jobs.then = func() {
+		if err := svc.Revoke(ctx, f.leader, listed[0].Serial); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := svc.ProcessNext(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	if all, active := f.certificates(t, svc); all != 1 || active != 0 || sent.n != 0 {
+		t.Fatalf("%d certificates, %d active, %d mails; want the revoked one alone", all, active, sent.n)
+	}
+	// Asked for after the revocation, it is issued.
+	if _, err := svc.Reissue(ctx, f.leader, listed[0].Serial, once); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ProcessNext(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, active := f.certificates(t, svc); active != 1 {
+		t.Fatalf("%d active after the reissue", active)
 	}
 }
