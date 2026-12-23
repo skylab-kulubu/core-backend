@@ -437,7 +437,9 @@ func (w *wtx) acceptedSurfaces(v Version, keys []string, sites siteTeams, ev Eve
 		if !slices.Contains(left, r.Surface) {
 			left = append(left, r.Surface)
 		}
-		if err := w.exec(`UPDATE news_surface_requests SET state = 'dropped', decided_by = $3, decided_at = $4 WHERE version_id = $1 AND surface = $2`,
+		// The row is YK's answer now: the Leader's note stays in the audit
+		// row of theirs.
+		if err := w.exec(`UPDATE news_surface_requests SET state = 'dropped', decided_by = $3, decided_at = $4, note = NULL WHERE version_id = $1 AND surface = $2`,
 			v.ID, r.Surface, ev.ActorID, w.now); err != nil {
 			return nil, err
 		}

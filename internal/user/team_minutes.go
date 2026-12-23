@@ -16,7 +16,7 @@ import (
 // addresses or their full name is deleted whole; the case and the Turkish
 // letters do not matter, and a name of one word is not looked for. It runs
 // before the person's row loses their names.
-func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string, at time.Time) error {
+func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string, at time.Time, counts map[string]int64) error {
 	var first, last string
 	if err := tx.QueryRow(ctx, `SELECT first_name, last_name FROM users WHERE id = $1`, id).Scan(&first, &last); err != nil {
 		return err
@@ -30,6 +30,7 @@ func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []st
 			needles = append(needles, FoldName(address))
 		}
 	}
+	counts[NewsNotesClearedCount] = 0
 	if len(needles) == 0 {
 		return nil
 	}
@@ -42,7 +43,7 @@ func clearTeamTexts(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []st
 	if err := clearTeamNotices(ctx, tx, needles); err != nil {
 		return err
 	}
-	if err := clearNewsNotes(ctx, tx, needles); err != nil {
+	if err := clearNewsNotes(ctx, tx, needles, counts); err != nil {
 		return err
 	}
 	return clearTeamLearning(ctx, tx, needles)

@@ -1,6 +1,7 @@
 package news
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -260,6 +261,15 @@ func contentPlaceholders(first int) string {
 	return strings.Join(out, ", ")
 }
 
+// othersWrote is whether a draft that by makes from the content of the
+// version from (NULL: of none) holds anybody else's text. NULL: not known, as
+// the version says it of itself. The database notes who writes on it later
+// (migration 20261224900000).
+func othersWrote(by, from string) string {
+	return `CASE WHEN ` + from + `::uuid IS NULL THEN false ELSE (SELECT CASE WHEN f.created_by = ` + by + ` THEN f.others_wrote ELSE true END
+		FROM news_versions f WHERE f.id = ` + from + `) END`
+}
+
 // Create writes a new News with its first draft and its audit row, in one
 // transaction.
 func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Event) error {
@@ -272,8 +282,8 @@ func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Ev
 			VALUES ($1, $2, $3, $4, $5, $6, $6)`, n.ID, n.Kind, n.OwnerTeamID, n.Source, n.CreatedBy, n.CreatedAt); err != nil {
 			return err
 		}
-		insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-			contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `)`
+		insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, others_wrote, ` +
+			contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, false, ` + contentPlaceholders(6) + `)`
 		if _, err := tx.Exec(ctx, insert, append([]any{draft.ID, n.ID, draft.Number, draft.CreatedBy, draft.CreatedAt}, args...)...); err != nil {
 			return err
 		}
@@ -489,9 +499,13 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 			if err := tx.QueryRow(ctx, nextNumberSQL, n.ID).Scan(&number); err != nil {
 				return err
 			}
+			// The content was patched over the version waiting, else the live
+			// one (News.Latest), else nothing.
+			from := cmp.Or(n.PendingVersionID, n.LiveVersionID)
 			insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-				contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `)`
-			if _, err := tx.Exec(ctx, insert, append([]any{draft, n.ID, number, by, now}, args...)...); err != nil {
+				contentColumnNames + `, others_wrote) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `, ` +
+				othersWrote("$4", "$28") + `)`
+			if _, err := tx.Exec(ctx, insert, append(append([]any{draft, n.ID, number, by, now}, args...), from)...); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE news SET draft_version_id = $2 WHERE id = $1`, n.ID, draft); err != nil {

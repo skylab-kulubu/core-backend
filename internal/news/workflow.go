@@ -1077,7 +1077,7 @@ func (s *Service) RestoreVersion(ctx context.Context, p authz.Principal, id uuid
 		if err := notArchived(w); err != nil {
 			return err
 		}
-		d, err := w.writeDraft(content, &c.id)
+		d, err := w.writeDraft(content, old.ID, &c.id)
 		if err != nil {
 			return err
 		}

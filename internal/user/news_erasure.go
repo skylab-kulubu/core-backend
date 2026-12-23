@@ -21,26 +21,33 @@ const (
 	NewsEventsAnonymizedCount = "news_events_anonymized"
 	// NewsNoticesErasedCount: the notices to them.
 	NewsNoticesErasedCount = "news_notices_deleted"
+	// NewsNotesClearedCount: others' notes that held their name or address.
+	NewsNotesClearedCount = "news_notes_cleared"
 )
 
-// eraseNews takes the person out of News. What they wrote for the club stays:
-// every version that was sent, and what the surfaces show; inscribed names no
-// person and is not called. Their drafts never sent go, but one somebody else
-// wrote on last, or an import made, is not only theirs. A Media that a deleted
-// draft alone showed is purged as any other (docs/news-workflow.md "Media").
-func eraseNews(ctx context.Context, tx pgx.Tx, id uuid.UUID, counts map[string]int64) error {
-	// The records first, as every transition takes them: one under way may
-	// still copy the person to a new draft or notice.
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM news n
+// lockNews locks the News that name the person, before their users row as the
+// publisher does (it holds the News, then reads who sent it). A transition
+// under way ends first: it may still copy the person to a new draft or notice.
+func lockNews(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM news n
 		WHERE $1 IN (n.created_by, n.trashed_by, n.unpublished_by, n.archived_by)
 			OR n.id IN (SELECT news_id FROM news_versions
 				WHERE $1 IN (created_by, updated_by, submitted_by, leader_reviewed_by, decided_by)
 				UNION ALL SELECT news_id FROM news_surface_requests WHERE decided_by = $1
 				UNION ALL SELECT news_id FROM news_surface_pins WHERE pinned_by = $1
 				UNION ALL SELECT news_id FROM news_media_removals WHERE removed_by = $1)
-		ORDER BY n.id FOR NO KEY UPDATE`, id); err != nil {
-		return err
-	}
+		ORDER BY n.id FOR NO KEY UPDATE`, id)
+	return err
+}
+
+// eraseNews takes the person out of News (lockNews holds them). What they
+// wrote for the club stays: every version that was sent, and what the surfaces
+// show; inscribed names no person and is not called. A draft of theirs never
+// sent goes only when it is known that nobody else wrote any of it
+// (others_wrote false; NULL is not known), and no import made it.
+// A Media that a deleted draft alone showed is purged as any other
+// (docs/news-workflow.md "Media").
+func eraseNews(ctx context.Context, tx pgx.Tx, id uuid.UUID, counts map[string]int64) error {
 	// The revision goes up: an editor open on the draft is refused, not
 	// written over nothing.
 	var drafts int64
@@ -48,7 +55,7 @@ func eraseNews(ctx context.Context, tx pgx.Tx, id uuid.UUID, counts map[string]i
 		WITH drafts AS (
 			DELETE FROM news_versions v USING news n
 			WHERE n.id = v.news_id AND n.source <> 'import' AND v.state = 'draft' AND v.submitted_at IS NULL
-				AND v.created_by = $1 AND COALESCE(v.updated_by, $1) = $1
+				AND v.created_by = $1 AND v.others_wrote IS FALSE
 			RETURNING v.news_id
 		), touched AS (
 			UPDATE news SET revision = revision + 1 WHERE id IN (SELECT news_id FROM drafts) RETURNING 1
@@ -91,7 +98,7 @@ func eraseNews(ctx context.Context, tx pgx.Tx, id uuid.UUID, counts map[string]i
 // clearNewsNotes drops the notes others left on News that hold a needle: the
 // decisions', the sites' answers', the removals' reasons and the audit
 // events'. What a version shows, or showed, is not a note and stays.
-func clearNewsNotes(ctx context.Context, tx pgx.Tx, needles []string) error {
+func clearNewsNotes(ctx context.Context, tx pgx.Tx, needles []string, counts map[string]int64) error {
 	for _, statement := range []string{
 		`UPDATE news_versions SET decision_note = NULL
 		WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) n WHERE strpos(core_name_fold(decision_note), n) > 0)`,
@@ -102,9 +109,11 @@ func clearNewsNotes(ctx context.Context, tx pgx.Tx, needles []string) error {
 		`UPDATE news_events SET note = NULL
 		WHERE EXISTS (SELECT 1 FROM unnest($1::text[]) n WHERE strpos(core_name_fold(note), n) > 0)`,
 	} {
-		if _, err := tx.Exec(ctx, statement, needles); err != nil {
+		tag, err := tx.Exec(ctx, statement, needles)
+		if err != nil {
 			return err
 		}
+		counts[NewsNotesClearedCount] += tag.RowsAffected()
 	}
 	return nil
 }

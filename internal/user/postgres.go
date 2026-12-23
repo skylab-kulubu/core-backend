@@ -582,6 +582,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		return err
 	}
 
+	if err := lockNews(ctx, tx, id); err != nil {
+		return err
+	}
+
 	var state AccountState
 	var profileMediaID *uuid.UUID
 	var email, schoolEmail string
@@ -911,7 +915,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 			return err
 		}
 	}
-	if err := clearTeamTexts(ctx, tx, id, addresses, at); err != nil {
+	if err := clearTeamTexts(ctx, tx, id, addresses, at, counts); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
