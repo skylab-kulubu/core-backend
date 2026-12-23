@@ -590,7 +590,7 @@ func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 // Restore is POST /v1/competitions/{id}/restore.
 //
 //	@Summary		Yarışmayı arşivden geri al
-//	@Description	Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması geri getirilmez, iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması, kendisi de iptal edilmemişse geri getirilmez; iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				restoreCompetition
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -601,7 +601,7 @@ func (h *CompetitionHandler) Archive(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Geri alma yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da etkinliği yok, ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Yarışma arşivde ve etkinliği iptal edilmiş (event_cancelled)"
+//	@Failure		409		{object}	openapi.Problem	"Yarışma arşivde, etkinliği iptal edilmiş ve kendisi iptal edilmemiş (event_cancelled)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/restore [post]
 func (h *CompetitionHandler) Restore(c fiber.Ctx) error {

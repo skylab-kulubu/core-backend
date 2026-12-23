@@ -367,7 +367,8 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID, by audit.Acto
 		if err != nil || old.ArchivedAt == nil {
 			return err
 		}
-		if cancelled {
+		// A cancelled one comes back cancelled and takes nothing.
+		if cancelled && old.Status != StatusCancelled {
 			return event.ErrCancelled
 		}
 		if _, err := tx.Exec(ctx, `

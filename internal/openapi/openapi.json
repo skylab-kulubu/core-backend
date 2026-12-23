@@ -20965,7 +20965,7 @@
         },
         "/competitions/{id}/restore": {
             "post": {
-                "description": "Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması geri getirilmez, iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Arşivdeki yarışmayı geri getirir; arşivde değilse de 200. İptal edilmiş etkinliğin yarışması, kendisi de iptal edilmemişse geri getirilmez; iptal geri alınınca getirilir. Yanıt güncel yarışmadır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "restoreCompetition",
                 "parameters": [
                     {
@@ -21038,7 +21038,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma arşivde ve etkinliği iptal edilmiş (event_cancelled)"
+                        "description": "Yarışma arşivde, etkinliği iptal edilmiş ve kendisi iptal edilmemiş (event_cancelled)"
                     },
                     "413": {
                         "content": {

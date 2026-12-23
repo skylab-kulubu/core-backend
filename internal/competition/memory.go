@@ -228,7 +228,7 @@ func (s *MemoryStore) Restore(ctx context.Context, id uuid.UUID, by audit.Actor)
 		return err
 	}
 	if got.ArchivedAt != nil {
-		if ev.Status == event.StatusCancelled {
+		if ev.Status == event.StatusCancelled && got.Status != StatusCancelled {
 			return event.ErrCancelled
 		}
 		got.ArchivedAt, got.ArchivedBy = nil, nil

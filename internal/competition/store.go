@@ -134,7 +134,8 @@ type Store interface {
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
 	Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// Restore changes nothing when the Competition is not archived;
-	// event.ErrCancelled when it is and its Event is cancelled.
+	// event.ErrCancelled when it is and its Event is cancelled, unless the
+	// Competition is cancelled too.
 	Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error
 	// History is the Competition's lifecycle record, latest first.
 	History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)

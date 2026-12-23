@@ -91,7 +91,8 @@ results (`competition.CopyForEvent`, [event-copy.md](event-copy.md)).
 
 No Competition is created in, or copied into, a cancelled Event, nor is an
 archived one of it restored (`409 event_cancelled`); once the cancellation is
-undone, all three work again. Adding Entrants no longer depends on the Event being active. A wrong status is
+undone, all three work again. An archived Competition that is cancelled itself
+is restored all the same: it comes back cancelled. Adding Entrants no longer depends on the Event being active. A wrong status is
 `409` with `code: competition_status`. An archived Event hides its
 Competitions (`404`).
 
@@ -162,7 +163,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `PATCH /v1/competitions/{id}` | `{name?, description?, publicResults?}` | `200` |
 | `POST /v1/competitions/{id}/open`, `/start`, `/close`, `/reopen` | | `200` |
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
-| `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event: `409 event_cancelled` |
+| `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200`; restoring one of a cancelled Event that is not cancelled itself: `409 event_cancelled` |
 | `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |

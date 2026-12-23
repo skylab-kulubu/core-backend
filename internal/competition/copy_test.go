@@ -417,7 +417,7 @@ func TestPostgresConcurrentCopies(t *testing.T) {
 
 // A Competition is not created in a cancelled Event, whoever asks; those it
 // had stay readable, and an archived one stays archived until the
-// cancellation is undone.
+// cancellation is undone, unless it is cancelled itself.
 func TestServiceCreateInACancelledEvent(t *testing.T) {
 	t.Parallel()
 	runCreateInACancelledEvent(t, newFixture(t, memoryStore))
@@ -430,9 +430,14 @@ func TestPostgresCreateInACancelledEvent(t *testing.T) {
 
 func runCreateInACancelledEvent(t *testing.T, f fixture) {
 	ctx := t.Context()
-	kept, archived := f.create(t), f.create(t)
-	if err := f.svc.Archive(ctx, agcLeader, archived.ID); err != nil {
+	kept, archived, called := f.create(t), f.create(t), f.create(t)
+	if _, err := f.svc.Cancel(ctx, agcLeader, called.ID, "Salon yok"); err != nil {
 		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{archived.ID, called.ID} {
+		if err := f.svc.Archive(ctx, agcLeader, id); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if ok, err := f.events.Cancel(ctx, f.event.ID, nil, "", false); err != nil || !ok {
 		t.Fatalf("cancel: %v %v", ok, err)
@@ -449,7 +454,7 @@ func runCreateInACancelledEvent(t *testing.T, f fixture) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
-	if list, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.All); err != nil || len(list) != 2 {
+	if list, err := f.svc.ListByEvent(ctx, agcLeader, f.event.ID, lifecycle.All); err != nil || len(list) != 3 {
 		t.Errorf("competitions %+v %v", list, err)
 	}
 	if _, err := f.svc.Restore(ctx, agcLeader, archived.ID); !errors.Is(err, event.ErrCancelled) {
@@ -457,6 +462,10 @@ func runCreateInACancelledEvent(t *testing.T, f fixture) {
 	}
 	if history, err := f.store.History(ctx, archived.ID); err != nil || history[0].Kind != audit.Archived {
 		t.Errorf("history after the refused restore %+v %v", history, err)
+	}
+	// One cancelled itself comes back, cancelled.
+	if got, err := f.svc.Restore(ctx, agcLeader, called.ID); err != nil || got.ArchivedAt != nil || got.Status != competition.StatusCancelled {
+		t.Errorf("restore of a cancelled one: %+v %v", got, err)
 	}
 	// One that is not archived has nothing to restore: no refusal.
 	if _, err := f.svc.Restore(ctx, agcLeader, kept.ID); err != nil {
