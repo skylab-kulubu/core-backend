@@ -82,7 +82,7 @@ func statusError(what string, status int) error {
 	case status == http.StatusNotFound:
 		return ErrNotFound
 	case status == http.StatusConflict:
-		return ErrInvalid
+		return conflictInKeycloak()
 	default:
 		return &keycloakStatusError{what: what, status: status}
 	}

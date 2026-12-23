@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -193,6 +194,7 @@ func identityError(c fiber.Ctx, err error) error {
 	var refused *identity.DelegationError
 	var rule *identity.RoleRuleError
 	var structure *identity.TeamStructureError
+	var invalid *identity.InvalidError
 	switch {
 	case errors.As(err, &deletion):
 		if deletion.Status == fiber.StatusServiceUnavailable {
@@ -225,13 +227,19 @@ func identityError(c fiber.Ctx, err error) error {
 	case errors.Is(err, identity.ErrAccountErasureDisabled), errors.Is(err, identity.ErrAccountAccessUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "1")
-		return problem(c, fiber.StatusServiceUnavailable, "Service Unavailable")
+		code := "account_access_unavailable"
+		if errors.Is(err, identity.ErrAccountErasureDisabled) {
+			code = "account_erasure_disabled"
+		}
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", code)
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", invalid.Code, invalid.Fields)
 	case errors.Is(err, identity.ErrInvalid), errors.Is(err, user.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "identity_invalid")
 	case errors.Is(err, user.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "user_conflict")
 	case errors.Is(err, user.ErrAccountBlocked):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", middlewares.CodeAccountBlocked)
 	case errors.Is(err, user.ErrYTUManaged):
 		// Admins do not override the YTÜ values either: the person's next
 		// YTÜ login would silently put them back.
@@ -386,7 +394,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 		ParentID string `json:"parentId"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateGroup(auditContext(c, p), p, body.ParentID, body.Name)
 	if err != nil {
@@ -426,7 +434,7 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 		Attributes map[string]string `json:"attributes"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.UpdateGroup(auditContext(c, p), p, c.Params("groupId"), body.Name, body.Attributes)
 	if err != nil {
@@ -499,7 +507,7 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 		DisplayNameEn string `json:"displayNameEn"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateSubTeam(auditContext(c, p), p, c.Params("groupId"), identity.NewSubTeam{
 		Code: body.Code, DisplayNameTr: body.DisplayNameTr, DisplayNameEn: body.DisplayNameEn,
@@ -542,7 +550,7 @@ func (h *IdentityHandler) ChangeTeamCode(c fiber.Ctx) error {
 		Code string `json:"code"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.ChangeTeamCode(auditContext(c, p), p, c.Params("groupId"), body.Code)
 	if err != nil {
@@ -611,8 +619,11 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 		UserID uuid.UUID `json:"userId"`
 		Kind   string    `json:"kind"`
 	}
-	if err := c.Bind().Body(&body); err != nil || body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.UserID == uuid.Nil {
+		return missingField(c, "userId")
 	}
 	if err := h.svc.AddTeamLeader(auditContext(c, p), p, c.Params("groupId"), body.UserID, body.Kind); err != nil {
 		return identityError(c, err)
@@ -648,7 +659,7 @@ func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	removal, err := h.svc.RemoveTeamLeader(auditContext(c, p), p, c.Params("groupId"), userID)
 	if err != nil {
@@ -688,7 +699,7 @@ func (h *IdentityHandler) MoveTeam(c fiber.Ctx) error {
 		ParentID string `json:"parentId"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	moved, err := h.svc.MoveTeam(auditContext(c, p), p, c.Params("groupId"), body.ParentID)
 	if err != nil {
@@ -822,9 +833,11 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
-		body.ProblemReportAccess.value == nil && body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		return badBody(c)
+	}
+	if body.ProblemReportAccess.value == nil && body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "team_settings_empty")
 	}
 	settings, err := h.svc.SetTeamSettings(auditContext(c, p), p, c.Params("groupId"), identity.TeamSettingsChange{
 		ProblemReportAccess: body.ProblemReportAccess.value,
@@ -894,7 +907,7 @@ func (h *IdentityHandler) MemberCheck(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	check, err := h.svc.MemberCheck(c.Context(), p, c.Params("groupId"), userID)
 	if err != nil {
@@ -933,10 +946,10 @@ func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 	}
 	var body addMemberBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return missingField(c, "userId")
 	}
 	ctx := identity.WithUnverifiedAck(auditContext(c, p), body.UnverifiedAck)
 	if err := h.svc.AddMember(ctx, p, c.Params("groupId"), body.UserID); err != nil {
@@ -973,7 +986,7 @@ func (h *IdentityHandler) RemoveMember(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	if err := h.svc.RemoveMember(auditContext(c, p), p, c.Params("groupId"), userID); err != nil {
 		return identityError(c, err)
@@ -1029,7 +1042,7 @@ func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 	var seat []identity.ClientRole
 	if role := strings.TrimSpace(c.Query("role")); role != "" {
 		if !strings.HasPrefix(role, "skyforms:") {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "role")
 		}
 		seat = []identity.ClientRole{{ClientID: "forms", Role: role}}
 	}
@@ -1073,7 +1086,9 @@ func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			q.Malformed = true
+			if q.Malformed == "" {
+				q.Malformed = key
+			}
 			return
 		}
 		*into = n
@@ -1114,7 +1129,7 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	card, err := h.svc.GetUser(c.Context(), p, id)
 	if err != nil {
@@ -1152,7 +1167,7 @@ func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body struct {
 		FirstName  *string `json:"firstName"`
@@ -1164,7 +1179,7 @@ func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 		Phone      *string `json:"phone"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if h.accounts != nil {
 		// Keycloak first: tokens, mail and the Account center read the
@@ -1248,7 +1263,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 	}
 	var roles []identity.ClientRole
 	if err := c.Bind().Body(&roles); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if err := h.svc.SetGroupClientRoles(auditContext(c, p), p, c.Params("groupId"), roles); err != nil {
 		return identityError(c, err)
@@ -1281,11 +1296,11 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var role identity.ClientRole
 	if err := c.Bind().Body(&role); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if err := h.svc.AddUserExtraRole(c.Context(), p, id, role); err != nil {
 		return identityError(c, err)
@@ -1318,7 +1333,7 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	role := identity.ClientRole{ClientID: c.Query("clientId"), Role: c.Query("role")}
 	if err := h.svc.RemoveUserExtraRole(c.Context(), p, id, role); err != nil {
@@ -1351,7 +1366,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 	}
 	var body createUserBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateUser(c.Context(), p, identity.Person{
 		Email:     body.Email,
@@ -1389,7 +1404,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.DeleteUser(c.Context(), p, id); err != nil {
 		return accountProblem(c, err)
@@ -1420,7 +1435,7 @@ func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.LogoutAllSessions(c.Context(), p, id); err != nil {
 		return identityError(c, err)

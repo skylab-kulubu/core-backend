@@ -138,8 +138,11 @@ func (s *service) assignSky(ctx context.Context, first User, created bool) (User
 }
 
 func (s *service) Replace(ctx context.Context, id uuid.UUID, in ProfileUpdate) (User, error) {
-	if in.FirstName == "" || in.LastName == "" {
-		return User{}, ErrInvalid
+	if in.FirstName == "" {
+		return User{}, &InvalidError{Field: "firstName"}
+	}
+	if in.LastName == "" {
+		return User{}, &InvalidError{Field: "lastName"}
 	}
 	existing, err := s.store.Get(ctx, id)
 	if err != nil {

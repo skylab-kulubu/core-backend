@@ -229,12 +229,12 @@ func (s *service) AppAssignments(ctx context.Context, p authz.Principal, clientI
 	roles := app.Roles
 	if filter.Role != "" {
 		if !slices.Contains(app.Roles, filter.Role) {
-			return AppAssignments{}, ErrInvalid
+			return AppAssignments{}, invalid("app_role_unknown")
 		}
 		roles = []string{filter.Role}
 	}
 	if filter.Type != "" && filter.Type != AppTargetGroup && filter.Type != AppTargetUser {
-		return AppAssignments{}, ErrInvalid
+		return AppAssignments{}, invalid("target_type_invalid")
 	}
 	mappings, err := s.appMappings(ctx, app, roles)
 	if err != nil {
@@ -508,11 +508,11 @@ func (s *service) checkAppChange(ctx context.Context, p authz.Principal, clientI
 	}
 	in.Type, in.ID, in.Role = strings.TrimSpace(in.Type), strings.TrimSpace(in.ID), strings.TrimSpace(in.Role)
 	if in.Role == "" {
-		return appChange{}, ErrInvalid
+		return appChange{}, fieldRequired("role")
 	}
 	id, err := uuid.Parse(in.ID)
 	if err != nil {
-		return appChange{}, ErrInvalid
+		return appChange{}, invalid("target_id_invalid")
 	}
 	app, err := s.appOf(clientID)
 	if err != nil {
@@ -533,7 +533,7 @@ func (s *service) checkAppChange(ctx context.Context, p authz.Principal, clientI
 		}
 		c.record = teamaudit.Record{Action: action, TargetUserID: id, After: after}
 	default:
-		return appChange{}, ErrInvalid
+		return appChange{}, invalid("target_type_invalid")
 	}
 	if s.allow(p, authz.TypeAppAssignment, authz.Update) != nil {
 		s.denyApp(ctx, c.record, teamaudit.BasisNone, "forbidden")
@@ -866,7 +866,7 @@ func (s *service) AppTargets(ctx context.Context, p authz.Principal, clientID, k
 		return out, nil
 	case AppTargetUser:
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		shown, masked, err := s.candidateUsers(ctx, q)
 		if err != nil {
@@ -887,5 +887,5 @@ func (s *service) AppTargets(ctx context.Context, p authz.Principal, clientID, k
 		}
 		return out, nil
 	}
-	return nil, ErrInvalid
+	return nil, invalid("target_type_invalid")
 }

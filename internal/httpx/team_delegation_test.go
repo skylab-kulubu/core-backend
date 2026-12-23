@@ -294,7 +294,10 @@ func wantStatus(t *testing.T, name string, got rawResponse, status int, code str
 		t.Errorf("%s: status %d (%s), want %d", name, got.status, got.body, status)
 		return
 	}
-	if code != "" || status == fiber.StatusForbidden {
+	if code == "" && status == fiber.StatusForbidden {
+		code = "forbidden" // the status's own code: no other reason
+	}
+	if code != "" {
 		if have, _ := got.problem()["code"].(string); have != code {
 			t.Errorf("%s: code %q (%s), want %q", name, have, got.body, code)
 		}
