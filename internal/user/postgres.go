@@ -617,6 +617,19 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
             WHERE ticket_id=ANY($1::uuid[]) AND pending_hash IS NOT NULL`, tickets); err != nil {
 			return err
 		}
+		// The published competition results lose the person's name in every
+		// version; the place and score stay (docs/competitions.md "Result
+		// publication"). Before the Tickets lose their owner and address, and
+		// with them held: a publication holds them too, so no name lands
+		// after this. A team's name is not the person's.
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_result_rows SET display_name = NULL, name_state = 'erased'
+			WHERE name_state = 'shown' AND entrant_id IN (
+				SELECT e.id FROM competition_entrants e
+				JOIN competition_entrant_members m ON m.entrant_id = e.id
+				WHERE e.kind = 'individual' AND m.ticket_id = ANY($1::uuid[]))`, tickets); err != nil {
+			return err
+		}
 	}
 	if err := clearGuestData(ctx, tx, addresses, at); err != nil {
 		return err
@@ -733,6 +746,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE competitions SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE competitions SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE competition_audit_events SET actor_id = NULL WHERE actor_id = $1`,
+		`UPDATE competition_results SET published_by = NULL WHERE published_by = $1`,
 		`UPDATE competition_entrants SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE competition_entrants SET status_changed_by = NULL WHERE status_changed_by = $1`,
 		`UPDATE competition_submissions SET recorded_by = NULL WHERE recorded_by = $1`,

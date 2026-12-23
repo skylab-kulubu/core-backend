@@ -92,14 +92,8 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 		}
 		var value int64
 		if a.Kind == AdjustmentTiebreak {
-			l := stageLedger{}
-			if l.entrants, err = queryEntrants(ctx, tx, a.CompetitionID); err != nil {
-				return err
-			}
-			if l.entries, err = queryEntries(ctx, tx, a.CompetitionID); err != nil {
-				return err
-			}
-			if l.adjustments, err = queryAdjustments(ctx, tx, a.CompetitionID); err != nil {
+			l, err := queryLedger(ctx, tx, a.CompetitionID)
+			if err != nil {
 				return err
 			}
 			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {

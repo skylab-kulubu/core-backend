@@ -66,6 +66,7 @@ var teamAbilities = []ability{
 	{"competitor.update", Resource{Type: TypeCompetitor}, Update},
 	{"competitor.delete", Resource{Type: TypeCompetitor}, Delete},
 	{"competition.manage", Resource{Type: TypeCompetition}, Update},
+	{"competition.publish", Resource{Type: TypeCompetition}, Publish},
 	// Archive and restore: the organizer's, not the members' whom the
 	// Team's setting lets manage (docs/competitions.md "Who").
 	{"competition.archive", Resource{Type: TypeCompetition}, Delete},

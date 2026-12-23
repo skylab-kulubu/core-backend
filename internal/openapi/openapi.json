@@ -996,6 +996,10 @@
                     "archivedBy": {
                         "type": "string"
                     },
+                    "can": {
+                        "$ref": "#/components/schemas/competition.Can",
+                        "description": "Can is what the caller may do, whatever the status."
+                    },
                     "cancelReason": {
                         "type": "string"
                     },
@@ -1018,6 +1022,10 @@
                     "id": {
                         "type": "string"
                     },
+                    "latestResult": {
+                        "$ref": "#/components/schemas/competition.LatestResult",
+                        "description": "LatestResult is the last published version, null until one is."
+                    },
                     "name": {
                         "example": "AGC Hafta 1",
                         "type": "string"
@@ -1026,6 +1034,10 @@
                         "description": "OwnerTeam is the Event's.",
                         "example": "WEBLAB",
                         "type": "string"
+                    },
+                    "publicResults": {
+                        "description": "PublicResults is whether the public pages may show the published\nresult.",
+                        "type": "boolean"
                     },
                     "stages": {
                         "items": {
@@ -1038,6 +1050,10 @@
                         "description": "Status is draft, open, running, closed or cancelled.",
                         "example": "draft",
                         "type": "string"
+                    },
+                    "unpublishedChanges": {
+                        "description": "UnpublishedChanges is whether places, scores or names changed since that\nversion; false without one.",
+                        "type": "boolean"
                     },
                     "updatedAt": {
                         "type": "string"
@@ -1343,6 +1359,23 @@
                 },
                 "type": "object"
             },
+            "CompetitionPublishResultRequest": {
+                "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the preview's.",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "description": "Reason is why the result is corrected: required from the second\nversion on.",
+                        "example": "Ceza işlendi",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "basedOn"
+                ],
+                "type": "object"
+            },
             "CompetitionReasonRequest": {
                 "properties": {
                     "reason": {
@@ -1464,6 +1497,10 @@
                     "name": {
                         "example": "AGC Hafta 1",
                         "type": "string"
+                    },
+                    "publicResults": {
+                        "description": "PublicResults is whether the public pages may show the published\nresult.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -4895,7 +4932,7 @@
                         "type": "string"
                     },
                     "entrantId": {
-                        "description": "EntrantID is whose status changed (entrant_status).",
+                        "description": "EntrantID is whose status changed (entrant_status), or whose name was\ntaken off (name_hidden).",
                         "type": "string"
                     },
                     "eventId": {
@@ -4913,7 +4950,7 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's or the Entrant change's.",
+                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's or the hidden name's.",
                         "example": "open",
                         "type": "string"
                     },
@@ -4923,6 +4960,11 @@
                     "to": {
                         "example": "cancelled",
                         "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is the published result's (published).",
+                        "example": 2,
+                        "type": "integer"
                     },
                     "withEvent": {
                         "description": "WithEvent is a status that changed because the Event was cancelled,\nor its cancellation undone (status).",
@@ -6408,6 +6450,15 @@
                 },
                 "type": "object"
             },
+            "competition.Can": {
+                "properties": {
+                    "publish": {
+                        "description": "Publish is publishing its results.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "competition.Candidate": {
                 "properties": {
                     "checkedIn": {
@@ -6454,6 +6505,10 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "nameHidden": {
+                        "description": "NameHidden is whether the published results do not show the name, on\nthe person's objection (Service.HideName).",
+                        "type": "boolean"
                     },
                     "status": {
                         "type": "string"
@@ -6510,6 +6565,18 @@
                 },
                 "type": "object"
             },
+            "competition.LatestResult": {
+                "properties": {
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "competition.Member": {
                 "properties": {
                     "displayName": {
@@ -6537,7 +6604,7 @@
                     },
                     "result": {
                         "$ref": "#/components/schemas/competition.MyResult",
-                        "description": "Result is the last published result, null until one is. Core does not\npublish results yet, so it is always null today."
+                        "description": "Result is the Entrant's place in the last published result: null until\none is published, for an Entrant that is not in it, and once the\nCompetition is cancelled."
                     }
                 },
                 "type": "object"
@@ -6620,6 +6687,219 @@
                     "version": {
                         "example": 1,
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Result": {
+                "properties": {
+                    "basis": {
+                        "description": "Basis is what their right rested on, as an Entry's Basis.",
+                        "example": "leader",
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "entrants": {
+                        "description": "Entrants is how many Entrants the version ranks.",
+                        "example": 24,
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "publishedBy": {
+                        "description": "PublishedBy is who published it; absent once their account is erased.",
+                        "type": "string"
+                    },
+                    "publishedByName": {
+                        "description": "PublishedByName is their name now, \"Silinmiş kullanıcı\" without an\naccount.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "description": "Reason is why the version before was corrected; the first version may\nhave none.",
+                        "type": "string"
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ResultRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "strategy": {
+                        "example": "manual",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ResultPreview": {
+                "properties": {
+                    "basedOn": {
+                        "description": "BasedOn is the digest of what the result is computed from; a\npublication names it, so it writes this result or none.",
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "nothingToPublish": {
+                        "description": "NothingToPublish is true when a publication would be refused as such\n(ErrNothingToPublish).",
+                        "type": "boolean"
+                    },
+                    "rows": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ResultRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "strategy": {
+                        "example": "manual",
+                        "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is the one a publication would get; from 2 on it needs a\nreason.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "warnings": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ResultWarning"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ResultRow": {
+                "properties": {
+                    "adjustments": {
+                        "description": "Adjustments is what they add up to; absent without any.",
+                        "example": -10,
+                        "type": "number"
+                    },
+                    "displayName": {
+                        "description": "DisplayName is the name of the moment of the publication, \"Silinmiş\nkullanıcı\" once it is erased, \"Gizli yarışmacı\" once it is hidden.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "nameState": {
+                        "enum": [
+                            "shown",
+                            "erased",
+                            "hidden"
+                        ],
+                        "example": "shown",
+                        "type": "string"
+                    },
+                    "position": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "rank": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "rawScore": {
+                        "description": "RawScore is the score without the penalties and bonuses.",
+                        "example": 60.5,
+                        "type": "number"
+                    },
+                    "score": {
+                        "description": "Score has the penalties and bonuses in it.",
+                        "example": 50.5,
+                        "type": "number"
+                    },
+                    "teamName": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ResultVersion": {
+                "properties": {
+                    "basis": {
+                        "description": "Basis is what their right rested on, as an Entry's Basis.",
+                        "example": "leader",
+                        "type": "string"
+                    },
+                    "competitionId": {
+                        "type": "string"
+                    },
+                    "entrants": {
+                        "description": "Entrants is how many Entrants the version ranks.",
+                        "example": 24,
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "publishedAt": {
+                        "type": "string"
+                    },
+                    "publishedBy": {
+                        "description": "PublishedBy is who published it; absent once their account is erased.",
+                        "type": "string"
+                    },
+                    "publishedByName": {
+                        "description": "PublishedByName is their name now, \"Silinmiş kullanıcı\" without an\naccount.",
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "description": "Reason is why the version before was corrected; the first version may\nhave none.",
+                        "type": "string"
+                    },
+                    "stageId": {
+                        "type": "string"
+                    },
+                    "strategy": {
+                        "example": "manual",
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ResultWarning": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "unscored_entrants",
+                            "shared_ranks"
+                        ],
+                        "example": "shared_ranks",
+                        "type": "string"
+                    },
+                    "entrantIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -22220,7 +22500,7 @@
                 ]
             },
             "patch": {
-                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Gövdede verilen alanları değiştirir: name 1–200, description en çok 5000 karakter, publicResults ilan edilen sonucun herkese açık sayfalarda gösterilip gösterilmeyeceği. İptal edilmiş yarışma değişmez (409 competition_status). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetition",
                 "parameters": [
                     {
@@ -24037,7 +24317,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -24478,6 +24758,469 @@
                     }
                 ],
                 "summary": "Yarışmayı arşivden geri al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/results": {
+            "get": {
+                "description": "Yarışmanın ilan edilen sonuç sürümleri, en yenisi önce, satırları olmadan: kim, hangi yetkiyle (basis), ne zaman, hangi gerekçeyle ilan etti ve kaç yarışmacı sıralandı. publishedByName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve publishedBy gelmez. İlan edilmemişse boş liste. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "listCompetitionResults",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.ResultVersion"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İlan edilen sürümleri listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Önizlenen sonucu yarışmanın yeni sürümü olarak yazar: sıra, puan ve o anki adlar. Yazılan sürüm değişmez; düzeltme, gerekçesiyle yeni bir sürümdür. basedOn önizlemenin verdiği özettir: o günden beri puan, düzeltme, eşitlik kararı ya da yarışmacı durumu değiştiyse ya da başka bir sürüm ilan edildiyse hiçbir şey yazılmaz (409 result_changed); önizleme yenilenir. Yarışma running ya da closed olmalı; running ise aynı işlemde closed olur. Taslak, açık, iptal edilmiş ya da arşivdeki yarışma 409 competition_status. İlk sürümde reason isteğe bağlı, sonrakilerde zorunlu (400 reason_required), en çok 1000 karakter; gerekçeye kişi adı yazılmaz: sürümle birlikte değişmeden kalır. Sıra, puan ve adlar son sürümle aynıysa (silinen ve gizlenen ad fark sayılmaz) ya da ilk ilanda puanı olan yarışmacı yoksa 409 nothing_to_publish. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "publishCompetitionResult",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionPublishResultRequest",
+                                "description": "Önizlemenin özeti ve gerekçe"
+                            }
+                        }
+                    },
+                    "description": "Önizlemenin özeti ve gerekçe",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Result"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, basedOn yok (missing_field), gerekçe yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sonucu ilan etme yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, etkinliği arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sonuç önizlemeden beri değişti (result_changed), ilan edilecek değişiklik yok (nothing_to_publish) ya da yarışmanın durumu izin vermiyor (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sonucu ilan et",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/results/names/{entrantId}/hide": {
+            "post": {
+                "description": "Yarışmacının adını itirazı üzerine ilan edilen sonuçlarda göstermez: ilan edilmiş bütün sürümlerden kalkar, sonrakilere girmez, yerine 'Gizli yarışmacı' görünür. İlandan önce de yazılır; ilk ilan adı hiç göstermez. Sırası ve puanı durur. Geri alınmaz. Neden zorunlu (reason_required), en çok 1000 karakter; geçmişe yazılır (name_hidden). Ad zaten gizliyse değişiklik olmadan 204. Yarışma iptal edilmiş, kendisi ya da etkinliği arşivde olsa da çalışır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "operationId": "hideCompetitionResultName",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "path",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionReasonRequest",
+                                "description": "Kaldırma nedeni"
+                            }
+                        }
+                    },
+                    "description": "Kaldırma nedeni",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Ad kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ad kaldırma yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, yarışmacı yarışmanın değil ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İlan edilen sonuçtan adı kaldır",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/results/preview": {
+            "get": {
+                "description": "Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish alır. warnings ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar). Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "previewCompetitionResult",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.ResultPreview"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sonucu önizle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/results/{version}": {
+            "get": {
+                "description": "Sürüm, satırlarıyla: ilan anındaki sıra, puan, düzeltmeler ve ad. Hesabı silinen kişinin adı bütün sürümlerde 'Silinmiş kullanıcı' (nameState erased), itirazıyla adı kaldırılanın 'Gizli yarışmacı' (hidden) olur; sırası ve puanı durur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "getCompetitionResult",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sürüm",
+                        "in": "path",
+                        "name": "version",
+                        "required": true,
+                        "schema": {
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Result"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da version geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sürüm, etkinlik ya da yarışma yok, yarışma arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "İlan edilen bir sürümü al",
                 "tags": [
                     "Yarışmalar"
                 ]

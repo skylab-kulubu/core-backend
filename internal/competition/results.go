@@ -1,0 +1,456 @@
+package competition
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/user"
+)
+
+// Name states of a published row: the name as it was published, or why it is
+// gone. A name goes once and never comes back; the place and score stay.
+const (
+	// NameShown is the name of the moment of the publication.
+	NameShown = "shown"
+	// NameErased went with the person's account, or a guest's identity.
+	NameErased = "erased"
+	// NameHidden was taken off on the person's objection.
+	NameHidden = "hidden"
+)
+
+// HiddenDisplayName stands in a published result for a name taken off on the
+// person's objection, as user.DeletedDisplayName does for an erased one.
+const HiddenDisplayName = "Gizli yarışmacı"
+
+var (
+	// ErrResultChanged is a publication whose caller previewed something
+	// else than what it would publish now. Nothing is written.
+	ErrResultChanged = errors.New("competition: the result changed since its preview")
+	// ErrNothingToPublish is a publication that would say what the last one
+	// says, or a first one without a scored Entrant.
+	ErrNothingToPublish = errors.New("competition: nothing to publish")
+)
+
+// publishStatuses are the statuses a result is published in; publishing a
+// running Competition's closes it.
+var publishStatuses = []Status{StatusRunning, StatusClosed}
+
+// LatestResult is a Competition's last published version.
+type LatestResult struct {
+	Version     int       `json:"version" example:"1"`
+	PublishedAt time.Time `json:"publishedAt"`
+	// standingsHash is its places and scores' (draft.standingsHash).
+	standingsHash string
+	// names are the names it still shows, by Entrant.
+	names map[uuid.UUID]string
+}
+
+// Can is what the caller may do with a Competition whatever its status: the
+// panel decides its buttons on it.
+type Can struct {
+	// Publish is publishing its results.
+	Publish bool `json:"publish"`
+}
+
+// ResultRow is an Entrant's place in a result: a published one, or the one a
+// publication would write now.
+type ResultRow struct {
+	Position  int       `json:"position" example:"1"`
+	Rank      int       `json:"rank" example:"1"`
+	EntrantID uuid.UUID `json:"entrantId"`
+	// DisplayName is the name of the moment of the publication, "Silinmiş
+	// kullanıcı" once it is erased, "Gizli yarışmacı" once it is hidden.
+	DisplayName string `json:"displayName" example:"Ayşe Işık"`
+	NameState   string `json:"nameState" enums:"shown,erased,hidden" example:"shown"`
+	TeamName    string `json:"teamName,omitempty"`
+	// Score has the penalties and bonuses in it.
+	Score scoring.Points `json:"score" swaggertype:"number" example:"50.5"`
+	ScoreBreakdown
+
+	tieKeys map[scoring.TieRule]int64
+}
+
+// ScoreBreakdown is what a result row's score is made of.
+type ScoreBreakdown struct {
+	// RawScore is the score without the penalties and bonuses.
+	RawScore scoring.Points `json:"rawScore" swaggertype:"number" example:"60.5"`
+	// Adjustments is what they add up to; absent without any.
+	Adjustments *scoring.Points `json:"adjustments,omitempty" swaggertype:"number" example:"-10"`
+}
+
+// showName fills DisplayName from the state of the name the row was stored
+// with.
+func (r *ResultRow) showName(stored string) {
+	switch r.NameState {
+	case NameShown:
+		r.DisplayName = stored
+	case NameHidden:
+		r.DisplayName = HiddenDisplayName
+	default:
+		r.DisplayName = user.DeletedDisplayName
+	}
+}
+
+// ResultVersion is one publication of a Competition's result.
+type ResultVersion struct {
+	ID            uuid.UUID `json:"id"`
+	CompetitionID uuid.UUID `json:"competitionId"`
+	Version       int       `json:"version" example:"1"`
+	StageID       uuid.UUID `json:"stageId"`
+	Strategy      string    `json:"strategy" example:"manual"`
+	PublishedAt   time.Time `json:"publishedAt"`
+	// PublishedBy is who published it; absent once their account is erased.
+	PublishedBy *uuid.UUID `json:"publishedBy,omitempty"`
+	// PublishedByName is their name now, "Silinmiş kullanıcı" without an
+	// account.
+	PublishedByName string `json:"publishedByName" example:"Ayşe Işık"`
+	// Basis is what their right rested on, as an Entry's Basis.
+	Basis string `json:"basis" example:"leader"`
+	// Reason is why the version before was corrected; the first version may
+	// have none.
+	Reason string `json:"reason,omitempty"`
+	// Entrants is how many Entrants the version ranks.
+	Entrants int `json:"entrants" example:"24"`
+}
+
+// publisher names who published the version, from their account as it is now.
+func (v *ResultVersion) publisher(state user.AccountState, first, last string) {
+	v.PublishedByName = actorName(state, first, last)
+	if state != user.AccountActive {
+		v.PublishedBy = nil
+	}
+}
+
+// Result is a published version with its rows.
+type Result struct {
+	ResultVersion
+	Rows []ResultRow `json:"rows"`
+}
+
+// Kinds of ResultWarning: neither stops a publication.
+const (
+	// WarningUnscoredEntrants: active Entrants without a score, who are left
+	// out of the result.
+	WarningUnscoredEntrants = "unscored_entrants"
+	// WarningSharedRanks: Entrants that share their rank with another.
+	WarningSharedRanks = "shared_ranks"
+)
+
+// ResultWarning is what the organizer should see before publishing.
+type ResultWarning struct {
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks" example:"shared_ranks"`
+	EntrantIDs []uuid.UUID `json:"entrantIds"`
+}
+
+// ResultPreview is what publishing now would write.
+type ResultPreview struct {
+	CompetitionID uuid.UUID `json:"competitionId"`
+	StageID       uuid.UUID `json:"stageId"`
+	Strategy      string    `json:"strategy" example:"manual"`
+	// BasedOn is the digest of what the result is computed from; a
+	// publication names it, so it writes this result or none.
+	BasedOn string `json:"basedOn"`
+	// Version is the one a publication would get; from 2 on it needs a
+	// reason.
+	Version int `json:"version" example:"1"`
+	// NothingToPublish is true when a publication would be refused as such
+	// (ErrNothingToPublish).
+	NothingToPublish bool            `json:"nothingToPublish"`
+	Rows             []ResultRow     `json:"rows"`
+	Warnings         []ResultWarning `json:"warnings"`
+}
+
+// PublishInput publishes the result previewed as BasedOn. Reason is needed
+// from the second version on.
+type PublishInput struct {
+	BasedOn string
+	Reason  string
+}
+
+// Publication is what the store writes for a PublishInput.
+type Publication struct {
+	CompetitionID uuid.UUID
+	BasedOn       string
+	Reason        string
+	By            audit.Actor
+}
+
+// NameHiding is what the store writes for an Entrant whose name the
+// published results do not show.
+type NameHiding struct {
+	CompetitionID uuid.UUID
+	EntrantID     uuid.UUID
+	Reason        string
+	By            audit.Actor
+}
+
+// draft is the result a publication would write now.
+type draft struct {
+	stage Stage
+	// basedOn is the digest of everything the result comes from: the Stage,
+	// the Entrants and their status, every score and adjustment (a tiebreak
+	// included) and whether it is live, and the version it would follow. So
+	// it changes with any of them, and with a publication.
+	basedOn string
+	// standingsHash is the digest of the places and scores alone; the names
+	// are compared on their own (nothingNew).
+	standingsHash string
+	rows          []ResultRow
+	unscored      []uuid.UUID
+	shared        []uuid.UUID
+}
+
+// draft computes the result of c's first Stage by the leaderboard's ranking:
+// the active Entrants with a score. A hidden name (Entrant.NameHidden) is not
+// shown.
+func (l stageLedger) draft(c Competition) (draft, error) {
+	stage, err := stageOf(c, nil)
+	if err != nil {
+		return draft{}, err
+	}
+	standings, err := l.rank(stage)
+	if err != nil {
+		return draft{}, err
+	}
+	d := draft{stage: stage, basedOn: l.digest(stage, c.LatestResult), rows: make([]ResultRow, 0, len(standings))}
+	perRank := map[int]int{}
+	for _, r := range standings {
+		perRank[r.Rank]++
+	}
+	byID := map[uuid.UUID]Entrant{}
+	for _, e := range l.entrants {
+		byID[e.ID] = e
+	}
+	places := sha256.New()
+	fmt.Fprintf(places, "%s %s\n", stage.ID, stage.Strategy)
+	for i, place := range l.table(stage, standings) {
+		if place.Rank == nil {
+			d.unscored = append(d.unscored, place.EntrantID)
+			continue
+		}
+		e := byID[place.EntrantID]
+		row := ResultRow{
+			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown,
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments},
+			tieKeys: standings[i].TieKeys,
+		}
+		switch {
+		case e.NameHidden:
+			row.NameState = NameHidden
+		case e.DisplayName == user.DeletedDisplayName:
+			row.NameState = NameErased
+		}
+		row.showName(e.DisplayName)
+		d.rows = append(d.rows, row)
+		if perRank[row.Rank] > 1 {
+			d.shared = append(d.shared, e.ID)
+		}
+		fmt.Fprintf(places, "%d %s %d\n", row.Rank, row.EntrantID, int64(row.Score))
+	}
+	d.standingsHash = digestOf(places)
+	return d, nil
+}
+
+// digest is draft.basedOn.
+func (l stageLedger) digest(stage Stage, latest *LatestResult) string {
+	h := sha256.New()
+	version := 0
+	if latest != nil {
+		version = latest.Version
+	}
+	fmt.Fprintf(h, "version %d\nstage %s %s %d %q\n", version, stage.ID, stage.Strategy, stage.ConfigVersion, stage.Config)
+	for _, e := range sortedByID(l.entrants, func(e Entrant) uuid.UUID { return e.ID }) {
+		fmt.Fprintf(h, "entrant %s %s\n", e.ID, e.Status)
+	}
+	for _, row := range sortedByID(l.entries, func(e Entry) uuid.UUID { return e.ID }) {
+		fmt.Fprintf(h, "entry %s %t\n", row.ID, row.RevokedAt == nil)
+	}
+	for _, a := range sortedByID(l.adjustments, func(a Adjustment) uuid.UUID { return a.ID }) {
+		fmt.Fprintf(h, "adjustment %s %t\n", a.ID, a.RevokedAt == nil)
+	}
+	return digestOf(h)
+}
+
+func digestOf(h hash.Hash) string { return hex.EncodeToString(h.Sum(nil)) }
+
+func sortedByID[T any](list []T, id func(T) uuid.UUID) []T {
+	return slices.SortedFunc(slices.Values(list), func(a, b T) int {
+		return cmp.Compare(id(a).String(), id(b).String())
+	})
+}
+
+// shownNames are the names the rows show, by Entrant.
+func shownNames(rows []ResultRow) map[uuid.UUID]string {
+	out := map[uuid.UUID]string{}
+	for _, r := range rows {
+		if r.NameState == NameShown {
+			out[r.EntrantID] = r.DisplayName
+		}
+	}
+	return out
+}
+
+// nothingNew reports whether publishing d after latest would say nothing: the
+// places, scores and names are latest's, or there is no version yet and
+// nobody has a score. A name counts only where both show one: an erased or
+// hidden name is no change. A later version may be empty: it takes a wrong
+// result back.
+func (d draft) nothingNew(latest *LatestResult) bool {
+	if latest == nil {
+		return len(d.rows) == 0
+	}
+	if latest.standingsHash != d.standingsHash {
+		return false
+	}
+	for id, name := range shownNames(d.rows) {
+		if published, ok := latest.names[id]; ok && published != name {
+			return false
+		}
+	}
+	return true
+}
+
+// refuse is why the publication may not write d after latest, the same in
+// every store; nil when it may. What the caller did not see comes first: the
+// other answers are about the result it previewed.
+func (d draft) refuse(p Publication, latest *LatestResult) error {
+	switch {
+	case p.BasedOn != d.basedOn:
+		return ErrResultChanged
+	case d.nothingNew(latest):
+		return ErrNothingToPublish
+	case latest != nil && p.Reason == "":
+		return ErrReasonRequired
+	}
+	return nil
+}
+
+func nextVersion(latest *LatestResult) int {
+	if latest == nil {
+		return 1
+	}
+	return latest.Version + 1
+}
+
+// ledger reads what the Competition's standings are computed from.
+func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageLedger, err error) {
+	if l.entrants, err = s.store.Entrants(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	if l.entries, err = s.store.Entries(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	if l.adjustments, err = s.store.Adjustments(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
+	return l, nil
+}
+
+// unpublishedChanges reports whether c's places, scores or names are other
+// than its last published version's. Without one it is false, and so it is once the
+// Competition is cancelled: nothing more is published.
+func (s *service) unpublishedChanges(ctx context.Context, c Competition) (bool, error) {
+	if c.LatestResult == nil || c.Status == StatusCancelled {
+		return false, nil
+	}
+	l, err := s.ledger(ctx, c.ID)
+	if err != nil {
+		return false, err
+	}
+	d, err := l.draft(c)
+	if err != nil {
+		return false, err
+	}
+	return !d.nothingNew(c.LatestResult), nil
+}
+
+func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.UUID) (ResultPreview, error) {
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	if err != nil {
+		return ResultPreview{}, err
+	}
+	l, err := s.ledger(ctx, c.ID)
+	if err != nil {
+		return ResultPreview{}, err
+	}
+	d, err := l.draft(c)
+	if err != nil {
+		return ResultPreview{}, err
+	}
+	out := ResultPreview{
+		CompetitionID: c.ID, StageID: d.stage.ID, Strategy: d.stage.Strategy, BasedOn: d.basedOn,
+		Version: nextVersion(c.LatestResult), NothingToPublish: d.nothingNew(c.LatestResult),
+		Rows: d.rows, Warnings: []ResultWarning{},
+	}
+	if len(d.unscored) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningUnscoredEntrants, EntrantIDs: d.unscored})
+	}
+	if len(d.shared) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningSharedRanks, EntrantIDs: d.shared})
+	}
+	return out, nil
+}
+
+func (s *service) PublishResult(ctx context.Context, p authz.Principal, id uuid.UUID, in PublishInput) (Result, error) {
+	c, by, err := s.loadToChange(ctx, p, id, authz.Publish, true)
+	if err != nil {
+		return Result{}, err
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if utf8.RuneCountInString(reason) > MaxReasonRunes {
+		return Result{}, ErrReasonTooLong
+	}
+	return s.store.Publish(ctx, Publication{CompetitionID: c.ID, BasedOn: in.BasedOn, Reason: reason, By: by})
+}
+
+func (s *service) Results(ctx context.Context, p authz.Principal, id uuid.UUID) ([]ResultVersion, error) {
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Results(ctx, c.ID)
+}
+
+func (s *service) Result(ctx context.Context, p authz.Principal, id uuid.UUID, version int) (Result, error) {
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	if err != nil {
+		return Result{}, err
+	}
+	return s.store.Result(ctx, c.ID, version)
+}
+
+// HideName is the organizers' own, as archiving is: Delete, never a member's
+// through the Team's setting. An objection does not wait for the
+// Competition: it is heard before a result is published, and on an archived
+// or cancelled one or one of an archived Event too.
+func (s *service) HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error {
+	c, err := s.store.GetIncludingArchived(ctx, id)
+	if err != nil {
+		return err
+	}
+	ev, err := s.visibleEvent(ctx, p, c.EventID, s.events.GetIncludingArchived)
+	if err != nil {
+		return err
+	}
+	if err := s.allow(p, ev, authz.Delete); err != nil {
+		return err
+	}
+	why, err := cleanReason(reason)
+	if err != nil {
+		return err
+	}
+	return s.store.HideName(ctx, NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: s.actor(p, ev)})
+}

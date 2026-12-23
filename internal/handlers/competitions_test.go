@@ -72,6 +72,11 @@ func (e competitionEnv) app(ident *authn.Identity) *fiber.App {
 	app.Post("/v1/competitions/:id/adjustments", h.Adjust)
 	app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", h.RevokeAdjustment)
 	app.Get("/v1/competitions/:id/leaderboard", h.Leaderboard)
+	app.Get("/v1/competitions/:id/results/preview", h.PreviewResult)
+	app.Get("/v1/competitions/:id/results", h.Results)
+	app.Post("/v1/competitions/:id/results", h.PublishResult)
+	app.Get("/v1/competitions/:id/results/:version", h.Result)
+	app.Post("/v1/competitions/:id/results/names/:entrantId/hide", h.HideResultName)
 	return app
 }
 

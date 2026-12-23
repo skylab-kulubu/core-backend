@@ -3187,6 +3187,29 @@ $guard$)
 			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.access_requests')
 			  AND tgname IN ('access_requests_requester', 'access_requests_decided')
 		  ) = 2`,
+	// A Competition's published results, their rows, the triggers that keep
+	// both as published, whether the public pages may show them, and the
+	// Entrants whose name they do not show.
+	20261223210000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_results') IS NOT NULL
+		  AND to_regclass('public.competition_result_rows') IS NOT NULL
+		  AND to_regclass('public.competition_result_rows_entrant_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'public_results' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants' AND column_name = 'name_hidden' AND is_nullable = 'NO'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal
+			  AND ((tgrelid = to_regclass('public.competition_results')
+					AND tgname IN ('competition_results_append_only', 'competition_results_require_active_publisher'))
+				OR (tgrelid = to_regclass('public.competition_result_rows') AND tgname = 'competition_result_rows_append_only'))
+		  ) = 3`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
