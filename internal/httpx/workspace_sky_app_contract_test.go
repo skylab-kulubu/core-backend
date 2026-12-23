@@ -219,8 +219,15 @@ func wantContractAnswer(t *testing.T, where string, r contractResponse, status i
 	return wantContractFields(t, where, r.json(t), want)
 }
 
-// wantContractProblem checks an RFC 9457 problem: its status, code ("" for none)
-// and the extra members want names.
+// statusCodes are the codes of the refusals the contract names no code for:
+// the status's own, which says no more than the status.
+var statusCodes = map[int]string{
+	fiber.StatusBadRequest: "bad_request", fiber.StatusUnauthorized: "token_missing",
+	fiber.StatusForbidden: "forbidden", fiber.StatusNotFound: "not_found",
+}
+
+// wantContractProblem checks an RFC 9457 problem: its status, code ("" for the
+// status's own) and the extra members want names.
 func wantContractProblem(t *testing.T, where string, r contractResponse, status int, code string, want contractFields) map[string]any {
 	t.Helper()
 	if r.status != status {
@@ -228,6 +235,9 @@ func wantContractProblem(t *testing.T, where string, r contractResponse, status 
 	}
 	if ct := r.header.Get(fiber.HeaderContentType); r.header != nil && !strings.HasPrefix(ct, "application/problem+json") {
 		t.Errorf("%s: Content-Type %q", where, ct)
+	}
+	if code == "" {
+		code = statusCodes[status]
 	}
 	p := wantContractFields(t, where, r.json(t), joinFields(contractProblem, want))
 	if got, _ := p["code"].(string); got != code {
@@ -299,7 +309,7 @@ func TestSkyAppContract(t *testing.T) {
 		t.Errorf("member's open assignment %v", a)
 	}
 	wantContractProblem(t, "work without a token", e.call("", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
-	wantContractProblem(t, "work with a bad token", e.call("bad", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "", nil)
+	wantContractProblem(t, "work with a bad token", e.call("bad", fiber.MethodGet, "/v1/users/me/work", ""), fiber.StatusUnauthorized, "token_invalid", nil)
 
 	// The absence notice.
 	notice := meeting + "/absence-notice"
@@ -327,7 +337,7 @@ func TestSkyAppContract(t *testing.T) {
 	}
 	wantContractProblem(t, "a service account", checkIn("service", `{"code":"`+code+`"}`), fiber.StatusForbidden, "", nil)
 	wantContractProblem(t, "no token", checkIn("", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
-	wantContractProblem(t, "a bad token", checkIn("bad", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "", nil)
+	wantContractProblem(t, "a bad token", checkIn("bad", `{"code":"`+code+`"}`), fiber.StatusUnauthorized, "token_invalid", nil)
 	e.now = e.now.Add(5 * time.Minute)
 	wantContractProblem(t, "an old code", checkIn("cvMember", `{"code":"`+code+`"}`), fiber.StatusUnprocessableEntity, workspace.CodeCodeExpired, nil)
 	cv := e.ids[airlab+"/CV"]

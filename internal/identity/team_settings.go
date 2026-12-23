@@ -168,22 +168,30 @@ func (c TeamSettingsChange) sets() bool {
 	return c.ProblemReportAccess != nil || c.CompetitionManagers != nil || c.NewsMemberAuthoring != nil || c.MeetingLateMinutes != nil || c.AbsenceNoticeExcused != nil
 }
 
-// valid reports whether the change sets something, and only known values.
-func (c TeamSettingsChange) valid() bool {
+// check refuses a change that sets nothing, or a value that is not known.
+func (c TeamSettingsChange) check() error {
 	if !c.sets() {
-		return false
+		return settingsEmpty()
 	}
 	if c.MeetingLateMinutes != nil && (*c.MeetingLateMinutes < 0 || *c.MeetingLateMinutes > MaxMeetingLateMinutes) {
-		return false
+		return settingInvalid("meetingLateMinutes")
 	}
 	if c.ProblemReportAccess != nil && *c.ProblemReportAccess != ProblemReportLeaders && *c.ProblemReportAccess != ProblemReportMembers {
-		return false
+		return settingInvalid("problemReportAccess")
 	}
 	if c.NewsMemberAuthoring != nil && *c.NewsMemberAuthoring != NewsAuthoringLeaders && *c.NewsMemberAuthoring != NewsAuthoringMembers {
-		return false
+		return settingInvalid("newsMemberAuthoring")
 	}
-	return c.CompetitionManagers == nil ||
-		*c.CompetitionManagers == CompetitionManagersLeaders || *c.CompetitionManagers == CompetitionManagersMembers
+	if c.CompetitionManagers != nil && *c.CompetitionManagers != CompetitionManagersLeaders && *c.CompetitionManagers != CompetitionManagersMembers {
+		return settingInvalid("competitionManagers")
+	}
+	return nil
+}
+
+func settingsEmpty() error { return invalid("team_settings_empty") }
+
+func settingInvalid(field string) error {
+	return &InvalidError{Code: "team_setting_invalid", Fields: map[string]any{"field": field}}
 }
 
 // writeTo sets the changed settings in attrs; the other attributes stay.
@@ -225,12 +233,12 @@ func (c TeamSettingsChange) writeTo(attrs map[string]string) {
 // this process and, told through Postgres, at the next decision in the
 // others (within a minute if they did not hear it).
 func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupRef string, change TeamSettingsChange) (TeamSettings, error) {
-	if !change.valid() {
-		return TeamSettings{}, ErrInvalid
+	if err := change.check(); err != nil {
+		return TeamSettings{}, err
 	}
 	apply := func(ctx context.Context, g Group) (TeamSettings, error) {
 		if !s.isTeam(g.Path) {
-			return TeamSettings{}, ErrInvalid
+			return TeamSettings{}, notATeam()
 		}
 		// Only a report access change requires a fresh, unique owner.
 		// Unrelated settings never depend on a realm-wide directory read.
@@ -241,7 +249,7 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 				return TeamSettings{}, err
 			}
 			if !owner {
-				return TeamSettings{}, ErrInvalid
+				return TeamSettings{}, invalid("problem_report_access_not_owned")
 			}
 		}
 		workspace := s.workspaceTeam(g)
@@ -253,7 +261,7 @@ func (s *service) SetTeamSettings(ctx context.Context, p authz.Principal, groupR
 			change.NewsMemberAuthoring = nil
 		}
 		if !change.sets() {
-			return TeamSettings{}, ErrInvalid
+			return TeamSettings{}, settingsEmpty()
 		}
 		defer s.forgetTeamTree()
 		// The team workspace reads the settings from the Groups it keeps.

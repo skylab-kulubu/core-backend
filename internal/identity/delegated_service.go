@@ -403,7 +403,7 @@ func (s *service) MemberCandidates(ctx context.Context, p authz.Principal, group
 	var g Group
 	if s.allow(p, authz.TypeGroup, authz.Read) == nil {
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		var err error
 		if g, err = s.dir.GetGroup(ctx, groupRef); err != nil {
@@ -418,7 +418,7 @@ func (s *service) MemberCandidates(ctx context.Context, p authz.Principal, group
 			return nil, err
 		}
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		if !s.delegation.allowSearch(userID) {
 			return nil, &DelegationError{Status: http.StatusTooManyRequests, Code: CodeRateLimited, RetryAfter: 60}

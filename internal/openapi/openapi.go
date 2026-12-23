@@ -180,6 +180,8 @@ type Problem struct {
 	Detail   string `json:"detail" example:"Not Found"`
 	Instance string `json:"instance" example:"/v1/events/0b6f…"`
 	Code     string `json:"code,omitempty" example:"event_not_published"`
+	// The request's X-Request-Id, on a 5xx only.
+	CorrelationID string `json:"correlationId,omitempty" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	Problem
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
