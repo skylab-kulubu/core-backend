@@ -1,0 +1,345 @@
+package httpx_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/season"
+)
+
+// outcomesIn are the surfaceOutcomes of a waiting version, nil without the
+// field.
+func outcomesIn(t *testing.T, pending any) []news.SurfaceOutcome {
+	t.Helper()
+	version, ok := pending.(map[string]any)
+	if !ok {
+		t.Fatalf("no version waits: %v", pending)
+	}
+	raw, err := json.Marshal(version["surfaceOutcomes"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []news.SurfaceOutcome
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// outcomes are the waiting version's as who reads the News id.
+func (e *newsEnv) outcomes(who, id string) []news.SurfaceOutcome {
+	e.t.Helper()
+	r := e.send(who, fiber.MethodGet, "/v1/news/"+id, "")
+	wantStatus(e.t, who+" reads", r.rawResponse, 200, "")
+	return outcomesIn(e.t, newsDoc(e.t, r)["pending"])
+}
+
+func outcomeOf(t *testing.T, list []news.SurfaceOutcome, key string) news.SurfaceOutcome {
+	t.Helper()
+	i := slices.IndexFunc(list, func(o news.SurfaceOutcome) bool { return o.Surface == key })
+	if i < 0 {
+		t.Fatalf("no outcome of %s in %+v", key, list)
+	}
+	return list[i]
+}
+
+// reaches submits a News of WEBLAB for surfaces YK chose in its draft, as who.
+func (e *newsEnv) reaches(who, title string, surfaces ...string) (id, version string) {
+	e.t.Helper()
+	id, _ = e.mustCreate("webLeader", newsWeblab, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site"]}`)
+	etag := e.send("yk", fiber.MethodGet, "/v1/news/"+id, "").etag
+	patch := fmt.Sprintf(`{"title":%q,"surfaces":["%s"]}`, title, strings.Join(surfaces, `","`))
+	wantStatus(e.t, "YK chooses the surfaces", e.patch("yk", id, etag, patch).rawResponse, 200, "")
+	e.mustAction(who, id, "submit", "")
+	return id, e.pending(id)
+}
+
+// What the News says before YK's approval is what the approval does: every
+// answer, with and without a Team asked, on another Team's site, one whose
+// Team was closed since, one without a Team and the owner Team's own, sent by
+// a Leader and by YK.
+func TestNewsOutcomesAreWhatTheApprovalDoes(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	type row struct {
+		sender, site, state string
+		// asked: the request names the Team asked.
+		asked       bool
+		answer      string
+		drops       bool
+		id, version string
+	}
+	var rows []*row
+	for _, sender := range []string{"webLeader", "yk"} {
+		for _, site := range []string{"artlab", "yildizjam", "skydays", "arge"} {
+			none := news.AnswerNotAsked
+			if site == "arge" {
+				none = news.AnswerNotNeeded
+			}
+			// Only a site with a Team a Leader's version never asked is left
+			// out without an answer.
+			rows = append(rows, &row{sender: sender, site: site, answer: none, drops: sender == "webLeader" && site == "artlab"})
+			for _, state := range []string{news.RequestWaiting, news.RequestAccepted, news.RequestDeclined} {
+				for _, asked := range []bool{true, false} {
+					gone := asked && (site == "yildizjam" || site == "skydays")
+					rows = append(rows, &row{sender: sender, site: site, state: state, asked: asked, answer: state,
+						drops: state != news.RequestAccepted || gone})
+				}
+			}
+		}
+	}
+	ctx := context.Background()
+	for i, c := range rows {
+		c.id, c.version = e.reaches(c.sender, fmt.Sprintf("Haber %d", i), "ana-site", c.site)
+		if _, err := e.pool.Exec(ctx, `DELETE FROM news_surface_requests WHERE version_id = $1`, c.version); err != nil {
+			t.Fatal(err)
+		}
+		if c.state == "" {
+			continue
+		}
+		var team *string
+		if c.asked {
+			id := uuid.NewString()
+			team = &id
+		}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO news_surface_requests (news_id, version_id, surface, state, team_group_id, asked_at, decided_at)
+			VALUES ($1, $2, $3, $4, $5, now(), CASE WHEN $4 = 'waiting' THEN NULL ELSE now() END)`, c.id, c.version, c.site, c.state, team); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.dir.DeleteGroup(ctx, e.ids[newsYildizjam]); err != nil {
+		t.Fatal(err)
+	}
+	e.delegation.ForgetAll()
+
+	queue := map[string][]news.SurfaceOutcome{}
+	for _, item := range newsDoc(t, e.send("yk", fiber.MethodGet, "/v1/news?view=queue&limit=100", ""))["items"].([]any) {
+		m := item.(map[string]any)
+		queue[m["id"].(string)] = outcomesIn(t, m["pending"])
+	}
+	for _, c := range rows {
+		name := fmt.Sprintf("%s's on %s, %q, asked %v", c.sender, c.site, c.state, c.asked)
+		got := e.outcomes("yk", c.id)
+		want := []news.SurfaceOutcome{{Surface: "ana-site", Answer: news.AnswerNotNeeded},
+			{Surface: c.site, Answer: c.answer, Drops: c.drops, CanAnswer: true}}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: says %+v, want %+v", name, got, want)
+		}
+		if !slices.Equal(queue[c.id], got) {
+			t.Errorf("%s: the queue says %+v, the News %+v", name, queue[c.id], got)
+		}
+		var kept []string
+		for _, o := range got {
+			if !o.Drops {
+				kept = append(kept, o.Surface)
+			}
+		}
+		r := e.approve("yk", c.id, "")
+		wantStatus(t, name+" approved", r.rawResponse, 200, "")
+		if live := e.liveSurfaces(c.id); live != fmt.Sprint(kept) {
+			t.Errorf("%s: live on %s, said %v", name, live, kept)
+		}
+		if warned := strings.Contains(fmt.Sprint(newsDoc(t, r)["warnings"]), news.WarnSurfacesDropped); warned != c.drops {
+			t.Errorf("%s: warned %v", name, warned)
+		}
+	}
+
+	// Every surface left out: the approval is refused.
+	id, _ := e.asks("webLeader", `["artlab"]`)
+	if got := e.outcomes("yk", id); !slices.Equal(got, []news.SurfaceOutcome{{Surface: "artlab", Answer: news.RequestWaiting, Drops: true, CanAnswer: true}}) {
+		t.Errorf("alone and waiting: %+v", got)
+	}
+	wantStatus(t, "nothing is left", e.approve("yk", id, "").rawResponse, 409, news.CodeSurfaceNotAccepted)
+}
+
+// canAnswer is whether accept answers the reader. The site's own Leader still
+// does not read the News.
+func TestNewsOutcomesSayWhoMayAnswer(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	surfaces := []string{"ana-site", "uygulama", "arge", "artlab", "yildizjam", "skydays"}
+	for _, sender := range []string{"webLeader", "yk"} {
+		id, v := e.reaches(sender, "Kim yanıtlar", surfaces...)
+		wantStatus(t, "the site's Leader reads the News", e.send("artLeader", fiber.MethodGet, "/v1/news/"+id, "").rawResponse, 404, "")
+		for _, c := range []struct {
+			who string
+			can []string
+		}{
+			{"dkOnly", nil},
+			{"webLeader", nil},
+			{"both", []string{"artlab"}},
+			{"admin", []string{"arge", "artlab", "yildizjam", "skydays"}},
+			{"yk", []string{"arge", "artlab", "yildizjam", "skydays"}},
+		} {
+			// YK's version asks nobody: a Leader has no request to answer.
+			if sender == "yk" && c.who == "both" {
+				c.can = nil
+			}
+			list := e.outcomes(c.who, id)
+			if len(list) != len(surfaces) {
+				t.Fatalf("%s reads %+v", c.who, list)
+			}
+			for i, key := range surfaces {
+				o := list[i]
+				if o.Surface != key || o.CanAnswer != slices.Contains(c.can, key) {
+					t.Errorf("%s's version, %s on %s: %+v", sender, c.who, key, o)
+				}
+				if r := e.answer(c.who, id, key, "accept", v); (r.status == 200) != o.CanAnswer {
+					t.Errorf("%s's version, %s on %s: said %v, accept is %d %s", sender, c.who, key, o.CanAnswer, r.status, r.body)
+				}
+			}
+		}
+	}
+}
+
+// A site that takes the News off declines the version waiting: the outcome
+// says so, for a version that asked nobody too.
+func TestNewsOutcomesAfterTheSiteTookItOff(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	for _, sender := range []string{"both", "yk"} {
+		id, _ := e.asks(sender, `["ana-site","artlab"]`)
+		wantStatus(t, "approves", e.approve("yk", id, "").rawResponse, 200, "")
+		v := e.edits(sender, id, `{"title":"İkinci","changeNote":"başlık"}`)
+		before := news.SurfaceOutcome{Surface: "artlab", Answer: news.RequestAccepted, CanAnswer: true}
+		if sender == "yk" {
+			before.Answer = news.AnswerNotAsked
+		}
+		if got := outcomeOf(t, e.outcomes("yk", id), "artlab"); got != before {
+			t.Errorf("%s: before %+v", sender, got)
+		}
+		e.off("artLeader", id, "artlab", "")
+		if got := outcomeOf(t, e.outcomes("yk", id), "artlab"); got != (news.SurfaceOutcome{Surface: "artlab", Answer: news.RequestDeclined,
+			Drops: true, CanAnswer: true}) {
+			t.Errorf("%s: after %+v", sender, got)
+		}
+		wantStatus(t, "accepts again", e.answer("yk", id, "artlab", "accept", v).rawResponse, 200, "")
+		if got := outcomeOf(t, e.outcomes("yk", id), "artlab"); got.Answer != news.RequestAccepted || got.Drops {
+			t.Errorf("%s: accepted again %+v", sender, got)
+		}
+		wantStatus(t, "approves the next", e.approve("yk", id, "").rawResponse, 200, "")
+		if got := e.liveSurfaces(id); got != "[ana-site artlab]" {
+			t.Errorf("%s: live on %s", sender, got)
+		}
+	}
+}
+
+// Only a version waiting for YK has outcomes: one waiting for its Leader asked
+// nobody yet, an approved one is decided. The write that sends it on to YK
+// answers them too.
+func TestNewsOutcomesOnlyWhileYKDecides(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	wantStatus(t, "open", e.setting("webLeader", newsWeblab, `{"newsMemberAuthoring":"members"}`).rawResponse, 200, "")
+	id, _ := e.mustCreate("outsider", newsWeblab, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site","artlab"]}`)
+	if got := outcomesIn(t, e.mustAction("outsider", id, "submit", "")["pending"]); got != nil {
+		t.Errorf("waiting for its Leader: %+v", got)
+	}
+	v := e.pending(id)
+	sent := outcomesIn(t, e.mustAction("webLeader", id, "review/forward", `{"versionId":"`+v+`"}`)["pending"])
+	want := []news.SurfaceOutcome{{Surface: "ana-site", Answer: news.AnswerNotNeeded}, {Surface: "artlab", Answer: news.RequestWaiting, Drops: true}}
+	if !slices.Equal(sent, want) || !slices.Equal(e.outcomes("outsider", id), want) {
+		t.Errorf("sent on: %+v", sent)
+	}
+	r := e.approve("yk", id, `,"publishAt":"`+at(newsNow.Add(24*time.Hour))+`"`)
+	wantStatus(t, "approves for later", r.rawResponse, 200, "")
+	if got := outcomesIn(t, newsDoc(t, r)["pending"]); got != nil {
+		t.Errorf("approved: %+v", got)
+	}
+}
+
+// siteReads counts the reads of the sites' Teams, failing them while down.
+type siteReads struct {
+	news.Directory
+	n    atomic.Int32
+	down bool
+}
+
+func (d *siteReads) TeamWithCode(ctx context.Context, code string) (string, error) {
+	d.n.Add(1)
+	if d.down {
+		return "", errKeycloakDown
+	}
+	return d.Directory.TeamWithCode(ctx, code)
+}
+
+// A list reads no more for many versions than for one, and a write that is
+// done answers without the outcomes when the Teams cannot be read.
+func TestNewsOutcomesReads(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.withSites()
+	surfaces, err := news.LoadSurfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := authz.DefaultPolicy()
+	policy.TeamDelegation = true
+	queries := &queryCount{}
+	config := e.pool.Config()
+	config.ConnConfig.Tracer = queries
+	pool, err := pgxpool.NewWithConfig(context.Background(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	dir := &siteReads{Directory: e.delegation}
+	svc, err := news.NewService(news.Options{Mode: news.ModeOn, Store: news.NewPostgresStore(pool), Dir: dir,
+		Authz: authz.NewAuthorizer(policy), Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool),
+		Surfaces: surfaces, Outbox: &e.outbox, Logf: t.Logf, Now: e.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leader := context.Background(), authz.Principal{ID: e.people["webLeader"].String()}
+	list := func(want int) (sites int32, sql int64) {
+		t.Helper()
+		dir.n.Store(0)
+		queries.n.Store(0)
+		page, err := svc.List(ctx, leader, news.ListParams{View: news.ViewTeam})
+		if err != nil || len(page.Items) != want {
+			t.Fatalf("%d items, %v", len(page.Items), err)
+		}
+		for _, item := range page.Items {
+			if len(item.Pending.SurfaceOutcomes) != 3 {
+				t.Errorf("%s: %+v", item.ID, item.Pending.SurfaceOutcomes)
+			}
+		}
+		return dir.n.Load(), queries.n.Load()
+	}
+	id, _ := e.asks("webLeader", `["ana-site","artlab","yildizjam"]`)
+	oneSites, oneSQL := list(1)
+	for range 4 {
+		e.asks("webLeader", `["ana-site","artlab","yildizjam"]`)
+	}
+	if sites, sql := list(5); sites != oneSites || sql != oneSQL {
+		t.Errorf("five versions read %d sites in %d queries, one %d in %d", sites, sql, oneSites, oneSQL)
+	}
+
+	dir.down = true
+	if _, err := svc.Get(ctx, leader, uuid.MustParse(id)); err == nil {
+		t.Error("the News is read without its sites' Teams")
+	}
+	etag := e.send("webLeader", fiber.MethodGet, "/v1/news/"+id, "").etag
+	wantStatus(t, "starts a draft", e.patch("webLeader", id, etag, `{"title":"Yeni"}`).rawResponse, 200, "")
+	revision := int64(e.doc(id)["revision"].(float64))
+	view, err := svc.PatchDraft(ctx, leader, uuid.MustParse(id), revision, []byte(`{"title":"Daha yeni"}`))
+	if err != nil || view.Draft == nil || view.Draft.Title != "Daha yeni" || view.Pending == nil || view.Pending.SurfaceOutcomes != nil {
+		t.Errorf("the saved draft answers %v, %+v", err, view.Pending)
+	}
+}

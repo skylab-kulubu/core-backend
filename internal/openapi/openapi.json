@@ -14200,6 +14200,14 @@
                     "submittedBy": {
                         "type": "string"
                     },
+                    "surfaceOutcomes": {
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each of its\nsurfaces: only while it waits for YK (in_review).",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceOutcome"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "surfaceRequests": {
                         "description": "SurfaceRequests are the other Teams' sites it asks for.",
                         "items": {
@@ -14676,6 +14684,33 @@
                 },
                 "type": "object"
             },
+            "news.SurfaceOutcome": {
+                "properties": {
+                    "answer": {
+                        "description": "Answer is not_needed (a surface the owner Team targets by itself),\naccepted, waiting, declined, or not_asked (another Team's site\nwithout a request).",
+                        "enum": [
+                            "not_needed",
+                            "accepted",
+                            "waiting",
+                            "declined",
+                            "not_asked"
+                        ],
+                        "type": "string"
+                    },
+                    "canAnswer": {
+                        "description": "CanAnswer: the caller may accept or decline for the site now.",
+                        "type": "boolean"
+                    },
+                    "drops": {
+                        "description": "Drops: an approval now leaves the surface out. With every surface left\nout the approval is refused (409 news_surface_not_accepted).",
+                        "type": "boolean"
+                    },
+                    "surface": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.SurfaceRequest": {
                 "properties": {
                     "askedAt": {
@@ -14880,6 +14915,14 @@
                     },
                     "summary": {
                         "type": "string"
+                    },
+                    "surfaceOutcomes": {
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly. A write's answer leaves them out when the Teams could not be read.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceOutcome"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "surfaceRequests": {
                         "description": "SurfaceRequests are the other Teams' sites the version asks for and\ntheir answers (sites.go): on the version waiting only.",
@@ -15144,6 +15187,14 @@
                     },
                     "summary": {
                         "type": "string"
+                    },
+                    "surfaceOutcomes": {
+                        "description": "SurfaceOutcomes are what YK's approval would do now with each surface\nof the version, in its order: on the version waiting for YK (in_review)\nonly. A write's answer leaves them out when the Teams could not be read.",
+                        "items": {
+                            "$ref": "#/components/schemas/news.SurfaceOutcome"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "surfaceRequests": {
                         "description": "SurfaceRequests are the other Teams' sites the version asks for and\ntheir answers (sites.go): on the version waiting only.",

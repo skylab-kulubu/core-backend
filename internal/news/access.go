@@ -85,7 +85,9 @@ type caller struct {
 	groups                   []identity.Group
 	groupsRead               bool
 	teams                    map[uuid.UUID]teamEntry
-	access                   map[uuid.UUID]TeamAccess
+	// sites are the Teams of the surfaces read (siteTeam), by key.
+	sites  map[string]teamEntry
+	access map[uuid.UUID]TeamAccess
 }
 
 type teamEntry struct {
@@ -94,7 +96,7 @@ type teamEntry struct {
 }
 
 func (s *Service) callerOf(p authz.Principal) *caller {
-	c := &caller{p: p, dir: s.dir, teams: map[uuid.UUID]teamEntry{}, access: map[uuid.UUID]TeamAccess{}}
+	c := &caller{p: p, dir: s.dir, teams: map[uuid.UUID]teamEntry{}, sites: map[string]teamEntry{}, access: map[uuid.UUID]TeamAccess{}}
 	id, err := uuid.Parse(p.ID)
 	c.person = err == nil && !p.ServiceAccount && p.Product == ""
 	if !c.person {

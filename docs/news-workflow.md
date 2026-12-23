@@ -150,7 +150,7 @@ header its row names. A News answer carries
 | Route | What |
 |---|---|
 | `POST /v1/news` | `{kind, ownerTeamId?, title, …fields}` → `201` with the News and its first draft. Surfaces left out are the default (the owner Team's own sites, `ana-site`, `uygulama`); a duyuru's `expiresAt` left out is 30 days after its publication (or now). A `created` audit row. |
-| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
+| `GET /v1/news?view=&state=&team=&kind=&season=&limit=&cursor=` | `{items, nextCursor}`, the latest change first, 50 a page (at most 100). `view`: `mine` (the default: the caller's own), `team` (the Teams the caller leads and those below), `review` (members' versions waiting for a Leader: the caller's Teams; every Team's for YK), `queue` (versions waiting for YK: `news:approve`, else `403 news_view_not_allowed`), `all` (YK, DK, else `403 news_view_not_allowed`). `state` is the state an answer shows: the latest version's (the draft, else the waiting one, else the live one) or `trashed`; the trash is left out otherwise. An item also carries `pendingState` (the waiting version's), by which `review` and `queue` list; `publication` (as `GET /v1/news/{id}`); `failingSince` (the record's `inscribed.failingSince`, when its publication fails); and, when a version waits, `pending`: `{id, number, state, title, surfaces, emailRequested, changeNote, submittedBy?, submittedAt?, leaderReviewedBy?, leaderReviewedAt?, surfaceRequests?, surfaceOutcomes?}` (the surfaces and the e-mail the version itself asks for, `[]` and `false` when none). The page's `people` names its items' `createdBy`, `pending.submittedBy` and `pending.leaderReviewedBy` ([People](#people)). |
 | `GET /v1/news/{id}` | the News with its `draft`, `pending` and `live` versions, `ownerTeam`, `state`, `can` (`read`, `write`, `trash`, `leaderReview`, `approve`, `manage`, the transitions', `removeMedia` and, here only, `withdrawEmail`), `emailSends` and `emailTeams` ([E-mail](#e-mail)) and `people`: the record's `createdBy` and the draft's, the waiting, the live and `lastDecided`'s `createdBy`, `updatedBy`, `submittedBy`, `leaderReviewedBy`, `decidedBy` ([People](#people)). Every write and transition that answers the News carries `people` too. |
 | `PATCH /v1/news/{id}/draft` | A JSON merge patch (RFC 7396) over the draft with `If-Match`: a field left out keeps its value, `null` clears it, an object merges, a list is replaced whole. Without `If-Match` (or with `*` or a weak tag) `428 news_if_match_required`; any other tag than the current revision's `412 news_version_conflict`. `kind` and `ownerTeamId` are `422 news_kind_immutable`; an unknown field `400 invalid_body`. With no draft (the last version submitted or live) the patch starts a new draft from what that version shows (an approved one with YK's terms; its change note left behind); the live version stays live. An archived News is `409 news_archived`. Autosave writes over the one draft and writes no audit row. |
 | `POST /v1/news/{id}/trash` | A News never published and not waiting for a decision goes to the trash (`If-Match` optional): `409 news_not_trashable` otherwise, `409 news_trashed` twice. A `trashed` audit row. The trash is purged after 30 days; a News in it is read but not edited. |
@@ -383,6 +383,28 @@ note); a waiting version's are its `surfaceRequests`.
    too, without the warning. With no surface left it is `409
    news_surface_not_accepted`: YK waits, answers in the Leaders' place or
    returns the version.
+
+**Before YK decides**, the version waiting for YK (`pending`, `in_review`, on
+`GET /v1/news/{id}`, in the lists and in a write's answer) says what an
+approval would do now: `surfaceOutcomes`, one
+`{surface, answer, drops, canAnswer}` for each surface it asks for, in its
+order.
+
+- `answer`: `not_needed` (a site the owner Team may choose by itself, or a
+  surface open to everyone), `not_asked` (another Team's site without a request), else the
+  request's `waiting`, `accepted` or `declined`.
+- `drops`: YK's approval leaves the surface out. The approval and this field
+  use one rule, so an accepted site whose Team was closed since drops, and one
+  never asked stays when `news:manage` submitted the version or the site has no
+  Team. When all of them drop, the approval is `409 news_surface_not_accepted`.
+- `canAnswer`: the reader may call `accept` and `decline` for the site now. YK
+  and ADMIN may for any Team's site the version goes to, asked or not, the
+  owner Team's own too; a site's Leader only for a request.
+
+Whoever reads the News reads them, as its `surfaceRequests`. A version waiting
+for its Leader has asked nobody yet and an approved one is decided: neither has
+the field. A write that is done leaves it out when the Teams cannot be read from
+Keycloak; a read is `503` then, as for the owner Team.
 
 An acceptance is the version's: a later one asks again, and until YK approves
 it the live one stays on the site. Whoever sends on a version and leads the

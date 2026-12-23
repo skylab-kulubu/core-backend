@@ -33,7 +33,7 @@ func surfaceRequestsOf(ctx context.Context, q querier, versions []uuid.UUID) (ma
 }
 
 // withRequests reads the requests of the waiting versions read with the
-// records (withVersions).
+// records (withVersions), and who sent those waiting for YK.
 func withRequests(ctx context.Context, q querier, list []News) error {
 	var ids []uuid.UUID
 	for _, n := range list {
@@ -45,12 +45,46 @@ func withRequests(ctx context.Context, q querier, list []News) error {
 	if err != nil {
 		return err
 	}
+	managers, err := sentByManager(ctx, q, list)
+	if err != nil {
+		return err
+	}
 	for _, n := range list {
 		if n.Pending != nil {
-			n.Pending.SurfaceRequests = requests[n.Pending.ID]
+			n.Pending.SurfaceRequests, n.Pending.sentByManager = requests[n.Pending.ID], managers[n.Pending.ID]
 		}
 	}
 	return nil
+}
+
+// sentByManager are the versions waiting for YK that news:manage submitted,
+// in one query.
+func sentByManager(ctx context.Context, q querier, list []News) (map[uuid.UUID]bool, error) {
+	var news, versions []uuid.UUID
+	for _, n := range list {
+		if n.Pending != nil && n.Pending.State == StateInReview {
+			news, versions = append(news, n.ID), append(versions, n.Pending.ID)
+		}
+	}
+	out := map[uuid.UUID]bool{}
+	if len(versions) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT version_id FROM news_events
+		WHERE news_id = ANY($1::uuid[]) AND version_id = ANY($2::uuid[]) AND kind = $3 AND actor_basis = $4`,
+		uuidStrings(news), uuidStrings(versions), EventSubmitted, BasisManager)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // withAnswers reads the requests of the history's versions: Terms leaves out
