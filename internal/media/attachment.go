@@ -71,6 +71,11 @@ const (
 	RoleNewsBody       Role = "news_body"
 	RoleNewsOG         Role = "news_og"
 	RoleNewsAttachment Role = "news_attachment"
+	// RoleTeamLogo is a Team's logo (TeamLogos, migration 20261223160000;
+	// docs/team-delegation.md "Team profile"). The Team's Keycloak Group
+	// owns the link. Core writes it beside the Group's attribute that names
+	// the logo: no table of core's holds it, so no trigger does.
+	RoleTeamLogo Role = "team_logo"
 )
 
 // The roles another product's records give a Media, through the service
@@ -123,6 +128,7 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		RoleNewsBody:           {PurposeNewsImage},
 		RoleNewsOG:             {PurposeNewsImage},
 		RoleNewsAttachment:     {PurposeNewsFile},
+		RoleTeamLogo:           {PurposeTeamLogo},
 	},
 	authz.ProductForms: {RoleFormsAnswer: {PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest}},
 	authz.ProductCMS:   {RoleCMSImage: {PurposeCMSImage}, RoleCMSFile: {PurposeCMSFile}},
@@ -135,13 +141,14 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // legacy upload never was, a video's poster, a video's frame, an Event's
 // map (which core makes itself), its ticket image and a certificate font
 // (checked by pdf-tools first), a team task submission's file, a Team
-// resource's and a News version's Media. The database keeps a copy (media_roles_without_legacy,
-// migrations 20260928160000, 20260929140000, 20260929160000,
-// 20261122160000, 20261127183000, 20261127190000, 20261202120000,
-// 20261203183000 and 20261223150000); a test keeps the two equal.
+// resource's, a News version's Media and a Team's logo. The database keeps a
+// copy (media_roles_without_legacy, migrations 20260928160000,
+// 20260929140000, 20260929160000, 20261122160000, 20261127183000,
+// 20261127190000, 20261202120000, 20261203183000, 20261223150000 and
+// 20261223160000); a test keeps the two equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
 	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
-		RoleTeamSubmission, RoleTeamResource, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment},
+		RoleTeamSubmission, RoleTeamResource, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment, RoleTeamLogo},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.
@@ -160,6 +167,8 @@ var (
 	// ErrNotLinkable: there is no such Media, or it is archived, its blob is
 	// purged or being purged, or it expired unattached.
 	ErrNotLinkable = fmt.Errorf("media: cannot be linked: %w", ErrInvalid)
+	// ErrNotSquare: a Team's logo is as wide as it is high.
+	ErrNotSquare = fmt.Errorf("media: not a square image: %w", ErrInvalid)
 )
 
 // LinkRefusal is a link refused for its Media: by the Media's own rules, or
