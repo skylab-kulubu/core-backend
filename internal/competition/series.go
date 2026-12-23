@@ -480,6 +480,30 @@ type LeaderboardFilter struct {
 	SeasonID *uuid.UUID
 }
 
+// periodOf is the period f asks for, the current one on neither, nil for a
+// Season and while no period has begun.
+func (sr Series) periodOf(f LeaderboardFilter) (*SeriesPeriod, error) {
+	switch {
+	case f.Period != "" && f.SeasonID != nil:
+		return nil, ErrPeriodAndSeason
+	case f.Period != "":
+		at := slices.IndexFunc(sr.Periods, func(p SeriesPeriod) bool { return p.Slug == f.Period })
+		if at < 0 {
+			return nil, ErrPeriodNotFound
+		}
+		return &sr.Periods[at], nil
+	case f.SeasonID != nil:
+		return nil, nil
+	}
+	return sr.currentPeriod(time.Now().In(istanbul).Format(time.DateOnly)), nil
+}
+
+// counts reports whether the round is of the period and of the Season, each
+// unless nil.
+func (r Round) counts(period *SeriesPeriod, season *uuid.UUID) bool {
+	return (period == nil || r.in(*period)) && (season == nil || r.SeasonID != nil && *r.SeasonID == *season)
+}
+
 // SeriesStore keeps the Series. A change of one's settings (CreateSeries,
 // UpdateSeries, SetSeriesPeriods, ArchiveSeries, RestoreSeries) writes its row
 // in the lifecycle record with it, as a Competition's does.
@@ -747,17 +771,8 @@ func (s *service) SeriesLeaderboard(ctx context.Context, p authz.Principal, id u
 		return SeriesLeaderboard{}, err
 	}
 	out := SeriesLeaderboard{SeriesID: sr.ID, SeasonID: f.SeasonID, Aggregation: sr.Aggregation, TieRule: sr.TieRule}
-	switch {
-	case f.Period != "" && f.SeasonID != nil:
-		return SeriesLeaderboard{}, ErrPeriodAndSeason
-	case f.Period != "":
-		at := slices.IndexFunc(sr.Periods, func(p SeriesPeriod) bool { return p.Slug == f.Period })
-		if at < 0 {
-			return SeriesLeaderboard{}, ErrPeriodNotFound
-		}
-		out.Period = &sr.Periods[at]
-	case f.SeasonID == nil:
-		out.Period = sr.currentPeriod(time.Now().In(istanbul).Format(time.DateOnly))
+	if out.Period, err = sr.periodOf(f); err != nil {
+		return SeriesLeaderboard{}, err
 	}
 	all, err := s.store.Rounds(ctx, sr.ID)
 	if err != nil {
@@ -768,11 +783,9 @@ func (s *service) SeriesLeaderboard(ctx context.Context, p authz.Principal, id u
 		if len(sr.Periods) > 0 && !slices.ContainsFunc(sr.Periods, r.in) {
 			out.OutsidePeriods++
 		}
-		if out.Period != nil && !r.in(*out.Period) ||
-			f.SeasonID != nil && (r.SeasonID == nil || *r.SeasonID != *f.SeasonID) {
-			continue
+		if r.counts(out.Period, f.SeasonID) {
+			out.Competitions = append(out.Competitions, r)
 		}
-		out.Competitions = append(out.Competitions, r)
 	}
 	rows, err := s.store.roundRows(ctx, out.Competitions)
 	if err != nil {

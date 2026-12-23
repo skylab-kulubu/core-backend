@@ -9,9 +9,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 )
 
-// PublicCompetitionsCacheControl is both public competition reads'
-// Cache-Control: any cache keeps an answer a minute and may answer with it
-// five more while it reads the next one; the ETag revalidates it.
+// PublicCompetitionsCacheControl is the Cache-Control of the public
+// competition and Series reads: any cache keeps an answer a minute and may
+// answer with it five more while it reads the next one; the ETag revalidates
+// it.
 const PublicCompetitionsCacheControl = "public, max-age=60, stale-while-revalidate=300"
 
 // PublicCompetitionHandler serves the published results to anyone

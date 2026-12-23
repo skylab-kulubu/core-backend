@@ -64,6 +64,9 @@ var routesAheadOfBearer = []string{
 	// The published competition results (docs/public-competitions.md).
 	"GET /v1/public/competitions",
 	"GET /v1/public/competitions/:slug",
+	"GET /v1/public/series/:slug",
+	"GET /v1/public/series/:slug/leaderboard",
+	"GET /v1/public/series/:slug/competitions",
 	"GET /v1/skypass/jwks",
 	"GET /v1/door/jwks",
 	"POST /v1/account-deletion-requests/self",

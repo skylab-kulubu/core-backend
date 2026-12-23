@@ -146,6 +146,7 @@ type PublicStore interface {
 	PublicCompetitions(ctx context.Context, f PublicFilter) ([]PublicCompetition, error)
 	// PublicResult is the one with that slug, ErrNotFound without one.
 	PublicResult(ctx context.Context, slug string) (PublicResult, error)
+	PublicSeriesStore
 }
 
 // Public serves the public pages from memory: an answer is read from the

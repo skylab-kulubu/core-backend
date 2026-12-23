@@ -201,6 +201,13 @@ var nullableProperties = map[string][]string{
 	"ProblemReportReceipt":     {"answer"},
 	"problemreport.TeamDetail": {"answer"},
 	"problemreport.Report":     {"answer"},
+	// A public Series none of whose periods has begun, a table of all its
+	// results, and an Event without a date (docs/public-competitions.md
+	// "Series").
+	"competition.PublicSeries":             {"currentPeriod"},
+	"competition.PublicSeriesLeaderboard":  {"period", "seasonId"},
+	"competition.PublicSeriesCompetitions": {"period"},
+	"competition.PublicSeriesEvent":        {"startsAt"},
 	// An erased Event message author has no subject id.
 	"eventmessage.Creator": {"id"},
 	// null clears a field of a Team's profile (docs/team-delegation.md).

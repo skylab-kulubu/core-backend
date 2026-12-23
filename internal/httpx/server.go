@@ -282,7 +282,7 @@ type Deps struct {
 
 	// PublicCompetitions serves the published competition results to anyone
 	// (docs/public-competitions.md). Nil (PUBLIC_COMPETITIONS off) answers
-	// both routes 404.
+	// its routes 404.
 	PublicCompetitions *competition.Public
 
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
@@ -687,11 +687,14 @@ func New(deps Deps) *fiber.App {
 	// client revalidates with.
 	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
 	// The published competition results (docs/public-competitions.md), the
-	// same to anyone too: one budget per client address for both.
+	// same to anyone too: one budget per client address for all.
 	publicResults := handlers.NewPublicCompetitionHandler(deps.PublicCompetitions)
 	publicResultsLimit, publicResultsETag := perClientLimit(trustedProxies), etag.New(etag.Config{Weak: true})
 	app.Get("/v1/public/competitions", publicResultsLimit, publicResultsETag, publicResults.List)
 	app.Get("/v1/public/competitions/:slug", publicResultsLimit, publicResultsETag, publicResults.Get)
+	app.Get("/v1/public/series/:slug", publicResultsLimit, publicResultsETag, publicResults.Series)
+	app.Get("/v1/public/series/:slug/leaderboard", publicResultsLimit, publicResultsETag, publicResults.SeriesLeaderboard)
+	app.Get("/v1/public/series/:slug/competitions", publicResultsLimit, publicResultsETag, publicResults.SeriesCompetitions)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
