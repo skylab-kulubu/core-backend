@@ -223,6 +223,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `nothing_to_publish` | | The places, scores and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write for other scores, of the Competition. |
 | 409 | `staff_assigned` | | The person already is the Competition's staff. |
+| 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
 | 404 | `staff_not_found` | | The person is not the Competition's staff now. |
 | 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
 | 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff search and an assignment. With `Retry-After`. |

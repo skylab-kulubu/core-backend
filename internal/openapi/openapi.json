@@ -6478,6 +6478,10 @@
             },
             "competition.StaffMember": {
                 "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is when the right ends, 30 days after the Event; absent for\nan Event without a date.",
+                        "type": "string"
+                    },
                     "grantedAt": {
                         "type": "string"
                     },
@@ -6492,6 +6496,15 @@
                     "name": {
                         "description": "Name is their name now, \"Silinmiş kullanıcı\" while their account is\nbeing deleted.",
                         "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "active",
+                            "expired",
+                            "not_member",
+                            "unknown"
+                        ],
                         "type": "string"
                     },
                     "userId": {
@@ -22608,7 +22621,7 @@
         },
         "/competitions/{id}/staff": {
             "get": {
-                "description": "Yalnız bu yarışmayı yöneten kişiler, en eski atama önce. Geri alınanlar listede yok; yarışmanın geçmişinde (staff_granted, staff_revoked) durur. Yanıt saklanmaz (no-store). Yetki: yarışmayı yönetenler, görevliler dahil.",
+                "description": "Yalnız bu yarışmayı yöneten kişiler, en eski atama önce. expiresAt yetkinin bittiği andır (etkinlikten 30 gün sonra; tarihsiz etkinlikte gelmez). status: active (yetkisi geçerli), expired (süresi doldu), not_member (kulüpten ayrıldı ya da hesabı kapalı), unknown (üyelik şu an okunamadı; liste yine gelir). Geri alınanlar listede yok; yarışmanın geçmişinde (staff_granted, staff_revoked) durur. Yanıt saklanmaz (no-store). Yetki: yarışmayı yönetenler, görevliler dahil.",
                 "operationId": "listCompetitionStaff",
                 "parameters": [
                     {
@@ -22688,7 +22701,7 @@
                 ]
             },
             "post": {
-                "description": "Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
+                "description": "Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya ve yetki süresi dolmuş (etkinliğin üzerinden 30 gün geçmiş) yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.",
                 "operationId": "grantCompetitionStaff",
                 "parameters": [
                     {
@@ -22773,7 +22786,7 @@
                                 }
                             }
                         },
-                        "description": "Kişi zaten görevli (staff_assigned), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
+                        "description": "Kişi zaten görevli (staff_assigned), yetki süresi dolmuş (staff_expired), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
                     },
                     "413": {
                         "content": {

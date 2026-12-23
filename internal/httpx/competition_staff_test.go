@@ -140,13 +140,16 @@ func TestCompetitionStaffRoutes(t *testing.T) {
 	}
 	competitionsSampleStatus(t, get, "/competitions/{id}", e.call(t, e.memberToken, get, e.one, ""), fiber.StatusForbidden)
 	granted := grant(e.leaderToken, e.member, fiber.StatusCreated)
-	if competitionsSampleField(t, granted, "userId") != e.member.String() || competitionsSampleField(t, granted, "name") != "Ayşe Yılmaz" {
+	if competitionsSampleField(t, granted, "userId") != e.member.String() || competitionsSampleField(t, granted, "name") != "Ayşe Yılmaz" ||
+		competitionsSampleField(t, granted, "status") != "active" {
 		t.Fatalf("assigned %s", granted)
 	}
 	if code, _ := staffProblem(t, grant(e.yk, e.member, fiber.StatusConflict)); code != "staff_assigned" {
 		t.Fatalf("twice: %s", code)
 	}
-	competitionsSampleStatus(t, get, staff, e.call(t, e.memberToken, get, e.one+"/staff", ""), fiber.StatusOK)
+	if listed := competitionsSampleStatus(t, get, staff, e.call(t, e.memberToken, get, e.one+"/staff", ""), fiber.StatusOK); competitionsSampleField(t, listed, "status") != "active" {
+		t.Fatalf("listed %s", listed)
+	}
 	competitionsSampleStatus(t, get, "/competitions/{id}", e.call(t, e.memberToken, get, e.one, ""), fiber.StatusOK)
 	grant(e.memberToken, e.member, fiber.StatusForbidden)
 
@@ -171,6 +174,14 @@ func TestCompetitionStaffRoutes(t *testing.T) {
 	history := competitionsSampleStatus(t, get, "/competitions/{id}/history", e.call(t, e.yk, get, e.one+"/history", ""), fiber.StatusOK)
 	if !strings.Contains(string(history), `"staff_granted"`) || !strings.Contains(string(history), `"personName":"Ayşe Yılmaz"`) {
 		t.Fatalf("history %s", history)
+	}
+
+	over := time.Now().UTC().AddDate(0, 0, -31).Format(time.RFC3339)
+	if moved := sendJSON(t, e.app, e.yk, fiber.MethodPatch, "/v1/events/"+e.eventID, `{"startDate":"`+over+`","endDate":"`+over+`"}`); moved.status != fiber.StatusOK {
+		t.Fatalf("move the Event %d %v", moved.status, moved.body)
+	}
+	if code, _ := staffProblem(t, grant(e.yk, e.member, fiber.StatusConflict)); code != "staff_expired" {
+		t.Fatalf("once over: %s", code)
 	}
 }
 

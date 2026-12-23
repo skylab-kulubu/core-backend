@@ -20,7 +20,7 @@ import (
 // give (docs/competitions.md "Staff").
 func isStaffError(err error) bool {
 	return errors.Is(err, competition.ErrStaffAssigned) || errors.Is(err, competition.ErrStaffNotFound) ||
-		errors.Is(err, identity.ErrClubMembersUnavailable)
+		errors.Is(err, competition.ErrStaffExpired) || errors.Is(err, identity.ErrClubMembersUnavailable)
 }
 
 func staffError(c fiber.Ctx, err error) error {
@@ -29,6 +29,8 @@ func staffError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu kişi zaten bu yarışmanın görevlisi.", "staff_assigned")
 	case errors.Is(err, competition.ErrStaffNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Bu kişi bu yarışmanın görevlisi değil.", "staff_not_found")
+	case errors.Is(err, competition.ErrStaffExpired):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Etkinliğin üzerinden 30 gün geçti, yarışmaya artık görevli atanmaz. Etkinliğin tarihi yanlışsa önce onu düzeltin.", "staff_expired")
 	default:
 		// The error names what failed, never a person.
 		obslog.Printf(c.Context(), log.Default(), "competition staff: %v", err)
@@ -70,7 +72,7 @@ type staffGrantBody struct {
 // Staff is GET /v1/competitions/{id}/staff.
 //
 //	@Summary		Yarışmanın görevlilerini listele
-//	@Description	Yalnız bu yarışmayı yöneten kişiler, en eski atama önce. Geri alınanlar listede yok; yarışmanın geçmişinde (staff_granted, staff_revoked) durur. Yanıt saklanmaz (no-store). Yetki: yarışmayı yönetenler, görevliler dahil.
+//	@Description	Yalnız bu yarışmayı yöneten kişiler, en eski atama önce. expiresAt yetkinin bittiği andır (etkinlikten 30 gün sonra; tarihsiz etkinlikte gelmez). status: active (yetkisi geçerli), expired (süresi doldu), not_member (kulüpten ayrıldı ya da hesabı kapalı), unknown (üyelik şu an okunamadı; liste yine gelir). Geri alınanlar listede yok; yarışmanın geçmişinde (staff_granted, staff_revoked) durur. Yanıt saklanmaz (no-store). Yetki: yarışmayı yönetenler, görevliler dahil.
 //	@ID				listCompetitionStaff
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -93,7 +95,7 @@ func (h *CompetitionHandler) Staff(c fiber.Ctx) error {
 // GrantStaff is POST /v1/competitions/{id}/staff.
 //
 //	@Summary		Yarışmaya görevli ata
-//	@Description	Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya ve yetki süresi dolmuş (etkinliğin üzerinden 30 gün geçmiş) yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				grantCompetitionStaff
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -106,7 +108,7 @@ func (h *CompetitionHandler) Staff(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Görevli atama yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Kişi zaten görevli (staff_assigned), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
+//	@Failure		409		{object}	openapi.Problem	"Kişi zaten görevli (staff_assigned), yetki süresi dolmuş (staff_expired), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Üyelik okunamıyor (directory_unavailable, Retry-After)"
 //	@Router			/competitions/{id}/staff [post]

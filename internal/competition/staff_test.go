@@ -79,6 +79,15 @@ func (f fixture) assign(t *testing.T, id uuid.UUID, p authz.Principal) competiti
 	return m
 }
 
+// assigned writes the assignment itself, also where the service refuses it
+// for the Event's age.
+func (f fixture) assigned(t *testing.T, id uuid.UUID, p authz.Principal) {
+	t.Helper()
+	if err := f.store.GrantStaff(t.Context(), id, uuid.MustParse(p.ID), audit.Actor{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // runStaff is an assignment's life in either store: who may be assigned, who
 // is, taken back, assigned again, and what the lifecycle record keeps.
 func runStaff(t *testing.T, f fixture) {
@@ -233,7 +242,7 @@ func runMyStaffCompetitions(t *testing.T, f fixture) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.assign(t, c.ID, ada)
+		f.assigned(t, c.ID, ada)
 		return c, ev
 	}
 	undated, _ := of("Tarihsiz", event.Event{})
@@ -405,10 +414,81 @@ func TestServiceStaffRightsEnd(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f.assign(t, c.ID, staff)
+		f.assigned(t, c.ID, staff)
 		if _, err := f.svc.Get(ctx, tt.p, c.ID); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
 		}
+	}
+}
+
+// Each of the list says when the right ends and whether it holds, a club
+// that cannot be read keeps nobody off it, and nobody is assigned once the
+// rights have ended.
+func TestServiceStaffStatus(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	people := &club{}
+	plain := newFixture(t, memoryStore)
+	f := plain.withClub(people)
+	ada, grace := f.member(t, people, "Ada", "Lovelace"), f.member(t, people, "Grace", "Hopper")
+	alan := f.member(t, people, "Alan", "Turing")
+	end := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, -29)
+	ev, err := f.events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "AGC", StartDate: &end, EndDate: &end})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated, err := f.svc.Create(ctx, agcLeader, ev.ID, competition.CreateInput{Name: "Hafta 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	undated := f.create(t)
+	until := end.AddDate(0, 0, 30)
+	if m := f.assign(t, dated.ID, ada); m.ExpiresAt == nil || !m.ExpiresAt.Equal(until) || m.Status != competition.StaffActive {
+		t.Fatalf("assigned %+v", m)
+	}
+	if m := f.assign(t, undated.ID, ada); m.ExpiresAt != nil || m.Status != competition.StaffActive {
+		t.Fatalf("assigned without a date %+v", m)
+	}
+	f.assign(t, dated.ID, grace)
+	f.assign(t, dated.ID, alan)
+	people.people[1].Member, people.people[2].Enabled = false, false
+
+	statuses := func(svc competition.Service, id uuid.UUID, ends bool, want ...competition.StaffStatus) {
+		t.Helper()
+		staff, err := svc.Staff(ctx, agcLeader, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []competition.StaffStatus
+		for _, m := range staff {
+			got = append(got, m.Status)
+			if (m.ExpiresAt != nil) != ends {
+				t.Errorf("%s ends at %v", m.Name, m.ExpiresAt)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("statuses %q, want %q", got, want)
+		}
+	}
+	const active, left, unknown, expired = competition.StaffActive, competition.StaffLeft, competition.StaffUnknown, competition.StaffExpired
+	statuses(f.svc, dated.ID, true, active, left, left)
+	statuses(f.svc, undated.ID, false, active)
+	statuses(plain.svc, dated.ID, true, unknown, unknown, unknown)
+	people.err = identity.ErrClubMembersUnavailable
+	statuses(f.svc, dated.ID, true, unknown, unknown, unknown)
+
+	// Over: known without the club being read.
+	over := end.AddDate(0, 0, -2)
+	ev.StartDate, ev.EndDate = &over, &over
+	if _, err := f.events.Update(ctx, ev); err != nil {
+		t.Fatal(err)
+	}
+	statuses(f.svc, dated.ID, true, expired, expired, expired)
+	if _, err := f.svc.GrantStaff(ctx, agcLeader, dated.ID, uuid.New()); !errors.Is(err, competition.ErrStaffExpired) {
+		t.Fatalf("assigned once over: %v", err)
+	}
+	if err := f.svc.RevokeStaff(ctx, agcLeader, dated.ID, uuid.MustParse(ada.ID)); err != nil {
+		t.Fatalf("taken back once over: %v", err)
 	}
 }
 

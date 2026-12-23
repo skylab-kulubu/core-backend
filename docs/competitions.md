@@ -75,7 +75,12 @@ Event sees them.
 - The right ends when it is taken back, when the person leaves the club, and
   30 days after the Event ended, as a Co-organizer person's
   ([co-organizers.md](co-organizers.md)); an Event without a date ends none.
-  Each is `403` at the next request.
+  Each is `403` at the next request. Once those 30 days have passed nobody is
+  assigned any more (`409 staff_expired`).
+- The list says of each when the right ends (`expiresAt`, absent for an Event
+  without a date) and whether it holds now (`status`): `active`, `expired`,
+  `not_member` (they left the club, or their account is closed) or `unknown`
+  while Keycloak does not answer within three seconds; the list comes anyway.
 - A draft Event is not shown to them: its Competitions are `404`.
 - The person has an account in core (they signed in once), is a Member and is
   not being erased. A cancelled Competition takes nobody new; taking somebody
@@ -218,8 +223,8 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/cancel` | `{reason}` | `200`; no reason: `400 reason_required` |
 | `POST /v1/competitions/{id}/archive`, `/restore` | | `204`, `200` |
 | `GET /v1/competitions/{id}/history` | | `200` who changed the Competition, latest first. See **History** below |
-| `GET /v1/competitions/{id}/staff` | | `200` `[{userId, name, grantedAt, grantedBy?, grantedByName}]`, the longest assigned first. See **Staff** above |
-| `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; no Member or no account: `400` |
+| `GET /v1/competitions/{id}/staff` | | `200` `[{userId, name, grantedAt, grantedBy?, grantedByName, expiresAt?, status}]`, the longest assigned first. See **Staff** above |
+| `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; the right would have ended: `409 staff_expired`; no Member or no account: `400` |
 | `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
 | `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
