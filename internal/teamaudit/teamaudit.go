@@ -355,6 +355,17 @@ func (r Record) withVia(ctx context.Context) Record {
 	return r
 }
 
+type noNoticeKey struct{}
+
+// WithoutNotice returns ctx whose changes tell nobody (NotifyAppRoles):
+// a service account's roles.
+func WithoutNotice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noNoticeKey{}, true)
+}
+
+// NoticeFrom reports whether a change made with ctx may tell its person.
+func NoticeFrom(ctx context.Context) bool { return ctx.Value(noNoticeKey{}) == nil }
+
 // RecordedAttributes are the Group attributes whose values a row keeps: a
 // Team's names, descriptions and logo, its public and door flags and its
 // settings (team_competition_manage, team_news_member_authoring;

@@ -1295,7 +1295,7 @@ func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uu
 	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
 		return nil
 	}
-	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
+	return s.writeUserRoles(ctx, r, person.ServiceAccount, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
 // RemoveUserExtraRole takes the role off the person, with its user.roles
@@ -1314,7 +1314,9 @@ func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id
 		}
 	}
 	r := teamaudit.Record{Action: teamaudit.ActionUserRoles, TargetUserID: id, Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})}}
-	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+	// Unread, the account is taken for a person: the write is what matters.
+	person, _ := s.dir.GetUser(ctx, id)
+	return s.writeUserRoles(ctx, r, person.ServiceAccount, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
 }
 
 // holdsDirectly reports whether the person holds role directly. The two
@@ -1328,10 +1330,19 @@ func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRo
 // writeUserRoles makes the direct role change with its row in the Team
 // audit record: no row, no change. AuditedDirectory does not record these
 // two writes: the app assignments make them too, under rows of their own.
-func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, do func() error) error {
+// The row tells the person (docs/record-notices.md), a service account not.
+// What core keeps of role holders is dropped as writeApp drops it.
+func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, serviceAccount bool, do func() error) error {
 	if s.audit == nil {
 		return teamaudit.ErrUnavailable
 	}
+	if serviceAccount {
+		ctx = teamaudit.WithoutNotice(ctx)
+	}
+	defer s.forgetAllElsewhere()
+	defer s.delegation.ForgetAll()
+	defer s.seats.forget()
+	defer s.appStats.forget()
 	return recordWrite(ctx, s.audit, log.Printf, r, func() (*teamaudit.State, error) { return nil, do() })
 }
 

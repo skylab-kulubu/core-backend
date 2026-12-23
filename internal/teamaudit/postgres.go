@@ -32,7 +32,8 @@ type Postgres struct {
 }
 
 // NotifyAppRoles sets whether a person is told that somebody else gave them
-// an app role or took it back (docs/record-notices.md).
+// an app role or took it back, as an app assignment or directly
+// (docs/record-notices.md). A console change (RecordConsole) tells nobody.
 func (p *Postgres) NotifyAppRoles(on bool) { p.tell = on }
 
 // NewPostgres is a writer over pool.
@@ -144,11 +145,11 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 			UPDATE team_audit_records
 			SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
 			WHERE id = $1 AND outcome = 'pending'
-			RETURNING action IN ('app.assign', 'app.unassign') AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
+			RETURNING action IN ('app.assign', 'app.unassign', 'user.roles') AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
 			id, string(outcome), nullText(errorCode), encoded, groupID).Scan(&othersRole); err != nil {
 			return err
 		}
-		if !p.tell || !othersRole || outcome != OutcomeOK {
+		if !p.tell || !othersRole || outcome != OutcomeOK || !NoticeFrom(ctx) {
 			return nil
 		}
 		return tellAppRole(ctx, tx, id)
@@ -162,17 +163,39 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 	return nil
 }
 
+// RoleKeySQL is the role, as "client:role", that the person's row r of an app
+// assignment or of a direct role change is about, and RoleGivenSQL whether
+// the row gave it. Core writes one role a row; a console row may name more
+// (RoleNamedSQL).
+const (
+	RoleKeySQL = `COALESCE((r.after->>'client') || ':' || (r.after->>'role'), r.after->'roles'->>0, r.before->'roles'->>0)`
+
+	RoleGivenSQL = `(r.action = 'app.assign' OR r.action = 'user.roles' AND r.after->'roles'->>0 IS NOT NULL)`
+)
+
+// RoleNamedSQL is whether the row alias gave or took the role key (an SQL
+// expression).
+func RoleNamedSQL(alias, key string) string {
+	return strings.NewReplacer("{r}", alias, "{key}", key).Replace(`({r}.action IN ('app.assign', 'app.unassign')
+		AND ({r}.after->>'client') || ':' || ({r}.after->>'role') = {key}
+		OR {r}.action = 'user.roles' AND (COALESCE({r}.after->'roles' ? {key}, false) OR COALESCE({r}.before->'roles' ? {key}, false)))`)
+}
+
 // tellAppRole queues the notice of app role change id. A change that undoes
 // the one before it, not told yet, takes that notice back instead: the person
 // learns of neither.
 func tellAppRole(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	var before uuid.UUID
 	err := tx.QueryRow(ctx, `
+		WITH role_rows AS (
+			SELECT r.id, r.target_user_id, r.occurred_at, `+RoleKeySQL+` AS role, `+RoleGivenSQL+` AS given
+			FROM team_audit_records r
+			WHERE r.target_user_id = (SELECT target_user_id FROM team_audit_records WHERE id = $2)
+			  AND r.action IN ('app.assign', 'app.unassign', 'user.roles'))
 		SELECT was.id FROM mail_outbox m
-		JOIN team_audit_records was ON was.id = m.ref_id
-		JOIN team_audit_records now ON now.id = $2
-		WHERE m.kind = $1 AND m.done_at IS NULL AND was.target_user_id = now.target_user_id AND was.action <> now.action
-		  AND was.after->>'client' = now.after->>'client' AND was.after->>'role' = now.after->>'role'
+		JOIN role_rows was ON was.id = m.ref_id
+		JOIN role_rows this ON this.id = $2
+		WHERE m.kind = $1 AND m.done_at IS NULL AND was.role = this.role AND was.given <> this.given
 		ORDER BY was.occurred_at DESC LIMIT 1`, string(mailoutbox.KindAppRoleChanged), id).Scan(&before)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err

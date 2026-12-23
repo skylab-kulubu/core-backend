@@ -35,6 +35,11 @@ var appGroups = []identity.Group{
 // disabled person, and the app assignment routes on or off.
 func newAppsEnv(t *testing.T, on bool) *delegationEnv {
 	t.Helper()
+	return newAppsEnvWith(t, on, func(*identity.Options) {})
+}
+
+func newAppsEnvWith(t *testing.T, on bool, change func(*identity.Options)) *delegationEnv {
+	t.Helper()
 	e := &delegationEnv{
 		t: t, keys: testauth.New(t), dir: identity.NewMemory(), users: user.NewMemoryStore(), audit: teamaudit.NewMemory(), heard: &heardChanges{},
 		ids: map[string]string{}, people: map[string]uuid.UUID{},
@@ -61,6 +66,7 @@ func newAppsEnv(t *testing.T, on bool) *delegationEnv {
 	policy.AppAssignments = on
 	az := authz.NewAuthorizer(policy)
 	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, AppAudit: e.audit, AdminGroups: e.dir, AppAssignments: on}
+	change(&options)
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), e.users, az, options)
 	deps.ParseToken = e.keys.Parse()
@@ -340,6 +346,54 @@ func TestAppAssignmentsRefusals(t *testing.T) {
 	}
 }
 
+// A direct role is an app assignment to what core keeps and to the person: the
+// seat search finds them at once, and they are told; a service account is not.
+func TestDirectRoleDropsTheSeatSearchCacheAndTells(t *testing.T) {
+	t.Parallel()
+	audit := &noticed{}
+	e := newAppsEnvWith(t, true, func(o *identity.Options) {
+		audit.Writer = o.TeamAudit
+		o.TeamAudit, o.DirectUserRoles = audit, true
+	})
+	picker, yk := e.appToken("member"), e.appToken("yk")
+	if err := e.dir.AddGroupClientRole(context.Background(), e.ids["/UYELER/ARGE/WEBLAB"], formsSeat); err != nil {
+		t.Fatal(err)
+	}
+	found := func() bool {
+		t.Helper()
+		got := e.send(picker, fiber.MethodGet, "/v1/users?role=skyforms:access&q=Kişi", "")
+		var people []identity.Person
+		if err := json.Unmarshal(got.body, &people); err != nil {
+			t.Fatalf("%d %s", got.status, got.body)
+		}
+		return slices.ContainsFunc(people, func(p identity.Person) bool { return p.ID == e.people["mobMember"] })
+	}
+	give := func(who string) {
+		t.Helper()
+		wantStatus(t, "give "+who, e.send(yk, fiber.MethodPost, "/v1/users/"+e.people[who].String()+"/client-roles", `{"clientId":"forms","role":"skyforms:access"}`), fiber.StatusNoContent, "")
+	}
+	take := func(who string) {
+		t.Helper()
+		wantStatus(t, "take "+who, e.send(yk, fiber.MethodDelete, "/v1/users/"+e.people[who].String()+"/client-roles?clientId=forms&role=skyforms:access", ""), fiber.StatusNoContent, "")
+	}
+	if found() {
+		t.Fatal("found before the role")
+	}
+	give("mobMember")
+	if !found() {
+		t.Error("the seat search kept its old answer after the role was given")
+	}
+	take("mobMember")
+	if found() {
+		t.Error("the seat search kept its old answer after the role was taken")
+	}
+	give("service")
+	take("service")
+	if want := []bool{true, true, false, false}; !slices.Equal(audit.told, want) {
+		t.Errorf("told %v, want %v", audit.told, want)
+	}
+}
+
 // The code's mappings of an app role are listed, locked, and the panel
 // cannot take them off.
 func TestAppAssignmentsCodeRowsAreLocked(t *testing.T) {
@@ -374,6 +428,17 @@ func TestAppAssignmentsCodeRowsAreLocked(t *testing.T) {
 	if !e.groupMaps("/UYELER/YK", formsSeat) || !e.userMaps("service", formsSeat) {
 		t.Fatal("a code mapping was taken off")
 	}
+}
+
+// noticed keeps, of every finished row, whether it may tell its person.
+type noticed struct {
+	teamaudit.Writer
+	told []bool
+}
+
+func (n *noticed) Finish(ctx context.Context, id uuid.UUID, outcome teamaudit.Outcome, code string, after *teamaudit.State) error {
+	n.told = append(n.told, teamaudit.NoticeFrom(ctx))
+	return n.Writer.Finish(ctx, id, outcome, code, after)
 }
 
 // A person given Forms' seat from the panel is found by Forms' people

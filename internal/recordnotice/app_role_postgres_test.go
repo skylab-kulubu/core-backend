@@ -95,6 +95,84 @@ func (o *outbox) told(when string, want ...notice) {
 	}
 }
 
+// A role given or taken directly is told as an app assignment is, once, and
+// the two undo each other; what the console does tells nobody.
+func TestDirectRoleChanges(t *testing.T) {
+	o := newOutbox(t)
+	ada, admin := o.person("Ada", "Lovelace"), o.person("Leyla", "Test")
+	audit := teamaudit.NewPostgres(o.pool)
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	audit.SetClock(func() time.Time { return now })
+	audit.NotifyAppRoles(true)
+	record := func(by uuid.UUID, given bool, roles ...string) teamaudit.Record {
+		now = now.Add(time.Second)
+		r := teamaudit.Record{Actor: teamaudit.Actor{ID: by, Basis: teamaudit.BasisPrivileged}, Action: teamaudit.ActionUserRoles, TargetUserID: ada}
+		if state := (&teamaudit.State{Roles: roles}); given {
+			r.After = state
+		} else {
+			r.Before = state
+		}
+		return r
+	}
+	write := func(ctx context.Context, r teamaudit.Record) {
+		t.Helper()
+		id, err := audit.Begin(ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := audit.Finish(ctx, id, teamaudit.OutcomeOK, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	direct := func(given bool, role string) {
+		t.Helper()
+		write(t.Context(), record(admin, given, role))
+	}
+	assignment := func(action teamaudit.Action, client, role string) {
+		t.Helper()
+		r := record(admin, true)
+		r.Action, r.After = action, &teamaudit.State{Client: client, Role: role}
+		write(t.Context(), r)
+	}
+	console := func(given bool, roles ...string) {
+		t.Helper()
+		r := record(admin, given, roles...)
+		r.Actor.Basis, r.Via = teamaudit.BasisConsole, teamaudit.ViaConsole
+		if ok, err := audit.RecordConsole(t.Context(), r, now, uuid.NewString()); err != nil || !ok {
+			t.Fatalf("console row: %v %v", ok, err)
+		}
+	}
+	told := func(action, role string) notice {
+		return notice{mail.AppRoleType, ada, map[string]any{"AppName": "Panel: kısa link ve sertifika", "RoleName": role, "Action": action, "EffectiveAt": "23.12.2026", "ActorName": "Leyla Test"}}
+	}
+
+	direct(true, "core:url:create")
+	o.told("given", told("added", "Kısa link açma"))
+	direct(false, "core:url:create")
+	o.told("taken", told("removed", "Kısa link açma"))
+
+	write(t.Context(), record(ada, false, "core:url:create"))
+	write(teamaudit.WithoutNotice(t.Context()), record(admin, true, "core:url:create"))
+	direct(false, "core:event:manage")
+	o.told("their own, a service account's, a role of no app")
+
+	direct(true, "core:url:create")
+	direct(false, "core:url:create")
+	assignment(teamaudit.ActionAppAssign, "core", "url:get")
+	direct(false, "core:url:get")
+	o.told("undone, by the same way and by the other")
+	assignment(teamaudit.ActionAppAssign, "core", "url:get")
+	direct(true, "core:event:manage")
+	o.told("another role's change", told("added", "Kısa linkleri görme"))
+
+	console(true, "core:url:create", "core:url:delete")
+	console(false, "core:url:delete")
+	o.told("in the console")
+	direct(true, "core:url:delete")
+	console(false, "core:url:get", "core:url:delete")
+	o.told("given, then taken in the console")
+}
+
 func TestAppRoleChanges(t *testing.T) {
 	o := newOutbox(t)
 	ada, admin := o.person("Ada", "Lovelace"), o.person("Leyla", "Test")

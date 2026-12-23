@@ -7,6 +7,7 @@ package recordnotice
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	_ "time/tzdata" // A notice's dates are Istanbul's whatever the image carries.
 
@@ -16,6 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // Mailer posts a notice (mail.SkyNotify).
@@ -85,38 +87,40 @@ func (n *Notices) guestItemsLinked(ctx context.Context, person uuid.UUID, key st
 	return n.mail.RecordNotice(ctx, mail.GuestItemsLinkedType, key, person, map[string]any{"Count": count})
 }
 
-// appRoleChanged tells the person of audit row ref which app role they were
-// given or lost, when and by whom (no name for an account that is not
-// active). Only the last change of a role is told; a person whose account is
+// appRoleChanged tells the person of audit row ref (an app assignment or a
+// direct role change) which app role they were given or lost, when and by
+// whom (no name for an account that is not active). Only the last change of a
+// role is told, and none that Keycloak's console has changed since; a person whose account is
 // being erased is told nothing.
 func (n *Notices) appRoleChanged(ctx context.Context, ref uuid.UUID, key string) error {
 	var person uuid.UUID
 	var assigned bool
-	var client, role, actor string
+	var name, actor string
 	var at time.Time
 	err := n.pool.QueryRow(ctx, `
-		SELECT r.target_user_id, r.action = 'app.assign', r.after->>'client', r.after->>'role', r.occurred_at,
+		SELECT r.target_user_id, `+teamaudit.RoleGivenSQL+`, `+teamaudit.RoleKeySQL+`, r.occurred_at,
 			COALESCE(btrim(concat_ws(' ', NULLIF(btrim(a.first_name), ''), NULLIF(btrim(a.last_name), ''))), '')
 		FROM team_audit_records r
 		LEFT JOIN users a ON a.id = r.actor_id AND a.account_state = 'active'
-		WHERE r.id = $1 AND r.outcome = 'ok' AND r.action IN ('app.assign', 'app.unassign') AND r.target_user_id IS NOT NULL
+		WHERE r.id = $1 AND r.outcome = 'ok' AND r.action IN ('app.assign', 'app.unassign', 'user.roles') AND r.target_user_id IS NOT NULL
 		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = r.target_user_id AND u.account_state <> 'active')
 		  AND NOT EXISTS (SELECT 1 FROM account_deletion_requests d WHERE d.subject_id = r.target_user_id)
 		  AND NOT EXISTS (
 			SELECT 1 FROM team_audit_records later
-			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.action IN ('app.assign', 'app.unassign')
-			  AND later.after->>'client' = r.after->>'client' AND later.after->>'role' = r.after->>'role'
-			  AND later.occurred_at > r.occurred_at)`, ref).Scan(&person, &assigned, &client, &role, &at, &actor)
+			WHERE later.target_user_id = r.target_user_id AND later.outcome = 'ok' AND later.occurred_at > r.occurred_at
+			  AND `+teamaudit.RoleNamedSQL("later", teamaudit.RoleKeySQL)+`)`, ref).Scan(&person, &assigned, &name, &at, &actor)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mailoutbox.ErrNothingToSend
 	}
 	if err != nil {
 		return err
 	}
+	client, role, _ := strings.Cut(name, ":")
 	app, _ := authz.AppOf(n.apps, client)
 	label := app.RoleLabel(role)
 	if label == "" {
-		// No label, or the catalogue has dropped the app or the role since.
+		// No label: a role of no app of the catalogue, or one it has
+		// dropped since.
 		return mailoutbox.ErrNothingToSend
 	}
 	action := "removed"
