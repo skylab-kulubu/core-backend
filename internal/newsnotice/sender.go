@@ -149,7 +149,9 @@ func (s *Sender) NewsNotice(ctx context.Context, key string, b news.NoticeBatch)
 		if b.Items[0].Late {
 			vars["Late"] = "yes"
 		}
-		if b.Kind == news.NoticeDecided && items[0].news.Live {
+		// Live is said of an approval alone: a site's removal speaks of a
+		// version that went out too.
+		if b.Kind == news.NoticeDecided && theirs[0].Change == news.EventApproved && items[0].news.Live {
 			vars["Live"] = "yes"
 		}
 		err := s.Mailer.NewsNotice(ctx, b.Template, key+":"+person.String()+":v1", person, vars)

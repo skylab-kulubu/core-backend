@@ -261,6 +261,25 @@ func TestAnotherTeamsSite(t *testing.T) {
 	}
 }
 
+// A site that declined a version or took it off is no approval: the notice
+// says so and never that the News is live, though the version went out.
+func TestASiteTakingItOffIsNotLive(t *testing.T) {
+	t.Parallel()
+	for decision, live := range map[string]string{news.EventApproved: "yes", news.EventSurfaceRemoved: "", news.EventSurfaceDeclined: "", news.EventForwarded: ""} {
+		n := waiting("")
+		n.Live = true
+		s, _, m := newSender(t, n)
+		b := batch(news.NoticeDecided, news.AudiencePerson, nil, 1)
+		b.PersonID, b.Items[0].Decision = &leader, decision
+		if err := s.NewsNotice(t.Context(), "k", b); err != nil {
+			t.Fatal(err)
+		}
+		if vars := m.calls[0].vars; vars["Decision"] != decision || vars["Live"] != live {
+			t.Errorf("%s: %v", decision, vars)
+		}
+	}
+}
+
 // One person's failure does not keep the others from being told; the batch is
 // tried again under the same keys. A used key is a notice that went; a
 // refusal of everyone ends it. Keycloak out of reach tells nobody.
