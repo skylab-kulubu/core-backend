@@ -19,7 +19,8 @@ func TestTeamWorkNoticesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	const version, validate = "20261224011000", "20261224012000"
-	down := readDown(t, version+"_team_work_notices.down.sql")
+	const changed, changedValidate = "20261224013000", "20261224014000"
+	down, changedDown := readDown(t, version+"_team_work_notices.down.sql"), readDown(t, changed+"_team_meeting_changed.down.sql")
 	rerun := func(version string, want int) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+version); err != nil {
@@ -34,8 +35,9 @@ func TestTeamWorkNoticesMigration(t *testing.T) {
 		_, err := pool.Exec(ctx, `INSERT INTO mail_outbox (id, kind, ref_id) VALUES ($1, $2, gen_random_uuid())`, uuid.New(), string(kind))
 		return err
 	}
-	rerun(version, 0)
-	rerun(validate, 0)
+	for _, v := range []string{version, validate, changed, changedValidate} {
+		rerun(v, 0)
+	}
 	for _, kind := range append([]mailoutbox.Kind{mailoutbox.KindCompetitionEntryRemoved, mailoutbox.KindTaskAssigned, mailoutbox.KindConsentConfirmation}, mailoutbox.TeamWorkKinds...) {
 		if err := insert(kind); err != nil {
 			t.Fatalf("%s: %v", kind, err)
@@ -43,13 +45,26 @@ func TestTeamWorkNoticesMigration(t *testing.T) {
 	}
 	const notice = `INSERT INTO team_work_notices (id, kind, ref_id, occasion) VALUES (gen_random_uuid(), $1, $2, '2026-12-08T18:00:00Z') ON CONFLICT DO NOTHING`
 	ref := uuid.New()
-	for kind, want := range map[mailoutbox.Kind]int64{mailoutbox.KindTeamPollClosing: 0, mailoutbox.KindTeamTaskChanged: 1} {
+	for kind, want := range map[mailoutbox.Kind]int64{mailoutbox.KindTeamPollClosing: 0, mailoutbox.KindTeamTaskChanged: 1, mailoutbox.KindTeamMeetingChanged: 1} {
 		if _, err := pool.Exec(ctx, notice, string(kind), ref); err != nil {
 			t.Fatal(err)
 		}
 		if tag, err := pool.Exec(ctx, notice, string(kind), ref); err != nil || tag.RowsAffected() != want {
 			t.Fatalf("a second %s: %d rows, want %d: %v", kind, tag.RowsAffected(), want, err)
 		}
+	}
+	if _, err := pool.Exec(ctx, changedDown); err == nil {
+		t.Fatal("down lost a waiting notice of a changed meeting")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE mail_outbox SET outcome = 'sent', done_at = now() WHERE kind = 'team_meeting_changed'`); err != nil {
+		t.Fatal(err)
+	}
+	// The kinds of 20261224011000 stay when the later one goes.
+	if _, err := pool.Exec(ctx, changedDown); err != nil {
+		t.Fatal(err)
+	}
+	if insert(mailoutbox.KindTeamMeetingChanged) == nil || insert(mailoutbox.KindTeamMeetingReminder) != nil {
+		t.Fatal("the changed meeting's down left its kind, or took another")
 	}
 	if _, err := pool.Exec(ctx, down); err == nil {
 		t.Fatal("down lost waiting notices")
@@ -69,8 +84,9 @@ func TestTeamWorkNoticesMigration(t *testing.T) {
 			t.Fatalf("%s accepted after the down", kind)
 		}
 	}
-	rerun(version, 1)
-	rerun(validate, 1)
+	for _, v := range []string{version, validate, changed, changedValidate} {
+		rerun(v, 1)
+	}
 	for _, kind := range mailoutbox.TeamWorkKinds {
 		if err := insert(kind); err != nil {
 			t.Fatalf("%s: %v", kind, err)

@@ -33,7 +33,7 @@ func TestPrepareTeamWorkNotices(t *testing.T) {
 		{"the tasks' own switch", []string{"TEAM_TASK_NOTIFICATION"}, "on", &workspace.Service{}, nil, ""},
 		{"workspace off", []string{"TEAM_POLL_NOTIFICATION"}, "off", &workspace.Service{}, nil, "TEAM_WORKSPACE is off"},
 		{"no workspace", []string{"TEAM_POLL_NOTIFICATION"}, "on", nil, nil, "OFF"},
-		{"meetings", []string{"TEAM_MEETING_NOTIFICATION"}, "on", &workspace.Service{}, []mailoutbox.Kind{mailoutbox.KindTeamMeetingReminder}, "on (TEAM_MEETING_NOTIFICATION)"},
+		{"meetings", []string{"TEAM_MEETING_NOTIFICATION"}, "on", &workspace.Service{}, []mailoutbox.Kind{mailoutbox.KindTeamMeetingReminder, mailoutbox.KindTeamMeetingChanged}, "on (TEAM_MEETING_NOTIFICATION)"},
 		{"minutes", []string{"TEAM_MINUTES_NOTIFICATION"}, "on", &workspace.Service{}, []mailoutbox.Kind{mailoutbox.KindTeamMinutesPublished}, "on ("},
 		{"dues", []string{"TEAM_TASK_DUE_NOTIFICATION"}, "on", &workspace.Service{}, []mailoutbox.Kind{mailoutbox.KindTeamTaskDueSoon, mailoutbox.KindTeamTaskChanged}, "on ("},
 		{"polls", []string{"TEAM_POLL_NOTIFICATION"}, "on", &workspace.Service{}, []mailoutbox.Kind{mailoutbox.KindTeamPollOpened, mailoutbox.KindTeamPollClosing}, "on ("},

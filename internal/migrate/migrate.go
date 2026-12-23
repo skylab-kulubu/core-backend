@@ -3301,6 +3301,20 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'`,
+	// A changed meeting's notice: what its people knew, and its kind.
+	20261224013000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''team_meeting_changed''%'
+		  AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.team_work_notices') AND attname='cancelled' AND NOT attisdropped)
+		  AND pg_get_indexdef(to_regclass('public.team_work_notices_once_idx')) LIKE '%team_meeting_changed%'`,
+	// The kind check 20261224013000 widened NOT VALID, validated.
+	20261224014000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''team_meeting_changed''%'`,
 	// Team Entrants: their limits and names, their members in a published
 	// result, the hidden ones and the record's kinds.
 	20261224100000: `
