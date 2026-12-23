@@ -222,6 +222,10 @@ jobs:
       - name: go vet (keycloakit)
         run: go vet -tags keycloakit ./internal/identity/
 
+      # So do the tests against a real inscribed (inscribed.yml).
+      - name: go vet (inscribedit)
+        run: go vet -tags inscribedit ./internal/httpx/
+
       # The binaries the Dockerfiles build, the way they build them.
       - name: go build
         env:

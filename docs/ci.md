@@ -2,7 +2,8 @@
 
 Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
 (`.github/workflows/ghcr.yml`) builds the images and deploys sandbox;
-**Sürüm** (`surum.yml`) adds a release's version tags.
+**Sürüm** (`surum.yml`) adds a release's version tags. **Inscribed**
+(`inscribed.yml`) runs the News tests against a real inscribed, beside them.
 
 ## Checks
 
@@ -63,6 +64,26 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   nightly run, and every job restores them; after a `go.sum` change a job
   starts from the latest module cache (`restore-keys`) instead of none. The test cache is not used
   (`-count=1`): the database and Docker tests depend on what Go does not see.
+
+## Inscribed
+
+`TestInscribed*` (`internal/httpx/news_inscribed_it_test.go`, build tag
+`inscribedit`) run core's News workflow and publisher against the inscribed
+production runs, pinned by digest (`internal/testinscribed`), on a database
+and a Redis of its own, with production's settings and the `news` and `teams`
+definitions production has (`internal/testinscribed/collections`; the test
+signs the tokens, with a key made for the run):
+
+- whoever is not core's publisher, whatever roles they hold, changes nothing
+  on any of the collection's eleven write paths;
+- a reader without a token gets what is published and nothing else: no version
+  in any state before that, no News taken off or past its end, no person and
+  no workflow field.
+
+On a pull request that touches News, on such a push to `main` and every night;
+about three minutes. Not a required check: neither `gate` nor a release waits for it.
+When production's inscribed or a definition changes, change `Image` and
+`Version`, or the file, with it.
 
 ## Promotion and the release line
 
