@@ -55,10 +55,15 @@ func outcomeOf(t *testing.T, list []news.SurfaceOutcome, key string) news.Surfac
 	return list[i]
 }
 
-// reaches submits a News of WEBLAB for surfaces YK chose in its draft, as who.
+// reaches submits a News for surfaces YK chose in its draft, as who: AIRLAB's
+// for its Leader, else WEBLAB's.
 func (e *newsEnv) reaches(who, title string, surfaces ...string) (id, version string) {
 	e.t.Helper()
-	id, _ = e.mustCreate("webLeader", newsWeblab, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site"]}`)
+	author, team := "webLeader", newsWeblab
+	if who == "leader" {
+		author, team = who, newsAirlab
+	}
+	id, _ = e.mustCreate(author, team, strings.TrimSuffix(fullHaber, "}")+`,"surfaces":["ana-site"]}`)
 	etag := e.send("yk", fiber.MethodGet, "/v1/news/"+id, "").etag
 	patch := fmt.Sprintf(`{"title":%q,"surfaces":["%s"]}`, title, strings.Join(surfaces, `","`))
 	wantStatus(e.t, "YK chooses the surfaces", e.patch("yk", id, etag, patch).rawResponse, 200, "")
@@ -68,8 +73,9 @@ func (e *newsEnv) reaches(who, title string, surfaces ...string) (id, version st
 
 // What the News says before YK's approval is what the approval does: every
 // answer, with and without a Team asked, on another Team's site, one whose
-// Team was closed since, one without a Team and the owner Team's own, sent by
-// a Leader and by YK.
+// Team was closed since, one without a Team and those the owner Team chooses by
+// itself (AIRLAB artlab, a Team's site; both arge, an area's, no Team), sent
+// by a Leader and by YK.
 func TestNewsOutcomesAreWhatTheApprovalDoes(t *testing.T) {
 	t.Parallel()
 	e := newNewsEnv(t, news.ModeOn)
@@ -83,10 +89,10 @@ func TestNewsOutcomesAreWhatTheApprovalDoes(t *testing.T) {
 		id, version string
 	}
 	var rows []*row
-	for _, sender := range []string{"webLeader", "yk"} {
+	for _, sender := range []string{"webLeader", "leader", "yk"} {
 		for _, site := range []string{"artlab", "yildizjam", "skydays", "arge"} {
 			none := news.AnswerNotAsked
-			if site == "arge" {
+			if site == "arge" || sender == "leader" && site == "artlab" {
 				none = news.AnswerNotNeeded
 			}
 			// Only a site with a Team a Leader's version never asked is left
@@ -94,7 +100,7 @@ func TestNewsOutcomesAreWhatTheApprovalDoes(t *testing.T) {
 			rows = append(rows, &row{sender: sender, site: site, answer: none, drops: sender == "webLeader" && site == "artlab"})
 			for _, state := range []string{news.RequestWaiting, news.RequestAccepted, news.RequestDeclined} {
 				for _, asked := range []bool{true, false} {
-					gone := asked && (site == "yildizjam" || site == "skydays")
+					gone := asked && site != "artlab"
 					rows = append(rows, &row{sender: sender, site: site, state: state, asked: asked, answer: state,
 						drops: state != news.RequestAccepted || gone})
 				}
