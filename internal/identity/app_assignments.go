@@ -608,33 +608,31 @@ func (s *service) assignable(ctx context.Context, person Person) (bool, error) {
 	return shadow.AccountState == user.AccountActive, nil
 }
 
-// denyApp writes the denied row of a refused change. A row that cannot be
-// written changes nothing (the change is refused anyway) and is logged.
+// denyApp writes the denied row of a refused app or direct role change. A
+// row that cannot be written changes nothing (the change is refused anyway)
+// and is logged.
 func (s *service) denyApp(ctx context.Context, r teamaudit.Record, basis teamaudit.Basis, code string) {
 	if s.audit == nil {
 		return
 	}
 	actor, ok := teamaudit.ActorFrom(ctx)
 	if !ok {
-		log.Printf("app assignments: denied %s not recorded: no actor", r.Action)
+		log.Printf("team audit: denied %s not recorded: no actor", r.Action)
 		return
 	}
 	actor.Basis, actor.ViaGroupID = basis, ""
 	r.Actor = actor
 	if err := s.audit.Deny(ctx, r, code); err != nil {
-		log.Printf("app assignments: denied %s not recorded: %v", r.Action, err)
+		log.Printf("team audit: denied %s not recorded: %v", r.Action, err)
 	}
 }
 
 // holds reports whether the change's target holds its role directly.
 func (s *service) holds(ctx context.Context, c appChange) (bool, error) {
-	var roles []ClientRole
-	var err error
 	if c.record.TargetUserID != uuid.Nil {
-		roles, err = s.dir.UserExtraRoles(ctx, c.record.TargetUserID)
-	} else {
-		roles, err = s.dir.GroupClientRoles(ctx, c.group.ID)
+		return s.holdsDirectly(ctx, c.record.TargetUserID, c.role)
 	}
+	roles, err := s.dir.GroupClientRoles(ctx, c.group.ID)
 	if err != nil {
 		return false, err
 	}

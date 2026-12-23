@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -50,6 +51,9 @@ func newRoleRulesEnv(t *testing.T, options identity.Options) roleRulesEnv {
 	options.AccountErasureEnabled = true
 	options.AccessProjector = handlerDeletionProjector{}
 	options.AdminGroups = dir
+	if options.TeamAudit == nil {
+		options.TeamAudit = teamaudit.NewMemory()
+	}
 	svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), options)
 	h := NewIdentityHandler(svc)
 	app := fiber.New()
