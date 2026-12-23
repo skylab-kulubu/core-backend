@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
@@ -91,6 +92,9 @@ type Service struct {
 	// (docs/ticket-image.md); nil, or a failed read, cuts the cover's
 	// middle.
 	TicketImages TicketImages
+	// Authz decides who may see an Event's sample ticket (Preview); nil
+	// refuses everybody.
+	Authz authz.Authorizer
 }
 
 // TicketImages reads an Event's ticket image choice (ticketimage.Store).
@@ -425,36 +429,46 @@ func (s *Service) PDF(ctx context.Context, key string) (string, []byte, error) {
 	if noQR(o.state) {
 		return "", nil, ErrGone
 	}
-	if s.render == nil {
-		return "", nil, ErrUnavailable
-	}
 	token, err := s.token(o)
 	if err != nil {
 		return "", nil, err
 	}
-	doc, err := s.document(ctx, o, token)
+	pdf, err := s.draw(ctx, o, token)
 	if err != nil {
 		return "", nil, err
 	}
+	return FileName(o.event.Name), pdf, nil
+}
+
+// draw is o as a PDF with token in its QR: ErrUnavailable without a
+// renderer, while it is busy for RenderWait, or when it fails.
+func (s *Service) draw(ctx context.Context, o opened, token string) ([]byte, error) {
+	if s.render == nil {
+		return nil, ErrUnavailable
+	}
+	doc, err := s.document(ctx, o, token)
+	if err != nil {
+		return nil, err
+	}
 	html, header, err := RenderHTML(doc)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	wait, cancel := context.WithTimeout(ctx, s.cfg.RenderWait)
 	defer cancel()
 	select {
 	case s.slots <- struct{}{}:
 	case <-wait.Done():
-		return "", nil, ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	defer func() { <-s.slots }()
 	pdf, err := s.render.TaggedPDF(ctx, html, header)
 	if err != nil {
 		// Gotenberg unreachable, timed out or failing: try again later
 		// (503), the cause for the log.
-		return "", nil, fmt.Errorf("%w: renderer: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: renderer: %w", ErrUnavailable, err)
 	}
-	return FileName(o.event.Name), pdf, nil
+	return pdf, nil
 }
 
 func (s *Service) document(ctx context.Context, o opened, token string) (Document, error) {
