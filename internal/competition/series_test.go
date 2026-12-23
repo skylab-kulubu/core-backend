@@ -553,6 +553,9 @@ func runSeriesTeamsAndAuthority(t *testing.T, f fixture) {
 	// A repeated copy request answers for the copy as it is now: in the team
 	// above's Series, which the sub-team's leader may not take it out of.
 	gencLeader := authz.Principal{ID: "55555555-5555-5555-5555-555555555555", Groups: []string{"/UYELER/ARGE/ALGOLAB/AGCGENC/LIDERLER"}}
+	if _, _, err := f.users.Upsert(ctx, user.User{ID: uuid.MustParse(gencLeader.ID), Email: gencLeader.ID + "@example.test", FirstName: "Org"}); err != nil {
+		t.Fatal(err)
+	}
 	gencEvent := event("AGCGENC")
 	source, err := f.svc.Create(ctx, gencLeader, gencEvent, competition.CreateInput{Name: "Hafta 1"})
 	if err != nil {

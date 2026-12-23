@@ -124,11 +124,9 @@ func TestPostgresMineShowsPublishedResults(t *testing.T) {
 	runMineCancelled(t, r)
 	runMineLargeTotal(t, r)
 
-	// A team's result is an entry of each of its members.
+	// A team's result is an entry of each member it was published with.
 	ctx, ev := t.Context(), f.event(t, "Takımlı")
 	c, entrants := r.enter(t, ev, place{nil, 30})
-	r.open(t, c.ID)
-	published := r.publish(t, c.ID, "")
 	tk, err := r.tickets.Create(ctx, ticket.Ticket{EventID: ev.ID, TicketType: ticket.Registered, OwnerID: &f.me})
 	if err != nil {
 		t.Fatal(err)
@@ -139,6 +137,8 @@ func TestPostgresMineShowsPublishedResults(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO competition_entrant_members (entrant_id, competition_id, ticket_id) VALUES ($1, $2, $3)`, entrants[0].ID, c.ID, tk.ID); err != nil {
 		t.Fatal(err)
 	}
+	r.open(t, c.ID)
+	published := r.publish(t, c.ID, "")
 	r.wantMine(t, "a team's member", f.row(t, entrants[0].ID, ev, "30", true, entrants[0].CreatedAt, published))
 }
 
