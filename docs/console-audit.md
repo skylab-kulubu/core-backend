@@ -34,8 +34,7 @@ change made in the panel. Nothing is undone.
   Keycloak already keeps are not read, so no old change is mailed.
 - The realm has to keep its admin events (`adminEventsEnabled`), and their
   representation (`adminEventsDetailsEnabled`) for a role's name or a Group's
-  path. core does not check either: with the first off it reads nothing and
-  says so nowhere.
+  path. Check both in the realm before turning this on.
 - An event made by core's own service account (the `sub` of core's token)
   is skipped: core's write has its row already, naming the person. An event
   of a write that failed (`error`) is skipped.
@@ -159,9 +158,9 @@ No label names a person or a path.
 `skylab_console_audit_lag_seconds` is the age of the newest event read: it
 grows in a quiet period (nobody changes anything), so it is no alarm alone.
 Alarm on `skylab_console_audit_last_success_timestamp_seconds` older than a
-few intervals, or `pass_total{outcome="failed"}` rising. A person who cannot be told does both; the
-log line says `account notice` and how many wait, and the record is written all
-the same.
+few intervals, or `pass_total{outcome="failed"}` rising. A person who cannot be
+told does both; the log line says `account notice` and how many wait, and the
+record is written all the same.
 
 ## Guarantees
 

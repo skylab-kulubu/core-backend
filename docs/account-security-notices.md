@@ -91,15 +91,16 @@ Admin REST API. core's own writes are left out there, by their author.
   restart or a second core that reads it again tells nothing.
 - Nothing from before the notices were turned on is told, nor from while they were
   off, however long the console audit has been on
-  (`console_audit_cursor.accounts_since`). `KEYCLOAK_CONSOLE_AUDIT` off alone does
-  not count as off: on again, it tells what the 24 hours before brought.
+  (`console_audit_cursor.accounts_since`). It is the console audit that notes that
+  they are off: with `KEYCLOAK_CONSOLE_AUDIT` turned off alone, or both at once,
+  what the last 24 hours brought is told once they are on again. For it not to be,
+  turn `SECURITY_NOTIFICATION` off first and leave `KEYCLOAK_CONSOLE_AUDIT` on for
+  at least one more pass.
 - core reads the event's path, author and that type. The new password is not in
   the event; neither the key's name nor the person's data in it is read, and no log
   line or record names the person.
 
-Two changes there make no event of these: `disable-credential-types` of the REST
-API, which the console does not use, and a linked sign-in account removed. They are
-not told.
+Only these two changes are told from there.
 
 ## What is not told
 
@@ -127,10 +128,9 @@ The limit keeps a change of the realm from mailing everybody. Before a planned
 one turn the setting off, and empty the table before turning it on again
 ([below](#turning-it-on)).
 
-A script that removes the credentials of many people is told to each of them:
-there is no limit as there is for addresses. Turn the setting off before a planned
-one and on again after the console audit's next pass; what it did in between is not
-told.
+A script that removes the credentials of many people is told to each of them.
+Turn the setting off before a planned one and on again after the console audit's
+next pass; what it did in between is not told.
 
 ## Sending
 
@@ -208,8 +208,7 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
    core acks them.
 4. `KEYCLOAK_CONSOLE_AUDIT=on` for the changes in Keycloak's console, and the
    club's realm keeping its admin events (`adminEventsEnabled`; Realm settings >
-   Events > Admin events settings). Without either they are not told; core cannot
-   see the second and does not warn of it.
+   Events > Admin events settings). Check both before turning this on.
 5. `SECURITY_NOTIFICATION=on`, with `EVENTS_ENABLED=true` and the user sync on.
    The startup log says when one of these or the console audit is missing. The
    first pass records the addresses and tells nobody.
