@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 )
 
@@ -68,21 +69,27 @@ func (e *ScoreChangedError) Error() string { return ErrScoreChanged.Error() }
 func (e *ScoreChangedError) Is(target error) bool { return target == ErrScoreChanged }
 
 // Store keeps Competitions and their ledger. A ledger row is never updated
-// but for its revocation, and never deleted.
+// but for its revocation, and never deleted. A change to the Competition
+// itself (Create, Update, Transition, Archive, Restore) writes its row in the
+// lifecycle record with it, or does not happen; one that changes nothing
+// writes none.
 type Store interface {
-	// Create writes the Competition with its first Stage.
-	Create(ctx context.Context, c Competition, first Stage) (Competition, error)
+	// Create writes the Competition with its first Stage; by.ID is its
+	// creator.
+	Create(ctx context.Context, c Competition, first Stage, by audit.Actor) (Competition, error)
 	// Get is a Competition that is not archived, with its Stages in order.
 	Get(ctx context.Context, id uuid.UUID) (Competition, error)
 	GetIncludingArchived(ctx context.Context, id uuid.UUID) (Competition, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	// Update writes Name and Description.
-	Update(ctx context.Context, c Competition) (Competition, error)
+	Update(ctx context.Context, c Competition, by audit.Actor) (Competition, error)
 	// Transition moves the Competition to status `to` when its status is
 	// one of from (ErrStatus otherwise), with reason for a cancellation.
-	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string) (Competition, error)
-	Archive(ctx context.Context, id uuid.UUID, actor *uuid.UUID) error
-	Restore(ctx context.Context, id uuid.UUID) error
+	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error)
+	Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error
+	Restore(ctx context.Context, id uuid.UUID, by audit.Actor) error
+	// History is the Competition's lifecycle record, latest first.
+	History(ctx context.Context, id uuid.UUID) ([]HistoryEvent, error)
 
 	// Tickets are the Tickets of ids that exist.
 	Tickets(ctx context.Context, ids []uuid.UUID) ([]TicketRef, error)
@@ -117,6 +124,19 @@ type Store interface {
 	// its Event was cancelled. The Event that starts last comes first, one
 	// without a date last.
 	ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error)
+}
+
+// changedFields are the names, as the API spells them, of the fields an edit
+// changes.
+func changedFields(old, edited Competition) []string {
+	fields := []string{}
+	if old.Name != edited.Name {
+		fields = append(fields, "name")
+	}
+	if old.Description != edited.Description {
+		fields = append(fields, "description")
+	}
+	return fields
 }
 
 // checkLive is SetManualScore's rule, the same in every store: whether the

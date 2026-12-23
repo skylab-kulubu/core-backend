@@ -886,7 +886,7 @@ func (s *MemoryStore) Cancel(_ context.Context, id uuid.UUID, by *uuid.UUID, rea
 	return true, nil
 }
 
-func (s *MemoryStore) Uncancel(_ context.Context, id uuid.UUID, notify bool) (bool, error) {
+func (s *MemoryStore) Uncancel(_ context.Context, id uuid.UUID, _ *uuid.UUID, notify bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.byID[id]
