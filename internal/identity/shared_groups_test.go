@@ -3,12 +3,16 @@ package identity_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
@@ -45,6 +49,7 @@ func TestSharedGroupsRead(t *testing.T) {
 		realm *slowRealm
 		d     *identity.TeamDelegation
 		stop  context.CancelFunc
+		log   *logLines
 	}
 	run := func(name string, takes time.Duration, f func(*testing.T, setup)) {
 		t.Run(name, func(t *testing.T) {
@@ -52,7 +57,9 @@ func TestSharedGroupsRead(t *testing.T) {
 				base, stop := context.WithCancel(context.Background())
 				defer stop()
 				realm := &slowRealm{Memory: m, takes: takes}
-				f(t, setup{realm, identity.NewTeamDelegation(onPolicy(), realm, realm, identity.TeamDelegationOptions{Base: base}), stop})
+				log := &logLines{}
+				f(t, setup{realm, identity.NewTeamDelegation(onPolicy(), realm, realm,
+					identity.TeamDelegationOptions{Base: base, Logf: log.add}), stop, log})
 			})
 		})
 	}
@@ -134,6 +141,43 @@ func TestSharedGroupsRead(t *testing.T) {
 		if _, err := find(s.d, 2*time.Hour); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Minute {
 			t.Errorf("%v after %s", err, time.Since(start))
 		}
+		s.log.want(t, "WARN identity: reading the realm's groups failed after 1m0s: context deadline exceeded")
+	})
+	run("a failure nobody waits for is logged, once a minute for one cause", 10*time.Second, func(t *testing.T, s setup) {
+		fail := func(err error) {
+			t.Helper()
+			s.realm.answer = func() error { return err }
+			if _, got := find(s.d, 3*time.Second); !errors.Is(got, context.DeadlineExceeded) {
+				t.Errorf("%v", got)
+			}
+			time.Sleep(8 * time.Second)
+		}
+		answered := func(code int) error {
+			return &gocloak.APIError{Code: code, Message: "500: ada@example.test"}
+		}
+		line := "WARN identity: reading the realm's groups failed after 10s: "
+		fail(answered(500))
+		fail(answered(500))
+		s.log.want(t, line+"keycloak answered 500")
+		fail(answered(403))
+		s.log.want(t, line+"keycloak answered 500", line+"keycloak answered 403")
+		fail(&gocloak.APIError{Message: `could not get groups: Get "https://kc.example.test/admin?q=ada": connection refused`})
+		s.log.want(t, line+"keycloak answered 500", line+"keycloak answered 403",
+			line+`could not get groups: Get "<address>": connection refused`)
+		time.Sleep(time.Minute)
+		fail(&gocloak.APIError{Message: `could not get groups: Get "https://kc.example.test/admin?q=ada": connection refused`})
+		if n := len(s.log.all()); n != 4 {
+			t.Errorf("a minute later: %d lines", n)
+		}
+	})
+	run("a panic is logged with its stack", time.Second, func(t *testing.T, s setup) {
+		s.realm.answer = func() error { panic("ada@example.test") }
+		_, _ = find(s.d, 3*time.Second)
+		lines := s.log.all()
+		if len(lines) != 1 || !strings.Contains(lines[0], "a panic (string)\n") || !strings.Contains(lines[0], "shared_groups_test.go") ||
+			strings.Contains(lines[0], "ada@") {
+			t.Errorf("%q", lines)
+		}
 	})
 	run("it ends with core", time.Hour, func(t *testing.T, s setup) {
 		time.AfterFunc(5*time.Second, s.stop)
@@ -141,5 +185,30 @@ func TestSharedGroupsRead(t *testing.T) {
 		if _, err := find(s.d, 2*time.Hour); !errors.Is(err, context.Canceled) || time.Since(start) != 5*time.Second {
 			t.Errorf("%v after %s", err, time.Since(start))
 		}
+		s.log.want(t)
 	})
+}
+
+type logLines struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logLines) add(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *logLines) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.lines)
+}
+
+func (l *logLines) want(t *testing.T, want ...string) {
+	t.Helper()
+	if got := l.all(); !slices.Equal(got, want) {
+		t.Errorf("logged %q, want %q", got, want)
+	}
 }

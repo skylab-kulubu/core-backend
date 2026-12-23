@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"golang.org/x/sync/singleflight"
@@ -237,6 +241,10 @@ type TeamDelegation struct {
 	// read that began before it (review of #332, D1).
 	generation uint64
 	flights    singleflight.Group
+	// groupsFailed is the last logged cause of a failed read of the realm's
+	// Groups, groupsFailedAt when.
+	groupsFailed   string
+	groupsFailedAt time.Time
 	// unclassified counts the protection reads that found a client role
 	// nobody has classified ("client:role", at most maxUnclassifiedLabels
 	// of them, the rest as "other"): served on /v1/metrics.
@@ -750,9 +758,16 @@ func (d *TeamDelegation) keptGroups() ([]Group, uint64) {
 func (d *TeamDelegation) readGroups(generation uint64) (groups []Group, err error) {
 	// It runs in a goroutine of singleflight's, where a panic would end the
 	// process.
+	start := d.options.Now()
 	defer func() {
 		if r := recover(); r != nil {
 			groups, err = nil, fmt.Errorf("the read of the realm's groups panicked: %v", r)
+			// The value may hold anything; the stack names the place.
+			reason := fmt.Sprintf("a panic (%T)", r)
+			if fault, ok := r.(runtime.Error); ok {
+				reason = "a panic: " + fault.Error()
+			}
+			d.logGroupsFailure(start, reason, "\n"+string(debug.Stack()))
 		}
 	}()
 	// A read that ended since the caller looked.
@@ -761,12 +776,45 @@ func (d *TeamDelegation) readGroups(generation uint64) (groups []Group, err erro
 	}
 	ctx, cancel := context.WithTimeout(d.options.Base, groupsReadTimeout)
 	defer cancel()
-	expires := d.options.Now().Add(d.options.TTL)
 	if groups, err = d.dir.ListGroups(ctx); err != nil {
+		// Its callers may have left, so the cause is logged here; core
+		// stopping is none.
+		if d.options.Base.Err() == nil {
+			d.logGroupsFailure(start, groupsFailure(err), "")
+		}
 		return nil, err
 	}
-	d.keep(generation, func() { d.names = namesEntry{groups: groups, expires: expires} })
+	d.keep(generation, func() { d.names = namesEntry{groups: groups, expires: start.Add(d.options.TTL)} })
 	return groups, nil
+}
+
+// groupsFailureLogEvery is how often one cause of failed reads of the realm's
+// Groups is logged.
+const groupsFailureLogEvery = time.Minute
+
+func (d *TeamDelegation) logGroupsFailure(start time.Time, reason, stack string) {
+	now := d.options.Now()
+	d.mu.Lock()
+	seen := d.groupsFailed == reason && now.Sub(d.groupsFailedAt) < groupsFailureLogEvery
+	if !seen {
+		d.groupsFailed, d.groupsFailedAt = reason, now
+	}
+	d.mu.Unlock()
+	if !seen {
+		d.options.Logf("WARN identity: reading the realm's groups failed after %s: %s%s", now.Sub(start).Round(time.Millisecond), reason, stack)
+	}
+}
+
+var webAddress = regexp.MustCompile(`https?://[^\s"]+`)
+
+// groupsFailure is err for the log: Keycloak's status without what it wrote,
+// or the error without the addresses it asked.
+func groupsFailure(err error) string {
+	var api *gocloak.APIError
+	if errors.As(err, &api) && api != nil && api.Code != 0 {
+		return "keycloak answered " + strconv.Itoa(api.Code)
+	}
+	return webAddress.ReplaceAllString(err.Error(), "<address>")
 }
 
 // ManagedTeam is a Team the caller is a Leader of (capabilities'

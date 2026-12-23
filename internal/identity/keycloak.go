@@ -101,7 +101,8 @@ func NewKeycloak(cfg KeycloakConfig) *Keycloak {
 	// timeout of its own.
 	gc.RestyClient().SetTimeout(timeout)
 	// Each call carries the request's traceparent and X-Request-Id
-	// (docs/observability.md).
+	// (docs/observability.md), but for the reads no one request owns: the
+	// token's and the shared one of the realm's Groups.
 	gc.RestyClient().SetTransport(obs.Transport(gc.RestyClient().GetClient().Transport))
 	k := &Keycloak{
 		timeout:         timeout,
@@ -346,7 +347,7 @@ func (k *Keycloak) children(ctx context.Context, token, groupID string) ([]*gocl
 			if resp.StatusCode() == 404 {
 				return nil, ErrNotFound
 			}
-			return nil, errors.New("identity: keycloak children failed")
+			return nil, fmt.Errorf("identity: keycloak children failed with status %d", resp.StatusCode())
 		}
 		out = append(out, page...)
 		if len(page) < pageSize {
