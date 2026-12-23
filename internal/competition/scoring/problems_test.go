@@ -404,7 +404,8 @@ func TestProblemsValidate(t *testing.T) {
 		`{"preset":"icpc","penaltyMinutes":null}`:                         {"penaltyMinutes"},
 		`{"preset":"icpc","compileErrorPenalty":1}`:                       {"compileErrorPenalty"},
 		`{"preset":"icpc","tieChain":["higher_item"]}`:                    {"tieChain"},
-		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                    {"preset", "tieChain", "a", "b"},
+		`{"preset":"fixed","tieChain":"shared","b":1,"a":1}`:              {"tieChain", "a", "b"},
+		`{"preset":1,"tieChain":"shared","b":1,"a":1}`:                    {"preset"},
 	} {
 		if got := refusedSettings(t, (Problems{}).Validate(json.RawMessage(bad))); !slices.Equal(got, fields) {
 			t.Errorf("Validate(%s) names %v, want %v", bad, got, fields)

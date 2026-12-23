@@ -1,0 +1,161 @@
+package scoring
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+)
+
+// Presets of Problems; the rules and their sources are in
+// docs/competitions.md.
+const (
+	// PresetFixed gives each Item its own points, and ranks equal scores by
+	// the earlier last accepted submission.
+	PresetFixed = "fixed"
+	// PresetICPC gives every Item 1, and ranks equal scores by the lower
+	// penalty time, then by the earlier last accepted submission ("The ICPC
+	// rules").
+	PresetICPC = "icpc"
+)
+
+const maxPenaltyMinutes = 1000
+
+// problemsPreset is a ready setting of Problems, and what is not a setting
+// about it.
+type problemsPreset struct {
+	key, title string
+	// config is every setting it takes, with its default.
+	config string
+	// ties are the rules its tieChain may have.
+	ties []TieRule
+	// needsStart is whether it counts from the Stage's start.
+	needsStart bool
+}
+
+var problemsPresets = []problemsPreset{
+	{
+		key: PresetFixed, title: "Sabit puan",
+		config: `{"preset": "fixed", "tieChain": ["last_accepted"]}`,
+		ties:   []TieRule{LastAccepted, Shared},
+	},
+	{
+		key: PresetICPC, title: "ICPC",
+		config:     `{"preset": "icpc", "penaltyMinutes": 20, "compileErrorPenalty": false, "tieChain": ["penalty_time", "last_accepted"]}`,
+		ties:       []TieRule{PenaltyTime, LastAccepted, Shared},
+		needsStart: true,
+	},
+}
+
+// defaults are the preset's settings by name; preset itself is one.
+func (p problemsPreset) defaults() map[string]json.RawMessage {
+	all, _ := settings(json.RawMessage(p.config))
+	return all
+}
+
+// problemsConfig is a Problems setting with its preset's defaults filled in.
+type problemsConfig struct {
+	problemsPreset
+	chain []TieRule
+	// penaltyMinutes is what a rejected submission before the accepted one
+	// costs, compileErrors whether one that never ran is rejected too.
+	penaltyMinutes int64
+	compileErrors  bool
+}
+
+func readProblems(config json.RawMessage) (problemsConfig, error) {
+	given, err := settings(config)
+	if err != nil {
+		return problemsConfig{}, err
+	}
+	var key string
+	readSetting(given, "preset", &key)
+	at := slices.IndexFunc(problemsPresets, func(p problemsPreset) bool { return p.key == key })
+	if at < 0 {
+		// Nothing says what the other settings may be.
+		return problemsConfig{}, &SettingError{Fields: []string{"preset"}}
+	}
+	c := problemsConfig{problemsPreset: problemsPresets[at]}
+	all := c.defaults()
+	known := slices.Collect(maps.Keys(all))
+	maps.Copy(all, given)
+	var bad []string
+	for _, setting := range []struct {
+		name  string
+		value any
+		valid func() bool
+	}{
+		{"penaltyMinutes", &c.penaltyMinutes, func() bool { return c.penaltyMinutes >= 0 && c.penaltyMinutes <= maxPenaltyMinutes }},
+		{"compileErrorPenalty", &c.compileErrors, func() bool { return true }},
+		{"tieChain", &c.chain, func() bool { return validChain(c.chain, c.ties...) }},
+	} {
+		if slices.Contains(known, setting.name) && (!readSetting(all, setting.name, setting.value) || !setting.valid()) {
+			bad = append(bad, setting.name)
+		}
+	}
+	return c, checkSettings(given, bad, known...)
+}
+
+// problemsProperties are the settings of all presets, in a form's order.
+const problemsProperties = `
+	"penaltyMinutes": {
+		"title": "Reddedilen deneme başına ceza (dakika)",
+		"description": "Çözülen soruda, kabulden önceki her ret için ceza süresine eklenir.",
+		"type": "integer",
+		"minimum": 0,
+		"maximum": 1000
+	},
+	"compileErrorPenalty": {
+		"title": "Derleme hatası ret sayılsın",
+		"type": "boolean"
+	},
+	"tieChain": {
+		"title": "Eşitlik",
+		"description": "Puanı eşit olanları sırasıyla bu kurallar ayırır.",
+		"type": "array",
+		"uniqueItems": true,
+		"items": {"oneOf": [
+			{"const": "penalty_time", "title": "Ceza süresi daha az olan önde"},
+			{"const": "last_accepted", "title": "Son kabulü daha erken olan önde"},
+			{"const": "shared", "title": "Eşitler aynı dereceyi paylaşır"}
+		]}
+	}`
+
+// problemsSchema is the JSON Schema of a Problems setting: every property,
+// and by preset which of them it takes, with their defaults.
+func problemsSchema() json.RawMessage {
+	var all map[string]any
+	if err := json.Unmarshal([]byte("{"+problemsProperties+"}"), &all); err != nil {
+		panic("scoring: the settings of problems: " + err.Error())
+	}
+	var presets, rules []any
+	for _, p := range problemsPresets {
+		presets = append(presets, map[string]any{"const": p.key, "title": p.title})
+		defaults := p.defaults()
+		takes := map[string]any{}
+		for name := range all {
+			if value, ok := defaults[name]; ok {
+				takes[name] = map[string]any{"default": value}
+			} else {
+				takes[name] = false
+			}
+		}
+		if chain, ok := defaults["tieChain"]; ok {
+			takes["tieChain"] = map[string]any{"default": chain, "items": map[string]any{"enum": p.ties}}
+		}
+		rules = append(rules, map[string]any{
+			"if":   map[string]any{"properties": map[string]any{"preset": map[string]any{"const": p.key}}},
+			"then": map[string]any{"properties": takes},
+		})
+	}
+	oneOf, _ := json.Marshal(presets)
+	allOf, _ := json.Marshal(rules)
+	return json.RawMessage(fmt.Sprintf(`{
+		"$schema": "https://json-schema.org/draft/2020-12/schema",
+		"type": "object",
+		"additionalProperties": false,
+		"required": ["preset"],
+		"properties": {"preset": {"title": "Puanlama kuralı", "oneOf": %s},%s},
+		"allOf": %s
+	}`, oneOf, problemsProperties, allOf))
+}
