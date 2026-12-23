@@ -348,10 +348,11 @@ func TestWorkspaceReport(t *testing.T) {
 		t.Errorf("another Season has %d meetings", n)
 	}
 
-	// An archived Season is read by its id, and as of its own end.
+	// An archived Season is read by its id, and as of its own end: Istanbul's
+	// midnight after its last day.
 	s.exec(`UPDATE seasons SET end_date = '2026-11-20', archived_at = now() WHERE id = $1`, reportSeason)
 	old := ask("season=" + reportSeason)
-	wantEqual(t, "an archived Season", fmt.Sprintf("%s %v %d", old.Period.AsOf.Format(time.RFC3339), old.Period.NoSeason, len(old.Meetings)), "2026-11-21T00:00:00Z false 4")
+	wantEqual(t, "an archived Season", fmt.Sprintf("%s %v %d", old.Period.AsOf.Format(time.RFC3339), old.Period.NoSeason, len(old.Meetings)), "2026-11-20T21:00:00Z false 4")
 	// With no Season today, nothing is counted instead of every year, and
 	// the answer says so; what is asked for is still read.
 	none := ask("")
