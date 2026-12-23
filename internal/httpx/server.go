@@ -145,14 +145,14 @@ type Deps struct {
 	// (docs/team-membership-mail.md). Nil publishes none.
 	TeamMailMetrics interface{ Prometheus() string }
 
+	// AccessReviews keeps the access reviews (docs/access-reviews.md,
+	// ACCESS_REVIEWS_MODE); off, its routes are not served.
+	AccessReviews *accessreview.Service
 	// ManagementTerms keeps the management membership terms
 	// (docs/management-membership-terms.md): its metrics on /v1/metrics,
 	// the capabilities' expiredManagementMemberships and, in apply mode,
 	// the /v1/management-memberships routes. Nil serves none of them.
 	ManagementTerms *membershipterm.Service
-	// AccessReviews keeps the access reviews (docs/access-reviews.md,
-	// ACCESS_REVIEWS_MODE); off, its routes are not served.
-	AccessReviews *accessreview.Service
 
 	// TeamDelegationMetrics count the client roles nobody has classified
 	// that team delegation's protection reads found
@@ -522,10 +522,10 @@ func New(deps Deps) *fiber.App {
 		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
 	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
-		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
+		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil || deps.AccessReviews != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
-		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AccessReviews != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
+		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
 		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it or from another host (middlewares.InternalOnly).
@@ -570,14 +570,14 @@ func New(deps Deps) *fiber.App {
 			if !deps.TrustedProxies.Empty() {
 				text += deps.TrustedProxies.Prometheus()
 			}
+			if deps.AccessReviews != nil {
+				text += deps.AccessReviews.Prometheus()
+			}
 			if deps.TeamMailMetrics != nil {
 				text += deps.TeamMailMetrics.Prometheus()
 			}
 			if deps.ManagementTerms != nil {
 				text += deps.ManagementTerms.Prometheus()
-			}
-			if deps.AccessReviews != nil {
-				text += deps.AccessReviews.Prometheus()
 			}
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
