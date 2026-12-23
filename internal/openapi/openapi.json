@@ -942,6 +942,10 @@
                     "attendanceWelcomeMail": {
                         "description": "AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan\nqueues the door's \"hoş geldin\" and \"katılımın alındı\" mails now;\noff, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept\nbut sends nothing. AttendanceSummaryMail is whether the day's\nsummary is planned once the day's last Session is over.",
                         "type": "boolean"
+                    },
+                    "competitionCopy": {
+                        "description": "CompetitionCopy is whether core serves\nPOST /v1/events/{eventId}/competitions/copy; who may copy is in the\ncaller's competition.manage.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -1260,6 +1264,23 @@
                     "kind",
                     "reason"
                 ],
+                "type": "object"
+            },
+            "CompetitionCopyRequest": {
+                "properties": {
+                    "id": {
+                        "description": "ID is the copy's id, which the client makes: a retried request\nanswers the copy it made.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is the copy's name; without it the source's.",
+                        "example": "AGC Hafta 2",
+                        "type": "string"
+                    },
+                    "sourceCompetitionId": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             },
             "CompetitionCreateRequest": {
@@ -24943,7 +24964,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -31419,6 +31440,127 @@
                     }
                 ],
                 "summary": "Yarışma oluştur",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/events/{eventId}/competitions/copy": {
+            "post": {
+                "description": "sourceCompetitionId yarışmasından bu etkinliğe taslak (draft) bir yarışma oluşturur. Ad (name verilirse o), açıklama, katılımcı türü, publicResults ve aşamalar (sıra, ad, puanlama ayarları) gelir; yarışmacılar, puanlar, düzeltmeler, ilan edilen sonuçlar, durum ve iptal gerekçesi gelmez. İki etkinliğin de başlangıcı varsa aşama tarihleri aradaki fark kadar kayar (İstanbul saatiyle), yoksa boş gelir. Kaynak aynı etkinlikte, başka etkinlikte ya da başka ekipte olabilir; taslak etkinliğe de kopyalanır. Kopyanın id'sini istemci üretir: aynı id, aynı kaynak ve aynı etkinlikle ikinci istek yeni yarışma oluşturmaz, ilk kopyayı şimdiki hâliyle 200 ile döner. Yetki, hem bu etkinlikte hem kaynağın etkinliğinde: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Kaynağı okuyamayan kişi 404 alır.",
+                "operationId": "copyCompetition",
+                "parameters": [
+                    {
+                        "description": "Kopyanın etkinliği",
+                        "in": "path",
+                        "name": "eventId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionCopyRequest",
+                                "description": "Kopyanın kimliği, kaynak yarışma ve ad"
+                            }
+                        }
+                    },
+                    "description": "Kopyanın kimliği, kaynak yarışma ve ad",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "Aynı id ile yapılmış kopya"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Competition"
+                                }
+                            }
+                        },
+                        "description": "Kopya oluşturuldu"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "eventId (invalid_id) ya da gövde (invalid_body) geçersiz, id ya da sourceCompetitionId yok (missing_field), ad geçersiz (competition_invalid; reason: name_required, name_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bu etkinliğin yarışmalarını yönetme yetkisi yok ya da kişi kaynağı okur ama yönetemez"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da kaynak yarışma yok, arşivde ya da kişi göremiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik iptal edilmiş (event_cancelled) ya da id başka bir yarışmanın (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmayı bu etkinliğe kopyala",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -57000,7 +57142,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının ve erişim gözden geçirmesinin açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {

@@ -12,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
@@ -77,6 +78,8 @@ func competitionError(c fiber.Ctx, err error) error {
 			fields["current"] = changed.Current
 		}
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
+	case errors.Is(err, event.ErrCancelled):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Etkinlik iptal edildi. Yarışmayı iptal edilmemiş bir etkinliğe kopyalayın.", "event_cancelled")
 	case errors.Is(err, competition.ErrStatus):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "the competition's status does not allow this", "competition_status")
 	case errors.Is(err, competition.ErrTieChanged):
@@ -217,6 +220,64 @@ func (h *CompetitionHandler) Create(c fiber.Ctx) error {
 		return competitionError(c, err)
 	}
 	return c.Status(fiber.StatusCreated).JSON(created)
+}
+
+// competitionCopyBody is POST /v1/events/{eventId}/competitions/copy's body.
+type competitionCopyBody struct {
+	// ID is the copy's id, which the client makes: a retried request
+	// answers the copy it made.
+	ID                  uuid.UUID `json:"id"`
+	SourceCompetitionID uuid.UUID `json:"sourceCompetitionId"`
+	// Name is the copy's name; without it the source's.
+	Name *string `json:"name" example:"AGC Hafta 2"`
+} //	@name	CompetitionCopyRequest
+
+// Copy is POST /v1/events/{eventId}/competitions/copy.
+//
+//	@Summary		Yarışmayı bu etkinliğe kopyala
+//	@Description	sourceCompetitionId yarışmasından bu etkinliğe taslak (draft) bir yarışma oluşturur. Ad (name verilirse o), açıklama, katılımcı türü, publicResults ve aşamalar (sıra, ad, puanlama ayarları) gelir; yarışmacılar, puanlar, düzeltmeler, ilan edilen sonuçlar, durum ve iptal gerekçesi gelmez. İki etkinliğin de başlangıcı varsa aşama tarihleri aradaki fark kadar kayar (İstanbul saatiyle), yoksa boş gelir. Kaynak aynı etkinlikte, başka etkinlikte ya da başka ekipte olabilir; taslak etkinliğe de kopyalanır. Kopyanın id'sini istemci üretir: aynı id, aynı kaynak ve aynı etkinlikle ikinci istek yeni yarışma oluşturmaz, ilk kopyayı şimdiki hâliyle 200 ile döner. Yetki, hem bu etkinlikte hem kaynağın etkinliğinde: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi. Kaynağı okuyamayan kişi 404 alır.
+//	@ID				copyCompetition
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			eventId	path		string					true	"Kopyanın etkinliği"	format(uuid)
+//	@Param			body	body		CompetitionCopyRequest	true	"Kopyanın kimliği, kaynak yarışma ve ad"
+//	@Success		200		{object}	Competition		"Aynı id ile yapılmış kopya"
+//	@Success		201		{object}	Competition		"Kopya oluşturuldu"
+//	@Failure		400		{object}	openapi.Problem	"eventId (invalid_id) ya da gövde (invalid_body) geçersiz, id ya da sourceCompetitionId yok (missing_field), ad geçersiz (competition_invalid; reason: name_required, name_too_long)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Bu etkinliğin yarışmalarını yönetme yetkisi yok ya da kişi kaynağı okur ama yönetemez"
+//	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da kaynak yarışma yok, arşivde ya da kişi göremiyor"
+//	@Failure		409		{object}	openapi.Problem	"Etkinlik iptal edilmiş (event_cancelled) ya da id başka bir yarışmanın (competition_conflict)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/events/{eventId}/competitions/copy [post]
+func (h *CompetitionHandler) Copy(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return competitionError(c, err)
+	}
+	eventID, ok := pathID(c, "eventId")
+	if !ok {
+		return badID(c, "eventId")
+	}
+	var body competitionCopyBody
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.ID == uuid.Nil || body.SourceCompetitionID == uuid.Nil {
+		return problemDetailCode(c, fiber.StatusBadRequest, "Bad Request", "id and sourceCompetitionId are required", "missing_field")
+	}
+	copied, fresh, err := h.svc.Copy(c.Context(), p, eventID, competition.CopyInput{
+		ID: body.ID, SourceID: body.SourceCompetitionID, Name: body.Name,
+	})
+	if err != nil {
+		return competitionError(c, err)
+	}
+	if !fresh {
+		return c.JSON(copied)
+	}
+	return c.Status(fiber.StatusCreated).JSON(copied)
 }
 
 // ListByEvent is GET /v1/events/{eventId}/competitions.
@@ -551,7 +612,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 // History is GET /v1/competitions/{id}/history.
 //
 //	@Summary		Yarışmanın geçmişini listele
-//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionHistory
 //	@Tags			Yarışmalar
 //	@Security		keycloak
