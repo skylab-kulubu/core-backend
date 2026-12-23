@@ -230,3 +230,105 @@ func (h *NewsHandler) RemoveFromSite(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.SendStatus(fiber.StatusNoContent)
 }
+
+// Pinned answers GET /v1/news/pinned.
+//
+//	@Summary		Ekip sitesinde sabitlenen haberler
+//	@Description	Sitenin Liderlerinin en üste sabitlediği, sitede yayında olan haberler; en son sabitlenen önce, en çok limit (3). Girişsiz okunur, yanıt herkese aynıdır. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				listPinnedNews
+//	@Tags			Haberler
+//	@Security
+//	@Produce		json
+//	@Param			surface	query		string	true	"Yayın yeri anahtarı (bir ekibin sitesi)"
+//	@Success		200		{object}	news.PinnedList
+//	@Header			200		{string}	ETag	"Yanıtın etiketi"
+//	@Failure		400		{object}	openapi.Problem	"surface yok ya da bir ekibin sitesi değil (invalid_query, param)"
+//	@Failure		401		{object}	openapi.Problem	"Gönderilen token geçersiz"
+//	@Failure		429		{object}	openapi.Problem	"İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
+//	@Router			/news/pinned [get]
+func (h *NewsHandler) Pinned(c fiber.Ctx) error {
+	list, err := h.svc.Pinned(c.Context(), c.Query("surface"))
+	if err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, NewsPublicCacheControl)
+	return c.JSON(list)
+}
+
+// PinOnSite answers PUT /v1/news/{id}/surfaces/{surface}/pin.
+//
+//	@Summary		Haberi ekibin sitesinde sabitle
+//	@Description	Sitede yayında olan bir haberi, hangi ekibin olursa olsun, until'e kadar sitenin en üstüne sabitler; sabitlenmişse bitişini değiştirir. Onay istemez; denetim kaydına surface_pinned satırı düşer. Aynı anda en çok 3 haber, her biri en çok 30 gün. Haber siteden kaldırılınca sabitleme de biter. Yetki: sitenin Liderleri; ADMIN ve YK (news:manage, news:approve) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				pinNewsOnSite
+//	@Tags			Haberler
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path	string			true	"Haber kimliği"	format(uuid)
+//	@Param			surface	path	string			true	"Yayın yeri anahtarı"
+//	@Param			body	body	news.PinInput	true	"Sabitlemenin bitişi"
+//	@Success		204		"Sabitlendi"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
+//	@Failure		404		{object}	openapi.Problem	"Haber sitede yayında değil; surface bir ekibin sitesi değil"
+//	@Failure		409		{object}	openapi.Problem	"Sitede 3 sabit haber var (news_pin_limit)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		422		{object}	openapi.Problem	"until yok, geçmişte ya da 30 günden ileri (news_schedule_invalid, field)"
+//	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+//	@Router			/news/{id}/surfaces/{surface}/pin [put]
+func (h *NewsHandler) PinOnSite(c fiber.Ctx) error {
+	p, ctx, err := newsCaller(c)
+	if err != nil {
+		return err
+	}
+	id, err := newsID(c)
+	if err != nil {
+		return newsError(c, err)
+	}
+	if newsBodyTooLarge(c) {
+		return tooLarge(c)
+	}
+	var in news.PinInput
+	if err := decodeStrict(c.Body(), &in); err != nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_body")
+	}
+	if err := h.svc.Pin(ctx, p, id, c.Params("surface"), in); err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
+// UnpinOnSite answers DELETE /v1/news/{id}/surfaces/{surface}/pin.
+//
+//	@Summary		Haberin sabitlemesini kaldır
+//	@Description	Sabitlemeyi bitişinden önce kaldırır; haber sitede kalır. Denetim kaydına surface_unpinned satırı düşer. Yetki sabitlemeyle aynı. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				unpinNewsOnSite
+//	@Tags			Haberler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path	string	true	"Haber kimliği"	format(uuid)
+//	@Param			surface	path	string	true	"Yayın yeri anahtarı"
+//	@Success		204		"Kaldırıldı"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Başka ekibin sitesi (news_site_not_allowed)"
+//	@Failure		404		{object}	openapi.Problem	"Haber sitede sabitlenmiş değil; surface bir ekibin sitesi değil"
+//	@Failure		503		{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+//	@Router			/news/{id}/surfaces/{surface}/pin [delete]
+func (h *NewsHandler) UnpinOnSite(c fiber.Ctx) error {
+	p, ctx, err := newsCaller(c)
+	if err != nil {
+		return err
+	}
+	id, err := newsID(c)
+	if err != nil {
+		return newsError(c, err)
+	}
+	if err := h.svc.Unpin(ctx, p, id, c.Params("surface")); err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.SendStatus(fiber.StatusNoContent)
+}

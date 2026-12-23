@@ -408,6 +408,28 @@ read the News), `decided` to the submitter (`surface_declined`,
 `surface_removed`), `restricted` to YK (`surface_removed`). An acceptance is
 told by YK's decision.
 
+## Pinned on a Team's site
+
+The site's Leaders (or YK in their place) keep at most three News at the top
+of their own site, each for at most 30 days, whoever wrote them. YK approved
+the News for the site already, so a pin asks nobody; it is
+`news_surface_pins` (migration `20261224780100`) with an audit row,
+`surface_pinned` (the end in its note) or `surface_unpinned`. Only a News live
+on the site is pinned. A pin counts and shows while the News is live there: it
+ends at its time, with the News taken off the site, or early.
+
+| Route | Who | What |
+|---|---|---|
+| `PUT /v1/news/{id}/surfaces/{surface}/pin` (`{until}`) | the site's Leaders, YK, ADMIN | pins, or moves the end; `204`; `409 news_pin_limit` with three pinned, `422 news_schedule_invalid` past 30 days, `404` when the News is not live there |
+| `DELETE …/pin` | the same | ends it early; `204` |
+| `GET /v1/news/pinned?surface=` | anyone, no sign-in | `{limit, items: [{id, kind, title, slug, pinnedUntil}]}`, the latest pinned first; budget and caching as `GET /v1/news/featured?surface=` |
+
+`GET /v1/news/sites/{surface}` shows the site's `pinned` and each item's
+`pinnedUntil`. The site puts these first and drops them from its list (by
+`slug`). core alone knows the pins, as a site's own order is no part of the
+News: inscribed's definition and record do not change, and a pin or its end
+shows on the site within the answer's five minutes.
+
 ## Capabilities
 
 `GET /v1/users/me/capabilities` → `news`: `mode`, `writableTeams` (each Team
@@ -454,6 +476,7 @@ cannot be read answers none and is logged.
 | 409 | `news_no_change` | the draft, or the narrowing, changes nothing readers see |
 | 409 | `news_featured_limit` | five News are featured already (`field: featuredUntil`) |
 | 403 | `news_site_not_allowed` | the site is another Team's: its Leaders and YK decide what it shows |
+| 409 | `news_pin_limit` | the site has three pinned News already |
 | 409 | `news_surface_not_accepted` | YK approves a version none of whose sites accepted it (`field: surfaces`) |
 | 409 | `news_not_published` | restricting or unpublishing a News not on the surfaces |
 | 409 | `news_archived`, `news_not_archived` | the archive |
@@ -881,7 +904,8 @@ first and turn it on in a later deployment, once SkyNotify has the types.
   columns (`submitted_by`, `leader_reviewed_by`, `decided_by` among them),
   `decision_note`, `news_events.actor_id`/`note` and
   `news_media_removals.removed_by`/`reason` and
-  `news_surface_requests.decided_by`/`note` to `NULL` ("Silinmiş
+  `news_surface_requests.decided_by`/`note` and
+  `news_surface_pins.pinned_by` to `NULL` ("Silinmiş
   kullanıcı"), deletes the person's never-submitted drafts and their
   `news_notices`, and leaves inscribed alone (no person there).
   `news_publications`, `news_revalidations` and `news_consistency_checks`

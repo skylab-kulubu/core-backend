@@ -3487,6 +3487,11 @@ $guard$)
 		WHERE to_regclass('public.news_surface_requests') IS NOT NULL
 		  AND to_regclass('public.news_surface_requests_news_idx') IS NOT NULL
 		  AND to_regclass('public.news_surface_requests_surface_idx') IS NOT NULL`,
+	// The News pinned on a Team's site.
+	20261224780100: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_pins') IS NOT NULL
+		  AND to_regclass('public.news_surface_pins_news_idx') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

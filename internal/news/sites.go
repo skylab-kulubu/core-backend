@@ -505,6 +505,9 @@ func (s *Service) RemoveFromSite(ctx context.Context, p authz.Principal, id uuid
 			if err := s.removeLive(w, told, key, ev); err != nil {
 				return err
 			}
+			if err := w.exec(`DELETE FROM news_surface_pins WHERE surface = $1 AND news_id = $2`, key, w.n.ID); err != nil {
+				return err
+			}
 		}
 		if err := w.tellSubmitter(NoticeDecided, told, EventSurfaceRemoved, &c.id, false); err != nil {
 			return err
@@ -729,6 +732,8 @@ type SiteNews struct {
 	Live        bool       `json:"live"`
 	PublishedAt *time.Time `json:"publishedAt,omitempty"`
 	ScheduledAt *time.Time `json:"scheduledAt,omitempty"`
+	// PinnedUntil: the site keeps it at the top until then.
+	PinnedUntil *time.Time `json:"pinnedUntil,omitempty"`
 	ownerID     *uuid.UUID
 	cursor      Cursor
 }
@@ -737,7 +742,10 @@ type SiteNews struct {
 type SiteNewsPage struct {
 	Site  ProjectedTarget `json:"site"`
 	Items []SiteNews      `json:"items"`
-	// CanManage: the caller takes News off the site (DK only reads).
+	// Pinned are the site's pinned News, whatever page they are on.
+	Pinned PinnedList `json:"pinned"`
+	// CanManage: the caller takes News off the site and pins them (DK only
+	// reads).
 	CanManage  bool    `json:"canManage"`
 	NextCursor *string `json:"nextCursor"`
 }
@@ -770,7 +778,15 @@ func (s *Service) SiteNews(ctx context.Context, p authz.Principal, key string, l
 	if err != nil {
 		return SiteNewsPage{}, err
 	}
+	pinned, err := s.store.pinned(ctx, s.store.pool, s.now().UTC(), key, false)
+	if err != nil {
+		return SiteNewsPage{}, err
+	}
+	out.Pinned = PinnedList{Limit: MaxPinned, Items: pinned}
 	for _, n := range items {
+		if i := slices.IndexFunc(pinned, func(p PinnedNews) bool { return p.ID == n.NewsID }); i >= 0 {
+			n.PinnedUntil = &pinned[i].PinnedUntil
+		}
 		if n.OwnerTeam, err = c.teamRef(ctx, n.ownerID); err != nil {
 			return SiteNewsPage{}, err
 		}

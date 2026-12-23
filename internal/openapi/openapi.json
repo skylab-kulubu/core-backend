@@ -13462,6 +13462,51 @@
                 },
                 "type": "object"
             },
+            "news.PinInput": {
+                "properties": {
+                    "until": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PinnedList": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.PinnedNews"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "limit": {
+                        "description": "Limit is how many News a site pins at once at most.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.PinnedNews": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string"
+                    },
+                    "pinnedUntil": {
+                        "type": "string"
+                    },
+                    "slug": {
+                        "description": "Slug is the published record's: the rest is read there.",
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.ProjectedTarget": {
                 "properties": {
                     "key": {
@@ -13654,6 +13699,10 @@
                     "ownerTeam": {
                         "$ref": "#/components/schemas/news.TeamRef"
                     },
+                    "pinnedUntil": {
+                        "description": "PinnedUntil: the site keeps it at the top until then.",
+                        "type": "string"
+                    },
                     "publishedAt": {
                         "type": "string"
                     },
@@ -13672,7 +13721,7 @@
             "news.SiteNewsPage": {
                 "properties": {
                     "canManage": {
-                        "description": "CanManage: the caller takes News off the site (DK only reads).",
+                        "description": "CanManage: the caller takes News off the site and pins them (DK only\nreads).",
                         "type": "boolean"
                     },
                     "items": {
@@ -13684,6 +13733,10 @@
                     },
                     "nextCursor": {
                         "type": "string"
+                    },
+                    "pinned": {
+                        "$ref": "#/components/schemas/news.PinnedList",
+                        "description": "Pinned are the site's pinned News, whatever page they are on."
                     },
                     "site": {
                         "$ref": "#/components/schemas/news.ProjectedTarget"
@@ -49626,6 +49679,78 @@
                 ]
             }
         },
+        "/news/pinned": {
+            "get": {
+                "description": "Sitenin Liderlerinin en üste sabitlediği, sitede yayında olan haberler; en son sabitlenen önce, en çok limit (3). Girişsiz okunur, yanıt herkese aynıdır. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listPinnedNews",
+                "parameters": [
+                    {
+                        "description": "Yayın yeri anahtarı (bir ekibin sitesi)",
+                        "in": "query",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.PinnedList"
+                                }
+                            }
+                        },
+                        "description": "OK",
+                        "headers": {
+                            "ETag": {
+                                "description": "Yanıtın etiketi",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "surface yok ya da bir ekibin sitesi değil (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gönderilen token geçersiz"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İstemci adresinin bütçesi bitti (rate_limited; Retry-After)"
+                    }
+                },
+                "security": [],
+                "summary": "Ekip sitesinde sabitlenen haberler",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
         "/news/sites/{surface}": {
             "get": {
                 "description": "Sitede yayında olan ve yayımlanmak üzere onaylanmış haberler, hangi ekibin olursa olsun; en son değişen önce, sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. live sitede şu an yayında, scheduledAt onaylı sürümün siteye çıkacağı zaman. canManage: çağıran haberi siteden kaldırabilir. Okuyabilenler: sitenin yöneticileri (GET /v1/news/surface-requests), news:manage, news:approve (ADMIN, YK) ve DK. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
@@ -52425,6 +52550,228 @@
                     }
                 ],
                 "summary": "İstenen haberi önizle",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/surfaces/{surface}/pin": {
+            "delete": {
+                "description": "Sabitlemeyi bitişinden önce kaldırır; haber sitede kalır. Denetim kaydına surface_unpinned satırı düşer. Yetki sabitlemeyle aynı. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "unpinNewsOnSite",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber sitede sabitlenmiş değil; surface bir ekibin sitesi değil"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberin sabitlemesini kaldır",
+                "tags": [
+                    "Haberler"
+                ]
+            },
+            "put": {
+                "description": "Sitede yayında olan bir haberi, hangi ekibin olursa olsun, until'e kadar sitenin en üstüne sabitler; sabitlenmişse bitişini değiştirir. Onay istemez; denetim kaydına surface_pinned satırı düşer. Aynı anda en çok 3 haber, her biri en çok 30 gün. Haber siteden kaldırılınca sabitleme de biter. Yetki: sitenin Liderleri; ADMIN ve YK (news:manage, news:approve) onların yerine. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "pinNewsOnSite",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yayın yeri anahtarı",
+                        "in": "path",
+                        "name": "surface",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/news.PinInput",
+                                "description": "Sabitlemenin bitişi"
+                            }
+                        }
+                    },
+                    "description": "Sabitlemenin bitişi",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Sabitlendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id); gövde JSON değil ya da bilinmeyen alan taşıyor (invalid_body)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Başka ekibin sitesi (news_site_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber sitede yayında değil; surface bir ekibin sitesi değil"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sitede 3 sabit haber var (news_pin_limit)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 512 KiB'den büyük (news_body_too_large, max); gövde 1 MiB'den büyükse body_too_large (max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "until yok, geçmişte ya da 30 günden ileri (news_schedule_invalid, field)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable; Retry-After 30)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberi ekibin sitesinde sabitle",
                 "tags": [
                     "Haberler"
                 ]

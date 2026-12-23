@@ -13,10 +13,12 @@ import (
 const (
 	newsSurfaceRequestsVersion = "20261224780000"
 	newsSurfaceRequestsDown    = newsSurfaceRequestsVersion + "_news_surface_requests.down.sql"
+	newsSurfacePinsVersion     = "20261224780100"
+	newsSurfacePinsDown        = newsSurfacePinsVersion + "_news_surface_pins.down.sql"
 )
 
-// undoNewsSurfaceRequests rolls back the requests, which refer to the News
-// versions, so that an older News down can run.
+// undoNewsSurfaceRequests rolls back the pins and the requests, which refer
+// to the News and their versions, so that an older News down can run.
 func undoNewsSurfaceRequests(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	ctx := context.Background()
@@ -27,10 +29,12 @@ func undoNewsSurfaceRequests(t *testing.T, pool *pgxpool.Pool) {
 	if !present {
 		return
 	}
-	if _, err := pool.Exec(ctx, readDown(t, newsSurfaceRequestsDown)); err != nil {
-		t.Fatalf("%s: %v", newsSurfaceRequestsDown, err)
+	for _, down := range []string{newsSurfacePinsDown, newsSurfaceRequestsDown} {
+		if _, err := pool.Exec(ctx, readDown(t, down)); err != nil {
+			t.Fatalf("%s: %v", down, err)
+		}
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version = `+newsSurfaceRequestsVersion); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+newsSurfaceRequestsVersion+`, `+newsSurfacePinsVersion+`)`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -70,6 +74,13 @@ func TestNewsSurfaceRequestsMigration(t *testing.T) {
 	if err := exec(insert, news, version, "waiting"); err != nil {
 		t.Fatal(err)
 	}
+	pin := `INSERT INTO news_surface_pins (surface, news_id, pinned_until, pinned_at) VALUES ('artlab', $1, now() + $2::interval, now())`
+	if err := exec(pin, news, "31 days"); err == nil {
+		t.Error("a pin longer than 30 days")
+	}
+	if err := exec(pin, news, "30 days"); err != nil {
+		t.Fatal(err)
+	}
 	if err := exec(readDown(t, newsSurfaceRequestsDown)); err == nil || !strings.Contains(err.Error(), "refusing") {
 		t.Fatalf("down with a request: %v", err)
 	}
@@ -77,7 +88,7 @@ func TestNewsSurfaceRequestsMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	undoNewsSurfaceRequests(t, pool)
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, newsSurfaceRequestsVersion) {
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, newsSurfaceRequestsVersion) || !recorded(t, pool, newsSurfacePinsVersion) {
 		t.Fatalf("up again: %v", err)
 	}
 }
