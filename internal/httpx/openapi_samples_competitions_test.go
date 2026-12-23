@@ -182,7 +182,26 @@ func TestOpenAPISampleCompetitions(t *testing.T) {
 		call(yk, post, one+"/entries/"+entryID+"/revoke", `{"reason":"Yanlış girildi"}`), fiber.StatusOK)
 	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/revoke",
 		call(yk, post, one+"/entries/"+entryID+"/revoke", `{"reason":"Yanlış girildi"}`), fiber.StatusConflict)
+	restore := one + "/entries/" + entryID + "/restore"
+	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/restore", call(yk, post, restore, `{}`), fiber.StatusBadRequest)
+	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/restore",
+		call(yk, post, restore, `{"reason":"Doğruymuş"}`), fiber.StatusCreated)
+	competitionsSampleStatus(t, post, "/competitions/{id}/entries/{entryId}/restore",
+		call(yk, post, restore, `{"reason":"Doğruymuş"}`), fiber.StatusConflict)
 	competitionsSampleStatus(t, get, "/competitions/{id}/entries", call(yk, get, one+"/entries", ""), fiber.StatusOK)
+
+	for _, step := range []struct{ action, path string }{
+		{"withdraw", "/competitions/{id}/entrants/{entrantId}/withdraw"},
+		{"disqualify", "/competitions/{id}/entrants/{entrantId}/disqualify"},
+		{"reinstate", "/competitions/{id}/entrants/{entrantId}/reinstate"},
+	} {
+		target := one + "/entrants/" + entrantID + "/" + step.action
+		competitionsSampleStatus(t, post, step.path, call(yk, post, target, `{"reason":"Karar"}`), fiber.StatusOK)
+		competitionsSampleStatus(t, post, step.path, call(yk, post, target, `{"reason":"Karar"}`), fiber.StatusConflict)
+		competitionsSampleStatus(t, post, step.path, call(yk, post, target, `{"reason":" "}`), fiber.StatusBadRequest)
+	}
+	competitionsSampleStatus(t, get, "/competitions/{id}/history", call(yk, get, one+"/history", ""), fiber.StatusOK)
+	competitionsSampleStatus(t, get, "/competitions/{id}/entrants", call(yk, get, one+"/entrants", ""), fiber.StatusOK)
 
 	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":""}`), fiber.StatusBadRequest)
 	competitionsSampleStatus(t, post, "/competitions/{id}/cancel", call(yk, post, one+"/cancel", `{"reason":"Etkinlik ertelendi"}`), fiber.StatusOK)

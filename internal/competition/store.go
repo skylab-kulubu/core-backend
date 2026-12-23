@@ -32,6 +32,11 @@ var (
 	// ErrNotTied is a tiebreak for an Entrant that shares its rank with
 	// nobody.
 	ErrNotTied = errors.New("competition: the entrant is not tied")
+	// ErrEntrantStatus is a change the Entrant's status does not allow.
+	ErrEntrantStatus = errors.New("competition: not allowed in this entrant status")
+	// ErrEntrantTicket is a reinstatement of an Entrant whose Ticket was
+	// cancelled while it was out.
+	ErrEntrantTicket = errors.New("competition: the entrant's ticket is not active")
 	// ErrUnknownEntrant and ErrUnknownStage are a score for an Entrant or
 	// Stage that is not an active one of this Competition.
 	ErrUnknownEntrant = fmt.Errorf("%w: not an active entrant of this competition", ErrInvalid)
@@ -79,6 +84,11 @@ func (e *ScoreChangedError) Is(target error) bool { return target == ErrScoreCha
 // itself (Create, Update, Transition, Archive, Restore) writes its row in the
 // lifecycle record with it, or does not happen; one that changes nothing
 // writes none.
+//
+// The writes of Entrants and scores (AddIndividuals, SetEntrantStatus,
+// SetManualScore, Revoke) read the Competition again in their own
+// transaction: ErrStatus when its status no longer allows them, ErrNotFound
+// when it is archived. No row lands after a cancellation did.
 type Store interface {
 	// Create writes the Competition with its first Stage; by.ID is its
 	// creator.
@@ -107,8 +117,15 @@ type Store interface {
 	// members' names as they are now.
 	Entrants(ctx context.Context, competitionID uuid.UUID) ([]Entrant, error)
 
+	// SetEntrantStatus changes an Entrant's status and writes it in the
+	// lifecycle record: ErrNotFound when it is not the Competition's,
+	// ErrEntrantStatus when its status is not one of in.From, and
+	// ErrEntrantTicket when it would become active without an active
+	// Ticket.
+	SetEntrantStatus(ctx context.Context, in EntrantStatusChange) error
+
 	// SetManualScore writes the Entrant's manual score in the Stage, in one
-	// transaction. With in.ReplacesID it revokes that live score with
+	// transaction; ErrUnknownEntrant when the Entrant is not active. With in.ReplacesID it revokes that live score with
 	// in.Reason (ErrReasonRequired when empty); when the live score is
 	// another one, or none, nothing is written (ScoreChangedError). Without
 	// it, a live score is revoked only when in.Reason is given; otherwise
@@ -174,7 +191,7 @@ func checkLive(in ManualScore, hasLive bool, current func() *Entry) error {
 		if in.Reason == "" {
 			return ErrReasonRequired
 		}
-	case hasLive && in.Reason == "":
+	case hasLive && (in.Reason == "" || in.RestoresID != nil):
 		return changed()
 	}
 	return nil

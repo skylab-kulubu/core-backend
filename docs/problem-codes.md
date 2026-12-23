@@ -302,7 +302,7 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id`, `entryId` or `adjustmentId`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId` or `adjustmentId`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name. The routes that read a body return `invalid_body`
@@ -311,7 +311,9 @@ when it cannot be decoded.
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
 | 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
-| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked, or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+| 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out. Reload the Entrants. |
+| 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 
 | `reason` | Routes | Meaning |
@@ -321,13 +323,13 @@ when it cannot be decoded.
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
 | `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write, adjustment, revoke | The reason is longer than 1000 characters. |
+| `reason_too_long` | cancel, score write, adjustment, revoke, restore, Entrant status | The reason is longer than 1000 characters. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
 | `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
 | `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
 | `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
 | `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
-| `stage_not_manual` | score write | The stage does not take manual scores. |
+| `stage_not_manual` | score write, restore | The stage does not take manual scores, or the row is not one. |
 | `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
 | `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
 | `tiebreak_points` | adjustment | A tiebreak with `points`. |
