@@ -131,8 +131,9 @@ func TestNewsDraftKeepsWhatOthersWrote(t *testing.T) {
 	live := e.livePublished(newsAirlab, fullHaber)
 	save("leader", live, `{"title":"Yine"}`)
 	says("over one's own version", live, "false")
-	theirs := e.livePublished(newsAirlab, fullHaber)
-	save("member", theirs, `{"title":"Yine"}`)
+	theirs := written("leader")
+	wantStatus(t, "approves the member's text", e.approve("yk", theirs, "").rawResponse, 200, "")
+	save("leader", theirs, `{"title":"Yine"}`)
 	says("over another's version", theirs, "true")
 
 	// Not known stays not known.
