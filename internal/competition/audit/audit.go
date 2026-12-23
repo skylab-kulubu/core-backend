@@ -69,11 +69,23 @@ type Actor struct {
 	Basis string
 }
 
+// Change is a setting's value before and after an edit: null is none.
+type Change struct {
+	Field string `json:"field" example:"items.config"`
+	From  any    `json:"from"`
+	To    any    `json:"to"`
+}
+
 // Data is what a row says beyond its kind; a kind fills only its own fields.
 type Data struct {
-	// Fields are the names of the fields an edit changed, never their
-	// values (updated, award_updated).
+	// Fields are the names of the fields an edit changed (updated,
+	// award_updated).
 	Fields []string `json:"fields,omitempty" example:"name"`
+	// Changes are the values of those of Fields that decide how a Stage is
+	// scored, so that who changed a result by them can be seen and undone.
+	// Of any other field there is only the name: what a person typed is not
+	// kept here.
+	Changes []Change `json:"changes,omitempty"`
 	// StageID is the Stage whose setting or Items an edit changed, ItemID
 	// the Item of them, and ConfigVersion the Stage's after it (updated).
 	StageID       *uuid.UUID `json:"stageId,omitempty"`
@@ -110,6 +122,12 @@ type Data struct {
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`
+}
+
+// Changed names a changed setting, with its values.
+func (d *Data) Changed(field string, from, to any) {
+	d.Fields = append(d.Fields, field)
+	d.Changes = append(d.Changes, Change{Field: field, From: from, To: to})
 }
 
 // Record adds a row for the Competition within tx, the change's own

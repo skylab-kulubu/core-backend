@@ -196,16 +196,15 @@ func (s *PostgresStore) AddVerdict(ctx context.Context, w VerdictWrite) (Entry, 
 		if err != nil {
 			return err
 		}
-		if err := w.check(stage); err != nil {
+		if err := w.check(c.Status, stage); err != nil {
 			return err
 		}
 		if w.RestoresID != nil {
-			var back bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_submissions
-				WHERE stage_id = $1 AND restores_id = $2 AND revoked_at IS NULL)`, w.StageID, *w.RestoresID).Scan(&back); err != nil {
+			ledger, err := queryEntries(ctx, tx, w.CompetitionID)
+			if err != nil {
 				return err
 			}
-			if back {
+			if isBack(ledger, *w.RestoresID) {
 				return ErrConflict
 			}
 		}

@@ -454,7 +454,9 @@ revoked row stays revoked. It is a score write, with its rules for
 
 A verdict comes back too, with its question and its time of submission. It
 replaces nothing, so with a `replacesId` it is `score_changed`; and since an
-Entrant may have many, one that already came back is `competition_conflict`.
+Entrant may have many, one that already came back is `competition_conflict`,
+be it through another row: a submission counts at most once however often it
+is revoked and brought back.
 
 A row that is not revoked is `409 competition_conflict`, one of the caller's
 own Entrant `403 own_entrant`, one of an Entrant that is out
@@ -520,9 +522,13 @@ to one Item:
 - An Entrant without a verdict on any live Item is unscored, as one without a
   score is; with rejected ones only, its score is 0 and it is ranked.
 - The order the rows were written in has no say, only `occurredAt`: the time
-  of the submission, now without one. A rejected submission of the very same
-  moment as the accepted one counts as before it. A time before `startsAt` or
-  after `endsAt` is `verdict_outside_stage`.
+  of the submission. A rejected submission of the very same moment as the
+  accepted one counts as before it. A time before `startsAt` or after `endsAt`
+  is `verdict_outside_stage`, one more than 5 minutes ahead
+  `verdict_in_future`.
+- Without `occurredAt` the time is now. A Stage without an `endsAt` and a
+  closed Competition refuse that (`verdict_time_required`): the row may be
+  written long after the contest, and now would be a wrong time.
 
 #### The ICPC rules
 
@@ -546,7 +552,8 @@ Stage needs its `startsAt` (`400 competition_invalid`,
 time again. Each row with a score has `penaltyTime`, in minutes, next to its
 `items`. An organizer's penalty or bonus (`…/adjustments`) is points, as
 everywhere: a bonus of 1 counts as a solved question and leaves the penalty
-time alone.
+time alone. Whoever solved nothing comes after everyone with the same score
+who did, though its `penaltyTime` is 0.
 
 Sources, read on 2026-12-23:
 
@@ -578,7 +585,8 @@ with a score: one `{itemId, key, solved, attempts, points, minute?,
 acceptedAt?}` for every live Item, in their order. `attempts` counts the
 accepted submission and the rejected ones before it, or every rejected one
 without it. `minute` is the whole minutes from `startsAt` to `acceptedAt`,
-rounded down; absent without a `startsAt`. A published version keeps the
+rounded down; absent without a `startsAt`. A new `startsAt` that changes it is
+an unpublished change, though nobody moves. A published version keeps the
 `items` it was published with. The public pages do not show them.
 
 #### Changing how a Stage is scored
@@ -590,8 +598,8 @@ It is a new computation over the same ledger:
   `closed`, or has a live row in the Stage (`400 reason_required`). A new
   Item, a `key`, a `name` and a `position` change no score and need none.
 - Every change raises `configVersion`, so a preview from before it is not
-  published (`409 result_changed`), and is a row of the **History**. What
-  changes nothing leaves neither.
+  published (`409 result_changed`), and is a row of the **History**, with the
+  old and the new value. What changes nothing leaves neither.
 - A new `strategy` starts from the `config` sent with it, or from none; the
   old one's is not carried over. The rows of the other kind stay in the
   ledger and are not read: verdicts under `manual`, scores under `problems`.
@@ -627,7 +635,7 @@ read. Scores are not in it: `GET …/entries` is their record.
 |---|---|---|
 | `created` | the Competition was created | `{}` |
 | `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
-| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields, never their values. Of a Stage: `strategy`, `config`, `startsAt`, `endsAt`; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` and the `reason` when it has one |
+| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `strategy`, `config`, `startsAt`, `endsAt`; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored (`strategy`, `config`, `startsAt`, `endsAt`, `items.config`, `items.archived`), `null` for none; of the other fields only the name is kept, never the value |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |

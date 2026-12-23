@@ -77,7 +77,8 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 func (s *MemoryStore) AddVerdict(_ context.Context, w VerdictWrite) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if c, ok := s.competitions[w.CompetitionID]; !ok || c.ArchivedAt != nil {
+	c, ok := s.competitions[w.CompetitionID]
+	if !ok || c.ArchivedAt != nil {
 		return Entry{}, ErrNotFound
 	}
 	rows := s.entries[w.CompetitionID]
@@ -104,12 +105,10 @@ func (s *MemoryStore) AddVerdict(_ context.Context, w VerdictWrite) (Entry, erro
 	if err != nil {
 		return Entry{}, err
 	}
-	if err := w.check(st); err != nil {
+	if err := w.check(c.Status, st); err != nil {
 		return Entry{}, err
 	}
-	if w.RestoresID != nil && slices.ContainsFunc(rows, func(row Entry) bool {
-		return row.RevokedAt == nil && row.RestoresID != nil && *row.RestoresID == *w.RestoresID
-	}) {
+	if w.RestoresID != nil && isBack(rows, *w.RestoresID) {
 		return Entry{}, ErrConflict
 	}
 	entry := Entry{

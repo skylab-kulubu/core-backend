@@ -240,13 +240,16 @@ const nameStateSQL = `CASE WHEN w.name_state = 'shown' AND EXISTS (
 // resultRows are a version's rows in order. The name of a person whose
 // account is being deleted already reads as erased: the account's own reads
 // show it so too (docs/account-lifecycle.md), and the row loses it when the
-// account is anonymized.
+// account is anonymized. The scores are read as numbers: a sum may be more
+// than one value in a request may be (scoring.MaxPoints).
 func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]ResultRow, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT w.position, w.rank, w.entrant_id, COALESCE(w.display_name, ''),
 			`+nameStateSQL+`,
-			COALESCE(w.team_name, ''), w.score, w.breakdown, w.awards
-		FROM competition_result_rows w WHERE w.result_id = $1 ORDER BY w.position`, resultID)
+			COALESCE(w.team_name, ''), w.score,
+			((w.breakdown -> 'rawScore')::numeric * $2)::bigint, ((w.breakdown -> 'adjustments')::numeric * $2)::bigint,
+			w.breakdown - 'rawScore' - 'adjustments', w.awards
+		FROM competition_result_rows w WHERE w.result_id = $1 ORDER BY w.position`, resultID, scoring.Scale)
 	if err != nil {
 		return nil, err
 	}
@@ -254,12 +257,10 @@ func (s *PostgresStore) resultRows(ctx context.Context, resultID uuid.UUID) ([]R
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResultRow, error) {
 		var r ResultRow
 		var name string
-		var score int64
 		var breakdown, awards []byte
-		if err := row.Scan(&r.Position, &r.Rank, &r.EntrantID, &name, &r.NameState, &r.TeamName, &score, &breakdown, &awards); err != nil {
+		if err := row.Scan(&r.Position, &r.Rank, &r.EntrantID, &name, &r.NameState, &r.TeamName, &r.Score, &r.RawScore, &r.Adjustments, &breakdown, &awards); err != nil {
 			return r, err
 		}
-		r.Score = scoring.Points(score)
 		r.showName(name)
 		entrants = append(entrants, r.EntrantID)
 		if err := json.Unmarshal(awards, &r.Awards); err != nil {
