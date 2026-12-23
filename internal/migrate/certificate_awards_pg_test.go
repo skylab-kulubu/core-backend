@@ -47,7 +47,7 @@ func TestCertificateAwardsMigration(t *testing.T) {
 	}
 	ticket := uuid.New()
 	if err := exec(`INSERT INTO tickets (id, event_id, ticket_type, guest_first_name, guest_last_name, guest_email)
-		SELECT $1, event_id, 'GUEST', 'Ada', 'Lovelace', 'ada@example.test' FROM competitions WHERE id = $2`, ticket, r.competition); err != nil {
+		SELECT $1, event_id, 'GUEST', 'Ada', 'Lovelace', 'award@example.test' FROM competitions WHERE id = $2`, ticket, r.competition); err != nil {
 		t.Fatal(err)
 	}
 	undoCertificateAwards(t, pool)

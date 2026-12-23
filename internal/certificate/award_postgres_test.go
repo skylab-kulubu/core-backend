@@ -459,7 +459,7 @@ func TestAwardCertificateTemplateOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.CreateVersion(ctx, certificate.TemplateVersion{TemplateID: item.ID, Layout: layout, Checksum: name}); err != nil {
+		if _, err := store.CreateVersion(ctx, certificate.TemplateVersion{TemplateID: item.ID, Layout: layout, AssetManifest: map[string]certificate.VersionAssetRef{}, Checksum: name}); err != nil {
 			t.Fatal(err)
 		}
 		return item.ID
