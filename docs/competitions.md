@@ -145,8 +145,9 @@ result preview. A Competition of people ignores them.
 
 `POST …/entrants` with `{kind: "team", teamName, ticketIds}` makes one team of
 all the Tickets. The name is 1–100 characters, its runs of spaces made one,
-and the Competition's own, case aside (`409 team_name_taken`); a team that is
-out keeps its name.
+and the Competition's own (`409 team_name_taken`): two names are one when they
+differ only in case, every Turkish i (`İ`, `I`, `ı`, `i`) being the same, so
+`KEDİLER`, `KEDILER` and `Kediler` are. `Şahin` and `Sahin` are two. A team that is out keeps its name.
 
 `PATCH …/entrants/{entrantId}` with
 `{teamName?, addTicketIds?, removeTicketIds?, reason?}` renames a team and
@@ -155,8 +156,10 @@ moves members, all or none:
 - Members change while the Competition is `draft`, `open` or `running`, the
   name until it is cancelled. A team that is out changes too.
 - Whoever leaves may join another team. The score stays the team's.
-- Nobody is left in a team of nobody: `400`, `reason: team_empty`. Withdraw
-  the team instead.
+- The last member does not leave a team that is in the Competition: `400`,
+  `reason: team_empty`. **Withdraw the team first**; then they may, and join
+  another. A team without members is not reinstated until it has one (the
+  same `team_empty`).
 - `GET …/entrants` answers who is in the team now. Who joined and who left
   after it was made, when, by whom and why stays in the **History**, whose
   rows are never deleted.
@@ -164,8 +167,47 @@ moves members, all or none:
   is there (`403 own_entrant`). A score, an adjustment and a status of the
   team follow the same rule.
 
+A person who was in a published team has that team and its place in their own
+list (`GET /v1/competitions/me`) until the next version, wherever they went
+since. One who joined a published team later has no `result` until then.
+
 Since an Entrant is never deleted, a person added on their own to a `both`
 Competition cannot join a team of it later: withdraw frees no Ticket.
+
+### Teams from a list
+
+`POST …/entrants/import` with `{text}` makes the teams of a CSV file's text,
+or of rows pasted from a spreadsheet. The first row names the columns:
+`takim`, and `ticketId` or `eposta` (with both, `ticketId` is read). A row is a
+member; rows of one team name, as above, are one team. The separator and
+the limits are the attendee import's ([attendee-import.md](attendee-import.md)):
+2 MB and 1000 rows.
+
+`?dryRun=true` writes nothing and answers `200`:
+
+```json
+{
+  "dryRun": true,
+  "teams": [{ "teamName": "Kediler", "members": [{ "line": 2, "ticketId": "…", "displayName": "Ayşe Işık" }] }],
+  "errors": [{ "line": 3, "code": "ticket_invalid" }]
+}
+```
+
+Without it one bad row refuses the whole list: `400 team_import_refused` with
+the same `errors`. A good one is `201`, each team with its `entrantId`.
+
+| `code` of a row | Meaning |
+|---|---|
+| `team_name_required`, `team_name_too_long`, `team_name_invalid` | the team's name, as when one is added |
+| `team_name_taken` | the Competition has a team of the name; a list does not add to a team that is there |
+| `ticket_invalid` | no active Ticket of the Event has the id or the e-mail |
+| `email_ambiguous` | the e-mail has more than one Ticket: use `ticketId` |
+| `ticket_taken` | the Ticket is in an Entrant already |
+| `duplicate_ticket` | an earlier row has the Ticket |
+
+**An e-mail is only compared** with the Event's Tickets: a guest's address, or
+an account's own or school address. No answer, log line or error repeats it, and core
+keeps nothing of the list.
 
 ### Adding who came
 
@@ -208,6 +250,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |
 | `PATCH /v1/competitions/{id}/entrants/{entrantId}` | `{teamName?, addTicketIds?, removeTicketIds?, reason?}` | `200` the team. See **Teams** above |
+| `POST /v1/competitions/{id}/entrants/import[?dryRun=true]` | `{text}` | `201` the teams, `200` in a dry run. See **Teams from a list** above |
 | `POST /v1/competitions/{id}/entrants/from-attendance` | `{scope: "checked_in"\|"all"}` | `200` `{added, skipped}`. See **Adding who came** above |
 | `POST /v1/competitions/{id}/entrants/{entrantId}/withdraw`, `/disqualify`, `/reinstate` | `{reason}` | `200` the Entrant; not from its status: `409 entrant_status`. See **Entrants** below |
 | `POST /v1/competitions/{id}/scores` | `{entrantId, points, replacesId?, reason?, stageId?}` | `201` the new Entry. See **Writing a score** below |
@@ -645,6 +688,10 @@ only: it is stored nowhere else and is in no answer, log or error. A name that i
 or gone with its account, matches nobody, so each of that person's rounds is
 a row of its own. The name shown is the one of the latest round; two Tickets
 of one person in a round count by the better place.
+
+**Teams** have no such identity: a team of one round is nobody of another, so
+a team Competition in a Series gives a row per team and round, whatever the
+teams are called.
 
 **Periods** are ranges of days, both ends in, that do not overlap (at most
 100). A round is in the period its Event starts in, by the day in Istanbul;

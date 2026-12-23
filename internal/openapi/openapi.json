@@ -1826,6 +1826,16 @@
                 },
                 "type": "object"
             },
+            "CompetitionTeamImportRequest": {
+                "properties": {
+                    "text": {
+                        "description": "Text is the list: a CSV file's text or rows pasted from a spreadsheet,\nthe column names first.",
+                        "example": "takim,eposta",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "CompetitionUpdateRequest": {
                 "properties": {
                     "description": {
@@ -7206,6 +7216,42 @@
                 },
                 "type": "object"
             },
+            "competition.ImportedMember": {
+                "properties": {
+                    "displayName": {
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "line": {
+                        "example": 2,
+                        "type": "integer"
+                    },
+                    "ticketId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.ImportedTeam": {
+                "properties": {
+                    "entrantId": {
+                        "description": "EntrantID is absent in a dry run.",
+                        "type": "string"
+                    },
+                    "members": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportedMember"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teamName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.LatestResult": {
                 "properties": {
                     "publishedAt": {
@@ -8017,6 +8063,52 @@
                     "total": {
                         "example": 140.5,
                         "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TeamImport": {
+                "properties": {
+                    "dryRun": {
+                        "description": "DryRun is whether nothing was written.",
+                        "type": "boolean"
+                    },
+                    "errors": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.TeamImportError"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "teams": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.ImportedTeam"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TeamImportError": {
+                "properties": {
+                    "code": {
+                        "enum": [
+                            "team_name_required",
+                            "team_name_too_long",
+                            "team_name_invalid",
+                            "team_name_taken",
+                            "ticket_invalid",
+                            "email_ambiguous",
+                            "ticket_taken",
+                            "duplicate_ticket"
+                        ],
+                        "example": "ticket_invalid",
+                        "type": "string"
+                    },
+                    "line": {
+                        "example": 3,
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -26039,7 +26131,7 @@
                 ]
             },
             "post": {
-                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. kind team ise biletlerin hepsi teamName adlı tek takım olur: ad 1–100 karakter, büyük/küçük harf ayrılmadan yarışmada tekil (409 team_name_taken). Yarışmanın entrantMode değeri türü almalı (409 entrant_mode). Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Etkinliğin etkin biletlerinin her biri için bir bireysel katılımcı ekler; ya hepsi ya hiçbiri. kind team ise biletlerin hepsi teamName adlı tek takım olur: ad 1–100 karakter, büyük/küçük harf ve İ/I/ı/i ayrılmadan yarışmada tekil (409 team_name_taken). Yarışmanın entrantMode değeri türü almalı (409 entrant_mode). Bir istekte 1–500 bilet, tekrar ve boş id yok; her bilet yarışmanın etkinliğinin olmalı (400). Bir bilet zaten bir katılımcıdaysa 409 ticket_taken. Yarışma draft, open ya da running olmalı (409 competition_status). Yanıt eklenen katılımcılardır, biletlerin sırasıyla. Hesabı silinmiş (ya da silinmekte olan) kişinin ve adı silinmiş misafirin bileti eklenmez (ticket_invalid). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionEntrants",
                 "parameters": [
                     {
@@ -26262,9 +26354,142 @@
                 ]
             }
         },
+        "/competitions/{id}/entrants/import": {
+            "post": {
+                "description": "CSV dosyasının metnindeki ya da hesap tablosundan yapıştırılan satırlardaki takımları ekler. İlk satır sütun adlarıdır: takim ile ticketId ya da eposta (ikisi de varsa ticketId okunur); öteki sütunlar okunmaz. Her satır bir üyedir; adı aynı olan satırlar (büyük/küçük harf ve İ/I/ı/i ayrılmaz) tek takım olur. E-posta (hesabın okul e-postası da) yalnız bu etkinliğin etkin biletleriyle eşleşir ve hiçbir yanıtta dönmez. dryRun=true hiçbir şey yazmaz: kurulacak takımları (teams) ve hatalı satırları (errors: line, code) döner. dryRun olmadan tek hatalı satır bütün listeyi durdurur (400 team_import_refused; errors). Satır kodları: team_name_required, team_name_too_long, team_name_invalid, team_name_taken (yarışmada bu adda takım var; liste var olan takıma üye eklemez), ticket_invalid (etkinliğin etkin bileti değil ya da e-postanın bileti yok), email_ambiguous (e-postanın birden çok bileti var), ticket_taken (bilet zaten bir yarışmacıda), duplicate_ticket (bilet listede daha önce geçti). En çok 2 MB ve 1000 satır. Core listeyi saklamaz. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "operationId": "importCompetitionEntrants",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız önizle, yazma",
+                        "in": "query",
+                        "name": "dryRun",
+                        "schema": {
+                            "enum": [
+                                "true",
+                                "false"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionTeamImportRequest",
+                                "description": "Liste"
+                            }
+                        }
+                    },
+                    "description": "Liste",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.TeamImport"
+                                }
+                            }
+                        },
+                        "description": "Önizleme (dryRun=true)"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.TeamImport"
+                                }
+                            }
+                        },
+                        "description": "Takımlar eklendi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id), dryRun (invalid_query) ya da gövde (invalid_body) geçersiz; sütunlar eksik (competition_invalid; reason: import_columns_missing), listede satır yok (import_empty), liste okunamadı (import_unreadable) ya da hatalı satır var (team_import_refused; errors)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı yönetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da etkinliği yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmanın durumu izin vermiyor (competition_status), yarışma takım almıyor (entrant_mode) ya da liste yazılırken bir bilet ya da ad başkasına geçti (ticket_taken, team_name_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Liste 2 MB'tan (import_too_large, maxBytes) ya da 1000 satırdan uzun (import_too_many_rows, maxRows); gövde 4 MiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımları listeden ekle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/entrants/{entrantId}": {
             "patch": {
-                "description": "Takımın adını değiştirir, üye ekler ve çıkarır; hepsi birlikte ya da hiçbiri. Yalnız takım yarışmacısında (bireyselde entrant_not_team). Çıkarılan bilet başka bir yarışmacıya eklenebilir; takımın puanı takımda kalır. Takımda en az bir üye kalır (team_empty); takımı çıkarmak için withdraw kullanılır. Her giriş, çıkış ve ad değişikliği geçmişe yazılır ve silinmez (member_joined, member_left, entrant_renamed); reason isteğe bağlı, en çok 1000 karakter. Üyeler yarışma draft, open ya da running iken, ad iptal edilmemiş yarışmada değişir (409 competition_status). Çekilmiş ya da diskalifiye edilmiş takım da düzenlenir. Kimse üyesi olduğu takımı düzenleyemez, kendini var olan bir takıma ekleyemez (403 own_entrant). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Takımın adını değiştirir, üye ekler ve çıkarır; hepsi birlikte ya da hiçbiri. Yalnız takım yarışmacısında (bireyselde entrant_not_team). Çıkarılan bilet başka bir yarışmacıya eklenebilir; takımın puanı takımda kalır. Takımda en az bir üye kalır (team_empty); son üye ancak takım çekildikten (withdraw) sonra çıkarılır, bileti başka takıma eklenebilir. Her giriş, çıkış ve ad değişikliği geçmişe yazılır ve silinmez (member_joined, member_left, entrant_renamed); reason isteğe bağlı, en çok 1000 karakter. Üyeler yarışma draft, open ya da running iken, ad iptal edilmemiş yarışmada değişir (409 competition_status). Çekilmiş ya da diskalifiye edilmiş takım da düzenlenir. Kimse üyesi olduğu takımı düzenleyemez, kendini var olan bir takıma ekleyemez (403 own_entrant). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "updateCompetitionEntrant",
                 "parameters": [
                     {
@@ -26561,7 +26786,7 @@
                                 }
                             }
                         },
-                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                        "description": "id, entrantId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required), çok uzun ya da takımın üyesi yok (competition_invalid; reason: reason_too_long, team_empty)"
                     },
                     "401": {
                         "content": {

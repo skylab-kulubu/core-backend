@@ -146,6 +146,7 @@ func TestCompetitionInvalidReasons(t *testing.T) {
 		{competition.ErrTeamNameRequired, "team_name_required", "adını"},
 		{competition.ErrTeamNameTooLong, "team_name_too_long", "100"},
 		{competition.ErrTeamNameInvalid, "team_name_invalid", "karakter"},
+		{competition.ErrImportColumns, "import_columns_missing", "takım sütunu"},
 		{competition.ErrTeamEmpty, "team_empty", "en az bir üye"},
 		{competition.ErrNotTeam, "entrant_not_team", "takım değil"},
 		{competition.ErrTicketNotMember, "ticket_not_member", "bu takımda değil"},

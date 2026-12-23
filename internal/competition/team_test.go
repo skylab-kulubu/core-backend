@@ -34,6 +34,26 @@ func TestPostgresTeams(t *testing.T) {
 	runTeams(t, f)
 }
 
+func TestServiceLastMember(t *testing.T) {
+	t.Parallel()
+	runLastMember(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresLastMember(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runLastMember(t, f)
+}
+
+func TestServicePublishedTeamIsMine(t *testing.T) {
+	t.Parallel()
+	runPublishedTeamIsMine(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresPublishedTeamIsMine(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runPublishedTeamIsMine(t, f)
+}
+
 func TestServiceOwnTeam(t *testing.T) {
 	t.Parallel()
 	runOwnTeam(t, newFixture(t, memoryStore))
@@ -271,6 +291,99 @@ func runTeams(t *testing.T, f fixture) {
 	}
 	if _, err := f.svc.ChangeTeam(ctx, agcMember, c.ID, dogs.ID, competition.TeamInput{Name: &name}); !errors.Is(err, competition.ErrForbidden) {
 		t.Errorf("a member of the club: %v", err)
+	}
+}
+
+// The one member of a misspelled team goes to the right one: once the team is
+// withdrawn, which then does not come back empty.
+func runLastMember(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	ayse, grace := f.guest(t, "Ayşe", "Işık"), f.guest(t, "Grace", "Hopper")
+	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
+	wrong, right := f.team(t, c.ID, "Kedler", ayse.ID), f.team(t, c.ID, "Kediler", grace.ID)
+	out := competition.TeamInput{RemoveTicketIDs: ids(ayse.ID)}
+	_, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, wrong.ID, out)
+	wantInvalidReason(t, err, competition.ErrTeamEmpty)
+	if _, err := f.svc.Withdraw(ctx, agcLeader, c.ID, wrong.ID, "Adı yanlış"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, wrong.ID, out); err != nil || got.Members == nil || len(got.Members) != 0 {
+		t.Fatalf("the last member of a withdrawn team: %+v %v", got, err)
+	}
+	got, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, right.ID, competition.TeamInput{AddTicketIDs: ids(ayse.ID)})
+	if err != nil || !slices.Equal(memberTickets(got), ids(grace.ID, ayse.ID)) {
+		t.Fatalf("into the right team: %+v %v", got, err)
+	}
+	_, err = f.svc.Reinstate(ctx, agcLeader, c.ID, wrong.ID, "Geri")
+	wantInvalidReason(t, err, competition.ErrTeamEmpty)
+
+	// One name in every case of a Turkish i.
+	name := "KEDİLER"
+	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, wrong.ID, competition.TeamInput{Name: &name}); !errors.Is(err, competition.ErrTeamNameTaken) {
+		t.Errorf("KEDİLER beside Kediler: %v", err)
+	}
+	if _, err := f.svc.AddTeam(ctx, agcLeader, c.ID, name, ids(f.guest(t, "Ada", "Lovelace").ID)); !errors.Is(err, competition.ErrTeamNameTaken) {
+		t.Errorf("a new KEDİLER beside Kediler: %v", err)
+	}
+	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, right.ID, competition.TeamInput{Name: &name}); err != nil {
+		t.Errorf("its own name in capitals: %v", err)
+	}
+	// Another letter is another name.
+	for _, name := range []string{"Şahin", "Sahin"} {
+		f.team(t, c.ID, name, f.guest(t, "Alan", "Turing").ID)
+	}
+}
+
+// A person's published place is their team's of that version, not the one of
+// the team they joined after it.
+func runPublishedTeamIsMine(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	ada, linus, grace := f.registered(t, "Ada", "Lovelace"), f.registered(t, "Linus", "Torvalds"), f.registered(t, "Grace", "Hopper")
+	c := f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
+	a, b := f.team(t, c.ID, "A", ada.ID, linus.ID), f.team(t, c.ID, "B", grace.ID)
+	for id, points := range map[uuid.UUID]float64{a.ID: 10, b.ID: 90} {
+		if _, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: id, Points: pts(points)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.run(t, c)
+	f.publish(t, c.ID, "")
+	mine := func(owner *uuid.UUID, team uuid.UUID, rank int) {
+		t.Helper()
+		list, err := f.svc.Mine(ctx, authz.Principal{ID: owner.String()})
+		if err != nil || len(list) != 1 || list[0].Entrant.ID != team {
+			t.Fatalf("mine %+v %v", list, err)
+		}
+		if got := list[0].Result; (got == nil) != (rank == 0) || got != nil && got.Rank != rank {
+			t.Errorf("result %+v, want rank %d", got, rank)
+		}
+	}
+	mine(ada.OwnerID, a.ID, 2)
+	if _, err := f.svc.Reopen(ctx, agcLeader, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	late := f.registered(t, "Alan", "Turing")
+	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, a.ID, competition.TeamInput{RemoveTicketIDs: ids(ada.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, b.ID, competition.TeamInput{AddTicketIDs: ids(ada.ID, late.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	mine(ada.OwnerID, a.ID, 2)
+	mine(linus.OwnerID, a.ID, 2)
+	mine(grace.OwnerID, b.ID, 1)
+	mine(late.OwnerID, b.ID, 0)
+	f.publish(t, c.ID, "Takım düzeltildi")
+	mine(ada.OwnerID, b.ID, 1)
+	mine(late.OwnerID, b.ID, 1)
+	// Out of the Competition, the published team is nobody's in this list.
+	if _, err := f.svc.Withdraw(ctx, agcLeader, c.ID, b.ID, "Çekildi"); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := f.svc.Mine(ctx, authz.Principal{ID: ada.OwnerID.String()}); err != nil || len(list) != 0 {
+		t.Errorf("a withdrawn team: %+v %v", list, err)
 	}
 }
 

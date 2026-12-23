@@ -99,7 +99,7 @@ const (
 	colSession
 )
 
-// headerNames are the column names read, folded (foldHeader): Turkish and
+// headerNames are the column names read, folded (FoldHeader): Turkish and
 // English, as Microsoft Forms, Google Forms and spreadsheets name them.
 var headerNames = map[string]columnKind{
 	"ad": colFirst, "adi": colFirst, "adiniz": colFirst, "isim": colFirst, "isminiz": colFirst,
@@ -115,9 +115,9 @@ var headerNames = map[string]columnKind{
 	"session": colSession, "sessions": colSession,
 }
 
-// foldHeader is a header cell compared: lower case, Turkish letters as
+// FoldHeader is a header cell compared: lower case, Turkish letters as
 // their ASCII ones, only letters and digits.
-func foldHeader(s string) string {
+func FoldHeader(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.ReplaceAll(s, "İ", "i")) {
 		switch r {
@@ -165,7 +165,7 @@ var stemAliases = map[string]string{
 // possessive endings off ("Adınız Soyadınız" is "Ad Soyad"). A line with
 // a cell that is an address is a row, never a header (parseImport).
 func classifyHeader(cell string) columnKind {
-	folded := foldHeader(cell)
+	folded := FoldHeader(cell)
 	if folded == "" {
 		return colNone
 	}
@@ -177,7 +177,7 @@ func classifyHeader(cell string) columnKind {
 	}
 	var stems strings.Builder
 	for _, word := range strings.FieldsFunc(cell, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		w := foldHeader(word)
+		w := FoldHeader(word)
 		if _, ok := headerNames[w]; !ok && stemAliases[w] == "" {
 			for _, end := range possessiveEndings {
 				if stem, cut := strings.CutSuffix(w, end); cut && len(stem) >= 2 {
@@ -239,33 +239,51 @@ func delimiterName(r rune) string {
 	return "comma"
 }
 
-// parseImport reads the list: its rows, the header left out, and which
-// columns were read as what.
-func parseImport(text string) ([]importLine, ImportColumns, error) {
+// ListRow is a row of a list that is not blank: its line and its cells,
+// clean.
+type ListRow struct {
+	Line  int
+	Cells []string
+}
+
+// ReadList reads a CSV file's text or rows pasted from a spreadsheet, the
+// header's among them: ErrImportTooLarge, ErrImportUnreadable,
+// ErrImportTooManyRows past MaxImportRows and a header, ErrImportEmpty.
+func ReadList(text string) ([]ListRow, error) {
+	records, lines, _, err := readList(text)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ListRow, len(records))
+	for i, cells := range records {
+		out[i] = ListRow{Line: lines[i], Cells: cells}
+	}
+	return out, nil
+}
+
+func readList(text string) (records [][]string, lines []int, delim rune, err error) {
 	if len(text) > MaxImportBytes {
-		return nil, ImportColumns{}, ErrImportTooLarge
+		return nil, nil, 0, ErrImportTooLarge
 	}
 	// Bytes that are not UTF-8 (a CSV Excel saved in Windows-1254) become
 	// U+FFFD: the rows they are in are invalid, the others are read.
 	text = strings.ToValidUTF8(text, string(utf8.RuneError))
 	text = strings.TrimPrefix(text, "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	delim := detectDelimiter(strings.TrimLeft(text, "\n"))
+	delim = detectDelimiter(strings.TrimLeft(text, "\n"))
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = delim
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
 	r.ReuseRecord = false
 
-	var records [][]string
-	var lines []int
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, ImportColumns{}, ErrImportUnreadable
+			return nil, nil, 0, ErrImportUnreadable
 		}
 		line, _ := r.FieldPos(0)
 		blank := true
@@ -281,11 +299,21 @@ func parseImport(text string) ([]importLine, ImportColumns, error) {
 		records = append(records, rec)
 		lines = append(lines, line)
 		if len(records) > MaxImportRows+1 {
-			return nil, ImportColumns{}, ErrImportTooManyRows
+			return nil, nil, 0, ErrImportTooManyRows
 		}
 	}
 	if len(records) == 0 {
-		return nil, ImportColumns{}, ErrImportEmpty
+		return nil, nil, 0, ErrImportEmpty
+	}
+	return records, lines, delim, nil
+}
+
+// parseImport reads the list: its rows, the header left out, and which
+// columns were read as what.
+func parseImport(text string) ([]importLine, ImportColumns, error) {
+	records, lines, delim, err := readList(text)
+	if err != nil {
+		return nil, ImportColumns{}, err
 	}
 
 	cols := ImportColumns{Delimiter: delimiterName(delim)}
@@ -498,12 +526,12 @@ func msFormsExport(header []string) bool {
 	if len(header) < msFormsColumns {
 		return false
 	}
-	switch foldHeader(header[0]) {
+	switch FoldHeader(header[0]) {
 	case "id", "kimlik", "yanitlayankimligi":
 	default:
 		return false
 	}
-	return strings.Contains(foldHeader(header[1]), "saat") || strings.Contains(foldHeader(header[1]), "time")
+	return strings.Contains(FoldHeader(header[1]), "saat") || strings.Contains(FoldHeader(header[1]), "time")
 }
 
 // splitFullName splits "Ayşe Nur Yılmaz" at its last blank: the last word is

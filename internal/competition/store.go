@@ -81,6 +81,7 @@ const (
 	ErrTeamEmpty             InvalidReason = "team_empty"
 	ErrNotTeam               InvalidReason = "entrant_not_team"
 	ErrTicketNotMember       InvalidReason = "ticket_not_member"
+	ErrImportColumns         InvalidReason = "import_columns_missing"
 	ErrTicketListEmpty       InvalidReason = "ticket_list_empty"
 	ErrTooManyTickets        InvalidReason = "too_many_tickets"
 	ErrTicketIDRequired      InvalidReason = "ticket_id_required"
@@ -134,7 +135,7 @@ func (e *TieChangedError) Is(target error) bool { return target == ErrTieChanged
 // lifecycle record with it, or does not happen; one that changes nothing
 // writes none.
 //
-// The writes of Entrants and scores (AddIndividuals, AddFromAttendance, AddTeam, ChangeTeam,
+// The writes of Entrants and scores (AddIndividuals, AddFromAttendance, AddTeams, ChangeTeam,
 // SetEntrantStatus, SetManualScore, SetManualScores, Revoke) read the Competition again in their own
 // transaction: ErrStatus when its status no longer allows them, ErrNotFound
 // when it is archived. No row lands after a cancellation did.
@@ -179,15 +180,20 @@ type Store interface {
 	// returns the new
 	// Entrants' ids in the Tickets' order.
 	AddIndividuals(ctx context.Context, competitionID uuid.UUID, ticketIDs []uuid.UUID, actor *uuid.UUID) ([]uuid.UUID, error)
-	// AddTeam writes a team Entrant with its members, on AddIndividuals'
-	// terms for each Ticket; ErrTeamNameTaken when another team of the
-	// Competition has the name, case aside. Both, and AddFromAttendance, are
+	// AddTeams writes the teams with their members, all or none, on
+	// AddIndividuals' terms for each Ticket; ErrTeamNameTaken when another team of the
+	// Competition has the name, as teamNameKey compares. Both, and AddFromAttendance, are
 	// ErrEntrantMode when the Competition does not take the kind.
-	AddTeam(ctx context.Context, in TeamWrite) (uuid.UUID, error)
+	AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, actor *uuid.UUID) ([]uuid.UUID, error)
+	// TicketsByEmail are the Event's active Tickets by the e-mails, in lower
+	// case, that a guest or an active account of theirs holds, the school
+	// address too; one without a
+	// Ticket is absent.
+	TicketsByEmail(ctx context.Context, eventID uuid.UUID, emails []string) (map[string][]uuid.UUID, error)
 	// ChangeTeam renames a team and takes members out and in, all or none,
 	// each change with its row in the lifecycle record: ErrNotTeam for a
 	// person, ErrTicketNotMember for one to take out that is not in it,
-	// ErrTeamEmpty when nobody would be left.
+	// ErrTeamEmpty when nobody would be left in one that is not withdrawn.
 	ChangeTeam(ctx context.Context, in TeamChange) error
 	// AddFromAttendance writes one individual Entrant per active Ticket of
 	// the Event in scope that is in none, oldest Ticket first, and returns

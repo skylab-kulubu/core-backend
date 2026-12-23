@@ -321,7 +321,8 @@ one that is not a UUID or comes with a `period`.
 | 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
 | 409 | `entrant_mode` | | The Competition's `entrantMode` does not take a person, or a team. |
 | 409 | `entrants_exist` | | `entrantMode` does not change once the Competition has an Entrant, one that is out included. |
-| 409 | `team_name_taken` | | Another team of the Competition has the name, case aside. |
+| 409 | `team_name_taken` | | Another team of the Competition has the name, case aside, `İ`, `I`, `ı` and `i` being the same. |
+| 400 | `team_import_refused` | `errors`: `[{line, code}]` | A list of teams with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Teams from a list"). `import_empty` and `import_unreadable` (400), `import_too_large` and `import_too_many_rows` (413) are the attendee import's. |
 | 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
 | 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
 | 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status, an Award or the published version changed. Nothing is written; show the new preview and ask again. |
@@ -357,7 +358,8 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `team_name_required` | add a team, edit a team | The team's name is empty after trimming. |
 | `team_name_too_long` | add a team, edit a team | The team's name is longer than 100 characters. |
 | `team_name_invalid` | add a team, edit a team | The team's name has a control character. |
-| `team_empty` | edit a team | Nobody would be left in the team. |
+| `import_columns_missing` | import teams | The list's first row does not name a team column and a `ticketId` or e-mail one. |
+| `team_empty` | edit a team, reinstate | Nobody would be left in a team that is not withdrawn, or a team to reinstate has no member. |
 | `entrant_not_team` | edit a team | The Entrant is a person. |
 | `ticket_not_member` | edit a team | A Ticket to take out is not in the team. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |

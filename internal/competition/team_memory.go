@@ -2,12 +2,14 @@ package competition
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -42,37 +44,72 @@ func (s *MemoryStore) takesTickets(ctx context.Context, competitionID uuid.UUID,
 }
 
 // teamNamed reports whether another Entrant of the Competition has the name,
-// case aside; the caller holds mu.
+// as teamNameKey compares; the caller holds mu.
 func (s *MemoryStore) teamNamed(competitionID, except uuid.UUID, name string) bool {
 	return slices.ContainsFunc(s.entrants[competitionID], func(e memoryEntrant) bool {
-		return e.ID != except && e.Kind == KindTeam && strings.EqualFold(e.TeamName, name)
+		return e.ID != except && e.Kind == KindTeam && teamNameKey(e.TeamName) == teamNameKey(name)
 	})
 }
 
-func (s *MemoryStore) AddTeam(ctx context.Context, in TeamWrite) (uuid.UUID, error) {
+func (s *MemoryStore) AddTeams(ctx context.Context, competitionID uuid.UUID, teams []TeamWrite, _ *uuid.UUID) ([]uuid.UUID, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.takesWrite(in.CompetitionID, entrantStatuses); err != nil {
-		return uuid.Nil, err
+	if err := s.takesWrite(competitionID, entrantStatuses); err != nil {
+		return nil, err
 	}
-	if err := s.takesKind(in.CompetitionID, KindTeam); err != nil {
-		return uuid.Nil, err
+	if err := s.takesKind(competitionID, KindTeam); err != nil {
+		return nil, err
 	}
-	if err := s.takesTickets(ctx, in.CompetitionID, in.TicketIDs); err != nil {
-		return uuid.Nil, err
+	for _, team := range teams {
+		if err := s.takesTickets(ctx, competitionID, team.TicketIDs); err != nil {
+			return nil, err
+		}
+		if s.teamNamed(competitionID, uuid.Nil, team.Name) {
+			return nil, ErrTeamNameTaken
+		}
 	}
-	if s.teamNamed(in.CompetitionID, uuid.Nil, in.Name) {
-		return uuid.Nil, ErrTeamNameTaken
+	ids := make([]uuid.UUID, len(teams))
+	for i, team := range teams {
+		ids[i] = uuid.New()
+		s.entrants[competitionID] = append(s.entrants[competitionID], memoryEntrant{
+			Entrant: Entrant{
+				ID: ids[i], CompetitionID: competitionID, Kind: KindTeam, TeamName: team.Name,
+				Status: EntrantActive, CreatedAt: time.Now().UTC(),
+			},
+			ticketIDs: slices.Clone(team.TicketIDs), hidden: s.hidden[competitionID],
+		})
 	}
-	e := memoryEntrant{
-		Entrant: Entrant{
-			ID: uuid.New(), CompetitionID: in.CompetitionID, Kind: KindTeam, TeamName: in.Name,
-			Status: EntrantActive, CreatedAt: time.Now().UTC(),
-		},
-		ticketIDs: slices.Clone(in.TicketIDs), hidden: s.hidden[in.CompetitionID],
+	return ids, nil
+}
+
+func (s *MemoryStore) TicketsByEmail(ctx context.Context, eventID uuid.UUID, emails []string) (map[string][]uuid.UUID, error) {
+	tickets, err := s.tickets.ListByEvent(ctx, eventID)
+	if err != nil {
+		return nil, err
 	}
-	s.entrants[in.CompetitionID] = append(s.entrants[in.CompetitionID], e)
-	return e.ID, nil
+	out := map[string][]uuid.UUID{}
+	for _, t := range tickets {
+		addresses := []string{}
+		if t.TicketType == ticket.Guest {
+			addresses = append(addresses, t.GuestEmail)
+		}
+		if t.OwnerID != nil {
+			u, err := s.users.Get(ctx, *t.OwnerID)
+			if err != nil && !errors.Is(err, user.ErrNotFound) {
+				return nil, err
+			}
+			if u.AccountState == user.AccountActive {
+				addresses = append(addresses, u.Email, u.SchoolEmail)
+			}
+		}
+		for _, email := range addresses {
+			email = strings.ToLower(strings.TrimSpace(email))
+			if email != "" && slices.Contains(emails, email) && !slices.Contains(out[email], t.ID) {
+				out[email] = append(out[email], t.ID)
+			}
+		}
+	}
+	return out, nil
 }
 
 func (s *MemoryStore) ChangeTeam(ctx context.Context, in TeamChange) error {
@@ -109,7 +146,7 @@ func (s *MemoryStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 		return err
 	}
 	team.ticketIDs = append(team.ticketIDs, in.AddTicketIDs...)
-	if len(team.ticketIDs) == 0 {
+	if len(team.ticketIDs) == 0 && team.Status != EntrantWithdrawn {
 		return ErrTeamEmpty
 	}
 	list[at] = team
