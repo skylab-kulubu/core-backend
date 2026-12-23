@@ -232,7 +232,7 @@ func (p *Postgres) LatestAppRows(ctx context.Context, client string) ([]Row, err
 		SELECT DISTINCT ON (COALESCE(group_id::text, target_user_id::text), after->>'role') `+appColumns+`
 		FROM team_audit_records
 		WHERE action IN ('app.assign', 'app.unassign') AND outcome = 'ok' AND after->>'client' = $1
-		ORDER BY COALESCE(group_id::text, target_user_id::text), after->>'role', occurred_at DESC, id DESC`, client)
+		ORDER BY COALESCE(group_id::text, target_user_id::text), after->>'role', occurred_at DESC, (action = 'app.assign') DESC, id DESC`, client)
 }
 
 func (p *Postgres) appRows(ctx context.Context, query string, args ...any) ([]Row, error) {

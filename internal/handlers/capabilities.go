@@ -62,6 +62,7 @@ type CapabilitiesHandler struct {
 // open or the person answers nothing in it.
 type AccessReviewSource interface {
 	PendingFor(ctx context.Context, p authz.Principal) (*accessreview.Pending, error)
+	Mode() accessreview.Mode
 }
 
 // WithAccessReviews answers accessReview from source and features'
@@ -136,6 +137,9 @@ type capabilityFeatures struct {
 	// AccessReviews is whether core serves the access reviews' routes
 	// (ACCESS_REVIEWS_MODE is not off), a review open or not.
 	AccessReviews bool `json:"accessReviews"`
+	// AccessReviewsTrial is whether a review started now is a trial that
+	// takes nobody out (ACCESS_REVIEWS_MODE is dry-run).
+	AccessReviewsTrial bool `json:"accessReviewsTrial"`
 	// CompetitionCopy is whether core serves
 	// POST /v1/events/{eventId}/competitions/copy; who may copy is in the
 	// caller's competition.manage.
@@ -328,7 +332,8 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 
 // features reads what is on; what has no source is off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	out := capabilityFeatures{AccessReviews: h.reviews != nil, CompetitionCopy: h.competitionCopy, ClubOverview: h.clubOverview}
+	out := capabilityFeatures{AccessReviews: h.reviews != nil, AccessReviewsTrial: h.reviews != nil && h.reviews.Mode() == accessreview.ModeDryRun,
+		CompetitionCopy: h.competitionCopy, ClubOverview: h.clubOverview}
 	if h.attendance != nil {
 		out.AttendanceWelcomeMail, out.AttendanceRecordedMail, out.AttendanceSummaryMail = h.attendance.AttendanceMailOn()
 	}

@@ -608,7 +608,8 @@ type AppReader interface {
 	// outcome, newest first, at most limit.
 	AppRows(ctx context.Context, client string, limit int) ([]Row, error)
 	// LatestAppRows are, for each target and role of the client, the
-	// newest app.assign or app.unassign row that ended ok.
+	// newest app.assign or app.unassign row that ended ok; of two at the
+	// same moment the app.assign.
 	LatestAppRows(ctx context.Context, client string) ([]Row, error)
 }
 
