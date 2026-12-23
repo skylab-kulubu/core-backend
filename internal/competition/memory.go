@@ -211,7 +211,7 @@ func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by
 	if err != nil {
 		return Competition{}, err
 	}
-	if old.LatestResult == nil && in.outdatesSlug(old) {
+	if old.LatestResult == nil && !s.tableOpened(old) && in.outdatesSlug(old) {
 		in.Slug = new(newSlug(*in.Name))
 	}
 	if err := in.checkEntrantSettings(old, func() (bool, error) { return len(s.entrants[id]) > 0, nil }); err != nil {

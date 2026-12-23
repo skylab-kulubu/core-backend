@@ -310,15 +310,16 @@ func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput
 			return ErrNotFound
 		}
 		if outdated := in.outdatesSlug(old); outdated || in.Slug != nil && *in.Slug != old.Slug {
-			// A publication holds the same row, so this sees it.
-			var published bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, id).Scan(&published); err != nil {
+			// A publication and a change of a Stage hold the same row, so this
+			// sees them.
+			var published, opened bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1), `+tableOpenedSQL, id).Scan(&published, &opened); err != nil {
 				return err
 			}
 			if published && !outdated {
 				return ErrSlugFixed
 			}
-			if !published && outdated {
+			if !published && !opened && outdated {
 				if err := tx.QueryRow(ctx, `SELECT public.competition_new_slug($1)`, *in.Name).Scan(&in.Slug); err != nil {
 					return err
 				}
@@ -624,8 +625,8 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 				WHERE h.competition_id = e.competition_id AND h.ticket_id = m.ticket_id),
 			e.kind = 'team' AND `+memberHiddenInSeriesSQL+`
 		FROM competition_entrants e
-		LEFT JOIN competition_entrant_members m ON m.entrant_id = e.id
 		JOIN competitions nc ON nc.id = e.competition_id
+		LEFT JOIN competition_entrant_members m ON m.entrant_id = e.id
 		LEFT JOIN tickets t ON t.id = m.ticket_id
 		LEFT JOIN users u ON u.id = t.owner_id
 		WHERE e.competition_id = $1

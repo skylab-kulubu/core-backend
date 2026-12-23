@@ -375,7 +375,9 @@ func madeSlug(slug, name string) bool {
 }
 
 // outdatesSlug reports whether the edit renames c and leaves the address core
-// made of its old name: a new one is made then, until the first publication.
+// made of its old name: a new one is made then, until anyone could open the
+// address (a table for everyone, a published result), for it may be printed
+// or shared by then.
 func (in UpdateInput) outdatesSlug(c Competition) bool {
 	return in.Slug == nil && in.Name != nil && madeSlug(c.Slug, c.Name) && !madeSlug(c.Slug, *in.Name)
 }
