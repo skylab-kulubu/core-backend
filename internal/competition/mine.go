@@ -16,8 +16,9 @@ type MyCompetition struct {
 	Competition MyCompetitionInfo  `json:"competition"`
 	Event       MyCompetitionEvent `json:"event"`
 	Entrant     MyEntrant          `json:"entrant"`
-	// Result is the last published result, null until one is. Core does not
-	// publish results yet, so it is always null today.
+	// Result is the Entrant's place in the last published result: null until
+	// one is published, for an Entrant that is not in it, and once the
+	// Competition is cancelled.
 	Result *MyResult `json:"result"`
 }
 

@@ -61,6 +61,7 @@ var viewerAbilities = []struct {
 	{"certificate.revoke", authz.TypeCertificate, authz.Revoke},
 	{"certificate.template.assign", authz.TypeCertificateTemplate, authz.Assign},
 	{"competition.manage", authz.TypeCompetition, authz.Update},
+	{"competition.publish", authz.TypeCompetition, authz.Publish},
 	{"competition.archive", authz.TypeCompetition, authz.Delete},
 	{"certificate.read", authz.TypeCertificate, authz.Read},
 	{"door.checkIn", authz.TypeTicket, authz.Validate},

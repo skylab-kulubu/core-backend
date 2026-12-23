@@ -50,6 +50,8 @@ type MemoryStore struct {
 	adjustments  map[uuid.UUID][]Adjustment
 	// requests are the ids of the adjustments written with a key.
 	requests map[adjustmentRequest]uuid.UUID
+	// results are the published versions, version n at n-1.
+	results map[uuid.UUID][]Result
 }
 
 type memoryEntrant struct {
@@ -66,6 +68,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		history:      map[uuid.UUID][]HistoryEvent{},
 		adjustments:  map[uuid.UUID][]Adjustment{},
 		requests:     map[adjustmentRequest]uuid.UUID{},
+		results:      map[uuid.UUID][]Result{},
 	}
 }
 
@@ -112,6 +115,7 @@ func (s *MemoryStore) Create(_ context.Context, c Competition, first Stage, by a
 	now := time.Now().UTC()
 	c.ID = uuid.New()
 	c.CreatedBy, c.CreatedAt, c.UpdatedAt = by.ID, now, now
+	c.PublicResults = true
 	first.ID = uuid.New()
 	first.CompetitionID = c.ID
 	first.CreatedAt, first.UpdatedAt = now, now
@@ -154,19 +158,20 @@ func (s *MemoryStore) ListByEvent(_ context.Context, eventID uuid.UUID, visibili
 	return out, nil
 }
 
-func (s *MemoryStore) Update(_ context.Context, c Competition, by audit.Actor) (Competition, error) {
+func (s *MemoryStore) Update(_ context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	got, err := s.get(c.ID, false)
+	old, err := s.get(id, false)
 	if err != nil {
 		return Competition{}, err
 	}
-	if fields := changedFields(got, c); len(fields) > 0 {
-		s.record(c.ID, audit.Updated, by, audit.Data{Fields: fields})
+	edited, fields := in.apply(old)
+	if len(fields) > 0 {
+		s.record(id, audit.Updated, by, audit.Data{Fields: fields})
 	}
-	got.Name, got.Description, got.UpdatedAt = c.Name, c.Description, time.Now().UTC()
-	s.competitions[c.ID] = got
-	return cloneCompetition(got), nil
+	edited.UpdatedAt = time.Now().UTC()
+	s.competitions[id] = edited
+	return cloneCompetition(edited), nil
 }
 
 func (s *MemoryStore) Transition(_ context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
@@ -408,6 +413,11 @@ func (s *MemoryStore) Entrants(ctx context.Context, competitionID uuid.UUID) ([]
 	s.mu.Lock()
 	list := slices.Clone(s.entrants[competitionID])
 	s.mu.Unlock()
+	return s.named(ctx, list)
+}
+
+// named are the Entrants with their members and names as they are now.
+func (s *MemoryStore) named(ctx context.Context, list []memoryEntrant) ([]Entrant, error) {
 	out := make([]Entrant, 0, len(list))
 	for _, e := range list {
 		entrant := e.Entrant
@@ -481,6 +491,7 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 	type entry struct {
 		competition Competition
 		entrant     memoryEntrant
+		result      *MyResult
 	}
 	s.mu.Lock()
 	entries := []entry{}
@@ -491,7 +502,7 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 		}
 		for _, e := range list {
 			if e.Status == EntrantActive {
-				entries = append(entries, entry{cloneCompetition(c), e})
+				entries = append(entries, entry{cloneCompetition(c), e, s.myResult(c, e.ID)})
 			}
 		}
 	}
@@ -523,6 +534,7 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 			Competition: MyCompetitionInfo{ID: e.competition.ID, Name: e.competition.Name, Status: e.competition.Status},
 			Event:       MyCompetitionEvent{ID: ev.ID, Name: ev.Name, StartDate: ev.StartDate, EndDate: ev.EndDate},
 			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind},
+			Result:      e.result,
 		}
 		if e.entrant.TeamName != "" {
 			m.Entrant.TeamName = &e.entrant.TeamName
@@ -542,6 +554,22 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 		}
 	})
 	return out, nil
+}
+
+// myResult is the Entrant's place in c's last published version, nil without
+// one; the caller holds mu.
+func (s *MemoryStore) myResult(c Competition, entrantID uuid.UUID) *MyResult {
+	list := s.results[c.ID]
+	if len(list) == 0 || c.Status == StatusCancelled {
+		return nil
+	}
+	last := list[len(list)-1]
+	at := slices.IndexFunc(last.Rows, func(r ResultRow) bool { return r.EntrantID == entrantID })
+	if at < 0 {
+		return nil
+	}
+	return &MyResult{Rank: last.Rows[at].Rank, Score: last.Rows[at].Score.String(), Entrants: last.Entrants,
+		Version: last.Version, PublishedAt: last.PublishedAt}
 }
 
 // entrantName is a team's name, or its one member's.

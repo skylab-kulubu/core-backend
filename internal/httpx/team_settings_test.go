@@ -318,8 +318,8 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 		return nil
 	}
 
-	wantStatus(t, "a member, the default", create(), fiber.StatusForbidden, "")
-	if can := capabilities(); can["competition.manage"] {
+	wantStatus(t, "a member, the default", create(), fiber.StatusForbidden, "forbidden")
+	if can := capabilities(); can["competition.manage"] || can["competition.publish"] {
 		t.Errorf("default: %v", can)
 	}
 
@@ -332,16 +332,16 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 	if err := json.Unmarshal(got.body, &c); err != nil {
 		t.Fatal(err)
 	}
-	if can := capabilities(); !can["competition.manage"] || can["competition.archive"] {
+	if can := capabilities(); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] {
 		t.Errorf("setting on: %v", can)
 	}
 	wantStatus(t, "a member edits", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"Hafta 1 (AGC)"}`), fiber.StatusOK, "")
 	wantStatus(t, "a member's candidates", e.send(member, fiber.MethodGet, "/v1/competitions/"+c.ID+"/entrant-candidates?checkedIn=false", ""), fiber.StatusOK, "")
 	wantStatus(t, "a bad checkedIn", e.send(member, fiber.MethodGet, "/v1/competitions/"+c.ID+"/entrant-candidates?checkedIn=yes", ""), fiber.StatusBadRequest, "")
-	wantStatus(t, "a member archives", e.send(member, fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusForbidden, "")
-	wantStatus(t, "an outsider", e.send(e.token("outsider"), fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"x"}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a member archives", e.send(member, fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusForbidden, "forbidden")
+	wantStatus(t, "an outsider", e.send(e.token("outsider"), fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"x"}`), fiber.StatusForbidden, "forbidden")
 
 	wantStatus(t, "close", e.setting("webLeader", "/UYELER/ARGE/WEBLAB", `{"competitionManagers":"leaders"}`), fiber.StatusOK, "")
-	wantStatus(t, "a member, closed again", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"y"}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a member, closed again", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"y"}`), fiber.StatusForbidden, "forbidden")
 	wantStatus(t, "the Leader archives", e.send(e.token("webLeader"), fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusNoContent, "")
 }

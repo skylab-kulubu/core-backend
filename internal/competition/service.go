@@ -71,6 +71,19 @@ type Service interface {
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
 
+	// PreviewResult is what publishing the result now would write, and the
+	// digest PublishResult names.
+	PreviewResult(ctx context.Context, p authz.Principal, id uuid.UUID) (ResultPreview, error)
+	// PublishResult writes the previewed result as the Competition's next
+	// version, a snapshot no later change touches; a running Competition is
+	// closed with it.
+	PublishResult(ctx context.Context, p authz.Principal, id uuid.UUID, in PublishInput) (Result, error)
+	Results(ctx context.Context, p authz.Principal, id uuid.UUID) ([]ResultVersion, error)
+	Result(ctx context.Context, p authz.Principal, id uuid.UUID, version int) (Result, error)
+	// HideName keeps an Entrant's name off every published version, the
+	// ones there are and the ones to come, for good.
+	HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error
+
 	// Mine are the Competitions the caller's own Tickets are in, the
 	// latest Event first. Not an organizer's call: any signed-in person's.
 	Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error)
@@ -109,10 +122,15 @@ func NewService(store Store, events event.Store, az authz.Authorizer) Service {
 // Competitions (spec §7), and so does a draft from whoever may not see it
 // (ADR 0066, event.VisibleTo).
 func (s *service) eventFor(ctx context.Context, p authz.Principal, eventID uuid.UUID) (event.Event, error) {
+	return s.visibleEvent(ctx, p, eventID, s.events.Get)
+}
+
+// visibleEvent is the Event get reads, as p may see it.
+func (s *service) visibleEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, get func(context.Context, uuid.UUID) (event.Event, error)) (event.Event, error) {
 	if eventID == uuid.Nil {
 		return event.Event{}, ErrNotFound
 	}
-	ev, err := s.events.Get(ctx, eventID)
+	ev, err := get(ctx, eventID)
 	if errors.Is(err, event.ErrNotFound) {
 		return event.Event{}, ErrNotFound
 	}
@@ -186,8 +204,14 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 	if err != nil {
 		return Competition{}, event.Event{}, err
 	}
+	return s.of(p, ev, c), ev, nil
+}
+
+// of is c with what it takes from its Event and the caller.
+func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competition {
 	c.OwnerTeam = ev.OwnerTeam
-	return c, ev, nil
+	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
+	return c
 }
 
 // inEntrant reports whether p owns one of e's Tickets.
@@ -204,12 +228,17 @@ func inEntrant(p authz.Principal, e Entrant) bool {
 	return false
 }
 
-func withOwner(c Competition, err error, owner string) (Competition, error) {
+// answer is the Competition as the API answers it: got, as the store gave it,
+// with what loaded, the same Competition or one of its Event, has beyond it.
+func (s *service) answer(ctx context.Context, loaded, got Competition, err error) (Competition, error) {
 	if err != nil {
 		return Competition{}, err
 	}
-	c.OwnerTeam = owner
-	return c, nil
+	got.OwnerTeam, got.Can = loaded.OwnerTeam, loaded.Can
+	if got.UnpublishedChanges, err = s.unpublishedChanges(ctx, got); err != nil {
+		return Competition{}, err
+	}
+	return got, nil
 }
 
 func cleanName(raw string) (string, error) {
@@ -276,7 +305,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 		EventID: ev.ID, Name: name, Description: desc, EntrantMode: ModeIndividual,
 		Status: StatusDraft,
 	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1}, s.actor(p, ev))
-	return withOwner(created, err, ev.OwnerTeam)
+	return s.answer(ctx, s.of(p, ev, Competition{}), created, err)
 }
 
 func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error) {
@@ -291,14 +320,17 @@ func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uu
 	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		list[i].OwnerTeam = ev.OwnerTeam
+	for i, c := range list {
+		if list[i], err = s.answer(ctx, s.of(p, ev, c), c, nil); err != nil {
+			return nil, err
+		}
 	}
 	return list, nil
 }
 
 func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
-	return s.load(ctx, p, id, authz.Read, false)
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	return s.answer(ctx, c, c, err)
 }
 
 func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, in UpdateInput) (Competition, error) {
@@ -310,17 +342,21 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		return Competition{}, ErrStatus
 	}
 	if in.Name != nil {
-		if c.Name, err = cleanName(*in.Name); err != nil {
+		name, err := cleanName(*in.Name)
+		if err != nil {
 			return Competition{}, err
 		}
+		in.Name = &name
 	}
 	if in.Description != nil {
-		if c.Description, err = cleanDescription(*in.Description); err != nil {
+		desc, err := cleanDescription(*in.Description)
+		if err != nil {
 			return Competition{}, err
 		}
+		in.Description = &desc
 	}
-	updated, err := s.store.Update(ctx, c, by)
-	return withOwner(updated, err, c.OwnerTeam)
+	updated, err := s.store.Update(ctx, c.ID, in, by)
+	return s.answer(ctx, c, updated, err)
 }
 
 func (s *service) transition(ctx context.Context, p authz.Principal, id uuid.UUID, from []Status, to Status, reason string) (Competition, error) {
@@ -329,7 +365,7 @@ func (s *service) transition(ctx context.Context, p authz.Principal, id uuid.UUI
 		return Competition{}, err
 	}
 	moved, err := s.store.Transition(ctx, id, from, to, reason, by)
-	return withOwner(moved, err, c.OwnerTeam)
+	return s.answer(ctx, c, moved, err)
 }
 
 func (s *service) Open(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
@@ -379,7 +415,7 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 		return Competition{}, err
 	}
 	restored, err := s.store.Get(ctx, id)
-	return withOwner(restored, err, c.OwnerTeam)
+	return s.answer(ctx, c, restored, err)
 }
 
 func (s *service) History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error) {
@@ -708,20 +744,20 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 	if err != nil {
 		return Leaderboard{}, err
 	}
-	var l stageLedger
-	if l.entrants, err = s.store.Entrants(ctx, c.ID); err != nil {
-		return Leaderboard{}, err
-	}
-	if l.entries, err = s.store.Entries(ctx, c.ID); err != nil {
-		return Leaderboard{}, err
-	}
-	if l.adjustments, err = s.store.Adjustments(ctx, c.ID); err != nil {
+	l, err := s.ledger(ctx, c.ID)
+	if err != nil {
 		return Leaderboard{}, err
 	}
 	standings, err := l.rank(stage)
 	if err != nil {
 		return Leaderboard{}, err
 	}
+	return Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, Rows: l.table(stage, standings)}, nil
+}
+
+// table is the Stage's standings as they are shown: the ranked Entrants in
+// their order, then the active ones without a score.
+func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []LeaderboardRow {
 	liveManual := map[uuid.UUID]uuid.UUID{}
 	for _, row := range l.entries {
 		if row.StageID == stage.ID && row.RevokedAt == nil && row.Points != nil && row.Source == scoring.SourceManual {
@@ -743,7 +779,7 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 	for _, e := range l.entrants {
 		byID[e.ID] = e
 	}
-	out := Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, Rows: []LeaderboardRow{}}
+	out := []LeaderboardRow{}
 	ranked := map[uuid.UUID]bool{}
 	for _, r := range standings {
 		e := byID[r.EntrantID]
@@ -755,13 +791,13 @@ func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UU
 		if id, ok := liveManual[e.ID]; ok {
 			row.EntryID = &id
 		}
-		out.Rows = append(out.Rows, row)
+		out = append(out, row)
 		ranked[e.ID] = true
 	}
 	for _, e := range l.entrants {
 		if e.Status == EntrantActive && !ranked[e.ID] {
-			out.Rows = append(out.Rows, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
+			out = append(out, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
 		}
 	}
-	return out, nil
+	return out
 }

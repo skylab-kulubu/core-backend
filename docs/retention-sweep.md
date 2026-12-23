@@ -45,7 +45,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v26)
+## Rules (rule set v27)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -251,6 +251,16 @@ Access requests ([`access-requests.md`](access-requests.md#data-and-retention); 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `access_requests_age` | an `access_requests` row that is finished (approved, denied, expired, cancelled or void); its justification went with that ending | `AccessRequestPeriod`, 365 days after `finished_at` | row deleted |
+
+Published competition results (rule set v27)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_result_names` | a `competition_result_rows` row that still shows the name of an individual Entrant whose Ticket no longer names anybody: a guest's emptied by `guest_identity`, or a member's without an owner | `CompetitionResultNamePeriod`, a day after the version was published | `display_name` emptied, `name_state` `erased`; the place and score stay ([competitions.md](competitions.md) "Result publication") |
+
+It runs after `guest_identity`, so a guest's name leaves the published results
+in the run that empties their Ticket. Account erasure clears a member's rows
+itself. A team's name stays.
 
 ## Schedule, lock and periods
 

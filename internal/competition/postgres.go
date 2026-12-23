@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -25,7 +26,7 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-const competitionCols = `id, event_id, name, description, entrant_mode, status, cancel_reason,
+const competitionCols = `id, event_id, name, description, entrant_mode, status, cancel_reason, public_results,
 	created_by, archived_at, archived_by, created_at, updated_at`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
@@ -39,7 +40,7 @@ func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
 	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &status, &c.CancelReason,
-		&c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
+		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt)
 	c.Status = Status(status)
 	c.Stages = []Stage{}
 	return c, err
@@ -125,7 +126,9 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 	return out, writeErr(err)
 }
 
-func (s *PostgresStore) withStages(ctx context.Context, list []Competition) ([]Competition, error) {
+// withRelated is list with each Competition's Stages and last published
+// result.
+func withRelated(ctx context.Context, q querier, list []Competition) ([]Competition, error) {
 	if len(list) == 0 {
 		return list, nil
 	}
@@ -135,7 +138,14 @@ func (s *PostgresStore) withStages(ctx context.Context, list []Competition) ([]C
 		ids[i] = c.ID
 		index[c.ID] = i
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+stageCols+` FROM competition_stages
+	latest, err := latestResults(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i].LatestResult = latest[list[i].ID]
+	}
+	rows, err := q.Query(ctx, `SELECT `+stageCols+` FROM competition_stages
 		WHERE competition_id = ANY($1) ORDER BY competition_id, position`, ids)
 	if err != nil {
 		return nil, err
@@ -164,7 +174,7 @@ func (s *PostgresStore) get(ctx context.Context, id uuid.UUID, includeArchived b
 	if err != nil {
 		return Competition{}, err
 	}
-	list, err := s.withStages(ctx, []Competition{c})
+	list, err := withRelated(ctx, s.pool, []Competition{c})
 	if err != nil {
 		return Competition{}, err
 	}
@@ -201,7 +211,7 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID, visi
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return s.withStages(ctx, out)
+	return withRelated(ctx, s.pool, out)
 }
 
 // lockCompetition reads the Competition for a change to it within tx,
@@ -248,30 +258,30 @@ func lockToWrite(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, in []S
 	return nil
 }
 
-func (s *PostgresStore) Update(ctx context.Context, c Competition, by audit.Actor) (Competition, error) {
+func (s *PostgresStore) Update(ctx context.Context, id uuid.UUID, in UpdateInput, by audit.Actor) (Competition, error) {
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		old, err := lockCompetition(ctx, tx, c.ID)
+		old, err := lockCompetition(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if old.ArchivedAt != nil {
 			return ErrNotFound
 		}
+		edited, fields := in.apply(old)
 		if _, err := tx.Exec(ctx, `
-			UPDATE competitions SET name = $2, description = $3, updated_at = now()
-			WHERE id = $1`, c.ID, c.Name, c.Description); err != nil {
+			UPDATE competitions SET name = $2, description = $3, public_results = $4, updated_at = now()
+			WHERE id = $1`, id, edited.Name, edited.Description, edited.PublicResults); err != nil {
 			return err
 		}
-		fields := changedFields(old, c)
 		if len(fields) == 0 {
 			return nil
 		}
-		return audit.Record(ctx, tx, c.ID, audit.Updated, by, audit.Data{Fields: fields})
+		return audit.Record(ctx, tx, id, audit.Updated, by, audit.Data{Fields: fields})
 	})
 	if err != nil {
 		return Competition{}, writeErr(err)
 	}
-	return s.Get(ctx, c.ID)
+	return s.Get(ctx, id)
 }
 
 func (s *PostgresStore) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status, reason string, by audit.Actor) (Competition, error) {
@@ -495,7 +505,7 @@ func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) (
 func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entrant, error) {
 	rows, err := q.Query(ctx, `
 		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at,
-			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''),
+			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''), e.name_hidden,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id
 		FROM competition_entrants e
@@ -517,7 +527,7 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var first, last string
 		var owner *uuid.UUID
 		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt,
-			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis,
+			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
 			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner); err != nil {
 			return nil, err
 		}
@@ -585,10 +595,17 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
-			e.id, e.kind, NULLIF(e.team_name, '')
+			e.id, e.kind, NULLIF(e.team_name, ''),
+			w.rank, w.score, r.version, r.published_at,
+			(SELECT count(*) FROM competition_result_rows n WHERE n.result_id = r.id)
 		FROM competition_entrants e
 		JOIN competitions c ON c.id = e.competition_id
 		JOIN events ev ON ev.id = c.event_id
+		LEFT JOIN LATERAL (
+			SELECT v.id, v.version, v.published_at FROM competition_results v
+			WHERE v.competition_id = c.id AND c.status <> 'cancelled'
+			ORDER BY v.version DESC LIMIT 1) r ON true
+		LEFT JOIN competition_result_rows w ON w.result_id = r.id AND w.entrant_id = e.id
 		WHERE e.status = 'active'
 		  AND e.id IN (
 			SELECT m.entrant_id FROM competition_entrant_members m
@@ -605,10 +622,19 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 	out := []MyCompetition{}
 	for rows.Next() {
 		var m MyCompetition
+		var rank, version *int
+		var score *int64
+		var publishedAt *time.Time
+		var entrants int
 		if err := rows.Scan(&m.Competition.ID, &m.Competition.Name, &m.Competition.Status,
 			&m.Event.ID, &m.Event.Name, &m.Event.StartDate, &m.Event.EndDate,
-			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName); err != nil {
+			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName,
+			&rank, &score, &version, &publishedAt, &entrants); err != nil {
 			return nil, err
+		}
+		if rank != nil {
+			m.Result = &MyResult{Rank: *rank, Score: scoring.Points(*score).String(), Entrants: entrants,
+				Version: *version, PublishedAt: *publishedAt}
 		}
 		out = append(out, m)
 	}

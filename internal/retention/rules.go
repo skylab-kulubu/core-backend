@@ -142,6 +142,11 @@ const (
 	// cancelled, voided or its last day passed. Its justification went with
 	// that ending.
 	AccessRequestPeriod = 365 * day
+	// CompetitionResultNamePeriod: a guest's name in a published competition
+	// result (competition_result_rows), once their Ticket has lost its
+	// identity (GuestIdentityPeriod): the same run, for a result published
+	// at least a day before.
+	CompetitionResultNamePeriod = day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -180,6 +185,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamInvitationRules()...)
 	rules = append(rules, accessReviewRules()...)
 	rules = append(rules, accessRequestRules()...)
+	rules = append(rules, competitionResultRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -467,6 +473,29 @@ func linkedGuestRules() []Rule {
 			AND (t.guest_university <> '' OR t.guest_department <> '' OR t.guest_grade <> '')
 			AND COALESCE(` + ticketEventEndSQL + `, t.created_at) < $1`,
 		set: `guest_university = '', guest_department = '', guest_grade = '', updated_at = now()`,
+	}}
+}
+
+// competitionResultRules take the name of a person nobody is left behind off
+// the published competition results (docs/competitions.md "Result
+// publication"): a guest whose identity guest_identity emptied, earlier in
+// the same run, or a member's Ticket without its owner. The place and score
+// stay, and so does a team's name. Account erasure clears a person's own rows
+// itself; this rule also finds what a publication wrote while a sweep's
+// statement was emptying the Ticket.
+func competitionResultRules() []Rule {
+	return []Rule{{
+		Name: "competition_result_names", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_result_rows", alias: "rr", key: "ctid", Period: CompetitionResultNamePeriod,
+		where: `rr.name_state = 'shown'
+			AND (SELECT cr.published_at FROM competition_results cr WHERE cr.id = rr.result_id) < $1
+			AND EXISTS (SELECT 1 FROM competition_entrants ce
+				JOIN competition_entrant_members cm ON cm.entrant_id = ce.id
+				JOIN tickets ct ON ct.id = cm.ticket_id
+				WHERE ce.id = rr.entrant_id AND ce.kind = 'individual' AND CASE ct.ticket_type
+					WHEN 'GUEST' THEN btrim(ct.guest_first_name || ct.guest_last_name) = ''
+					ELSE ct.owner_id IS NULL END)`,
+		set: `display_name = NULL, name_state = 'erased'`,
 	}}
 }
 
