@@ -66,5 +66,25 @@ endpoint.
 
 ## The old endpoint
 
-`GET /v1/competitors/me` stays as it is. The two endpoints read different
-records: a competition made in the admin panel today is only in the new list.
+`GET /v1/competitors/me` keeps its keys, types and order (the first entry
+first) for the published versions of the app. It answers the person's entries
+in the old record and, as entries of the same shape, their places in the last
+published results:
+
+| Key | From a published result |
+|---|---|
+| `id` | the entrant's id (`entrant.id` above) |
+| `userId`, `eventId`, `event` | the person and the competition's Event, as before |
+| `score` | the published score, a JSON number |
+| `isWinner` | whether the place is 1; everyone who shares it is a winner |
+| `createdAt`, `updatedAt` | when the person was entered, and when the version was published |
+
+- An Event with two published competitions gives two entries.
+- A competition without a published result, a cancelled or archived one, and a
+  person who is not in the result, was withdrawn or disqualified give none. So
+  `withdrawnAt` and `withdrawnBy` are never in this list, as before.
+- Once an Event has a competition that left its draft, its old entries are not
+  shown, a result published or not.
+
+A new version of the app reads `GET /v1/competitions/me` instead: the place,
+the team and the competitions without a result are only there.

@@ -1874,7 +1874,7 @@ func main() {
 		ProblemReportTeams:     reportTeams,
 		ProblemReportImages:    reportImageReader,
 		Tickets:                ticketSvc,
-		Competitors:            competitor.NewService(competitors, events, az),
+		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
 		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az),

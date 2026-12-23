@@ -596,7 +596,7 @@ func (s *MemoryStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([
 		m := MyCompetition{
 			Competition: MyCompetitionInfo{ID: e.competition.ID, Name: e.competition.Name, Status: e.competition.Status},
 			Event:       MyCompetitionEvent{ID: ev.ID, Name: ev.Name, StartDate: ev.StartDate, EndDate: ev.EndDate},
-			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind},
+			Entrant:     MyEntrant{ID: e.entrant.ID, Kind: e.entrant.Kind, EnteredAt: e.entrant.CreatedAt},
 			Result:      e.result,
 		}
 		if e.entrant.TeamName != "" {

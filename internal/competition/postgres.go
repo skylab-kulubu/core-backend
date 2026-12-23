@@ -650,7 +650,7 @@ func (s *PostgresStore) Candidates(ctx context.Context, competitionID, eventID u
 func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) ([]MyCompetition, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
-			e.id, e.kind, NULLIF(e.team_name, ''),
+			e.id, e.kind, NULLIF(e.team_name, ''), e.created_at,
 			w.rank, w.score, r.version, r.published_at,
 			(SELECT count(*) FROM competition_result_rows n WHERE n.result_id = r.id)
 		FROM competition_entrants e
@@ -683,7 +683,7 @@ func (s *PostgresStore) ListByTicketOwner(ctx context.Context, owner uuid.UUID) 
 		var entrants int
 		if err := rows.Scan(&m.Competition.ID, &m.Competition.Name, &m.Competition.Status,
 			&m.Event.ID, &m.Event.Name, &m.Event.StartDate, &m.Event.EndDate,
-			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName,
+			&m.Entrant.ID, &m.Entrant.Kind, &m.Entrant.TeamName, &m.Entrant.EnteredAt,
 			&rank, &score, &version, &publishedAt, &entrants); err != nil {
 			return nil, err
 		}

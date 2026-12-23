@@ -44,6 +44,9 @@ type MyEntrant struct {
 	ID       uuid.UUID `json:"id"`
 	Kind     string    `json:"kind" enums:"individual,team"`
 	TeamName *string   `json:"teamName"`
+	// EnteredAt is when the Entrant was made; the old own list
+	// (GET /v1/competitors/me) answers it, this one does not.
+	EnteredAt time.Time `json:"-"`
 }
 
 // MyResult is the Entrant's place in the last published result.
