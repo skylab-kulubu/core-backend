@@ -73,7 +73,7 @@ func certError(c fiber.Ctx, err error) error {
 	case errors.As(err, &refused):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", refused.Code)
 	case errors.Is(err, certificate.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "certificate_invalid")
 	default:
 		return err
 	}

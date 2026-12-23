@@ -319,4 +319,11 @@ func TestEventPlacesRoute(t *testing.T) {
 			t.Errorf("%s: %v %v", tc.path, resp.StatusCode, err)
 		}
 	}
+	for _, limit := range []string{"0", "x", "51"} {
+		got := callCoded(t, leader, fiber.MethodGet, "/v1/events/places?ownerTeam=WEBLAB&limit="+limit, "")
+		wantCode(t, "limit "+limit, got, fiber.StatusBadRequest, "invalid_query")
+		if got.body["param"] != "limit" {
+			t.Errorf("limit %s: %s", limit, got.raw)
+		}
+	}
 }

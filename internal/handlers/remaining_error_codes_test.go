@@ -12,12 +12,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -48,6 +50,9 @@ func TestRemainingRefusalsCarryTheirCode(t *testing.T) {
 		{"media being removed", mediaError, media.ErrPurgeInProgress, 409, "media_purge_in_progress", nil},
 		{"term's end", termError, membershipterm.ErrEndsAtInvalid, 400, "ends_at_invalid", nil},
 		{"term", termError, membershipterm.ErrInvalid, 400, "term_invalid", nil},
+		{"event without a reason", eventError, event.ErrInvalid, 400, "event_invalid", nil},
+		{"ticket without a reason", ticketError, ticket.ErrInvalid, 400, "ticket_request_invalid", nil},
+		{"certificate without a reason", certError, certificate.ErrInvalid, 400, "certificate_invalid", nil},
 	} {
 		app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
 		app.Get("/", func(c fiber.Ctx) error { return tc.answer(c, fmt.Errorf("x: %w", tc.err)) })
@@ -184,6 +189,35 @@ func TestUnexpectedErrorsAreCodedAndLogged(t *testing.T) {
 		wantCode(t, tc.name, got, fiber.StatusInternalServerError, "internal_error")
 		if line := captured.String(); !strings.Contains(line, tc.logged) || strings.Contains(line+got.raw, "private words") {
 			t.Errorf("%s: log %q body %s", tc.name, line, got.raw)
+		}
+	}
+}
+
+// The Event routes name the path id, filter or field they refuse; the
+// answers' status is what it was.
+func TestEventRequestsSayWhatToFix(t *testing.T) {
+	t.Parallel()
+	app := eventApp(t, yk(), event.NewMemoryStore())
+	id := "/v1/events/" + uuid.NewString()
+	poster := id + "/videos/" + uuid.NewString() + "/poster"
+	for _, tc := range []struct{ method, path, body, code, key, value string }{
+		{"GET", "/v1/events/bad", ``, "invalid_id", "param", "id"},
+		{"DELETE", "/v1/events/bad", ``, "invalid_id", "param", "id"},
+		{"POST", "/v1/events/bad/restore", ``, "invalid_id", "param", "id"},
+		{"POST", "/v1/events/bad/publish", ``, "invalid_id", "param", "id"},
+		{"POST", id + "/publish", `{`, "invalid_body", "", ""},
+		{"GET", "/v1/events?lifecycle=x", ``, "invalid_query", "param", "lifecycle"},
+		{"GET", "/v1/events?drafts=x", ``, "invalid_query", "param", "drafts"},
+		{"PUT", "/v1/events/bad/videos/" + uuid.NewString() + "/poster", `{}`, "invalid_id", "param", "id"},
+		{"PUT", id + "/videos/bad/poster", `{}`, "invalid_id", "param", "mediaId"},
+		{"PUT", poster, `{"posterId":"kapak"}`, "invalid_body", "", ""},
+		{"PUT", poster, `{}`, "field_required", "field", "posterId"},
+	} {
+		name := tc.method + " " + tc.path + " " + tc.body
+		got := callCoded(t, app, tc.method, tc.path, tc.body)
+		wantCode(t, name, got, fiber.StatusBadRequest, tc.code)
+		if tc.key != "" && got.body[tc.key] != tc.value {
+			t.Errorf("%s: %s = %v, want %s", name, tc.key, got.body[tc.key], tc.value)
 		}
 	}
 }
