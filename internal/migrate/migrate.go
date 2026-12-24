@@ -3591,6 +3591,46 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
 		  )`,
+	// The yearly club membership: the Seasons' settings with their
+	// constraints and guard, the memberships, their keys and triggers.
+	20261224920000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'seasons'
+			  AND column_name IN ('membership_starts_on', 'membership_ends_on', 'membership_fee_kurus',
+				'membership_payment_note', 'membership_updated_by', 'membership_updated_at')
+		  ) = 6
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.seasons')
+			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey', 'seasons_membership_year_excl')
+		  ) = 3
+		  AND to_regclass('public.club_memberships_season_idx') IS NOT NULL
+		  AND to_regclass('public.club_memberships_user_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_index
+			WHERE indisunique AND indisvalid
+			  AND indexrelid IN (to_regclass('public.club_memberships_season_user_key'),
+				to_regclass('public.club_memberships_season_email_key'), to_regclass('public.club_memberships_request_key'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal
+			  AND ((tgrelid = to_regclass('public.seasons') AND tgname = 'seasons_require_active_membership_updater')
+				OR (tgrelid = to_regclass('public.club_memberships')
+					AND tgname IN ('club_memberships_append_only', 'club_memberships_require_active_member',
+						'club_memberships_require_active_receiver', 'club_memberships_require_active_recorder',
+						'club_memberships_require_active_canceller')))
+		  ) = 6`,
+	// The constraints 20261224920000 added NOT VALID, validated.
+	20261224920100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.seasons')
+			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey')
+		  ) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
