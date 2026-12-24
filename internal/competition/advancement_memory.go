@@ -37,6 +37,11 @@ func (s *MemoryStore) ChangeStages(ctx context.Context, competitionID uuid.UUID,
 	now := time.Now().UTC()
 	c := cloneCompetition(s.competitions[competitionID])
 	if st := w.Add; st != nil {
+		for _, other := range s.competitions {
+			if _, err := other.stageAt(st.ID); err == nil {
+				return ErrConflict
+			}
+		}
 		added := *st
 		added.CreatedAt, added.UpdatedAt = now, now
 		c.Stages = append(c.Stages, added)

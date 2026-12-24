@@ -47,7 +47,10 @@ func severalStagesProblem(c fiber.Ctx, err error) (bool, error) {
 
 // stageAddBody is POST /v1/competitions/{id}/stages's body.
 type stageAddBody struct {
-	Name string `json:"name" validate:"required" maxLength:"200" example:"Final"`
+	// ID is the new Stage's id, which the client may make: a retried request
+	// adds no second Stage.
+	ID   *uuid.UUID `json:"id" format:"uuid"`
+	Name string     `json:"name" validate:"required" maxLength:"200" example:"Final"`
 	// Strategy and Config are as CompetitionStageRequest's; manual without
 	// one.
 	Strategy string          `json:"strategy" example:"manual"`
@@ -59,7 +62,7 @@ type stageAddBody struct {
 // AddStage is POST /v1/competitions/{id}/stages.
 //
 //	@Summary		Aşama ekle
-//	@Description	Yarışmanın sonuna yeni bir aşama ekler; en çok 10 aşama olur. Yeni aşamada kimse yoktur: yarışmacılar önceki aşamadan geçişle (POST …/stages/{stageId}/advance) girer. Tablosu gizli (hidden) başlar. Tarihleri öncekilerle çakışamaz (409 stage_overlap): bir aşama, öncekinin bitişinden önce başlamaz. Etkinliğin tarihlerinin dışına taşan aşama eklenir, yanıtta outsideEvent true olur. Sonuç bundan sonra son aşamanın sıralamasıdır; değiştirmek için PUT /competitions/{id}/composite. Ağırlıklı toplam seçiliyse yeni aşamanın ağırlığı 0'dır. İlan edilmiş sürümler değişmez. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmanın sonuna yeni bir aşama ekler; en çok 10 aşama olur. Yeni aşamada kimse yoktur: yarışmacılar önceki aşamadan geçişle (POST …/stages/{stageId}/advance) girer. Tablosu gizli (hidden) başlar. Tarihleri öncekilerle çakışamaz (409 stage_overlap): bir aşama, öncekinin bitişinden önce başlamaz. Etkinliğin tarihlerinin dışına taşan aşama eklenir, yanıtta outsideEvent true olur. Sonuç bundan sonra son aşamanın sıralamasıdır; değiştirmek için PUT /competitions/{id}/composite. Ağırlıklı toplam seçiliyse yeni aşamanın ağırlığı 0'dır. İlan edilmiş sürümler değişmez. Yeni aşamanın id'sini istemci üretebilir: aynı id ile ikinci istek yeni aşama eklemez, yarışmayı şimdiki hâliyle döner. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -72,7 +75,7 @@ type stageAddBody struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Tarihler başka bir aşamayla çakışıyor (stage_overlap) ya da yarışma kapalı ya da iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Tarihler başka bir aşamayla çakışıyor (stage_overlap), id başka bir yarışmanın ya da kaldırılmış bir aşamanın (competition_conflict) ya da yarışma kapalı ya da iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages [post]
 func (h *CompetitionHandler) AddStage(c fiber.Ctx) error {
@@ -82,7 +85,7 @@ func (h *CompetitionHandler) AddStage(c fiber.Ctx) error {
 	}
 	return h.withCompetition(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		got, err := h.svc.AddStage(c.Context(), p, id, competition.AddStageInput{
-			Name: body.Name, Strategy: body.Strategy, Config: body.Config, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
+			ID: body.ID, Name: body.Name, Strategy: body.Strategy, Config: body.Config, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
 		})
 		return got, fiber.StatusCreated, err
 	})

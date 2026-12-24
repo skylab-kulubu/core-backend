@@ -113,6 +113,9 @@ type AdvanceInput struct {
 
 // AddStageInput is a new Stage, which comes after the ones there are.
 type AddStageInput struct {
+	// ID is the client's id for the new Stage, nil without one: a repeat with
+	// it finds the Stage it added.
+	ID   *uuid.UUID
 	Name string
 	// Strategy is "" for typed in scores.
 	Strategy         string
@@ -311,6 +314,11 @@ func (s *service) AddStage(ctx context.Context, p authz.Principal, id uuid.UUID,
 		return Competition{}, err
 	}
 	st := Stage{ID: uuid.New(), CompetitionID: id, Name: name, Strategy: in.Strategy, Config: configOf(in.Config), ConfigVersion: 1, Visibility: VisibilityHidden}
+	if in.ID != nil {
+		if st.ID = *in.ID; st.ID == uuid.Nil {
+			return Competition{}, ErrInvalid
+		}
+	}
 	if st.Strategy == "" {
 		st.Strategy = scoring.SourceManual
 	}
@@ -324,6 +332,10 @@ func (s *service) AddStage(ctx context.Context, p authz.Principal, id uuid.UUID,
 		return Competition{}, err
 	}
 	return s.changeStages(ctx, p, id, entrantStatuses, func(c Competition, _ stageLedger, _ []Advancement, _ audit.Actor) (StagesWrite, error) {
+		if _, err := c.stageAt(st.ID); err == nil {
+			// The same request again.
+			return StagesWrite{}, nil
+		}
 		if len(c.Stages) >= MaxStages {
 			return StagesWrite{}, ErrTooManyStages
 		}

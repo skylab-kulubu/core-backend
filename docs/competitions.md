@@ -938,7 +938,8 @@ no client has to know of Stages to read it.
 **Adding and removing.** `POST …/stages` puts a Stage after the ones there are,
 at most ten, while the Competition is `draft`, `open` or `running`. It needs a
 `name`; `PATCH …/stages/{stageId}` gives the first one a name too, or changes
-one. A new Stage has nobody in it and its table is `hidden`.
+one. A new Stage has nobody in it and its table is `hidden`. The client may
+make its `id`: the same request again then adds no second Stage.
 
 - Stages do not overlap: one starts when the one ahead has ended, or later
   (`409 stage_overlap`, on `PATCH` of the dates too). A Stage without a date

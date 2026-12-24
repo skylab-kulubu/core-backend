@@ -2195,6 +2195,11 @@
                         "format": "date-time",
                         "type": "string"
                     },
+                    "id": {
+                        "description": "ID is the new Stage's id, which the client may make: a retried request\nadds no second Stage.",
+                        "format": "uuid",
+                        "type": "string"
+                    },
                     "name": {
                         "example": "Final",
                         "maxLength": 200,
@@ -32755,7 +32760,7 @@
         },
         "/competitions/{id}/stages": {
             "post": {
-                "description": "Yarışmanın sonuna yeni bir aşama ekler; en çok 10 aşama olur. Yeni aşamada kimse yoktur: yarışmacılar önceki aşamadan geçişle (POST …/stages/{stageId}/advance) girer. Tablosu gizli (hidden) başlar. Tarihleri öncekilerle çakışamaz (409 stage_overlap): bir aşama, öncekinin bitişinden önce başlamaz. Etkinliğin tarihlerinin dışına taşan aşama eklenir, yanıtta outsideEvent true olur. Sonuç bundan sonra son aşamanın sıralamasıdır; değiştirmek için PUT /competitions/{id}/composite. Ağırlıklı toplam seçiliyse yeni aşamanın ağırlığı 0'dır. İlan edilmiş sürümler değişmez. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın sonuna yeni bir aşama ekler; en çok 10 aşama olur. Yeni aşamada kimse yoktur: yarışmacılar önceki aşamadan geçişle (POST …/stages/{stageId}/advance) girer. Tablosu gizli (hidden) başlar. Tarihleri öncekilerle çakışamaz (409 stage_overlap): bir aşama, öncekinin bitişinden önce başlamaz. Etkinliğin tarihlerinin dışına taşan aşama eklenir, yanıtta outsideEvent true olur. Sonuç bundan sonra son aşamanın sıralamasıdır; değiştirmek için PUT /competitions/{id}/composite. Ağırlıklı toplam seçiliyse yeni aşamanın ağırlığı 0'dır. İlan edilmiş sürümler değişmez. Yeni aşamanın id'sini istemci üretebilir: aynı id ile ikinci istek yeni aşama eklemez, yarışmayı şimdiki hâliyle döner. Yarışma draft, open ya da running olmalı. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "addCompetitionStage",
                 "parameters": [
                     {
@@ -32840,7 +32845,7 @@
                                 }
                             }
                         },
-                        "description": "Tarihler başka bir aşamayla çakışıyor (stage_overlap) ya da yarışma kapalı ya da iptal edilmiş (competition_status)"
+                        "description": "Tarihler başka bir aşamayla çakışıyor (stage_overlap), id başka bir yarışmanın ya da kaldırılmış bir aşamanın (competition_conflict) ya da yarışma kapalı ya da iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {

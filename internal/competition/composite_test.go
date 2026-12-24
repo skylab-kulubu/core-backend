@@ -421,10 +421,19 @@ func runStages(t *testing.T, f fixture) {
 
 	// A copy has the Stages and the rule, and neither who advanced nor what
 	// is archived.
-	if got, err = add(competition.AddStageInput{Name: "Fazladan"}); err != nil {
+	extra := uuid.New()
+	if _, err = add(competition.AddStageInput{ID: &extra, Name: "Fazladan"}); err != nil {
 		t.Fatal(err)
 	}
-	extra := got.Stages[2].ID
+	// The same request again adds no other one.
+	if got, err = add(competition.AddStageInput{ID: &extra, Name: "Fazladan"}); err != nil || len(got.Stages) != 3 || got.Stages[2].ID != extra {
+		t.Fatalf("the same id again: %+v, %v", got.Stages, err)
+	}
+	other := f.create(t)
+	_, err = f.svc.AddStage(ctx, agcLeader, other.ID, competition.AddStageInput{ID: &extra, Name: "Fazladan"})
+	wantErr(t, "another Competition's Stage", err, competition.ErrConflict)
+	_, err = add(competition.AddStageInput{ID: new(uuid.Nil), Name: "Fazladan"})
+	wantErr(t, "an empty id", err, competition.ErrInvalid)
 	set := func(weights ...float64) error {
 		in := competition.CompositeInput{Composite: weighted(scoring.NormalizeMinMax)}
 		for i, w := range weights {
