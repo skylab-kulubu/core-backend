@@ -497,6 +497,7 @@ func TestParseCatalogueRefusesAModule(t *testing.T) {
 		"escape":          `{"prefix":"/%61","contract":1}`,
 		"line break":      `{"prefix":"/a\n","contract":1}`,
 		"the panel's":     `{"prefix":"/events","contract":1}`,
+		"its reports":     `{"prefix":"/problem-reports","contract":1}`,
 		"the API's":       `{"prefix":"/api","contract":1}`,
 		"a version":       `{"prefix":"/a","contract":1,"version":"1.0.0"}`,
 	} {

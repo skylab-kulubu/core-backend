@@ -2216,8 +2216,8 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 // prepareProblemReportTeamNotices registers the team notice sender and lets
 // new reports queue notices. Off, or with anything it needs missing, a new
 // report queues nothing and nothing is sent: the reports work as without it.
-// The panel link waits for the panel's problem report page
-// (problemreport.TeamNoticePanelPath).
+// The link opens the panel's list of reports (problemreport.TeamNoticePanelPath):
+// turn notices on only where the panel serves it.
 func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
 	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	if store != nil {
