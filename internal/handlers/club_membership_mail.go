@@ -60,7 +60,7 @@ func (h *ClubMembershipMailHandler) Resend(c fiber.Ctx) error {
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	}
 	by, err := uuid.Parse(p.ID)
-	if err != nil || p.ServiceAccount || !h.authz.Allow(p, authz.Resource{Type: "MEMBERSHIP"}, authz.Create) {
+	if err != nil || p.ServiceAccount || !h.authz.Allow(p, authz.Resource{Type: authz.TypeMembership}, authz.Create) {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	}
 	id, err := uuid.Parse(c.Params("id"))

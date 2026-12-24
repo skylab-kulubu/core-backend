@@ -33,7 +33,7 @@ func (s *clubMembershipMails) ResendMail(_ context.Context, id, by uuid.UUID) (m
 type recorders struct{ authz.Authorizer }
 
 func (recorders) Allow(p authz.Principal, r authz.Resource, a authz.Action) bool {
-	return r.Type == "MEMBERSHIP" && a == authz.Create && len(p.Roles) == 1 && p.Roles[0] == "records"
+	return r.Type == authz.TypeMembership && a == authz.Create && len(p.Roles) == 1 && p.Roles[0] == "records"
 }
 
 func TestResendMembershipMail(t *testing.T) {

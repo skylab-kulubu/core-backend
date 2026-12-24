@@ -3631,6 +3631,25 @@ $guard$)
 			WHERE convalidated AND conrelid = to_regclass('public.seasons')
 			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey')
 		  ) = 2`,
+	// The Team audit record's club_membership.year (docs/club-membership.md),
+	// whose target is neither a Group nor a person.
+	20261225100000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
+	// The three checks 20261225100000 widened NOT VALID, validated.
+	20261225100100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
 	// The mail_outbox kinds of a club membership (docs/club-membership.md
 	// "Mails").
 	20261225110000: `

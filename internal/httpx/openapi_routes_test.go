@@ -20,6 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
@@ -108,6 +109,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	if err != nil {
 		t.Fatal(err)
 	}
+	deps.ClubMembership = &membership.Service{}
 	deps.Raffles = unusedRaffles{}
 	deps.EventMessages = unusedEventMessages{}
 	deps.TicketImages = &ticketimage.Service{}

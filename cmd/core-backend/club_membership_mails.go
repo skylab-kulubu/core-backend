@@ -13,7 +13,7 @@ import (
 // memberships themselves are off (CLUB_MEMBERSHIP), they are not. It needs
 // SkyNotify's types seeded first.
 func clubMembershipMailsOn(getenv func(string) string) (bool, error) {
-	memberships, err := onOff(getenv, "CLUB_MEMBERSHIP")
+	memberships, err := membership.EnabledFromEnv(getenv)
 	if err != nil {
 		return false, err
 	}
