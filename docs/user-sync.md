@@ -43,9 +43,9 @@ Every `USER_SYNC_INTERVAL` (5 minutes), and soon after a wake, one core replica:
    e-mail with the recorded ones and tells the people whose changed
    ([account-security-notices.md](account-security-notices.md)). A failure there is
    logged, counted and left to the next pass.
-7. while guest account links or the club memberships are on, reads the verified-address directory
-   anew and links the guest Tickets and certificates of the addresses an
-   account now holds verified ([guest-account-links.md](guest-account-links.md)),
+7. while guest account links or the club memberships are on, reads the
+   verified-address directory anew and links the guest Tickets and certificates
+   of the addresses an account now holds verified ([guest-account-links.md](guest-account-links.md)),
    and with `CLUB_MEMBERSHIP=on` the club memberships recorded for them
    ([club-membership.md](club-membership.md#linking)).
    A failure there is logged and left to the next pass; the pass itself does
