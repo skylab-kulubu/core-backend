@@ -64,6 +64,7 @@ the Team setting, and not staff. The panel reads the Competition's
 | Change an Entrant's status, a team's name and members | yes, but never for an Entrant they are in, nor by adding their own Ticket to a team that is there (`403 own_entrant`) |
 | Write, correct and revoke scores, penalties, bonuses and tiebreaks | yes, but never for an Entrant they are in (`403 own_entrant`) |
 | Give a manual Award or take it back | yes, but never for an Entrant they are in (`403 own_entrant`) |
+| Add a Stage, archive one, advance Entrants, take an advancement back, choose how the Stages make the result | yes, but never name an Entrant they are in in a `manual` advancement (`403 own_entrant`) |
 | Publish the result | yes |
 | Issue the Awards' certificates | no |
 | Assign or take back staff | no |
@@ -967,6 +968,9 @@ Stage by a `rule`:
 | `threshold` | a score of `threshold` or more |
 | `manual` | the active Entrants in `entrantIds`, with a score or without; never one the caller is in (`403 own_entrant`) |
 
+- By `top_n` and `threshold` an organizer may be among who advances: somebody
+  else wrote their score, and the history shows the reason and who advanced
+  them.
 - For `top_n` and `threshold` `entrantIds` is optional: whom the caller saw
   meet the rule. When others do now nothing is written and
   `409 advance_changed` has the new list in `entrantIds`.
@@ -987,9 +991,11 @@ Stage by a `rule`:
 **The table outside the organizers' screens** (**Who sees the table**) is of
 the last Stage somebody advanced to, of the first one before that, by that
 Stage's own `visibility` and `freezeAt`. So a table goes from sight when
-Entrants advance to a Stage that is still `hidden`. `stage` in the answer is
-the Stage's name. The tables of the earlier Stages are for the organizers;
-`aheadOfPublic` is always `true` on them.
+Entrants advance to a Stage that is still `hidden`. Who advances after that
+Stage's `freezeAt`, or after the Competition's closing, is not in its table,
+which stands still by then: the earlier Stage's stays until the result is
+published. `stage` in the answer is the Stage's name. The tables of the other
+Stages are for the organizers; `aheadOfPublic` is always `true` on them.
 
 **The result is the Competition's, never a Stage's**: it ranks who is in the
 last Stage, by the `composite` rule of `PUT …/composite`:
@@ -1002,8 +1008,8 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 
 | `normalization` | A score's part of the weight |
 |---|---|
-| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy` (`normalization_required`): points of two kinds do not add up |
-| `max` | score / the Stage's highest; 0 for everyone when that is not above 0 |
+| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy` and the same `preset` of it (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question |
+| `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0 |
 | `minmax` | (score − lowest) / (highest − lowest); all of it when all are equal |
 
 - The highest, the lowest and the places are among everybody who was in the
@@ -1029,7 +1035,10 @@ for any other result; who did not reach the last Stage is in none of them.
 **A published version does not change** with an advancement, one taken back, a
 Stage added or removed, or another rule: the Competition has
 `unpublishedChanges`, a preview from before is `409 result_changed`, and a new
-version needs its reason.
+version needs its reason. While nobody has advanced to the last Stage there is
+no result to publish: the preview has no row and warns (`last_stage_empty`),
+and a publication is `409 last_stage_empty`. So a Stage added after a
+publication does not empty the published result.
 
 ### Who sees the table
 
@@ -1277,7 +1286,8 @@ the old ones stay readable.
 `{competitionId, stageId, strategy, basedOn, version, nothingToPublish, rows,
 warnings}`. It works in every status. The rows are the active Entrants with a
 score, in the leaderboard's order (the same computation, with penalties,
-bonuses and tiebreaks). Warnings stop nothing: `unscored_entrants` are active
+bonuses and tiebreaks). Warnings stop nothing but `last_stage_empty`, nobody
+in the last of several Stages, which names nobody. `unscored_entrants` are active
 Entrants left out for want of a score, `shared_ranks` those that share a
 rank, `team_too_small` and `team_too_large` the teams of the result with fewer
 members than `teamMin` or more than `teamMax`, `missing_stage_scores` those
@@ -1303,6 +1313,7 @@ two publications at once one is written. In this order:
 |---|---|
 | `409 competition_status` | the Competition is not `running` or `closed`, or is archived |
 | `409 result_changed` | `basedOn` is not the present one: show the new preview |
+| `409 last_stage_empty` | nobody advanced to the last of several Stages (`nothingToPublish` in the preview too) |
 | `409 nothing_to_publish` | the places, scores, awards and names are the last version's, or a first version would have no row (`nothingToPublish` in the preview) |
 | `400 reason_required` | a second or later version without `reason` (at most 1000 characters; optional in the first) |
 

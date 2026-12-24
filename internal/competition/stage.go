@@ -426,7 +426,8 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 }
 
 // fits is whether the Stage as it is changed still goes with the others: in
-// order when its dates changed, and into the Composite when its strategy did.
+// order when its dates changed, and into the Composite when how it is scored
+// did.
 func (c Competition) fits(changed Stage, rows []audit.Data) error {
 	of := func(names ...string) bool {
 		return anyRow(rows, func(fields []string) bool {
@@ -444,7 +445,7 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 			return err
 		}
 	}
-	if of("strategy") {
+	if of("strategy", "config") {
 		return c.composite().check(stages)
 	}
 	return nil

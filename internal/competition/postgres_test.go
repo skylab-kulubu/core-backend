@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -250,6 +251,71 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		t.Fatalf("board %+v %v", board, err)
 	}
 }
+
+// An erased account leaves the advancements it wrote or took back, one side of
+// a row alone too, and one it advanced in: that row names the Entrant, who is
+// "Silinmiş kullanıcı" from then on.
+func TestPostgresAnonymizationKeepsTheAdvancements(t *testing.T) {
+	f, pool := postgresFixture(t)
+	ctx := t.Context()
+	users := user.NewPostgresStore(pool)
+	organizer := agcLeader
+	organizer.ID = f.registered(t, "Org", "Kişi").OwnerID.String()
+	s := f.several(t, "Ada", "Bora")
+	s.score(t, s.first, "Ada 30, Bora 20")
+	advance := func(by authz.Principal) competition.Advancement {
+		t.Helper()
+		made, err := s.svc.Advance(ctx, by, s.id, s.first, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(2), Reason: "İlk 2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	revoke := func(by authz.Principal, id uuid.UUID) {
+		t.Helper()
+		if _, err := s.svc.RevokeAdvancement(ctx, by, s.id, id, "Yanlış sayı"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrote := advance(organizer)
+	revoke(agcLeader, wrote.ID)
+	took := advance(agcLeader)
+	revoke(organizer, took.ID)
+	stands := advance(organizer)
+	s.score(t, s.final, "Ada 9, Bora 5")
+
+	for _, id := range []uuid.UUID{uuid.MustParse(organizer.ID), uuid.MustParse(s.people["Ada"].ID)} {
+		if _, err := users.RequestDeletion(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := users.AnonymizeAccount(ctx, id, time.Now().UTC(), nil); err != nil {
+			t.Fatalf("anonymize: %v", err)
+		}
+	}
+	list, err := s.svc.Advancements(ctx, agcLeader, s.id)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("advancements %+v, %v", list, err)
+	}
+	other := uuid.MustParse(agcLeader.ID)
+	for i, want := range []struct {
+		id      uuid.UUID
+		by, off *uuid.UUID
+	}{{stands.ID, nil, nil}, {took.ID, &other, nil}, {wrote.ID, nil, &other}} {
+		got := list[i]
+		if got.ID != want.id || !sameID(got.RecordedBy, want.by) || !sameID(got.RevokedBy, want.off) || got.Basis != "leader" || s.named(got.EntrantIDs) != "Ada Bora" {
+			t.Errorf("advancement %d: %+v", i, got)
+		}
+	}
+	var names []string
+	for _, row := range s.board(t, s.final).Rows {
+		names = append(names, row.DisplayName)
+	}
+	if want := []string{user.DeletedDisplayName, "Bora Işık"}; !slices.Equal(names, want) {
+		t.Errorf("the final has %q", names)
+	}
+}
+
+func sameID(a, b *uuid.UUID) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 
 // Two organizers writing the same cell: exactly one write lands, the others
 // learn the score changed under them; none asks for a reason and overwrites

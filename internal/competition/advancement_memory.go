@@ -72,7 +72,9 @@ func (s *MemoryStore) ChangeStages(ctx context.Context, competitionID uuid.UUID,
 	}
 	s.advancements[competitionID] = list
 	for i := range c.Stages {
-		c.Stages[i].advanced = advancedTo(c.Stages[i].ID, list, time.Time{})
+		st := &c.Stages[i]
+		st.advanced = advancedTo(st.ID, list, time.Time{})
+		st.into = slices.DeleteFunc(slices.Clone(list), func(a Advancement) bool { return a.ToStageID != st.ID })
 	}
 	s.competitions[competitionID] = c
 	s.record(competitionID, w.Kind, by, w.Data)

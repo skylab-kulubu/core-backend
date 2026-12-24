@@ -146,12 +146,23 @@ type StagesChange func(c Competition, l stageLedger, past []Advancement) (Stages
 // another question.
 func (st Stage) has(entrantID uuid.UUID) bool { return st.Position <= 1 || st.advanced[entrantID] }
 
+// liveAt reports whether a counts at t, now for the zero time.
+func (a Advancement) liveAt(t time.Time) bool {
+	if t.IsZero() {
+		return a.RevokedAt == nil
+	}
+	return !a.RecordedAt.After(t) && (a.RevokedAt == nil || a.RevokedAt.After(t))
+}
+
 // shownStage is the Stage whose table is shown outside the organizers' screens:
 // the last one somebody advanced to, the first before that. Its own visibility
-// and freeze say who sees it.
+// and freeze say who sees it. An Advancement written after the Stage's table
+// stopped moving (tableEnds) does not show it, since nobody is in that table:
+// the one before stays.
 func (c Competition) shownStage() Stage {
-	for _, st := range slices.Backward(c.Stages) {
-		if len(st.advanced) > 0 {
+	for _, st := range slices.Backward(c.Stages[1:]) {
+		ends := c.tableEnds(st)
+		if slices.ContainsFunc(st.into, func(a Advancement) bool { return a.liveAt(ends) }) {
 			return st
 		}
 	}
@@ -203,11 +214,7 @@ func inOrder(stages []Stage) error {
 func advancedTo(stageID uuid.UUID, list []Advancement, t time.Time) map[uuid.UUID]bool {
 	var out map[uuid.UUID]bool
 	for _, a := range list {
-		live := a.RevokedAt == nil
-		if !t.IsZero() {
-			live = !a.RecordedAt.After(t) && (live || a.RevokedAt.After(t))
-		}
-		if a.ToStageID == stageID && live {
+		if a.ToStageID == stageID && a.liveAt(t) {
 			out = make(map[uuid.UUID]bool, len(a.EntrantIDs))
 			for _, id := range a.EntrantIDs {
 				out[id] = true

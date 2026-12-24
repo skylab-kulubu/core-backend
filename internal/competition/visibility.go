@@ -92,23 +92,31 @@ func tableView(c Competition, shown bool, now time.Time) TableView {
 	if audience == AudienceNobody || c.Status == StatusClosed && c.closedAt == nil {
 		return hidden
 	}
-	v := TableView{State: TableLive, Audience: audience}
-	if stage.Visibility == VisibilityFrozen && stage.FreezeAt != nil {
-		v.until = *stage.FreezeAt
-		if !now.Before(v.until) {
-			v.State = TableFrozen
-		}
-	}
-	if c.Status == StatusClosed {
+	v := TableView{State: TableLive, Audience: audience, until: c.tableEnds(stage)}
+	switch {
+	case c.Status == StatusClosed:
 		v.State = TableEnded
-		if v.until.IsZero() || c.closedAt.Before(v.until) {
-			v.until = *c.closedAt
-		}
+	case !v.until.IsZero() && !now.Before(v.until):
+		v.State = TableFrozen
 	}
 	if v.State != TableLive {
 		v.AsOf = new(v.until.UTC())
 	}
 	return v
+}
+
+// tableEnds is the last moment whose records the Stage's table ever shows
+// outside the organizers' screens before a result is published: its freeze or
+// c's closing, the earlier one; zero while there is neither.
+func (c Competition) tableEnds(stage Stage) time.Time {
+	var ends time.Time
+	if stage.Visibility == VisibilityFrozen && stage.FreezeAt != nil {
+		ends = *stage.FreezeAt
+	}
+	if c.Status == StatusClosed && c.closedAt != nil && (ends.IsZero() || c.closedAt.Before(ends)) {
+		ends = *c.closedAt
+	}
+	return ends
 }
 
 // shownEvent reports whether the public pages show what is on ev; an archived

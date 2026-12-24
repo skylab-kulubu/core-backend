@@ -131,6 +131,9 @@ type Stage struct {
 
 	// advanced are the Entrants in it, nil for the first Stage (has).
 	advanced map[uuid.UUID]bool
+	// into are the Advancements to a later Stage by their times alone, those
+	// taken back included (Competition.shownStage).
+	into []Advancement
 	// items are its Items in their order, the archived ones included; read
 	// only when the strategy scores them (takesItems).
 	items []Item

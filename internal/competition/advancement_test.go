@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -467,4 +468,152 @@ func runAdvancedTable(t *testing.T, f fixture) {
 	if len(s.board(t, s.first).Rows) != 3 {
 		t.Error("the qualifier keeps who did not advance")
 	}
+}
+
+func TestServiceTableAfterItsEnd(t *testing.T) {
+	t.Parallel()
+	runTableAfterItsEnd(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresTableAfterItsEnd(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runTableAfterItsEnd(t, f)
+}
+
+// Who advances once the final's table stands still is not in it, so the table
+// stays the one that was seen last, never an empty one.
+func runTableAfterItsEnd(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	see := func(s several, stage uuid.UUID, in competition.StageInput) {
+		t.Helper()
+		in.Reason = "Tablo"
+		if _, err := s.svc.UpdateStage(ctx, agcLeader, s.id, stage, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live := competition.StageInput{Visibility: new(competition.VisibilityLive)}
+	frozen := func(at time.Time) competition.StageInput {
+		return competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: sent(&at)}
+	}
+	want := func(s several, what, want string) {
+		t.Helper()
+		wantSeen(t, what, s.seen(t, s.slug), want)
+	}
+
+	s := f.several(t, "Ada", "Bora", "Can")
+	see(s, s.first, live)
+	see(s, s.final, live)
+	s.score(t, s.first, "Ada 30, Bora 20, Can 10")
+	if _, err := s.svc.Close(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	const qualifier = "ended: 1 Ada Işık 30, 2 Bora Işık 20, 3 Can Işık 10"
+	want(s, "closed", qualifier)
+	made := s.advance(t, s.first, top(2))
+	want(s, "advanced after the closing", qualifier)
+	if board := s.board(t, s.final); !board.AheadOfPublic || len(board.Rows) != 2 {
+		t.Errorf("the organizers' final: %+v", board)
+	}
+	s.score(t, s.final, "Bora 9, Ada 8")
+	want(s, "scored after the closing", qualifier)
+	if _, err := s.svc.Reopen(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	const final = "1 Bora Işık 9, 2 Ada Işık 8"
+	want(s, "running again", "live: "+final)
+	see(s, s.final, frozen(pause()))
+	want(s, "the final frozen", "frozen: "+final)
+	s.undo(t, made.ID)
+	want(s, "taken back after the freeze", "frozen: "+final)
+	s.advance(t, s.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: s.ids("Can")})
+	want(s, "others advanced after the freeze", "frozen: "+final)
+	if _, err := s.svc.Close(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	want(s, "closed after the freeze", "ended: "+final)
+
+	// A final that froze before anybody was in it never comes to sight; the
+	// qualifier goes on by its own rule.
+	s = f.several(t, "Ada", "Bora")
+	see(s, s.first, live)
+	see(s, s.final, frozen(pause()))
+	s.score(t, s.first, "Ada 30, Bora 20")
+	s.advance(t, s.first, top(1))
+	s.score(t, s.final, "Ada 5")
+	want(s, "advanced after the freeze", "live: 1 Ada Işık 30, 2 Bora Işık 20")
+	s.score(t, s.first, "Bora 40")
+	want(s, "corrected after it", "live: 1 Bora Işık 40, 2 Ada Işık 30")
+	s.publish(t, s.id, "")
+	want(s, "published", "published: 1 Ada Işık 5")
+}
+
+func TestServiceStaffStages(t *testing.T) {
+	t.Parallel()
+	runStaffStages(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresStaffStages(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runStaffStages(t, f)
+}
+
+// The Competition's staff run its Stages as they run the rest of it. By a rule
+// they advance themselves too, since somebody else wrote their score; by name
+// they do not.
+func runStaffStages(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	people := &club{}
+	s := f.withClub(people).several(t, "Ada", "Bora")
+	staff := s.member(t, people, "Görevli", "Kişi")
+	s.assign(t, s.id, staff)
+	added, err := s.svc.AddEntrants(ctx, agcLeader, s.id, []uuid.UUID{s.owned(t, staff).ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.entrants["Görevli"] = added[0].ID
+	s.score(t, s.first, "Görevli 30, Ada 20, Bora 10")
+
+	in := competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: s.ids("Ada", "Görevli"), Reason: "Finale kalanlar"}
+	_, err = s.svc.Advance(ctx, staff, s.id, s.first, in)
+	wantErr(t, "themselves by name", err, competition.ErrOwnEntrant)
+	in = top(2)
+	in.Reason = "İlk 2"
+	made, err := s.svc.Advance(ctx, staff, s.id, s.first, in)
+	if err != nil || s.named(made.EntrantIDs) != "Görevli Ada" || made.Basis != string(authz.BasisStaff) {
+		t.Fatalf("by the rule: %s by %q, %v", s.named(made.EntrantIDs), made.Basis, err)
+	}
+	if _, err := s.svc.RevokeAdvancement(ctx, staff, s.id, made.ID, "Yanlış sayı"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.svc.AddStage(ctx, staff, s.id, competition.AddStageInput{Name: "Süper final"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.SetComposite(ctx, staff, s.id, competition.CompositeInput{Composite: places(3, 1), Reason: "Dereceyle"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.ArchiveStage(ctx, staff, s.id, c.Stages[2].ID, "Gerek kalmadı"); err != nil {
+		t.Fatal(err)
+	}
+	history, err := s.svc.History(ctx, agcLeader, s.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, e := range history {
+		if e.ActorName == "Görevli Kişi" {
+			kinds = append(kinds, string(e.Kind)+" "+e.Basis)
+		}
+	}
+	slices.Sort(kinds)
+	if want := []string{"advancement_revoked staff", "stage_added staff", "stage_advanced staff", "stage_archived staff", "updated staff"}; !slices.Equal(kinds, want) {
+		t.Errorf("the history has %q", kinds)
+	}
+	if err := s.svc.RevokeStaff(ctx, agcLeader, s.id, uuid.MustParse(staff.ID)); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.svc.Advance(ctx, staff, s.id, s.first, in)
+	wantErr(t, "taken off the staff", err, competition.ErrForbidden)
 }

@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -40,23 +41,26 @@ func stagesOf(ctx context.Context, q querier, list []Competition) error {
 		return nil
 	}
 	rows, err = q.Query(ctx, `
-		SELECT a.competition_id, a.to_stage_id, e.entrant_id FROM competition_advancements a
-		JOIN competition_advancement_entrants e ON e.advancement_id = a.id
-		WHERE a.competition_id = ANY($1) AND a.revoked_at IS NULL`, several)
+		SELECT a.competition_id, a.to_stage_id, a.recorded_at, a.revoked_at,
+			ARRAY(SELECT e.entrant_id FROM competition_advancement_entrants e WHERE e.advancement_id = a.id AND a.revoked_at IS NULL)
+		FROM competition_advancements a
+		JOIN competition_stages st ON st.id = a.to_stage_id AND st.archived_at IS NULL
+		WHERE a.competition_id = ANY($1)`, several)
 	if err != nil {
 		return err
 	}
-	var competitionID, stageID, entrantID uuid.UUID
-	_, err = pgx.ForEachRow(rows, []any{&competitionID, &stageID, &entrantID}, func() error {
-		c := &list[index[competitionID]]
-		at, err := c.stageAt(stageID)
+	var a Advancement
+	_, err = pgx.ForEachRow(rows, []any{&a.CompetitionID, &a.ToStageID, &a.RecordedAt, &a.RevokedAt, &a.EntrantIDs}, func() error {
+		c := &list[index[a.CompetitionID]]
+		at, err := c.stageAt(a.ToStageID)
 		if err != nil {
 			return err
 		}
-		if c.Stages[at].advanced == nil {
-			c.Stages[at].advanced = map[uuid.UUID]bool{}
+		st := &c.Stages[at]
+		st.into = append(st.into, Advancement{RecordedAt: a.RecordedAt, RevokedAt: a.RevokedAt})
+		if a.RevokedAt == nil {
+			st.advanced = advancedTo(st.ID, []Advancement{a}, time.Time{})
 		}
-		c.Stages[at].advanced[entrantID] = true
 		return nil
 	})
 	return err

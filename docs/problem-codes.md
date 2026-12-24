@@ -358,6 +358,7 @@ one that is not a UUID or comes with a `period`.
 | 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores, awards and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
+| 409 | `last_stage_empty` | | A publication while nobody advanced to the last of several Stages. Advance Entrants to it or archive it. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write, a verdict or an import for something else, of the Competition. |
 | 409 | `staff_assigned` | | The person already is the Competition's staff. |
 | 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
@@ -426,7 +427,7 @@ Entrant is named twice.
 | `composite_kind_invalid` | composite | `kind` is not `last_stage`, `weighted_sum` or `rank_points`. |
 | `composite_needs_stages` | composite | Another kind than `last_stage` for a Competition with one Stage. |
 | `normalization_invalid` | composite | `weighted_sum` without `none`, `max` or `minmax`, or a normalization with another kind. |
-| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies as they are. |
+| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets of one, as they are. |
 | `stage_weights_invalid` | composite | The weights are not one for each Stage, 0–100, with a sum of 100, or they come with another kind. |
 | `rank_points_invalid` | composite | `rank_points` without 1–100 points, none below 0, or points with another kind. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |

@@ -44,6 +44,10 @@ var (
 	// ErrNothingToPublish is a publication that would say what the last one
 	// says, or a first one without a scored Entrant.
 	ErrNothingToPublish = errors.New("competition: nothing to publish")
+	// ErrLastStageEmpty is a publication while nobody advanced to the last of
+	// several Stages: there is no result yet, and an empty one would take the
+	// published one off.
+	ErrLastStageEmpty = errors.New("competition: nobody advanced to the last stage")
 )
 
 // publishStatuses are the statuses a result is published in; publishing a
@@ -182,7 +186,7 @@ type Result struct {
 	Rows []ResultRow `json:"rows"`
 }
 
-// Kinds of ResultWarning: neither stops a publication.
+// Kinds of ResultWarning: none but WarningLastStageEmpty stops a publication.
 const (
 	// WarningUnscoredEntrants: active Entrants without a score, who are left
 	// out of the result.
@@ -207,11 +211,14 @@ const (
 	// WarningMissingStageScores: Entrants in a result made of several Stages
 	// without a score in one of them, which gives them nothing there.
 	WarningMissingStageScores = "missing_stage_scores"
+	// WarningLastStageEmpty: nobody advanced to the last of several Stages, so
+	// a publication is refused (ErrLastStageEmpty). It names no Entrant.
+	WarningLastStageEmpty = "last_stage_empty"
 )
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores,last_stage_empty" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 	// AwardIDs are the Awards of awards_without_entrant; absent in the
 	// others.
@@ -232,7 +239,8 @@ type ResultPreview struct {
 	// reason.
 	Version int `json:"version" example:"1"`
 	// NothingToPublish is true when a publication would be refused as such
-	// (ErrNothingToPublish).
+	// (nothing_to_publish), or as nobody advanced to the last Stage
+	// (last_stage_empty).
 	NothingToPublish bool            `json:"nothingToPublish"`
 	Rows             []ResultRow     `json:"rows"`
 	Warnings         []ResultWarning `json:"warnings"`
@@ -268,6 +276,8 @@ type draft struct {
 	// where that one decides.
 	stage     Stage
 	composite *ResultComposite
+	// nobodyIn is whether nobody advanced to that last one.
+	nobodyIn bool
 	// basedOn is the digest of everything the result comes from: the Stage,
 	// the others with who advanced and the Composite where there are several,
 	// the Entrants, their status and who is in a team, every score and
@@ -302,7 +312,7 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 	if err != nil {
 		return draft{}, err
 	}
-	d := draft{stage: stage, composite: c.compositeOf(), basedOn: l.digest(c), rows: make([]ResultRow, 0, len(standings))}
+	d := draft{stage: stage, composite: c.compositeOf(), nobodyIn: stage.Position > 1 && len(stage.advanced) == 0, basedOn: l.digest(c), rows: make([]ResultRow, 0, len(standings))}
 	perRank := map[int]int{}
 	for _, r := range standings {
 		perRank[r.Rank]++
@@ -475,6 +485,8 @@ func (d draft) refuse(p Publication, latest *LatestResult) error {
 	switch {
 	case p.BasedOn != d.basedOn:
 		return ErrResultChanged
+	case d.nobodyIn:
+		return ErrLastStageEmpty
 	case d.nothingNew(latest):
 		return ErrNothingToPublish
 	case latest != nil && p.Reason == "":
@@ -543,8 +555,11 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	}
 	out := ResultPreview{
 		CompetitionID: c.ID, StageID: d.stage.ID, Strategy: d.stage.Strategy, Composite: d.composite, BasedOn: d.basedOn,
-		Version: nextVersion(c.LatestResult), NothingToPublish: d.nothingNew(c.LatestResult),
+		Version: nextVersion(c.LatestResult), NothingToPublish: d.nobodyIn || d.nothingNew(c.LatestResult),
 		Rows: d.rows, Warnings: []ResultWarning{},
+	}
+	if d.nobodyIn {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningLastStageEmpty, EntrantIDs: []uuid.UUID{}})
 	}
 	if len(d.unscored) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningUnscoredEntrants, EntrantIDs: d.unscored})

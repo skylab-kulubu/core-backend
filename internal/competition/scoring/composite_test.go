@@ -31,7 +31,8 @@ func TestWeighGoldenTable(t *testing.T) {
 		{"none rounds the half up", NormalizeNone, 50 * p, []Points{1, 3, -1, -3}, []Points{1, 2, 0, -1}},
 		{"max divides by the highest", NormalizeMax, 40 * p, []Points{300 * p, 100 * p, 0}, []Points{40 * p, 13333, 0}},
 		{"max rounds the half up", NormalizeMax, 1, []Points{2 * p, p, 999}, []Points{1, 1, 0}},
-		{"max keeps what is below zero", NormalizeMax, 40 * p, []Points{100 * p, -50 * p}, []Points{40 * p, -20 * p}},
+		{"max gives nothing below zero", NormalizeMax, 40 * p, []Points{100 * p, -50 * p}, []Points{40 * p, 0}},
+		{"max by a low highest", NormalizeMax, 50 * p, []Points{p, -500 * p}, []Points{50 * p, 0}},
 		{"max gives nothing without a score above zero", NormalizeMax, 40 * p, []Points{0, 0, -5 * p}, []Points{0, 0, 0}},
 		{"minmax puts the lowest at zero", NormalizeMinMax, 60 * p, []Points{90 * p, 50 * p, 30 * p}, []Points{60 * p, 20 * p, 0}},
 		{"minmax with scores below zero", NormalizeMinMax, 100 * p, []Points{10 * p, 0, -10 * p}, []Points{100 * p, 50 * p, 0}},
@@ -60,7 +61,7 @@ func TestWeighRefuses(t *testing.T) {
 	if _, err := (WeightedStage{Weight: FullWeight, Ranking: ranking(1)}).Weigh("log"); err == nil {
 		t.Error("an unknown normalization")
 	}
-	if _, err := (WeightedStage{Weight: FullWeight, Ranking: ranking(1, -math.MaxInt64)}).Weigh(NormalizeMax); !errors.Is(err, errOverflow) {
+	if _, err := (WeightedStage{Weight: 2 * FullWeight, Ranking: ranking(math.MaxInt64)}).Weigh(NormalizeNone); !errors.Is(err, errOverflow) {
 		t.Errorf("a sum that does not fit: %v", err)
 	}
 	if _, err := Total(math.MaxInt64, 1); !errors.Is(err, errOverflow) {
@@ -68,6 +69,25 @@ func TestWeighRefuses(t *testing.T) {
 	}
 	if got, err := Total(1, 2, -4); err != nil || got != -1 {
 		t.Errorf("total %d, %v", got, err)
+	}
+}
+
+func TestSameScale(t *testing.T) {
+	t.Parallel()
+	const fixed, icpc = `{"preset":"fixed","tieChain":["last_accepted"]}`, `{"preset":"icpc","penaltyMinutes":20}`
+	for _, c := range []struct {
+		strategy, config, other, otherConfig string
+		want                                 bool
+	}{
+		{"manual", `{}`, "manual", `{}`, true},
+		{"manual", `{}`, "problems", fixed, false},
+		{"problems", fixed, "problems", `{"preset":"fixed"}`, true},
+		{"problems", icpc, "problems", `{"preset":"icpc","penaltyMinutes":10}`, true},
+		{"problems", icpc, "problems", fixed, false},
+	} {
+		if got := SameScale(c.strategy, json.RawMessage(c.config), c.other, json.RawMessage(c.otherConfig)); got != c.want {
+			t.Errorf("%s %s and %s %s: %v", c.strategy, c.config, c.other, c.otherConfig, got)
+		}
 	}
 }
 

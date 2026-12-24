@@ -86,11 +86,15 @@ const tableForEveryoneSQL = ` AND c.public_results AND c.status IN ('running', '
 	AND EXISTS (SELECT 1 FROM events e WHERE e.id = c.event_id AND e.status = 'published' AND e.archived_at IS NULL)
 	AND (EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = c.id)
 		OR (c.status = 'running' OR c.closed_at IS NOT NULL)
-			AND EXISTS (SELECT 1 FROM competition_stages st WHERE st.competition_id = c.id AND st.visibility IN ('live', 'frozen') AND ` + shownStageSQL + `))`
+			AND (` + shownVisibilitySQL + `) IN ('live', 'frozen'))`
 
-// shownStageSQL is whether the Stage st is its Competition's shownStage.
-const shownStageSQL = `(st.position = 1 OR EXISTS (SELECT 1 FROM competition_advancements a WHERE a.to_stage_id = st.id AND a.revoked_at IS NULL))
-	AND NOT EXISTS (SELECT 1 FROM competition_advancements a WHERE a.stage_id = st.id AND a.revoked_at IS NULL)`
+// shownVisibilitySQL is the visibility of the Competition c's shownStage.
+const shownVisibilitySQL = `SELECT st.visibility FROM competition_stages st
+	CROSS JOIN LATERAL (SELECT COALESCE(LEAST(CASE WHEN st.visibility = 'frozen' THEN st.freeze_at END, c.closed_at), 'infinity') AS table_ends) t
+	WHERE st.competition_id = c.id AND st.archived_at IS NULL AND (st.position = 1 OR EXISTS (
+		SELECT 1 FROM competition_advancements a
+		WHERE a.to_stage_id = st.id AND a.recorded_at <= t.table_ends AND (a.revoked_at IS NULL OR a.revoked_at > t.table_ends)))
+	ORDER BY st.position DESC LIMIT 1`
 
 func (s *PostgresStore) visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error) {
 	one := `SELECT ` + competitionCols + ` FROM competitions c WHERE slug = $1 AND archived_at IS NULL`

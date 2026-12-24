@@ -23,8 +23,8 @@ const (
 	// with one.
 	ErrCompositeStages InvalidReason = "composite_needs_stages"
 	ErrNormalization   InvalidReason = "normalization_invalid"
-	// ErrNormalizationRequired refuses to add up scores of Stages with other
-	// strategies as they are: their points are not of one size.
+	// ErrNormalizationRequired refuses to add up scores of Stages that are
+	// not scored the same way as they are: their points are not of one size.
 	ErrNormalizationRequired InvalidReason = "normalization_required"
 	// ErrStageWeights is a weighted sum whose weights are not one for each
 	// Stage, from 0 to 100, that add up to 100; or weights for another kind.
@@ -165,7 +165,9 @@ func (r Composite) check(stages []Stage) error {
 	case places != (len(r.RankPoints) > 0), len(r.RankPoints) > MaxRankPoints,
 		slices.ContainsFunc(r.RankPoints, func(p scoring.Points) bool { return p < 0 }):
 		return ErrRankPoints
-	case r.Normalization == scoring.NormalizeNone && slices.ContainsFunc(stages, func(st Stage) bool { return st.Strategy != stages[0].Strategy }):
+	case r.Normalization == scoring.NormalizeNone && slices.ContainsFunc(stages, func(st Stage) bool {
+		return !scoring.SameScale(st.Strategy, st.Config, stages[0].Strategy, stages[0].Config)
+	}):
 		return ErrNormalizationRequired
 	}
 	var total scoring.Points

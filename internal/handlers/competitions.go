@@ -135,6 +135,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
+	case errors.Is(err, competition.ErrLastStageEmpty):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Son aşamaya henüz kimse geçmedi. Önce geçişi yapın ya da aşamayı kaldırın.", "last_stage_empty")
 	case errors.Is(err, competition.ErrSlugTaken):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu adresi başka bir yarışma kullanıyor. Başka bir adres seçin.", "slug_taken")
 	case errors.Is(err, competition.ErrSlugFixed):

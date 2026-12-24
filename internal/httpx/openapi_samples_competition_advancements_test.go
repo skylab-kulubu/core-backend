@@ -188,6 +188,8 @@ func TestOpenAPISampleCompetitionAdvancements(t *testing.T) {
 	sample(yk, post, revokePath, undo, `{"reason":"Yanlış sınır"}`, fiber.StatusOK, `"revokeReason":"Yanlış sınır"`)
 	sample(yk, post, revokePath, undo, `{"reason":"Yanlış sınır"}`, fiber.StatusConflict, "competition_conflict")
 	sample(yk, get, one+"/results/{version}", comp+"/results/1", "", fiber.StatusOK, `"score":100`)
+	preview = sample(yk, get, previewPath, comp+"/results/preview", "", fiber.StatusOK, `"code":"last_stage_empty"`, `"nothingToPublish":true`, `"rows":[]`)
+	sample(yk, post, one+"/results", comp+"/results", `{"basedOn":"`+competitionsSampleField(t, preview, "basedOn")+`","reason":"x"}`, fiber.StatusConflict, "last_stage_empty")
 
 	sample("", post, archivePath, final+"/archive", `{"reason":"x"}`, fiber.StatusUnauthorized)
 	sample(nobody, post, archivePath, final+"/archive", `{"reason":"x"}`, fiber.StatusForbidden)

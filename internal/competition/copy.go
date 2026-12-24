@@ -239,7 +239,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 		st.StartsAt, st.EndsAt = moved(st.StartsAt, shift), moved(st.EndsAt, shift)
 		st.Visibility, st.FreezeAt = copiedVisibility(st, shift)
 		st.CreatedAt, st.UpdatedAt = now, now
-		st.items, st.advanced = copiedItems(st, now), nil
+		st.items, st.advanced, st.into = copiedItems(st, now), nil, nil
 		copied.Stages = append(copied.Stages, st)
 	}
 	s.competitions[w.ID] = copied

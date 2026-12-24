@@ -155,6 +155,25 @@ func runComposite(t *testing.T, f fixture) {
 	if got := warned(s.preview(t, s.id), competition.WarningMissingStageScores); len(got) != 3 {
 		t.Errorf("warned about %s", s.named(got))
 	}
+
+	// Nor of two presets of one strategy: an icpc score counts questions.
+	if _, err := s.svc.UpdateStage(ctx, agcLeader, s.id, s.first, questions); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.rule(t, weighted(scoring.NormalizeNone), 50, 50); err != nil {
+		t.Fatalf("a plain sum of one preset: %v", err)
+	}
+	counted := competition.StageInput{Config: json.RawMessage(`{"preset":"icpc"}`), StartsAt: sent(&stageStart), Reason: "ICPC"}
+	_, err = s.svc.UpdateStage(ctx, agcLeader, s.id, s.final, counted)
+	wantErr(t, "another preset under a plain sum", err, competition.ErrNormalizationRequired)
+	if _, err := s.rule(t, weighted(scoring.NormalizeMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.svc.UpdateStage(ctx, agcLeader, s.id, s.final, counted); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.rule(t, weighted(scoring.NormalizeNone), 50, 50)
+	wantErr(t, "a plain sum of two presets", err, competition.ErrNormalizationRequired)
 }
 
 func TestServiceCompositeResult(t *testing.T) {
@@ -244,6 +263,71 @@ func runCompositeResult(t *testing.T, f fixture) {
 	wantSeen(t, "the second version", resultRows(second.Rows), "1 Bora 4 (1+3), 2 Ada 4 (3+1), 3 Can 0 (0+0)")
 	if a, b := asJSON(t, s.result(t, s.id, 1)), asJSON(t, first); a != b {
 		t.Errorf("the second version changed the first: %s, was %s", a, b)
+	}
+}
+
+func TestServiceLastStageEmpty(t *testing.T) {
+	t.Parallel()
+	runLastStageEmpty(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresLastStageEmpty(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runLastStageEmpty(t, f)
+}
+
+// While nobody has advanced to the last Stage nothing is published: not a first
+// version, and not one that would empty the version there is.
+func runLastStageEmpty(t *testing.T, f fixture) {
+	t.Helper()
+	ctx := t.Context()
+	s := f.several(t, "Ada", "Bora")
+	refused := func(what string) {
+		t.Helper()
+		preview := s.preview(t, s.id)
+		if !preview.NothingToPublish || len(preview.Rows) != 0 || len(preview.Warnings) != 1 || preview.Warnings[0].Code != competition.WarningLastStageEmpty {
+			t.Errorf("%s: the preview %+v", what, preview)
+		}
+		_, err := s.svc.PublishResult(ctx, agcLeader, s.id, competition.PublishInput{BasedOn: preview.BasedOn, Reason: "Düzeltme"})
+		wantErr(t, what, err, competition.ErrLastStageEmpty)
+	}
+	s.score(t, s.first, "Ada 20, Bora 10")
+	refused("nobody in the final")
+	made := s.advance(t, s.first, top(1))
+	s.score(t, s.final, "Ada 5")
+	s.publish(t, s.id, "")
+
+	kept := func(what string) {
+		t.Helper()
+		public, err := s.public().Result(ctx, s.slug)
+		if err != nil || public.Version != 1 || len(public.Rows) != 1 || !s.get(t, s.id).UnpublishedChanges {
+			t.Errorf("%s: the published result %+v, %v", what, public, err)
+		}
+	}
+	s.undo(t, made.ID)
+	refused("the advancement taken back")
+	kept("the advancement taken back")
+	s.advance(t, s.first, top(1))
+
+	if _, err := s.svc.Reopen(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	last := s.add(t, "Süper final").Stages[2].ID
+	refused("a Stage added after the publication")
+	kept("a Stage added after the publication")
+	s.advance(t, s.final, top(1))
+	s.score(t, last, "Ada 7")
+	if got := s.publish(t, s.id, "Süper final yapıldı"); got.Version != 2 || resultRows(got.Rows) != "1 Ada 7" {
+		t.Errorf("published %+v", got)
+	}
+
+	// Who advanced and is out since is another matter: that empties a wrong
+	// result.
+	if _, err := s.svc.Withdraw(ctx, agcLeader, s.id, s.entrants["Ada"], "Yanlış kişi"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.publish(t, s.id, "Yanlış kişi"); got.Version != 3 || len(got.Rows) != 0 {
+		t.Errorf("published %+v", got)
 	}
 }
 

@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// How the result of a Competition with several Stages is made of them (spec
-// §5.7).
+// How the result of a Competition with several Stages is made of them: by the
+// last one alone, or by what each of them adds.
 const (
 	// LastStage is the last Stage's ranking: the ones before it decide who is
 	// in it.
@@ -24,9 +24,10 @@ const (
 // What a score of a Stage is divided by before its weight counts.
 const (
 	// NormalizeNone takes the score as it is: only for Stages scored the same
-	// way.
+	// way (SameScale).
 	NormalizeNone = "none"
-	// NormalizeMax divides by the Stage's highest score.
+	// NormalizeMax divides by the Stage's highest score; a score below 0 gives
+	// nothing.
 	NormalizeMax = "max"
 	// NormalizeMinMax puts the lowest score of the Stage at 0 and the highest
 	// at 1.
@@ -49,9 +50,10 @@ type WeightedStage struct {
 
 // Weigh is what a score of the Stage gives in a weighted sum, in points out of
 // 100 for all the Stages together, or in the Stages' own points without
-// normalization. A Stage whose highest score is not above 0 gives nothing by
-// NormalizeMax; one whose scores are all equal gives everyone its whole weight
-// by NormalizeMinMax.
+// normalization. By NormalizeMax a score below 0 gives nothing, and so does a
+// Stage whose highest score is not above 0: divided by a low highest, a penalty
+// would outweigh every other Stage. One whose scores are all equal gives
+// everyone its whole weight by NormalizeMinMax.
 func (s WeightedStage) Weigh(normalization string) (map[uuid.UUID]Points, error) {
 	out := make(map[uuid.UUID]Points, len(s.Ranking))
 	if len(s.Ranking) == 0 {
@@ -83,6 +85,9 @@ func (s WeightedStage) Weigh(normalization string) (map[uuid.UUID]Points, error)
 		}
 		part := new(big.Int).Sub(big.NewInt(int64(r.Score)), from)
 		part = divide(part.Mul(part, big.NewInt(int64(s.Weight))), whole)
+		if normalization == NormalizeMax && part.Sign() < 0 {
+			part.SetInt64(0)
+		}
 		if !part.IsInt64() {
 			return nil, errOverflow
 		}
