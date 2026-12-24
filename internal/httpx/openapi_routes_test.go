@@ -51,6 +51,7 @@ var hiddenFromOpenAPI = map[string]bool{
 type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
 type unusedEventMessages struct{ handlers.EventMessages }
+type unusedClubMembershipMails struct{ handlers.ClubMembershipMails }
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -127,6 +128,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.ClubMembershipMails = unusedClubMembershipMails{}
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

@@ -96,6 +96,8 @@ services:
       SECURITY_NOTIFICATION: ${SECURITY_NOTIFICATION:-off}
       # Notices of a person's own records (docs/record-notices.md).
       RECORD_NOTIFICATION: ${RECORD_NOTIFICATION:-off}
+      # Mails of a yearly club membership (docs/club-membership.md).
+      CLUB_MEMBERSHIP_NOTIFICATION: ${CLUB_MEMBERSHIP_NOTIFICATION:-off}
       # Privilege notice (docs/privilege-change-mail.md), the same way.
       SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY: ${SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY-club.privilege-change}
       # Event status mails (docs/event-cancel.md), the same way.

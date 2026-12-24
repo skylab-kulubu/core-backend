@@ -62,6 +62,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -341,6 +342,15 @@ func main() {
 		obslog.Fatal(err)
 	}
 	recordNotices, err := recordNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1436,6 +1446,11 @@ func main() {
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	memberships := membership.NewPostgresStore(pool, nil)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1960,6 +1975,7 @@ func main() {
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
 		AccessRequests:         accessRequests,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,

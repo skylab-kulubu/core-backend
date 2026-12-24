@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
@@ -23,6 +24,9 @@ const yearOverlapConstraint = "seasons_membership_year_excl"
 type PostgresStore struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tellMembers: a record and its cancellation queue their mail
+	// (NotifyMembers).
+	tellMembers bool
 }
 
 // NewPostgresStore reads the time from now; nil is the system clock.
@@ -295,7 +299,10 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 		if recorded >= RecordsPerDay {
 			return ErrRecordLimit
 		}
-		m, err = insertRecord(ctx, tx, in, hash, year, now)
+		if m, err = insertRecord(ctx, tx, in, hash, year, now); err != nil || !s.tellMembers {
+			return err
+		}
+		m, err = s.mailRecorded(ctx, tx, m.ID, now)
 		return err
 	})
 	if err != nil {
@@ -386,7 +393,11 @@ func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Members
 		if tag.RowsAffected() == 0 {
 			return ErrAlreadyCancelled
 		}
-		return nil
+		if s.tellMembers {
+			// The mail of the record, if it still waits, finds it cancelled.
+			_, err = mailoutbox.Enqueue(ctx, tx, mailoutbox.KindClubMembershipCancelled, id)
+		}
+		return err
 	})
 	if err != nil {
 		return Membership{}, err

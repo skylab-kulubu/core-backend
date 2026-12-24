@@ -1,0 +1,228 @@
+package membership
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+)
+
+const (
+	// MaxMails is how many mails that a record was made it may have: the
+	// first one and two more (ResendMail).
+	MaxMails = 3
+	// MailInterval is the least time between two of them.
+	MailInterval = 24 * time.Hour
+)
+
+// NotifyMembers sets whether a record and its cancellation queue the mail
+// that tells the person (docs/club-membership.md "Mails").
+func (s *PostgresStore) NotifyMembers(on bool) { s.tellMembers = on }
+
+// mailRecorded queues the mail that record id was made and counts it.
+func (s *PostgresStore) mailRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (Membership, error) {
+	queued, err := mailoutbox.Enqueue(ctx, tx, mailoutbox.KindClubMembershipRecorded, id)
+	if err != nil {
+		return Membership{}, err
+	}
+	if !queued {
+		// The one before is still on its way.
+		return Membership{}, ErrMailTooSoon
+	}
+	if _, err := tx.Exec(ctx, `UPDATE club_memberships SET mail_sends = mail_sends + 1, mail_last_at = $2 WHERE id = $1`, id, now); err != nil {
+		return Membership{}, err
+	}
+	return findMembership(ctx, tx, `m.id = $1`, id)
+}
+
+// ResendMail queues the mail of a record without an account again, asked for
+// by an active account: at most MaxMails in all, MailInterval apart.
+func (s *PostgresStore) ResendMail(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {
+	if !s.tellMembers {
+		return Membership{}, errors.New("membership: the mails are off")
+	}
+	err = s.write(ctx, []uuid.UUID{by}, func(tx pgx.Tx) error {
+		if err := activeAccounts(ctx, tx, Entry{RecordedBy: by, ReceivedBy: by}); err != nil {
+			return err
+		}
+		// Two at once: the later one waits here and counts the first.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM club_memberships WHERE id = $1 FOR UPDATE`, id); err != nil {
+			return err
+		}
+		if m, err = findMembership(ctx, tx, `m.id = $1`, id); err != nil {
+			return err
+		}
+		now := s.now()
+		switch {
+		case m.State == StateCancelled:
+			return ErrAlreadyCancelled
+		case m.State != StateUnlinked || m.Email == "":
+			return ErrNotUnlinked
+		case m.MailSends >= MaxMails:
+			return ErrMailLimit
+		case m.MailLastAt != nil && now.Before(m.MailLastAt.Add(MailInterval)):
+			return ErrMailTooSoon
+		}
+		m, err = s.mailRecorded(ctx, tx, id, now)
+		return err
+	})
+	if err != nil {
+		return Membership{}, err
+	}
+	return m, nil
+}
+
+// Mailer posts the mails (mail.SkyNotify): to an account's inbox and e-mail,
+// or to an address alone.
+type Mailer interface {
+	RecordNotice(ctx context.Context, typ, key string, person uuid.UUID, vars map[string]any) error
+	RecordMail(ctx context.Context, typ, key, email, fullName string, vars map[string]string) error
+}
+
+// Mails tells people of their records, from what the records say when a mail
+// is sent.
+type Mails struct {
+	pool     *pgxpool.Pool
+	mail     Mailer
+	register string
+}
+
+// NewMails sends the mails queued in pool through sender. register is the
+// page where a person opens an account: the link of the mail to a member
+// without one, the same for everybody.
+func NewMails(pool *pgxpool.Pool, sender Mailer, register string) (*Mails, error) {
+	if pool == nil || sender == nil || register == "" {
+		return nil, errors.New("club membership mails need the database, SkyNotify and the page to open an account")
+	}
+	return &Mails{pool: pool, mail: sender, register: register}, nil
+}
+
+// Deliverers are the senders, by the kind each one sends.
+func (n *Mails) Deliverers() map[mailoutbox.Kind]mailoutbox.Deliverer {
+	return map[mailoutbox.Kind]mailoutbox.Deliverer{
+		mailoutbox.KindClubMembershipRecorded:  deliver(n.recorded),
+		mailoutbox.KindClubMembershipCancelled: deliver(n.cancelled),
+	}
+}
+
+type deliver func(ctx context.Context, ref uuid.UUID, key string) error
+
+func (d deliver) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
+	return d(ctx, ref, key)
+}
+
+// told is what a mail says of a record and whom it goes to.
+type told struct {
+	account     *uuid.UUID
+	name, email string
+	linked      LinkSource
+	year        Year
+	amountKurus int
+	receivedOn  Day
+	// askedAt is when the mail was asked for, by the clock that recorded.
+	askedAt time.Time
+	tries   int
+}
+
+// read is record id for its mail of kind, ErrNothingToSend when it is not
+// (or no longer) as cancelled says, or has nobody left to tell: an erased
+// person, an account being erased, a name and address that went by age.
+func (n *Mails) read(ctx context.Context, id uuid.UUID, kind mailoutbox.Kind, cancelled bool) (told, error) {
+	var t told
+	err := n.pool.QueryRow(ctx, `
+		SELECT m.user_id, COALESCE(m.person_name, ''), COALESCE(m.person_email, ''), COALESCE(m.link_source, ''),
+			to_char(s.membership_starts_on, 'YYYY-MM-DD'), to_char(s.membership_ends_on, 'YYYY-MM-DD'),
+			m.amount_kurus, to_char(m.received_on, 'YYYY-MM-DD'), COALESCE(m.mail_last_at, m.recorded_at),
+			COALESCE((SELECT max(q.attempts) FROM mail_outbox q WHERE q.kind = $2 AND q.ref_id = m.id AND q.done_at IS NULL), 0)
+		FROM club_memberships m
+		JOIN seasons s ON s.id = m.season_id
+		LEFT JOIN users u ON u.id = m.user_id
+		LEFT JOIN club_memberships d ON d.id = m.duplicate_of AND d.cancelled_at IS NULL AND d.erased_at IS NULL
+		WHERE m.id = $1 AND (m.cancelled_at IS NOT NULL) = $3
+		  -- Whoever a record repeats has an account and was told of theirs.
+		  AND ($3 OR d.id IS NULL)
+		  AND (m.person_email IS NOT NULL OR u.account_state = 'active'
+			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`,
+		id, string(kind), cancelled).Scan(&t.account, &t.name, &t.email, &t.linked, &t.year.StartsOn, &t.year.EndsOn,
+		&t.amountKurus, &t.receivedOn, &t.askedAt, &t.tries)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return told{}, mailoutbox.ErrNothingToSend
+	}
+	return t, err
+}
+
+// recorded tells the person of record ref that it was made: an account that
+// it is a member, anyone else how to open one. Every variable always goes;
+// EndedOn is the year's last day when that was over by the time the mail was
+// asked for, else empty.
+func (n *Mails) recorded(ctx context.Context, ref uuid.UUID, key string) error {
+	t, err := n.read(ctx, ref, mailoutbox.KindClubMembershipRecorded, false)
+	if err != nil {
+		return err
+	}
+	vars := map[string]string{
+		"YearLabel": t.year.Label(), "Amount": amount(t.amountKurus), "ReceivedOn": shown(t.receivedOn), "EndedOn": "",
+	}
+	if t.year.StateOn(DayOf(t.askedAt)) == YearPast {
+		vars["EndedOn"] = shown(t.year.EndsOn)
+	}
+	if t.account == nil {
+		vars["RegisterURL"] = n.register
+		return n.mail.RecordMail(ctx, mail.ClubMembershipInviteType, key, t.email, t.name, vars)
+	}
+	if t.linked == LinkSync && t.tries > 1 {
+		// A try before this one may have mailed the address, and SkyNotify
+		// knows a key by its route: the account would be told twice.
+		return mailoutbox.ErrNothingToSend
+	}
+	return n.notice(ctx, mail.ClubMembershipRecordedType, key, *t.account, vars)
+}
+
+// cancelled tells the person of record ref that it was entered by mistake.
+func (n *Mails) cancelled(ctx context.Context, ref uuid.UUID, key string) error {
+	t, err := n.read(ctx, ref, mailoutbox.KindClubMembershipCancelled, true)
+	if err != nil {
+		return err
+	}
+	vars := map[string]string{"YearLabel": t.year.Label()}
+	if t.account == nil {
+		return n.mail.RecordMail(ctx, mail.ClubMembershipCancelledType, key, t.email, t.name, vars)
+	}
+	return n.notice(ctx, mail.ClubMembershipCancelledType, key, *t.account, vars)
+}
+
+func (n *Mails) notice(ctx context.Context, typ, key string, person uuid.UUID, vars map[string]string) error {
+	variables := make(map[string]any, len(vars))
+	for name, value := range vars {
+		variables[name] = value
+	}
+	return n.mail.RecordNotice(ctx, typ, key, person, variables)
+}
+
+// shown is a day as a mail writes it, "31.08.2027".
+func shown(d Day) string {
+	t, err := time.Parse(time.DateOnly, string(d))
+	if err != nil {
+		return string(d)
+	}
+	return t.Format("02.01.2006")
+}
+
+// amount is a sum as a mail writes it: "20 TL", "1.250,50 TL".
+func amount(kurus int) string {
+	lira := strconv.Itoa(kurus / 100)
+	for i := len(lira) - 3; i > 0; i -= 3 {
+		lira = lira[:i] + "." + lira[i:]
+	}
+	if rest := kurus % 100; rest != 0 {
+		lira += fmt.Sprintf(",%02d", rest)
+	}
+	return lira + " TL"
+}

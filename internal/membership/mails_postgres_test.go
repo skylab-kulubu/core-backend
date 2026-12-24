@@ -1,0 +1,301 @@
+package membership_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
+)
+
+const registerPage = "https://my.example.test"
+
+type letter struct {
+	typ, key    string
+	person      uuid.UUID
+	email, name string
+	vars        map[string]string
+}
+
+// post is SkyNotify: it keeps what it is sent, or answers err.
+type post struct {
+	c    *club
+	sent []letter
+	err  error
+}
+
+func newPost(c *club) *post {
+	c.store.NotifyMembers(true)
+	return &post{c: c}
+}
+
+func (p *post) RecordNotice(_ context.Context, typ, key string, person uuid.UUID, vars map[string]any) error {
+	l := letter{typ: typ, key: key, person: person, vars: map[string]string{}}
+	for name, value := range vars {
+		l.vars[name] = value.(string)
+	}
+	p.sent = append(p.sent, l)
+	return p.err
+}
+
+func (p *post) RecordMail(_ context.Context, typ, key, email, fullName string, vars map[string]string) error {
+	p.sent = append(p.sent, letter{typ: typ, key: key, email: email, name: fullName, vars: maps.Clone(vars)})
+	return p.err
+}
+
+// pass sends what waits and answers it with how much still does.
+func (p *post) pass() ([]letter, int) {
+	p.c.t.Helper()
+	mails, err := membership.NewMails(p.c.pool, p, registerPage)
+	if err != nil {
+		p.c.t.Fatal(err)
+	}
+	p.sent = nil
+	p.c.exec(`UPDATE mail_outbox SET next_attempt_at = now(), claimed_until = NULL WHERE done_at IS NULL`)
+	if _, err := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(p.c.pool), mails.Deliverers(), func(string, ...any) {}).Pass(p.c.t.Context(), 100); err != nil {
+		p.c.t.Fatal(err)
+	}
+	return p.sent, p.waiting()
+}
+
+func (p *post) waiting() int {
+	p.c.t.Helper()
+	var left int
+	if err := p.c.pool.QueryRow(p.c.t.Context(), `SELECT count(*) FROM mail_outbox WHERE done_at IS NULL`).Scan(&left); err != nil {
+		p.c.t.Fatal(err)
+	}
+	return left
+}
+
+// told checks that one pass sends want, in any order, and leaves nothing.
+func (p *post) told(when string, want ...letter) {
+	p.c.t.Helper()
+	got, left := p.pass()
+	if len(got) != len(want) || left != 0 {
+		p.c.t.Fatalf("%s: told %+v and %d wait, want %+v", when, got, left, want)
+	}
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			found = found || g.key != "" && g.typ == w.typ && g.person == w.person && g.email == w.email && g.name == w.name && maps.Equal(g.vars, w.vars)
+		}
+		if !found {
+			p.c.t.Fatalf("%s: told %+v, want %+v", when, got, w)
+		}
+	}
+}
+
+func TestAPersonIsToldOfTheirMembership(t *testing.T) {
+	c := newClub(t)
+	yk, member, silent := c.person("yekta"), c.person("ayse"), c.person("sessiz")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+
+	// Off, nothing is queued, not even for later.
+	quiet := c.record(membership.Entry{SeasonID: year, UserID: silent, RecordedBy: yk})
+	if _, err := c.store.Cancel(t.Context(), quiet.ID, yk); err != nil || quiet.MailSends != 0 || quiet.MailLastAt != nil {
+		t.Fatalf("off: %+v, %v", quiet, err)
+	}
+	if _, err := c.store.ResendMail(t.Context(), quiet.ID, yk); err == nil {
+		t.Fatal("off: a mail was sent again")
+	}
+	p := newPost(c)
+	p.told("off")
+
+	recorded := map[string]string{"YearLabel": "2026–2027", "Amount": "20 TL", "ReceivedOn": "24.12.2026", "EndedOn": ""}
+	invite := maps.Clone(recorded)
+	invite["RegisterURL"] = registerPage
+	entry := membership.Entry{SeasonID: year, UserID: member, RecordedBy: yk, RequestKey: "bir", Method: membership.MethodCash}
+	mine := c.record(entry)
+	if again, replayed, err := c.store.Record(t.Context(), entry); err != nil || !replayed || again.MailSends != 1 {
+		t.Fatalf("the same key: %+v, %v, %v", again, replayed, err)
+	}
+	theirs := c.record(membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: "Hesapsiz@example.test", RecordedBy: yk})
+	if mine.MailSends != 1 || theirs.MailLastAt == nil || !theirs.MailLastAt.Equal(theirs.RecordedAt) {
+		t.Fatalf("counted %+v, %+v", mine, theirs)
+	}
+	p.told("recorded",
+		letter{typ: mail.ClubMembershipRecordedType, person: member, vars: recorded},
+		letter{typ: mail.ClubMembershipInviteType, email: "hesapsiz@example.test", name: "Hesapsız Üye", vars: invite})
+	p.told("nothing twice")
+	for _, l := range p.sent {
+		for _, value := range l.vars {
+			if strings.Contains(value, "@") {
+				t.Errorf("an address in %+v", l)
+			}
+		}
+	}
+
+	for _, id := range []uuid.UUID{mine.ID, theirs.ID} {
+		if m, err := c.store.Cancel(t.Context(), id, yk); err != nil || m.MailSends != 1 {
+			t.Fatalf("cancelled %+v, %v", m, err)
+		}
+	}
+	cancelled := map[string]string{"YearLabel": "2026–2027"}
+	p.told("cancelled",
+		letter{typ: mail.ClubMembershipCancelledType, person: member, vars: cancelled},
+		letter{typ: mail.ClubMembershipCancelledType, email: "hesapsiz@example.test", name: "Hesapsız Üye", vars: cancelled})
+
+	// Cancelled before its mail went: the cancellation alone is told.
+	mistaken := c.record(membership.Entry{SeasonID: year, UserID: member, RecordedBy: yk})
+	if _, err := c.store.Cancel(t.Context(), mistaken.ID, yk); err != nil {
+		t.Fatal(err)
+	}
+	p.told("cancelled at once", letter{typ: mail.ClubMembershipCancelledType, person: member, vars: cancelled})
+
+	// A payment entered after the year was over says so.
+	c.at("2027-09-02T10:00:00+03:00")
+	c.record(membership.Entry{SeasonID: year, UserID: member, ReceivedOn: "2027-08-30", RecordedBy: yk})
+	late := map[string]string{"YearLabel": "2026–2027", "Amount": "20 TL", "ReceivedOn": "30.08.2027", "EndedOn": "31.08.2027"}
+	p.told("recorded late", letter{typ: mail.ClubMembershipRecordedType, person: member, vars: late})
+}
+
+// Whoever is erased, or being erased, is told nothing.
+func TestNobodyIsToldOnceTheyLeave(t *testing.T) {
+	c := newClub(t)
+	yk, leaving, erased := c.person("yekta"), c.person("ayse"), c.person("silinen")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	first := c.record(membership.Entry{SeasonID: year, UserID: leaving, RecordedBy: yk})
+	c.record(membership.Entry{SeasonID: year, UserID: erased, RecordedBy: yk})
+	waits := c.record(membership.Entry{SeasonID: year, Name: "Silinen Yılmaz", Email: "eski@example.test", RecordedBy: yk})
+	if _, err := c.store.Cancel(t.Context(), first.ID, yk); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{leaving, erased} {
+		if _, err := c.users.RequestDeletion(t.Context(), id, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.users.AnonymizeAccount(t.Context(), erased, time.Now().UTC(), []string{"eski@example.test"}); err != nil {
+		t.Fatal(err)
+	}
+	p.told("leaving")
+	if m, err := c.store.Cancel(t.Context(), waits.ID, yk); err != nil || m.State != membership.StateCancelled {
+		t.Fatalf("cancelled %+v, %v", m, err)
+	}
+	p.told("cancelled after the erasure")
+}
+
+// SkyNotify not knowing the template, or not answering, keeps the mail
+// waiting under its one key; the record stands meanwhile.
+func TestAMailWaitsForSkyNotify(t *testing.T) {
+	c := newClub(t)
+	yk := c.person("yekta")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	p.err = &mail.SendError{Status: http.StatusNotFound}
+	m := c.record(membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: "uye@example.test", RecordedBy: yk})
+	first, left := p.pass()
+	if len(first) != 1 || left != 1 {
+		t.Fatalf("no template: %+v and %d wait", first, left)
+	}
+	if y := c.summary(year); y.Members != 1 {
+		t.Fatalf("the year %+v", y)
+	}
+	// Still on its way: it is not asked for again, however late it is.
+	c.at("2026-12-26T12:00:00+03:00")
+	if _, err := c.store.ResendMail(t.Context(), m.ID, yk); !errors.Is(err, membership.ErrMailTooSoon) {
+		t.Fatalf("sent again while one waits: %v", err)
+	}
+	p.err = nil
+	second, left := p.pass()
+	if len(second) != 1 || left != 0 || second[0].key != first[0].key || !maps.Equal(second[0].vars, first[0].vars) {
+		t.Fatalf("tried %+v, then %+v, and %d wait", first, second, left)
+	}
+}
+
+// link does what the linking of a proven address will: the record goes to
+// the account of that address.
+func (c *club) link(id, account uuid.UUID) {
+	c.t.Helper()
+	c.exec(`UPDATE club_memberships SET user_id = $2, person_name = NULL, person_email = NULL, linked_at = now(), link_source = 'sync' WHERE id = $1`, id, account)
+}
+
+// Linked to an account before the mail went, the account is told; after a
+// try that may have reached the address, nobody is told again. A record that
+// repeats another is not told.
+func TestAMailOfARecordLinkedMeanwhile(t *testing.T) {
+	c := newClub(t)
+	yk, early, late, twice := c.person("yekta"), c.person("erken"), c.person("gec"), c.person("iki")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	record := func(email string) uuid.UUID {
+		return c.record(membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: email, RecordedBy: yk}).ID
+	}
+	c.link(record("erken2@example.test"), early)
+	vars := map[string]string{"YearLabel": "2026–2027", "Amount": "20 TL", "ReceivedOn": "24.12.2026", "EndedOn": ""}
+	p.told("linked first", letter{typ: mail.ClubMembershipRecordedType, person: early, vars: vars})
+
+	id := record("gec2@example.test")
+	p.err = errors.New("no answer")
+	if sent, left := p.pass(); len(sent) != 1 || left != 1 {
+		t.Fatalf("no answer: %+v and %d wait", sent, left)
+	}
+	p.err = nil
+	c.link(id, late)
+	p.told("linked after a try")
+
+	c.record(membership.Entry{SeasonID: year, UserID: twice, RecordedBy: yk})
+	p.told("the account's own", letter{typ: mail.ClubMembershipRecordedType, person: twice, vars: vars})
+	c.exec(`UPDATE club_memberships SET duplicate_of = (SELECT id FROM club_memberships WHERE user_id = $2) WHERE id = $1`, record("iki2@example.test"), twice)
+	p.told("a duplicate")
+}
+
+func TestResendMail(t *testing.T) {
+	c := newClub(t)
+	ctx := t.Context()
+	yk, member := c.person("yekta"), c.person("ayse")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	m := c.record(membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: "uye@example.test", RecordedBy: yk})
+	linked := c.record(membership.Entry{SeasonID: year, UserID: member, RecordedBy: yk})
+	if _, left := p.pass(); left != 0 {
+		t.Fatalf("%d wait", left)
+	}
+	refused := func(what string, id, by uuid.UUID, want error) {
+		t.Helper()
+		if got, err := c.store.ResendMail(ctx, id, by); !errors.Is(err, want) {
+			t.Fatalf("%s: %+v, %v, want %v", what, got, err, want)
+		}
+	}
+	refused("no record", uuid.New(), yk, membership.ErrNotFound)
+	refused("nobody asks", m.ID, uuid.New(), membership.ErrForbidden)
+	refused("an account's", linked.ID, yk, membership.ErrNotUnlinked)
+	refused("at once", m.ID, yk, membership.ErrMailTooSoon)
+	c.at("2026-12-25T11:59:59+03:00")
+	refused("a second early", m.ID, yk, membership.ErrMailTooSoon)
+	for i, moment := range []string{"2026-12-25T12:00:00+03:00", "2026-12-26T12:00:00+03:00"} {
+		c.at(moment)
+		// Two at once: one mail.
+		answers := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := c.store.ResendMail(ctx, m.ID, yk)
+				answers <- err
+			}()
+		}
+		one, two := <-answers, <-answers
+		if one != nil {
+			one, two = two, one
+		}
+		if one != nil || !(errors.Is(two, membership.ErrMailTooSoon) || errors.Is(two, membership.ErrMailLimit)) {
+			t.Fatalf("again %d: %v, %v", i+1, one, two)
+		}
+		if sent, left := p.pass(); len(sent) != 1 || left != 0 || sent[0].typ != mail.ClubMembershipInviteType || sent[0].email != "uye@example.test" {
+			t.Fatalf("again %d: %+v and %d wait", i+1, sent, left)
+		}
+	}
+	c.at("2027-01-26T12:00:00+03:00")
+	refused("a third time", m.ID, yk, membership.ErrMailLimit)
+	if _, err := c.store.Cancel(ctx, m.ID, yk); err != nil {
+		t.Fatal(err)
+	}
+	refused("a cancelled one", m.ID, yk, membership.ErrAlreadyCancelled)
+}

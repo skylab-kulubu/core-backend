@@ -609,6 +609,17 @@ An unseen draft or archived Event returns 404. Missing permission returns
 
 `?at=` and `?lifecycle=` answer `invalid_query`.
 
+## Club memberships
+
+`POST /v1/memberships/{id}/resend-mail` ([club-membership.md](club-membership.md#mails)).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 409 | `membership_already_cancelled` | | the record was cancelled |
+| 409 | `membership_not_unlinked` | | the record is on an account, repeats another, or has no address any more |
+| 409 | `membership_mail_limit` | | its three mails went |
+| 429 | `membership_mail_too_soon` | | the last one was asked for less than 24 hours ago, or still waits |
+
 ## SkyPass
 
 | Status | `code` | Meaning |
