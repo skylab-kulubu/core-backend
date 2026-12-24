@@ -62,6 +62,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -337,6 +338,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	newsMail, newsMailSummary, err := newsMailOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	clubMembership, err := clubMembershipOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -963,6 +968,14 @@ func main() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	if clubMembership {
+		years := membership.NewPostgresStore(pool, nil)
+		newsAudience.SetYearMembership(years)
+		recipients.SetYearMembership(years)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (CLUB_MEMBERSHIP)", onOffWord(clubMembership))
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One

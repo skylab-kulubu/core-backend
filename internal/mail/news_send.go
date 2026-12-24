@@ -43,11 +43,13 @@ type NewsSend struct {
 	SelfApproved bool       `json:"self_approved"`
 }
 
-// NewsSendAudience is every member (type members), or some Teams by their
-// Group paths (type teams).
+// NewsSendAudience is everyone registered (type members), some Teams by their
+// Group paths (type teams), or a membership year's members (type
+// year_members).
 type NewsSendAudience struct {
-	Type  string   `json:"type"`
-	Teams []string `json:"teams,omitempty"`
+	Type     string     `json:"type"`
+	Teams    []string   `json:"teams,omitempty"`
+	SeasonID *uuid.UUID `json:"season_id,omitempty"`
 }
 
 // NewsSent is SkyNotify's answer to a NewsSend.

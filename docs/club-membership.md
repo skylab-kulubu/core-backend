@@ -2,8 +2,8 @@
 
 A person joins the club for a year by paying that year's fee. Core keeps the
 year's settings and one record for each payment, entered by hand by whoever
-runs the memberships. Code: `internal/membership`. There is no route yet:
-nothing outside core reads or writes this.
+runs the memberships. Code: `internal/membership`. There is no route of its
+own yet; what reads it is [below](#who-reads-it).
 
 A **Year member** is a person with a record that stands in the year today is
 in. It is a fact about a payment and gives no right: no Group, role or
@@ -176,6 +176,13 @@ The proof counts `club_memberships`, the records that lost their person.
 A person who never opens an account has no erasure of their own. The table has
 `person_expired_at` for the day their name and address go by age; no rule
 writes it yet.
+
+## Who reads it
+
+Outside its own code, two answers to SkyNotify name the Year members while
+`CLUB_MEMBERSHIP` is on ([news-audience.md](news-audience.md)): the audience
+`year_members`, and `yearMember` of a recipient. Both read the records at the
+question.
 
 ## Going back a release
 

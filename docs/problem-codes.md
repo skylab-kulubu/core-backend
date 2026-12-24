@@ -582,6 +582,19 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## The year's members as an audience
+
+The rest of these routes' codes are in [news-audience.md](news-audience.md)
+and [news-workflow.md](news-workflow.md).
+
+| Status | `code` | Route | Meaning |
+|---|---|---|---|
+| 409 | `audience_year_not_set` | `POST /v1/audiences/resolve` | today is in no membership year |
+| 409 | `audience_year_changed` | the same | `seasonId` is not today's year |
+| 503 | `audience_year_members_off` | the same | `CLUB_MEMBERSHIP` is off |
+| 409 | `news_email_year_unavailable` (`field: email`) | a News's draft, submission, approval, count and test | there is no year to e-mail the members of |
+| 409 | `news_email_year_changed` (`field: email`) | the same | the audience's year is not today's: choose it again |
+
 ## Short links
 
 `/v1/urls` and `/v1/go`. `invalid_id`, `invalid_body` and

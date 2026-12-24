@@ -679,6 +679,19 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 		t.Errorf("of the addresses %v, %v", addresses, err)
 	}
 
+	// Who can be written to: the duplicate, the cancelled and the erased are
+	// nobody, though the numbers count the erased one's payment.
+	accounts := func(when string, want []uuid.UUID, wantUnlinked int) {
+		t.Helper()
+		if ids, noAccount, err := c.store.YearAccounts(ctx, year); err != nil || !slices.Equal(ids, want) || noAccount != wantUnlinked {
+			t.Errorf("%s: the accounts %v and %d without one, %v", when, ids, noAccount, err)
+		}
+	}
+	accounts("the year", []uuid.UUID{member}, 1)
+	if ids, noAccount, err := c.store.YearAccounts(ctx, uuid.New()); err != nil || len(ids) != 0 || noAccount != 0 {
+		t.Errorf("of a year nobody set: %v, %d, %v", ids, noAccount, err)
+	}
+
 	// Its first record cancelled, the other repeats nothing any more.
 	if _, err := c.store.Cancel(ctx, records["member"], yk); err != nil {
 		t.Fatal(err)
@@ -686,6 +699,7 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 	if y := c.summary(year); y.Members != 2 || y.Duplicates != 0 || y.Unlinked != 2 {
 		t.Errorf("after the cancellation %+v", y)
 	}
+	accounts("after the cancellation", []uuid.UUID{}, 2)
 }
 
 // One person records so many payments a day, and no more.

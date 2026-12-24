@@ -540,6 +540,18 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error)
 	return page, nil
 }
 
+// YearAccounts is the accounts of the year's members, and how many of its
+// members have none: a record that repeats a standing one is nobody more.
+func (s *PostgresStore) YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, noAccount int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(m.user_id) FILTER (WHERE m.user_id IS NOT NULL), '{}'),
+			count(*) FILTER (WHERE m.user_id IS NULL AND d.id IS NULL)
+		FROM club_memberships m
+		LEFT JOIN club_memberships d ON d.id = m.duplicate_of AND d.cancelled_at IS NULL AND d.erased_at IS NULL
+		WHERE m.season_id = $1 AND `+standing, seasonID).Scan(&ids, &noAccount)
+	return ids, noAccount, err
+}
+
 // YearMembers is which of the accounts are members of the year, in one query.
 func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	out := make(map[uuid.UUID]bool)

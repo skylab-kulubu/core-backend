@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -41,6 +43,8 @@ type recipientsEnv struct {
 	dir    *identity.Memory
 	person uuid.UUID
 	prefs  *commpref.Service
+	// recipients is the question itself, to turn the year on in.
+	recipients *commpref.Recipients
 }
 
 // newRecipientsEnv is the app with one person in WEBLAB, uye@example.test
@@ -77,7 +81,7 @@ func newRecipientsEnv(t *testing.T, keyed, down bool) recipientsEnv {
 		addresses = downAddresses{}
 	}
 	deps.Recipients = commpref.NewRecipients(prefs, addresses, dir, user.NewMemoryStore(), commpref.DefaultYTUIdentityProvider)
-	return recipientsEnv{app: httpx.New(deps), keys: keys, dir: dir, person: person, prefs: prefs}
+	return recipientsEnv{app: httpx.New(deps), keys: keys, dir: dir, person: person, prefs: prefs, recipients: deps.Recipients}
 }
 
 func (e recipientsEnv) service(t *testing.T, roles ...string) string {
@@ -90,7 +94,7 @@ func (e recipientsEnv) service(t *testing.T, roles ...string) string {
 
 // SkyNotify's question as its client sends it: one
 // answer per recipient in the order asked, "reason": null for an allowed
-// person, {"matched": false} alone for an address without an account.
+// person, "matched" and "yearMember" alone for an address without an account.
 func TestRecipientsResolveRoute(t *testing.T) {
 	env := newRecipientsEnv(t, true, false)
 	body := fmt.Sprintf(`{"channel":"email","category":"team:g-weblab:duyuru","recipients":[{"email":"dis@example.com"},{"email":" OKUL@std.yildiz.edu.tr"},{"sub":%q}]}`, env.person)
@@ -104,7 +108,7 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	if err := json.Unmarshal(got.raw, &answer); err != nil {
 		t.Fatal(err)
 	}
-	if len(answer.Results) != 3 || len(answer.Results[0]) != 1 || answer.Results[0]["matched"] != false {
+	if len(answer.Results) != 3 || len(answer.Results[0]) != 2 || answer.Results[0]["matched"] != false || answer.Results[0]["yearMember"] != false {
 		t.Fatalf("answer %s", got.raw)
 	}
 	for _, r := range answer.Results[1:] {
@@ -168,8 +172,77 @@ func TestRecipientsResolveNamesMembers(t *testing.T) {
 			t.Errorf("recipient %d: member %v, want %v (%s)", i, have, want, got.raw)
 		}
 	}
-	if answer.Results[2]["reason"] != "ambiguous" || len(answer.Results[3]) != 1 {
+	if answer.Results[2]["reason"] != "ambiguous" || len(answer.Results[3]) != 2 {
 		t.Errorf("answer %s", got.raw)
+	}
+	for i, r := range answer.Results {
+		if r["yearMember"] != false {
+			t.Errorf("recipient %d is a year member with the memberships off: %s", i, got.raw)
+		}
+	}
+}
+
+// oneYear is a membership year with its members' accounts and the addresses
+// of those without one; today false: today is not in it.
+type oneYear struct {
+	season    uuid.UUID
+	today     bool
+	accounts  []uuid.UUID
+	addresses []string
+	fail      error
+}
+
+func (y *oneYear) CurrentYear(context.Context) (membership.Year, bool, error) {
+	return membership.Year{SeasonID: y.season, StartsOn: "2026-09-01", EndsOn: "2027-08-31"}, y.today, y.fail
+}
+
+func (y *oneYear) YearAccounts(context.Context, uuid.UUID) ([]uuid.UUID, int, error) {
+	return y.accounts, len(y.addresses), nil
+}
+
+func (y *oneYear) YearMembers(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		out[id] = slices.Contains(y.accounts, id)
+	}
+	return out, nil
+}
+
+func (y *oneYear) YearAddresses(_ context.Context, _ uuid.UUID, addresses []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, a := range addresses {
+		out[a] = slices.Contains(y.addresses, a)
+	}
+	return out, nil
+}
+
+// yearMember is on every answer, an address without an account too, and says
+// nothing of member or allowed. A year that cannot be read answers nobody.
+func TestRecipientsResolveNamesYearMembers(t *testing.T) {
+	env := newRecipientsEnv(t, true, false)
+	paid := uuid.New()
+	env.dir.PutUser(identity.Person{ID: paid, Email: "zeynep@example.test"})
+	year := &oneYear{season: uuid.New(), today: true, accounts: []uuid.UUID{paid}, addresses: []string{"elif@example.test"}}
+	env.recipients.SetYearMembership(year)
+	ask := func() audienceAnswer {
+		return audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
+			`{"channel":"email","category":"club:duyuru","recipients":[{"email":"uye@example.test"},{"email":"zeynep@example.test"},{"email":"elif@example.test"},{"email":"dis@example.com"}]}`)
+	}
+	got := ask()
+	var answer struct {
+		Results []map[string]any `json:"results"`
+	}
+	if err := json.Unmarshal(got.raw, &answer); err != nil || got.status != fiber.StatusOK || len(answer.Results) != 4 {
+		t.Fatalf("%d %v %s", got.status, err, got.raw)
+	}
+	for i, want := range []struct{ matched, member, yearMember any }{{true, true, false}, {true, false, true}, {false, nil, true}, {false, nil, false}} {
+		if r := answer.Results[i]; r["matched"] != want.matched || r["member"] != want.member || r["yearMember"] != want.yearMember {
+			t.Errorf("recipient %d: %v, want %v", i, r, want)
+		}
+	}
+	year.fail = errors.New("postgres is down")
+	if got := ask(); got.status != fiber.StatusInternalServerError || strings.Contains(string(got.raw), "yearMember") {
+		t.Fatalf("the year unread: %d %s", got.status, got.raw)
 	}
 }
 

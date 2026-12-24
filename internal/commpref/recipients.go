@@ -126,8 +126,14 @@ type RecipientDecision struct {
 	// Member is whether Sub is a Member: directly in a Group that makes its
 	// people one (authz.MemberPath). It decides nothing here; false when Sub
 	// is uuid.Nil.
-	Member  bool
-	Allowed bool
+	Member bool
+	// YearMember is whether the recipient is a member of today's membership
+	// year (docs/club-membership.md): Sub has a record that stands, or the
+	// address asked is one of a member who has no account yet. True for an
+	// address nobody's account holds too (then not Matched), never for an
+	// ambiguous one. It decides nothing here.
+	YearMember bool
+	Allowed    bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
@@ -207,6 +213,7 @@ type Recipients struct {
 	dir      AddressDirectory
 	groups   AudienceDirectory
 	accounts AudienceAccounts
+	years    YearMembership
 	ytuAlias string
 	pageSize int
 	now      func() time.Time
@@ -507,8 +514,8 @@ func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
 // these that holds is the answer: inactive (disabled in Keycloak, being
 // erased or erased in core), opted out (the master switch, or the
 // governing explicit choice, off), else allowed with the person's link for
-// cat. The preferences and core's account state are read now; the
-// directory may be up to AddressDirectoryFresh old (AddressDirectoryMaxAge
+// cat. The preferences, the year's members and core's account state are read
+// now; the directory may be up to AddressDirectoryFresh old (AddressDirectoryMaxAge
 // while Keycloak does not answer).
 func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, queries []RecipientQuery) ([]RecipientDecision, error) {
 	if !r.Enabled() {
@@ -559,6 +566,9 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		default:
 			out[i] = RecipientDecision{Matched: true, Reason: RecipientAmbiguous}
 		}
+	}
+	if err := r.markYearMembers(ctx, queries, out, ids); err != nil {
+		return nil, err
 	}
 	if len(ids) == 0 {
 		return out, nil

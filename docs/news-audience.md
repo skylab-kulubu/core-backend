@@ -27,8 +27,9 @@ Body (JSON, unknown fields refused):
 
 ```json
 {
-  "type": "members" | "teams",
+  "type": "members" | "teams" | "year_members",
   "teams": ["/UYELER/ARGE/WEBLAB", "<group id>"],
+  "seasonId": "<season id>",
   "newsKind": "duyuru" | "haber",
   "visibility": "herkes" | "uyeler" | "ekipler",
   "visibilityTeams": ["/UYELER/ARGE/WEBLAB/FRONT"]
@@ -40,6 +41,10 @@ Body (JSON, unknown fields refused):
   (`/UYELER/<area>/<team>` or a sub-team below); an area, a leader
   subgroup (`LIDERLER`, `KOORDINATORLER`), a Privileged Group or an unknown
   one is `400 audience_team_unknown`.
+- `seasonId`: only with `type: "year_members"`, and required there: the
+  membership year, which must be today's ([The year's
+  members](#the-years-members)). With `countOnly=true` it may be left out;
+  the answer names today's.
 - `visibility`: the News record's. In Faz 1 an absent one is `herkes` (the
   field's absence means public, [ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)). With
   `NEWS_AUDIENCE_PRIVATE_VISIBILITY=on` it is **required** (`400
@@ -83,7 +88,8 @@ error that names the variable.
   ],
   "next": "<userId>" | null,
   "counts": {"members": 0, "followers": 0, "total": 0},
-  "skipped": {"notMember": 0, "notVisible": 0, "disabled": 0, "noEmail": 0, "unverified": 0, "optedOut": 0, "duplicateEmail": 0}
+  "skipped": {"notMember": 0, "notVisible": 0, "disabled": 0, "noEmail": 0, "unverified": 0, "optedOut": 0, "duplicateEmail": 0, "noAccount": 0},
+  "year": {"seasonId": "…", "label": "2026–2027"}
 }
 ```
 
@@ -94,8 +100,9 @@ error that names the variable.
   for them, membership ones first. `unsubscribeUrl` turns exactly these
   off (one-click, RFC 8058; [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
 - `via`: `member` when at least one category comes through membership,
-  else `follower`. `reason` is the first category's: "SKY LAB üyesi
-  olduğun için" (members), "<ekip> ekibinde olduğun için" (the team the
+  else `follower`. `reason` is the first category's: "SKY LAB hesabın
+  olduğu için" (members), "2026–2027 yılı üyesi olduğun için" (the year's
+  members), "<ekip> ekibinde olduğun için" (the team the
   person is in: the named one or one above it), "<ekip> ekibini takip
   ettiğin için" (the team whose choice they follow: the named one or one
   above it).
@@ -112,8 +119,9 @@ error that names the variable.
   in-app inbox is not one: it does not look at preferences.
 - `counts.total` = `members` + `followers` = the number of recipients over
   all pages.
-- `?countOnly=true` answers `counts` and `skipped` only (no `items`, no
-  `next`, no address): the live count of SkyNotify's form. Its numbers are the
+- `year` is there for `year_members` alone.
+- `?countOnly=true` answers `counts`, `skipped` and `year` only (no `items`,
+  no `next`, no address): the live count of SkyNotify's form. Its numbers are the
   list's.
 
 ### Pages
@@ -140,6 +148,9 @@ checks the address too before sending a News send.
 | 400 | `audience_invalid` | a body that does not read, an unknown field or value, a list too long or present where it may not be, `limit` outside 1–500, `after` no UUID, `countOnly` not `true`/`false` |
 | 400 | `audience_team_unknown` | a name in `teams` or `visibilityTeams` that is no team |
 | 400 | `audience_visibility_not_enabled` | `uyeler` or `ekipler` in Faz 1 |
+| 409 | `audience_year_not_set` | `year_members` while today is in no membership year |
+| 409 | `audience_year_changed` | `seasonId` is not today's year |
+| 503 | `audience_year_members_off` | `year_members` while `CLUB_MEMBERSHIP` is off |
 | 403 | `audience_service_only` | a person's token |
 | 403 | `audience_role_missing` | a service account without `audience:read` |
 | 503 | `audience_unavailable` | no link key set (`COMMUNICATION_PREFERENCE_KEY` or a newer version): no link can be signed |
@@ -149,9 +160,12 @@ checks the address too before sending a News send.
 
 ### Candidates
 
-- **`members`**: everyone directly in a Group of the `/UYELER` tree
+- **`members`**: everyone registered, whether they paid a year's fee or not:
+  whoever is directly in a Group of the `/UYELER` tree
   (`/UYELER` itself, an area, a team, a leader subgroup, a Privileged root
   under `/UYELER`). Category `club:<kind>`.
+- **`year_members`**: those of them with a record that stands in the
+  membership year ([below](#the-years-members)). Category `club:<kind>` too.
 - **`teams`**, for each named team T (category `team:<T>:<kind>`):
   - **members**: everyone in T or a team below it (leaders included). A
     Privileged root inside T (`AUTHZ_PRIVILEGED_ROOTS`) holds no team, so
@@ -175,6 +189,27 @@ checks the address too before sending a News send.
   - A **hidden** T (no `public_listing=true` on it or above it) reaches
     its own members only: nobody above it and no follower is a candidate,
     so none is counted either.
+
+### The year's members
+
+`year_members` are the [Year members](club-membership.md) of the year
+`seasonId`, read from the records at every page. They are in the categories of
+the send to everyone, so the same choice turns both off, and the same filters
+apply: whoever turned the club's announcements off is not mailed for having
+paid. A member who has no account yet has no unsubscribe link and is not
+mailed; `skipped.noAccount` counts them. A record that repeats another one is
+not counted, and one whose account is in no `/UYELER` Group is `notMember`.
+
+The audience never widens. It is refused, and answers nobody, when
+`CLUB_MEMBERSHIP` is off (`503`), when today is in no year or `seasonId` is not
+today's year (`409`), and when the records cannot be read. `seasonId` is the
+year the sender counted: a send prepared in one year and going out in the
+next ends instead of reaching the next year's members, on its second page as
+on its first. The other two types take no `seasonId`.
+
+SkyNotify learns `year_members` before core offers it to anyone. Until then a
+core that sends it is refused by SkyNotify (`400`) and the e-mail is given up;
+a SkyNotify that asks an older core is refused (`400 audience_invalid`).
 
 ### Visibility
 
@@ -232,7 +267,7 @@ and counted nowhere; Keycloak does not answer such records for real users.
 
 The answer carries addresses and names, to SkyNotify's service account only.
 Core logs one JSON line per request with counts and no person:
-`{"event":"news_audience","client":"skynotify","type":"teams","teams":1,"kind":"duyuru","visibility":"","count_only":false,"page":12,"total":12,"members":10,"followers":2,"not_member":0,"not_visible":0,"disabled":1,"no_email":0,"unverified":0,"opted_out":3,"duplicate_email":0}`.
+`{"event":"news_audience","client":"skynotify","type":"teams","teams":1,"kind":"duyuru","visibility":"","count_only":false,"page":12,"total":12,"members":10,"followers":2,"not_member":0,"not_visible":0,"disabled":1,"no_email":0,"unverified":0,"opted_out":3,"duplicate_email":0,"no_account":0}`.
 Keycloak errors name a status, never a person or a Group. The unsubscribe
 links are never logged (see their section).
 
@@ -250,9 +285,11 @@ depth; it is not done.
 |---|---|
 | `COMMUNICATION_PREFERENCE_KEY` (or its key ring) | required: without a key version the route answers `503 audience_unavailable` ([communication-preferences.md](communication-preferences.md#settings)) |
 | `NEWS_AUDIENCE_PRIVATE_VISIBILITY` | `off` (default): only `herkes`, an absent `visibility` is `herkes`. `on`: `uyeler` and `ekipler` too, and `visibility` is required ([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md), second step) |
+| `CLUB_MEMBERSHIP` | `off` (default, unset too): `year_members` is refused (`503`) and no recipient has `yearMember: true`. `on`: both are read from the [club memberships](club-membership.md) |
 
 Startup logs `news audience: on|off (private visibility true|false)`, and
-with `on` the warning above.
+with `on` the warning above; and `membership year in the audience and the
+recipient question: on|off (CLUB_MEMBERSHIP)`.
 
 ## Compared with the industry
 
@@ -367,14 +404,14 @@ Answer, one result per recipient in the order asked:
 
 ```json
 {"results": [
-  {"matched": true, "sub": "…", "member": true, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…"},
-  {"matched": false},
-  {"matched": true, "sub": "…", "member": false, "allowed": false, "reason": "opted_out"},
-  {"matched": true, "allowed": false, "reason": "ambiguous"}
+  {"matched": true, "sub": "…", "member": true, "yearMember": false, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…"},
+  {"matched": false, "yearMember": false},
+  {"matched": true, "sub": "…", "member": false, "yearMember": true, "allowed": false, "reason": "opted_out"},
+  {"matched": true, "yearMember": false, "allowed": false, "reason": "ambiguous"}
 ]}
 ```
 
-- `matched: false` (alone): no account holds the address as a verified
+- `matched: false` (with `yearMember`, nothing else): no account holds the address as a verified
   address (below), or no account (that is no service account) has the
   sub. SkyNotify treats it as an address without an account: its own
   record and its own link ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)).
@@ -388,6 +425,24 @@ Answer, one result per recipient in the order asked:
   `allowed` is. An account that signed itself up is only in `/UYELER` and is
   not one; the audience route's `members` is wider and has it. It decides nothing here: SkyNotify uses it for the consent an address
   without membership needs. As old as the directory (below).
+- `yearMember`: whether the recipient is a [Year member](club-membership.md)
+  today. It is a fact of its own: a Member need not have paid, whoever paid
+  need not be in a Team, and neither changes `allowed`. It is on every
+  answer, a `matched: false` one too, since a member may have no account yet.
+
+  | Recipient | `yearMember` |
+  |---|---|
+  | an account with a record that stands this year | `true` |
+  | an address on such a record that has no account yet, whether an account holds the address or not | `true` |
+  | an account asked by `sub` whose record is not linked to it yet | `false` |
+  | an address two accounts hold (`ambiguous`) | `false` |
+  | anyone, while today is in no year or `CLUB_MEMBERSHIP` is off | `false` |
+
+  It is read from the database at every question, unlike `member`: a
+  cancelled record and the year's end show in the next answer. Records that
+  cannot be read fail the whole question; core never guesses. SkyNotify uses
+  it as it uses `member`, for the consent a form's announcement needs, and
+  takes an answer without it (an older core) as `false`.
 - `sub` and `member` are left out for `ambiguous`.
 
 ### Errors

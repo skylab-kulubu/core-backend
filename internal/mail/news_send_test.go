@@ -49,6 +49,15 @@ func TestSkyNotifySendsApprovedNews(t *testing.T) {
 		t.Fatalf("%s %s %v", path, key, body)
 	}
 
+	season, ofYear := uuid.New(), send
+	ofYear.Audience = NewsSendAudience{Type: "year_members", SeasonID: &season}
+	if _, err := sky.SendNews(context.Background(), "news:1:v1:b", ofYear); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"type": "year_members", "season_id": season.String()}; !reflect.DeepEqual(body["audience"], want) {
+		t.Fatalf("audience %v, want %v", body["audience"], want)
+	}
+
 	for _, c := range []struct {
 		status int
 		answer string
