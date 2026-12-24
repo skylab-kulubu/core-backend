@@ -475,6 +475,58 @@ func TestRecipientsOptOuts(t *testing.T) {
 	f.wantRefused(f.one(Team("g-projex", KindAnnouncement), sub(f.p["ytu"])), "ytu", RecipientOptedOut)
 }
 
+// An Event notification's push is answered as allowed_channels says it when
+// the notification is sent, whatever the person chose, without a link and
+// without the team tree. An account that is closed is inactive first.
+func TestRecipientsEventPushIsAllowedChannels(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.one(Club(KindNews), sub(f.p["guest"])) // reads the directory
+	f.kc.mu.Lock()
+	f.kc.fail = errKeycloakDown
+	f.kc.mu.Unlock()
+	allowed := 0
+	for name, choices := range map[string][]Change{
+		"nothing chosen":       nil,
+		"master off":           {push(Master(), false)},
+		"master on, kind off":  {push(Master(), true), push(Event(KindReminders), false)},
+		"kind off":             {push(Event(KindMessages), false)},
+		"kind on, master off":  {push(Event(KindUpdates), true), push(Master(), false)},
+		"e-mail off, push on":  {set(Master(), false), set(Event(KindMessages), false)},
+		"both off for updates": {push(Event(KindUpdates), false), set(Master(), false)},
+	} {
+		f.store = NewMemoryStore()
+		f.prefs.store = f.store
+		if err := f.store.Apply(context.Background(), f.p["guest"], choices, SourceAccountCenter, f.now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range EventKinds {
+			channels, err := f.prefs.EventChannels(context.Background(), kind, []uuid.UUID{f.p["guest"]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Contains(channels[f.p["guest"]], ChannelPush)
+			out, err := f.recipients.Resolve(context.Background(), ChannelPush, Event(kind), []RecipientQuery{
+				sub(f.p["guest"]), sub(f.p["disabled"]), sub(f.p["erased"]), sub(uuid.New()),
+			})
+			if err != nil {
+				t.Fatalf("%s, %s: %v", name, kind, err)
+			}
+			if d := out[0]; d.Sub != f.p["guest"] || d.Allowed != want || (d.Reason == RecipientOptedOut) == want || d.UnsubscribeURL != "" {
+				t.Errorf("%s, %s: %+v, allowed_channels %v", name, kind, d, channels)
+			}
+			if want {
+				allowed++
+			}
+			f.wantRefused(out[1], "disabled", RecipientInactive)
+			f.wantRefused(out[2], "erased", RecipientInactive)
+			wantUnmatched(t, "a stranger", out[3])
+		}
+	}
+	if allowed != 12 {
+		t.Errorf("allowed %d times, want 12", allowed)
+	}
+}
+
 // The link answered turns exactly the category off: the next question for
 // the same person answers opted_out, another category stays allowed.
 func TestRecipientsLinkClosesOnlyTheCategory(t *testing.T) {
@@ -681,6 +733,11 @@ func TestRecipientsRefusals(t *testing.T) {
 		"master switch": {ChannelEmail, Master(), one},
 		"no category":   {ChannelEmail, Category{}, one},
 		"other channel": {Channel("sms"), Club(KindAnnouncement), one},
+		"News by push":  {ChannelPush, Club(KindAnnouncement), one},
+		"push's master": {ChannelPush, Master(), one},
+		"event by mail": {ChannelEmail, Event(KindMessages), one},
+		"event no kind": {ChannelPush, Event(KindNews), one},
+		"event a team":  {ChannelPush, Category{Scope: ScopeEvent, GroupID: "g-weblab", Kind: KindUpdates}, one},
 		"none":          {ChannelEmail, Club(KindAnnouncement), nil},
 		"too many":      {ChannelEmail, Club(KindAnnouncement), many},
 		"both fields":   {ChannelEmail, Club(KindAnnouncement), []RecipientQuery{{Email: "a@example.com", Sub: uuid.New()}}},

@@ -59,7 +59,7 @@ type recipientsResolveItem struct {
 } //	@name	RecipientsResolveItem
 
 type recipientsResolveBody struct {
-	Channel    string                   `json:"channel" validate:"required" enums:"email" example:"email"`
+	Channel    string                   `json:"channel" validate:"required" enums:"email,push" example:"email"`
 	Category   string                   `json:"category" validate:"required" example:"club:duyuru"`
 	Recipients *[]recipientsResolveItem `json:"recipients" validate:"required"`
 } //	@name	RecipientsResolveRequest
@@ -84,7 +84,8 @@ type recipientsResolveAnswer struct {
 // recipientsResolveResult is one answer: {"matched": false} alone for a
 // recipient core does not know; "reason" null for an allowed person, as
 // tracking/resolve answers it; "sub" and "member" left out for an ambiguous
-// address and "unsubscribeUrl" for a person the mail may not go to.
+// address and "unsubscribeUrl" for a person the mail may not go to and for a
+// push.
 type recipientsResolveResult struct {
 	Matched        bool
 	Sub            *string
@@ -109,13 +110,14 @@ func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 }
 
 // Resolve is POST /v1/audiences/recipients/resolve
-// {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…,
+// {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…, or
+// {"channel":"push","category":"event:updates"|"event:reminders"|"event:messages",
 // "recipients":[{"email":…}|{"sub":…}, 1–1000, each once]} → {"results":
 // [{"matched":false} | {"matched":true,"sub","member","allowed","reason",
 // "unsubscribeUrl"}]}, in the order asked.
 //
 //	@Summary		Seçilen alıcıları çöz
-//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {"matched": false}; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. channel push yalnız etkinlik bildirimlerini alır (category event:updates, event:reminders ya da event:messages); izinli kişide unsubscribeUrl yoktur. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {"matched": false}; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveRecipients
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -153,11 +155,7 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 	if err := decoder.Decode(&body); err != nil || body.Recipients == nil {
 		return recipientsResolveError(c, commpref.ErrInvalid)
 	}
-	channel, err := commpref.ParseChannel(body.Channel)
-	if err != nil {
-		return recipientsResolveError(c, err)
-	}
-	category, err := commpref.ParseCategory(body.Category)
+	category, channel, err := commpref.ParseSwitch(body.Category, body.Channel)
 	if err != nil {
 		return recipientsResolveError(c, err)
 	}
