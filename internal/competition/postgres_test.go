@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -184,6 +185,20 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.run(t, c)
+	c, err = f.svc.AddStage(ctx, organizer, c.ID, competition.AddStageInput{Name: "Final"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	passed, err := f.svc.Advance(ctx, organizer, c.ID, c.Stages[0].ID, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(1), Reason: "İlk 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RevokeAdvancement(ctx, organizer, c.ID, passed.ID, "Yanlış sayı"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ArchiveStage(ctx, organizer, c.ID, c.Stages[1].ID, "Final olmayacak"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.svc.PublishResult(ctx, organizer, c.ID, competition.PublishInput{BasedOn: f.preview(t, c.ID).BasedOn}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +209,10 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		+ (SELECT count(*) FROM competition_entrants WHERE status_changed_by = $1)
 		+ (SELECT count(*) FROM competition_submissions WHERE recorded_by = $1 OR revoked_by = $1)
 		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)
+		+ (SELECT count(*) FROM competition_advancements WHERE recorded_by = $1 AND revoked_by = $1)
 		+ (SELECT count(*) FROM competition_results WHERE published_by = $1)`
 	var before int
-	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 16 {
+	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 21 {
 		t.Fatalf("rows naming the organizer before = %d, %v", before, err)
 	}
 
@@ -220,9 +236,14 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		}
 	}
 	history, err := f.svc.History(ctx, ykMember, c.ID)
-	if err != nil || len(history) != 7 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
+	if err != nil || len(history) != 11 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
 		history[0].Basis != "leader" {
 		t.Fatalf("history %+v %v", history, err)
+	}
+	advancements, err := f.svc.Advancements(ctx, ykMember, c.ID)
+	if err != nil || len(advancements) != 1 || advancements[0].RecordedBy != nil || advancements[0].RevokedBy != nil ||
+		advancements[0].Reason != "İlk 1" || advancements[0].Basis != "leader" || !slices.Equal(advancements[0].EntrantIDs, []uuid.UUID{entrant}) {
+		t.Fatalf("advancements %+v %v", advancements, err)
 	}
 	board, err := f.svc.Leaderboard(ctx, ykMember, c.ID)
 	if err != nil || len(board.Rows) != 1 || board.Rows[0].Score == nil || *board.Rows[0].Score != pts(70) {

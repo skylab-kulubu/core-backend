@@ -56,11 +56,14 @@ func queryPast(ctx context.Context, q querier, competitionID uuid.UUID) (Past, e
 	if err != nil {
 		return Past{}, err
 	}
-	out.statuses, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (pastStatus, error) {
+	if out.statuses, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (pastStatus, error) {
 		var p pastStatus
 		err := row.Scan(&p.entrant, &p.status, &p.until)
 		return p, err
-	})
+	}); err != nil {
+		return Past{}, err
+	}
+	out.advancements, err = queryAdvancements(ctx, q, competitionID)
 	return out, err
 }
 
@@ -83,7 +86,11 @@ const tableForEveryoneSQL = ` AND c.public_results AND c.status IN ('running', '
 	AND EXISTS (SELECT 1 FROM events e WHERE e.id = c.event_id AND e.status = 'published' AND e.archived_at IS NULL)
 	AND (EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = c.id)
 		OR (c.status = 'running' OR c.closed_at IS NOT NULL)
-			AND EXISTS (SELECT 1 FROM competition_stages st WHERE st.competition_id = c.id AND st.visibility IN ('live', 'frozen')))`
+			AND EXISTS (SELECT 1 FROM competition_stages st WHERE st.competition_id = c.id AND st.visibility IN ('live', 'frozen') AND ` + shownStageSQL + `))`
+
+// shownStageSQL is whether the Stage st is its Competition's shownStage.
+const shownStageSQL = `(st.position = 1 OR EXISTS (SELECT 1 FROM competition_advancements a WHERE a.to_stage_id = st.id AND a.revoked_at IS NULL))
+	AND NOT EXISTS (SELECT 1 FROM competition_advancements a WHERE a.stage_id = st.id AND a.revoked_at IS NULL)`
 
 func (s *PostgresStore) visibleTable(ctx context.Context, slug, asks string, now time.Time) (PublicLeaderboard, error) {
 	one := `SELECT ` + competitionCols + ` FROM competitions c WHERE slug = $1 AND archived_at IS NULL`

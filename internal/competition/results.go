@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -127,6 +128,9 @@ type ScoreBreakdown struct {
 	// Items are the results on the Stage's Items, in their order; absent in
 	// a Stage without any.
 	Items []scoring.ItemResult `json:"items,omitempty"`
+	// Stages is what each Stage gave to a score made of several, which is all
+	// the row says of them then; absent where one Stage decides.
+	Stages []StageScore `json:"stages,omitempty"`
 }
 
 // showName fills DisplayName from the state of the name the row was stored
@@ -143,9 +147,13 @@ type ResultVersion struct {
 	ID            uuid.UUID `json:"id"`
 	CompetitionID uuid.UUID `json:"competitionId"`
 	Version       int       `json:"version" example:"1"`
-	StageID       uuid.UUID `json:"stageId"`
-	Strategy      string    `json:"strategy" example:"manual"`
-	PublishedAt   time.Time `json:"publishedAt"`
+	// StageID and Strategy are the last Stage's, whose Entrants it ranks.
+	StageID  uuid.UUID `json:"stageId"`
+	Strategy string    `json:"strategy" example:"manual"`
+	// Composite is how it was made of several Stages; absent where one Stage
+	// decided.
+	Composite   *ResultComposite `json:"composite,omitempty"`
+	PublishedAt time.Time        `json:"publishedAt"`
 	// PublishedBy is who published it; absent once their account is erased.
 	PublishedBy *uuid.UUID `json:"publishedBy,omitempty"`
 	// PublishedByName is their name now, "Silinmiş kullanıcı" without an
@@ -196,11 +204,14 @@ const (
 	// WarningOrganizerAwards: Entrants with an Award and a member who ran
 	// the Competition.
 	WarningOrganizerAwards = "organizer_awards"
+	// WarningMissingStageScores: Entrants in a result made of several Stages
+	// without a score in one of them, which gives them nothing there.
+	WarningMissingStageScores = "missing_stage_scores"
 )
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 	// AwardIDs are the Awards of awards_without_entrant; absent in the
 	// others.
@@ -212,6 +223,8 @@ type ResultPreview struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	Strategy      string    `json:"strategy" example:"manual"`
+	// Composite is a ResultVersion's.
+	Composite *ResultComposite `json:"composite,omitempty"`
 	// BasedOn is the digest of what the result is computed from; a
 	// publication names it, so it writes this result or none.
 	BasedOn string `json:"basedOn"`
@@ -251,11 +264,16 @@ type NameHiding struct {
 
 // draft is the result a publication would write now.
 type draft struct {
-	stage Stage
+	// stage is the last one; composite how the result is made of several, nil
+	// where that one decides.
+	stage     Stage
+	composite *ResultComposite
 	// basedOn is the digest of everything the result comes from: the Stage,
+	// the others with who advanced and the Composite where there are several,
 	// the Entrants, their status and who is in a team, every score and
-	// adjustment (a tiebreak included) and whether it is live, the Awards, and the version it would
-	// follow. So it changes with any of them, and with a publication.
+	// adjustment (a tiebreak included) and whether it is live, the Awards, and
+	// the version it would follow. So it changes with any of them, and with a
+	// publication.
 	basedOn string
 	// standingsHash is the digest of the places, scores and Awards, of who is
 	// in a team and of the results on the Items alone; the names are compared
@@ -266,22 +284,25 @@ type draft struct {
 	rows          []ResultRow
 	unscored      []uuid.UUID
 	shared        []uuid.UUID
-	awarding      awarding
+	// missing are the rows without a score in one of the Stages of a
+	// composite.
+	missing  []uuid.UUID
+	awarding awarding
 }
 
-// draft computes the result of c's first Stage by the leaderboard's ranking:
-// the active Entrants with a score. A hidden name (Entrant.NameHidden) is not
-// shown.
+// draft computes c's result by the leaderboard's ranking (stageLedger.ranking):
+// the active Entrants of the last Stage with a score. A hidden name
+// (Entrant.NameHidden) is not shown.
 func (l stageLedger) draft(c Competition) (draft, error) {
-	stage, err := stageOf(c, nil)
+	if len(c.Stages) == 0 {
+		return draft{}, fmt.Errorf("competition %s has no stage", c.ID)
+	}
+	stage := c.Stages[len(c.Stages)-1]
+	standings, parts, err := l.ranking(c)
 	if err != nil {
 		return draft{}, err
 	}
-	standings, err := l.rank(stage)
-	if err != nil {
-		return draft{}, err
-	}
-	d := draft{stage: stage, basedOn: l.digest(stage, c.LatestResult), rows: make([]ResultRow, 0, len(standings))}
+	d := draft{stage: stage, composite: c.compositeOf(), basedOn: l.digest(c), rows: make([]ResultRow, 0, len(standings))}
 	perRank := map[int]int{}
 	for _, r := range standings {
 		perRank[r.Rank]++
@@ -292,6 +313,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 	}
 	places := sha256.New()
 	fmt.Fprintf(places, "%s %s\n", stage.ID, stage.Strategy)
+	if d.composite != nil {
+		fmt.Fprintf(places, "composite %s\n", d.composite.Kind)
+	}
 	for i, place := range l.table(stage, standings) {
 		if place.Rank == nil {
 			d.unscored = append(d.unscored, place.EntrantID)
@@ -302,6 +326,13 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, NameHiddenInSeries: e.NameHiddenInSeries, Members: resultMembers(e),
 			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, PenaltySeconds: place.PenaltySeconds, Items: place.Items},
 			tieKeys: standings[i].TieKeys,
+		}
+		if parts != nil {
+			// The last Stage's penalties are in what that Stage gave.
+			row.ScoreBreakdown = ScoreBreakdown{RawScore: row.Score, Stages: parts[e.ID]}
+			if slices.ContainsFunc(row.Stages, func(s StageScore) bool { return s.Score == nil }) {
+				d.missing = append(d.missing, e.ID)
+			}
 		}
 		switch {
 		case e.NameHidden:
@@ -331,19 +362,37 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		for _, item := range row.Items {
 			hashItem(places, item)
 		}
+		for _, part := range row.Stages {
+			fmt.Fprintf(places, "stage %s %d\n", part.StageID, int64(part.Points))
+		}
 	}
 	d.standingsHash = digestOf(places)
 	return d, nil
 }
 
-// digest is draft.basedOn.
-func (l stageLedger) digest(stage Stage, latest *LatestResult) string {
+// digest is draft.basedOn. A Competition with one Stage adds nothing about
+// several.
+func (l stageLedger) digest(c Competition) string {
 	h := sha256.New()
-	version := 0
-	if latest != nil {
-		version = latest.Version
+	version, stage := 0, c.Stages[len(c.Stages)-1]
+	if c.LatestResult != nil {
+		version = c.LatestResult.Version
 	}
 	fmt.Fprintf(h, "version %d\nstage %s %s %d %q\n", version, stage.ID, stage.Strategy, stage.ConfigVersion, stage.Config)
+	if len(c.Stages) > 1 {
+		rule := c.composite()
+		fmt.Fprintf(h, "composite %s %s %v\n", rule.Kind, rule.Normalization, rule.RankPoints)
+		for _, st := range c.Stages {
+			weight := scoring.Points(0)
+			if st.Weight != nil {
+				weight = *st.Weight
+			}
+			fmt.Fprintf(h, "of %s %s %d %q %d\n", st.ID, st.Strategy, st.ConfigVersion, st.Config, int64(weight))
+			for _, id := range sortedByID(slices.Collect(maps.Keys(st.advanced)), func(id uuid.UUID) uuid.UUID { return id }) {
+				fmt.Fprintf(h, "advanced %s\n", id)
+			}
+		}
+	}
 	for _, e := range sortedByID(l.entrants, func(e Entrant) uuid.UUID { return e.ID }) {
 		fmt.Fprintf(h, "entrant %s %s\n", e.ID, e.Status)
 		digestMembers(h, e)
@@ -493,7 +542,7 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 		return ResultPreview{}, err
 	}
 	out := ResultPreview{
-		CompetitionID: c.ID, StageID: d.stage.ID, Strategy: d.stage.Strategy, BasedOn: d.basedOn,
+		CompetitionID: c.ID, StageID: d.stage.ID, Strategy: d.stage.Strategy, Composite: d.composite, BasedOn: d.basedOn,
 		Version: nextVersion(c.LatestResult), NothingToPublish: d.nothingNew(c.LatestResult),
 		Rows: d.rows, Warnings: []ResultWarning{},
 	}
@@ -502,6 +551,9 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	}
 	if len(d.shared) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningSharedRanks, EntrantIDs: d.shared})
+	}
+	if len(d.missing) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningMissingStageScores, EntrantIDs: d.missing})
 	}
 	small, large := teamsOutOfSize(c, d.rows)
 	if len(small) > 0 {

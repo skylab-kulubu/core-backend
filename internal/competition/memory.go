@@ -66,6 +66,8 @@ type MemoryStore struct {
 	staff   []staffRow
 	// past are the Stages of each Competition as they were scored before.
 	past map[uuid.UUID][]pastStage
+	// advancements are each Competition's, the latest first.
+	advancements map[uuid.UUID][]Advancement
 }
 
 type memoryEntrant struct {
@@ -90,6 +92,7 @@ func NewMemoryStore(events EventReader, tickets ticket.Store, users UserReader) 
 		hidden:       map[uuid.UUID][]uuid.UUID{},
 		past:         map[uuid.UUID][]pastStage{},
 		imports:      map[uuid.UUID][]Import{},
+		advancements: map[uuid.UUID][]Advancement{},
 
 		hiddenInRounds: map[uuid.UUID][]uuid.UUID{},
 	}
@@ -176,7 +179,8 @@ func (s *MemoryStore) get(id uuid.UUID, includeArchived bool) (Competition, erro
 	return s.withSeries(c), nil
 }
 
-// withSeries is c with what it has of its Series; the caller holds mu.
+// withSeries is c with what it has of its Series, as it is answered; the
+// caller holds mu.
 func (s *MemoryStore) withSeries(c Competition) Competition {
 	c = cloneCompetition(c)
 	c.ScorePresets, c.seriesTeam, c.seriesArchived = []scoring.Points{}, "", false
@@ -184,6 +188,7 @@ func (s *MemoryStore) withSeries(c Competition) Competition {
 		sr := cloneSeries(s.series[*c.SeriesID])
 		c.ScorePresets, c.seriesTeam, c.seriesArchived = sr.ScorePresets, sr.OwnerTeam, sr.ArchivedAt != nil
 	}
+	c.showComposite()
 	return c
 }
 
@@ -769,8 +774,12 @@ func (s *MemoryStore) SetManualScore(_ context.Context, in ManualScore) (Entry, 
 	}) {
 		return Entry{}, ErrUnknownEntrant
 	}
-	if err := s.takesScores(in.CompetitionID, in.StageID); err != nil {
+	st, err := s.takesScores(in.CompetitionID, in.StageID)
+	if err != nil {
 		return Entry{}, err
+	}
+	if !st.has(in.EntrantID) {
+		return Entry{}, ErrNotInStage
 	}
 	return s.setManualScore(in)
 }
@@ -785,14 +794,15 @@ func (s *MemoryStore) SetManualScores(_ context.Context, w ManualScores) ([]Entr
 	if prior, err := w.prior(ledger); err != nil || prior != nil {
 		return prior, err
 	}
-	if err := s.takesScores(w.CompetitionID, w.StageID); err != nil {
+	st, err := s.takesScores(w.CompetitionID, w.StageID)
+	if err != nil {
 		return nil, err
 	}
 	active := map[uuid.UUID]bool{}
 	for _, e := range s.entrants[w.CompetitionID] {
 		active[e.ID] = e.Status == EntrantActive
 	}
-	if err := w.checkAll(active, w.live(ledger)); err != nil {
+	if err := w.checkAll(st, active, w.live(ledger)); err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0, len(w.Items))
@@ -928,6 +938,11 @@ func (s *MemoryStore) AddAdjustment(ctx context.Context, stage Stage, w Adjustme
 	}
 	if list[at].Status != EntrantActive {
 		return Adjustment{}, ErrEntrantStatus
+	}
+	if now, _, err := s.stage(a.CompetitionID, a.StageID); err != nil {
+		return Adjustment{}, err
+	} else if !now.has(a.EntrantID) {
+		return Adjustment{}, ErrNotInStage
 	}
 	now := time.Now().UTC()
 	a.ID, a.OccurredAt, a.RecordedAt = uuid.New(), now, now

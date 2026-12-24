@@ -72,6 +72,9 @@ type Competition struct {
 	Status       Status  `json:"status"`
 	CancelReason string  `json:"cancelReason,omitempty"`
 	Stages       []Stage `json:"stages"`
+	// Composite is how the result is made of several Stages; absent in a
+	// Competition with one.
+	Composite *Composite `json:"composite,omitempty"`
 	// PublicResults is whether the public pages may show the last published
 	// result.
 	PublicResults bool `json:"publicResults"`
@@ -95,10 +98,14 @@ type Competition struct {
 	// closedAt is when it was closed last; nil on one that is not, and on a
 	// cancelled one kept from before.
 	closedAt *time.Time
+	// eventStarts and eventEnds are its Event's dates (markOutside).
+	eventStarts, eventEnds *time.Time
 }
 
 // Stage is a part of a Competition with one Scoring strategy. A new
-// Competition has one, which the admin panel does not show.
+// Competition has one, which the admin panel does not show. Of several, each
+// starts once the one before it has ended, and its Entrants are who advanced
+// from there (Advancement).
 type Stage struct {
 	ID            uuid.UUID       `json:"id"`
 	CompetitionID uuid.UUID       `json:"competitionId"`
@@ -113,9 +120,17 @@ type Stage struct {
 	// (VisibilityHidden), FreezeAt when a frozen one freezes.
 	Visibility string     `json:"visibility"`
 	FreezeAt   *time.Time `json:"freezeAt,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
+	// Weight is the Stage's percent in the result; absent unless the
+	// Competition's Composite is a weighted sum.
+	Weight *scoring.Points `json:"weight,omitempty" swaggertype:"number" example:"80"`
+	// OutsideEvent is whether the dates of one of several Stages go outside
+	// the Event's; absent when they do not.
+	OutsideEvent bool      `json:"outsideEvent,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 
+	// advanced are the Entrants in it, nil for the first Stage (has).
+	advanced map[uuid.UUID]bool
 	// items are its Items in their order, the archived ones included; read
 	// only when the strategy scores them (takesItems).
 	items []Item
@@ -219,7 +234,8 @@ func (e Entry) isLiveScore(stageID uuid.UUID) bool {
 	return e.StageID == stageID && e.Source != scoring.SourceNative && e.Points != nil && e.Verdict == "" && e.RevokedAt == nil
 }
 
-// Leaderboard is a Stage's live standings for its organizers.
+// Leaderboard is a Stage's live standings for its organizers: everyone who is
+// in the Stage, whoever did not advance from it included.
 type Leaderboard struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
