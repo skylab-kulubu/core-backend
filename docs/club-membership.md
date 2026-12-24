@@ -163,6 +163,10 @@ payments and takes the person out, in `anonymize_core`'s transaction:
   wait with any address the erasure knows of, cancelled ones too, and from
   those that repeat a record of theirs; `erased_at` is written. The year,
   amount, day and method stay;
+- the addresses are the ones that take the person's guest Tickets
+  ([account-lifecycle.md](account-lifecycle.md)), an address on the account
+  that was never verified among them. So a record without an account that waits
+  with such an address is emptied too, whoever paid it;
 - `received_by`, `recorded_by` (with the key's digest) and `cancelled_by`
   become NULL on other people's records, and `membership_updated_by` on the
   years.
@@ -177,8 +181,10 @@ writes it yet.
 
 The release before this table runs on the new schema and writes nothing to it,
 but an account it erases stays named in the memberships. So do not go back to
-it once there are records. If it had to be done, then after coming forward
-again:
+it once there are records. If it has to be done, run it with
+`ACCOUNT_ERASURE_WORKER_ENABLED=false`: the erasures asked for meanwhile wait,
+and this release does them when it is back with the worker on. If an account
+was erased by the older release all the same, then after coming forward again:
 
 ```
 docker exec <core container> ./core-backend erase-club-memberships          # dry run
