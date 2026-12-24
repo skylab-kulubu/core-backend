@@ -62,6 +62,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -380,6 +381,10 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	if authzPolicy.ClubMembership, err = membership.EnabledFromEnv(os.Getenv); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("club memberships: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	messagesOn, err := eventMessagesOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1837,6 +1842,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	memberships, err := clubMemberships(authzPolicy, pool, az, recipients, dir, teamAudit)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1961,6 +1970,7 @@ func main() {
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
 		AccessRequests:         accessRequests,
+		ClubMembership:         memberships,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},

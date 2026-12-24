@@ -1052,6 +1052,304 @@
                 },
                 "type": "object"
             },
+            "ClubMembership": {
+                "properties": {
+                    "amountKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "cancelledAt": {
+                        "type": "string"
+                    },
+                    "cancelledBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "duplicateOf": {
+                        "description": "DuplicateOf is the record this one repeats (state duplicate).",
+                        "type": "string"
+                    },
+                    "email": {
+                        "description": "Email is masked for an account. A person without one has what was typed\nat the desk, whole for who may record, to be checked.",
+                        "example": "a***@example.com",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "method": {
+                        "$ref": "#/components/schemas/membership.Method"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "receivedBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "receivedOn": {
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "recordedAt": {
+                        "type": "string"
+                    },
+                    "recordedBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/membership.State"
+                    },
+                    "userId": {
+                        "description": "UserID is absent for a person without an account.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "amountKurus",
+                    "id",
+                    "method",
+                    "receivedOn",
+                    "recordedAt",
+                    "seasonId",
+                    "state"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipActor": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipCandidate": {
+                "properties": {
+                    "email": {
+                        "example": "a***@example.com",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "yearMember": {
+                        "description": "YearMember is whether they are a member of the current year already.",
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "email",
+                    "id",
+                    "name",
+                    "yearMember"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/ClubMembership"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "items",
+                    "page",
+                    "size",
+                    "total"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipReceiver": {
+                "properties": {
+                    "amountKurus": {
+                        "type": "integer"
+                    },
+                    "payments": {
+                        "type": "integer"
+                    },
+                    "receiver": {
+                        "$ref": "#/components/schemas/ClubMembershipActor",
+                        "description": "Receiver is absent for the erased accounts together."
+                    }
+                },
+                "required": [
+                    "amountKurus",
+                    "payments"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipYear": {
+                "properties": {
+                    "endsOn": {
+                        "example": "2027-09-30",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "feeKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "label": {
+                        "description": "Label is the year's name on screen.",
+                        "example": "2026–2027",
+                        "type": "string"
+                    },
+                    "paymentNote": {
+                        "description": "PaymentNote tells how to pay.",
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "description": "StartsOn and EndsOn are the first and the last day, in Istanbul.",
+                        "example": "2026-10-01",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/membership.YearState"
+                    }
+                },
+                "required": [
+                    "endsOn",
+                    "feeKurus",
+                    "label",
+                    "seasonId",
+                    "startsOn",
+                    "state"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipYearRequest": {
+                "properties": {
+                    "endsOn": {
+                        "example": "2027-09-30",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "feeKurus": {
+                        "description": "FeeKurus is the fee in kuruş: 2000 is 20 TL.",
+                        "example": 2000,
+                        "minimum": 1,
+                        "type": "integer"
+                    },
+                    "paymentNote": {
+                        "description": "PaymentNote tells members how to pay, in plain text.",
+                        "maxLength": 300,
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "example": "2026-10-01",
+                        "format": "date",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "endsOn",
+                    "feeKurus",
+                    "startsOn"
+                ],
+                "type": "object"
+            },
+            "ClubMembershipYearSummary": {
+                "properties": {
+                    "amountKurus": {
+                        "description": "AmountKurus is the money of the records not cancelled, an erased\nperson's included.",
+                        "type": "integer"
+                    },
+                    "cancelled": {
+                        "type": "integer"
+                    },
+                    "duplicates": {
+                        "type": "integer"
+                    },
+                    "endsOn": {
+                        "example": "2027-09-30",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "feeKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "label": {
+                        "description": "Label is the year's name on screen.",
+                        "example": "2026–2027",
+                        "type": "string"
+                    },
+                    "members": {
+                        "description": "Members are the records that stand, those without an account and the\nduplicates included.",
+                        "type": "integer"
+                    },
+                    "paymentNote": {
+                        "description": "PaymentNote tells how to pay.",
+                        "type": "string"
+                    },
+                    "receivers": {
+                        "items": {
+                            "$ref": "#/components/schemas/ClubMembershipReceiver"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "description": "StartsOn and EndsOn are the first and the last day, in Istanbul.",
+                        "example": "2026-10-01",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/membership.YearState"
+                    },
+                    "unlinked": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "amountKurus",
+                    "cancelled",
+                    "duplicates",
+                    "endsOn",
+                    "feeKurus",
+                    "label",
+                    "members",
+                    "receivers",
+                    "seasonId",
+                    "startsOn",
+                    "state",
+                    "unlinked"
+                ],
+                "type": "object"
+            },
             "CommunicationPreferenceChange": {
                 "properties": {
                     "category": {
@@ -3871,6 +4169,94 @@
                 },
                 "type": "object"
             },
+            "MyClubMembership": {
+                "properties": {
+                    "past": {
+                        "description": "Past are the past years they were a member of, the newest first.",
+                        "example": [
+                            "2025–2026"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "payment": {
+                        "$ref": "#/components/schemas/MyClubMembershipPayment",
+                        "description": "Payment is only a member's."
+                    },
+                    "reminder": {
+                        "description": "Reminder: tell the person to become a member. Only a team member who\nis not one is told.",
+                        "type": "boolean"
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/membership.Status"
+                    },
+                    "year": {
+                        "$ref": "#/components/schemas/MyClubMembershipYear",
+                        "description": "Year is the current one; absent with no_year."
+                    }
+                },
+                "required": [
+                    "past",
+                    "reminder",
+                    "status"
+                ],
+                "type": "object"
+            },
+            "MyClubMembershipPayment": {
+                "properties": {
+                    "amountKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "method": {
+                        "$ref": "#/components/schemas/membership.Method"
+                    },
+                    "receivedOn": {
+                        "format": "date",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "amountKurus",
+                    "method",
+                    "receivedOn"
+                ],
+                "type": "object"
+            },
+            "MyClubMembershipYear": {
+                "properties": {
+                    "endsOn": {
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "feeKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "label": {
+                        "example": "2026–2027",
+                        "type": "string"
+                    },
+                    "paymentNote": {
+                        "description": "PaymentNote tells how to pay.",
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "format": "date",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "endsOn",
+                    "feeKurus",
+                    "label",
+                    "startsOn"
+                ],
+                "type": "object"
+            },
             "MyProfile": {
                 "properties": {
                     "createdAt": {
@@ -4059,6 +4445,48 @@
                 ],
                 "type": "object"
             },
+            "NewClubMembership": {
+                "properties": {
+                    "email": {
+                        "format": "email",
+                        "type": "string"
+                    },
+                    "method": {
+                        "enum": [
+                            "cash",
+                            "transfer"
+                        ],
+                        "type": "string"
+                    },
+                    "name": {
+                        "maxLength": 200,
+                        "type": "string"
+                    },
+                    "receivedBy": {
+                        "description": "ReceivedBy is who took the money; left out, the caller.",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "receivedOn": {
+                        "description": "ReceivedOn is the day it was taken; left out, today.",
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "userId": {
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "method",
+                    "seasonId"
+                ],
+                "type": "object"
+            },
             "NewsApproveRequest": {
                 "properties": {
                     "email": {
@@ -4202,6 +4630,98 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "PersonClubMembership": {
+                "properties": {
+                    "amountKurus": {
+                        "example": 2000,
+                        "type": "integer"
+                    },
+                    "cancelledAt": {
+                        "type": "string"
+                    },
+                    "cancelledBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "duplicateOf": {
+                        "description": "DuplicateOf is the record this one repeats (state duplicate).",
+                        "type": "string"
+                    },
+                    "email": {
+                        "description": "Email is masked for an account. A person without one has what was typed\nat the desk, whole for who may record, to be checked.",
+                        "example": "a***@example.com",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "method": {
+                        "$ref": "#/components/schemas/membership.Method"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "receivedBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "receivedOn": {
+                        "format": "date",
+                        "type": "string"
+                    },
+                    "recordedAt": {
+                        "type": "string"
+                    },
+                    "recordedBy": {
+                        "$ref": "#/components/schemas/ClubMembershipActor"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "$ref": "#/components/schemas/membership.State"
+                    },
+                    "userId": {
+                        "description": "UserID is absent for a person without an account.",
+                        "type": "string"
+                    },
+                    "year": {
+                        "$ref": "#/components/schemas/ClubMembershipYear"
+                    }
+                },
+                "required": [
+                    "amountKurus",
+                    "id",
+                    "method",
+                    "receivedOn",
+                    "recordedAt",
+                    "seasonId",
+                    "state",
+                    "year"
+                ],
+                "type": "object"
+            },
+            "PersonClubMemberships": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/PersonClubMembership"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/membership.Status"
+                    },
+                    "year": {
+                        "$ref": "#/components/schemas/ClubMembershipYear",
+                        "description": "Year is the current one; absent with no_year."
+                    }
+                },
+                "required": [
+                    "items",
+                    "status"
+                ],
                 "type": "object"
             },
             "PersonTeamsAnswer": {
@@ -4491,6 +5011,22 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "RecordedClubMembership": {
+                "properties": {
+                    "membership": {
+                        "$ref": "#/components/schemas/ClubMembership"
+                    },
+                    "replayed": {
+                        "description": "Replayed: the Idempotency-Key wrote this record before, nothing is\nwritten now. Its state may be cancelled since: the person is then no\nmember by it.",
+                        "type": "boolean"
+                    }
+                },
+                "required": [
+                    "membership",
+                    "replayed"
+                ],
                 "type": "object"
             },
             "RenewedTicket": {
@@ -13300,6 +13836,60 @@
                     "VisibilityPrivate"
                 ]
             },
+            "membership.Method": {
+                "enum": [
+                    "cash",
+                    "transfer"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "MethodCash",
+                    "MethodTransfer"
+                ]
+            },
+            "membership.State": {
+                "enum": [
+                    "active",
+                    "unlinked",
+                    "duplicate",
+                    "cancelled",
+                    "erased"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StateActive",
+                    "StateUnlinked",
+                    "StateDuplicate",
+                    "StateCancelled",
+                    "StateErased"
+                ]
+            },
+            "membership.Status": {
+                "enum": [
+                    "member",
+                    "not_member",
+                    "no_year"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "StatusMember",
+                    "StatusNotMember",
+                    "StatusNoYear"
+                ]
+            },
+            "membership.YearState": {
+                "enum": [
+                    "upcoming",
+                    "current",
+                    "past"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "YearUpcoming",
+                    "YearCurrent",
+                    "YearPast"
+                ]
+            },
             "membershipterm.ExpiredMembership": {
                 "properties": {
                     "endsAt": {
@@ -16628,6 +17218,26 @@
                 },
                 "type": "object"
             },
+            "teamaudit.MembershipYearInfo": {
+                "properties": {
+                    "endsOn": {
+                        "type": "string"
+                    },
+                    "feeKurus": {
+                        "type": "integer"
+                    },
+                    "noteChanged": {
+                        "type": "boolean"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "startsOn": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "teamaudit.RaffleInfo": {
                 "properties": {
                     "alternates": {
@@ -16728,6 +17338,10 @@
                     "management": {
                         "description": "Management, Visibility and PersonID are a co_organizer.* row's: a\nCo-organizer team's choices (its code is Code), or the Co-organizer\nperson (a subject). Absent on every other row.",
                         "type": "string"
+                    },
+                    "membershipYear": {
+                        "$ref": "#/components/schemas/teamaudit.MembershipYearInfo",
+                        "description": "MembershipYear is a club_membership.year row's year; absent on every\nother row."
                     },
                     "operation": {
                         "description": "Operation and ResourceType are Keycloak's names of a console change\n(CREATE, UPDATE, DELETE, ACTION; GROUP, CLIENT, CLIENT_ROLE …), on a\nvia console row; Composites the roles a role's composites gained or\nlost, as \"client:role\" (a realm role \":ROLE\"), on a keycloak.role\nrow. Absent on every other row.",
@@ -50729,6 +51343,516 @@
                 ]
             }
         },
+        "/memberships": {
+            "get": {
+                "description": "Kayıtlar, son işlenen önce. state: active iptal edilmemiş hepsi (yılın üyeleri), unlinked bunlardan hesabı olmayanlar, duplicate çift kayıtlar, cancelled iptal edilenler; boşsa hepsi, hesabı silinmiş kişininkiler (erased) dahil. q ad içinde arar (harf işaretleri ve büyük küçük harf fark etmez); e-posta tam yazılırsa bulunur. Adresler maskelidir; yalnız kaydedebilen (membership.record) hesabı olmayanın adresini açık görür ve parçasıyla da arayabilir. Yetki: membership:record, membership:manage, ADMIN ya da YK; Privileged okuyucu (DK) okur.",
+                "operationId": "listClubMemberships",
+                "parameters": [
+                    {
+                        "description": "Yılın dönemi",
+                        "in": "query",
+                        "name": "seasonId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Ad ya da adres",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görünüm",
+                        "in": "query",
+                        "name": "state",
+                        "schema": {
+                            "enum": [
+                                "active",
+                                "unlinked",
+                                "duplicate",
+                                "cancelled"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Sayfa, 1'den",
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "default": 1,
+                            "maximum": 1000000,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Sayfa boyu; 100'den büyüğü 100 sayılır",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 50,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClubMembershipPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sorgu geçersiz (invalid_query, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelikleri okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönemin üyelik yılı yok ya da başlamadı, ya da CLUB_MEMBERSHIP kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Bir yılın üyelik kayıtları",
+                "tags": [
+                    "Kulüp üyeliği"
+                ]
+            },
+            "post": {
+                "description": "Alınan ücreti kişiye işler; kişi o an yılın üyesidir. Hesabı olan userId ile, olmayan name ve email ile yazılır. Tutar yılın ücretidir. receivedBy boşsa parayı alan işleyendir, receivedOn boşsa bugün.\nParanın alındığı gün yılın içinde ve bugünden sonra olmamalıdır: başlamamış yıla kimse yazılamaz, geçmiş yıla yalnız o yıl alınmış ödeme yazılır. Kişi başına günde 300 kayıt.\nAdres açık bir hesabın doğrulanmış adresiyse kayıt yazılmaz: 409 membership_address_has_account (person: id ve ad), ödeme o hesaba işlenir. Kişinin o yıl kaydı varsa, hesabıyla ya da doğrulanmış adresiyle, 409 membership_exists (membership: id, ad, gün, işleyen).\nAynı Idempotency-Key ile tekrar yeni kayıt yazmaz: 200, replayed true ve ilk kayıt. O kayıt sonradan iptal edilmişse state cancelled gelir; kişi üye değildir. Yetki: membership:record, membership:manage, ADMIN ya da YK. Privileged okuyucu (DK) kaydedemez.",
+                "operationId": "recordClubMembership",
+                "parameters": [
+                    {
+                        "description": "İsteğin tekrar anahtarı, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NewClubMembership",
+                                "description": "Kişi ve ödeme"
+                            }
+                        }
+                    },
+                    "description": "Kişi ve ödeme",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RecordedClubMembership"
+                                }
+                            }
+                        },
+                        "description": "Aynı anahtarla önce yazılmış kayıt"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RecordedClubMembership"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde geçersiz (invalid_body), bir alan yazılamaz (membership_invalid; field, reason), Idempotency-Key 128 karakterden uzun (request_key_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üye kaydetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönem yok ya da arşivde, ya da CLUB_MEMBERSHIP kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin o yıl kaydı var (membership_exists, membership), adresin hesabı var (membership_address_has_account, person), anahtar başka bir kayıtta kullanılmış (idempotency_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yıl başlamadı (membership_year_not_started), gün yılın dışında ya da bugünden sonra (membership_received_outside_year), dönemin üyelik yılı yok (membership_year_not_set), adres kulübün alan adında (membership_address_refused)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İşleyen 24 saatte 300 kayda ulaştı (membership_record_limit)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Hesapların adresleri şu an okunamadı (membership_unavailable; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üyelik ödemesi işle",
+                "tags": [
+                    "Kulüp üyeliği"
+                ]
+            }
+        },
+        "/memberships/people": {
+            "get": {
+                "description": "Hesabı açık kişiler, en çok 10. q en az 3 harftir ve ad içinde arar; e-posta yalnız tam yazılırsa bulunur. Adres maskelidir. yearMember kişinin bugünün yılında üye olup olmadığıdır. Yetki: membership:record, membership:manage, ADMIN ya da YK. Privileged okuyucu (DK) arayamaz.",
+                "operationId": "searchClubMembershipPeople",
+                "parameters": [
+                    {
+                        "description": "Ad ya da tam e-posta",
+                        "in": "query",
+                        "name": "q",
+                        "required": true,
+                        "schema": {
+                            "minLength": 3,
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/ClubMembershipCandidate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "q 3 harften kısa (query_too_short, min)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üye kaydetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "CLUB_MEMBERSHIP kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üye kaydı için kişi ara",
+                "tags": [
+                    "Kulüp üyeliği"
+                ]
+            }
+        },
+        "/memberships/years": {
+            "get": {
+                "description": "Ayarlanmış yıllar, en yeni önce: tarihler, ücret, ödeme notu, durum ve sayılar. members iptal edilmemiş kayıtlardır; hesabı olmayanlar ve çift kayıtlar içindedir. amountKurus iptal edilmeyen kayıtların tutarı, receivers aynı tutarın parayı alana göre dağılımıdır. Başlamamış yıl (state upcoming) yalnız yılı ayarlayabilene (membership.manage) gelir. Yetki: membership:record, membership:manage, ADMIN ya da YK; Privileged okuyucu (DK) okur.",
+                "operationId": "listClubMembershipYears",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/ClubMembershipYearSummary"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelikleri okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "CLUB_MEMBERSHIP kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üyelik yılları ve sayıları",
+                "tags": [
+                    "Kulüp üyeliği"
+                ]
+            }
+        },
+        "/memberships/{id}/cancel": {
+            "post": {
+                "description": "Yalnız yanlış girilmiş kayıt içindir: kişi o an yılın üyesi olmaktan çıkar, tutar toplamdan düşer, satır kalır. İptal geri alınmaz; kişi gerekirse yeniden kaydedilir. Gövde yoktur. Yetki: membership:manage, ADMIN ya da YK.",
+                "operationId": "cancelClubMembership",
+                "parameters": [
+                    {
+                        "description": "Kayıt kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClubMembership"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "İptal yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt yok ya da CLUB_MEMBERSHIP kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt zaten iptal (membership_already_cancelled)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yanlış girilmiş üyelik kaydını iptal et",
+                "tags": [
+                    "Kulüp üyeliği"
+                ]
+            }
+        },
         "/news": {
             "get": {
                 "description": "Kişinin görebildiği haberler, en son değişen önce; sayfa doluysa nextCursor sonraki sayfanın cursor'ıdır. view: mine (varsayılan) kişinin yazdıkları; team Lideri olduğu ekiplerin (ve altlarındakilerin) haberleri; review Lider kararı bekleyen üye sürümleri (Lideri olduğu ekipler; news:manage ve news:approve için bütün ekipler); queue YK kararı bekleyen sürümler (yalnız news:approve); all bütün haberler (news:manage, news:approve, DK, global:read). queue ve all'u alamayan 403 news_view_not_allowed. state son sürümün durumuna (çöptekiler için trashed) göre süzer; team sahibi ekibe, season sezona, kind türe göre. Okuyamadığı haber listede yer almaz. Her öğe okurlardaki durumu (publication: GET /v1/news/{id} ile aynı), yayının inscribed'a ne zamandan beri yazılamadığını (failingSince) ve bekleyen sürüm varsa özetini (pending: numarası, durumu, başlığı, kendi istediği yüzeyler, e-posta isteği, değişiklik notu, kim ne zaman sundu ve Lider ne zaman gözden geçirdi) taşır. people, sayfanın andığı kişilerin (createdBy, pending.submittedBy, pending.leaderReviewedBy) core'daki adlarıdır: kimliğe göre displayName; engellenmiş ya da silinmekte olan hesap \"Silinmiş kullanıcı\", core'da kaydı olmayan kişi haritada yok. Servis hesabı 403 alır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
@@ -58521,6 +59645,127 @@
                 "summary": "Etkinliği döneme bağla",
                 "tags": [
                     "Dönemler"
+                ]
+            }
+        },
+        "/seasons/{id}/membership": {
+            "put": {
+                "description": "Yılın ilk ve son gününü, ücretini ve nasıl ödeneceğini yazar. Yıl önceden hazırlanabilir; ilk gününe kadar kimse o yıla yazılamaz. Ücret değişince eski kayıtların tutarı değişmez. Bitmiş yıl değişmez, kaydı olan yılın ilk günü ileri alınamaz, iki yıl aynı günü paylaşamaz. paymentNote üyelere gösterilir. Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable ve hiçbir şey değişmez. Yetki: membership:manage, ADMIN ya da YK.",
+                "operationId": "setClubMembershipYear",
+                "parameters": [
+                    {
+                        "description": "Dönem kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ClubMembershipYearRequest",
+                                "description": "Yılın ayarı"
+                            }
+                        }
+                    },
+                    "description": "Yılın ayarı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClubMembershipYear"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, bir alan yazılamaz (membership_invalid; field, reason)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yılı ayarlama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönem yok ya da arşivde, ya da CLUB_MEMBERSHIP kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yıl bitmiş (membership_year_closed), kaydı olan yıl daha geç başlatılıyor (membership_year_has_payments), başka yılla gün paylaşıyor (membership_year_overlap)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Denetim kaydı açılamadı (audit_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Dönemin üyelik yılını ayarla",
+                "tags": [
+                    "Kulüp üyeliği"
                 ]
             }
         },
@@ -67469,6 +68714,63 @@
                 ]
             }
         },
+        "/users/me/membership": {
+            "get": {
+                "description": "Kişinin bugünün yılındaki üyeliği. status: member (payment ile), not_member ya da no_year (bugünü kapsayan yıl yok; year gelmez). reminder true ise kişi bir ekiptedir ve üye değildir; üye olması hatırlatılır. Ekipleri okunamazsa false. past üye olduğu geçmiş yılların adlarıdır. Gelecek yıl ve parayı alan gelmez.",
+                "operationId": "getMyClubMembership",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MyClubMembership"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "CLUB_MEMBERSHIP kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kulüp üyeliğim",
+                "tags": [
+                    "Hesabım"
+                ]
+            }
+        },
         "/users/me/profile-picture": {
             "delete": {
                 "description": "Profilin fotoğraf bağını kaldırır; fotoğraf kişinin kendi yüklemesiyse arşivlenir. Fotoğraf yoksa ya da tekrar çağrılırsa yine 204.",
@@ -69340,6 +70642,85 @@
                 "summary": "Kişinin oturumlarını kapat",
                 "tags": [
                     "Kişiler"
+                ]
+            }
+        },
+        "/users/{id}/memberships": {
+            "get": {
+                "description": "Kişinin bugünün yılındaki durumu ve kayıtları, en yeni yıl önce, iptal edilenler dahil; tutar ve parayı alanla. status no_year ise bugün hiçbir yılın içinde değildir. Yetki: membership:record, membership:manage, ADMIN ya da YK; Privileged okuyucu (DK) okur.",
+                "operationId": "listUserClubMemberships",
+                "parameters": [
+                    {
+                        "description": "Kişinin kimliği (Keycloak sub)",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PersonClubMemberships"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelikleri okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Açık hesap yok ya da CLUB_MEMBERSHIP kapalı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kişinin üyelikleri",
+                "tags": [
+                    "Kulüp üyeliği"
                 ]
             }
         },
@@ -78525,6 +79906,10 @@
         {
             "description": "Dönemler ve etkinliklerin döneme bağlanması.",
             "name": "Dönemler"
+        },
+        {
+            "description": "Yıllık kulüp üyeliği: yılın ayarı, ödeme işleme, liste, iptal ve kişinin üyelikleri. CLUB_MEMBERSHIP kapalıyken 404.",
+            "name": "Kulüp üyeliği"
         },
         {
             "description": "Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.",
