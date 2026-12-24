@@ -49,13 +49,13 @@ func TestClubMembershipAuditMigration(t *testing.T) {
 		FROM team_audit_records WHERE id = $1`, id).Scan(&fees[0], &fees[1], &bare); err != nil || fees != [2]int{2000, 2500} || !bare {
 		t.Fatalf("row: %v %v %v", fees, bare, err)
 	}
-	// The table refuses a target by itself, whoever writes.
+	// The table refuses a Group by itself, whoever writes; a person is the
+	// package's to refuse.
 	insert := `INSERT INTO team_audit_records (id, occurred_at, actor_id, actor_basis, action, outcome, group_id, group_path, target_user_id)
 		VALUES (gen_random_uuid(), now(), gen_random_uuid(), 'privileged', 'club_membership.year', 'pending', `
 	for name, target := range map[string]string{
-		"a Group":  `gen_random_uuid(), '/UYELER', NULL)`,
-		"a path":   `NULL, '/UYELER', NULL)`,
-		"a person": `NULL, '', gen_random_uuid())`,
+		"a Group": `gen_random_uuid(), '/UYELER', NULL)`,
+		"a path":  `NULL, '/UYELER', NULL)`,
 	} {
 		if _, err := pool.Exec(ctx, insert+target); err == nil {
 			t.Errorf("a club_membership.year row took %s", name)

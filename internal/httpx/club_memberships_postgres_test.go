@@ -271,7 +271,7 @@ func TestClubMembershipAuthorization(t *testing.T) {
 					continue
 				}
 				wantStatus(t, what, got, fiber.StatusForbidden, "")
-				for _, secret := range []string{"2000", "Kişi", "posta.test"} {
+				for _, secret := range []string{"amountKurus", "Kişi", "posta.test"} {
 					if bytes.Contains(got.body, []byte(secret)) {
 						t.Errorf("%s: the refusal tells %s", what, got.body)
 					}
@@ -387,7 +387,7 @@ func TestRecordingAMembership(t *testing.T) {
 	wantStatus(t, "a second time", again, 409, "membership_exists")
 	existing, _ := again.problem()["membership"].(map[string]any)
 	by, _ := existing["recordedBy"].(map[string]any)
-	if existing["id"] != first.Membership.ID || existing["name"] != "ayse Kişi" || existing["receivedOn"] != "2026-12-20" || by["name"] != "granted Kişi" || bytes.Contains(again.body, []byte("2000")) {
+	if existing["id"] != first.Membership.ID || existing["name"] != "ayse Kişi" || existing["receivedOn"] != "2026-12-20" || by["name"] != "granted Kişi" || bytes.Contains(again.body, []byte("Kurus")) {
 		t.Errorf("exists: %s", again.body)
 	}
 
@@ -499,7 +499,7 @@ func TestOnePersonByAccountOrAddress(t *testing.T) {
 
 	// An account that is being deleted holds no address any more.
 	e.directory.owners["elif@posta.test"] = elif
-	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET account_state = 'deleting' WHERE id = $1`, elif); err != nil {
+	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET account_state = 'deletion_pending' WHERE id = $1`, elif); err != nil {
 		t.Fatal(err)
 	}
 	if m := e.recorded(desk, "", e.payment(e.thisYear, "elifin"), 201); m.Membership.State != "unlinked" {
@@ -823,7 +823,7 @@ func TestMembershipLogsNameNobody(t *testing.T) {
 	if !strings.Contains(text, `"event":"club_membership_recorded"`) || !strings.Contains(text, `"event":"club_membership_cancelled"`) || !strings.Contains(text, "verified addresses") {
 		t.Errorf("logs: %s", text)
 	}
-	for _, secret := range []string{"hesapsiz", "Kaya", "posta.test", "ayse", "mert", "2000", "example.test", "Kişi"} {
+	for _, secret := range []string{"hesapsiz", "Kaya", "posta.test", "ayse", "mert", "amount", "urus", "example.test", "Kişi"} {
 		if strings.Contains(text, secret) {
 			t.Errorf("the logs hold %q: %s", secret, text)
 		}

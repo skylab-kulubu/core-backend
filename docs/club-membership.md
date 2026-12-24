@@ -125,7 +125,10 @@ address, is refused while the first one stands. The answer holds that record,
 so whoever is about to take the money again sees the day and who recorded it.
 The two are one person when the account has the address verified: a payment for
 an address with such a record on its account is refused as a second one, and so
-is a payment for an account whose verified address waits with a record.
+is a payment for an account whose verified address waits with a record. This is
+asked before the write, not under its locks: two desks that record one person
+at the same moment, one by the account and one by the address, both get in, and
+the linking marks the second as a duplicate.
 
 **An address that has an account.** A payment for an address that one active
 account has verified is not recorded without the account
