@@ -89,8 +89,46 @@ everything else.
 `linked_at` and `link_source` say when and how the account came: `write` when
 the record was made on it, `sync` when an address was proven later.
 `duplicate_of` marks an unlinked record whose address turned out to belong to
-an account with another record in the same year. The linking itself is not
-built yet, nor are the mails (`mail_sends`, `mail_last_at`).
+an account with another record in the same year ([Linking](#linking)). The
+mails (`mail_sends`, `mail_last_at`) are not built yet.
+
+## Linking
+
+With `CLUB_MEMBERSHIP=on` (`off` or unset by default, any other value stops
+core) a record made with a name and an address becomes its person's once they
+have proven the address. It is a step of the user sync's pass, the one that
+links the guest Tickets ([guest-account-links.md](guest-account-links.md)): a
+new account, a changed address and a verification wake it, and it runs every
+five minutes. Code: `internal/guestlink/memberships.go`.
+
+**Whose the address is** is that document's rule, by the same code: exactly
+one account holds it verified (the Primary e-mail, the School e-mail of an
+account linked to YTÜ, the proven Personal e-mail), that account is enabled,
+and core has it active with no erasure asked for. An address nobody has
+verified, or two accounts have, links nothing; the record waits.
+
+**A linked record** has `user_id`, `linked_at` and `link_source` `sync`, and no
+name or address any more: the account knows them. It is linked once. Who holds
+the address later changes nothing; a record that came to the wrong person is
+cancelled and entered again. A record of a year that is over is linked too; a
+cancelled one is not.
+
+**A second record.** If the account has a record that stands in that year, the
+one that waits is not linked but marked `duplicate_of` it, and shows as
+`duplicate`. Of two that wait with two addresses of one person, the first
+recorded is linked and the other marked. Whoever runs the memberships cancels
+the one entered by mistake; when that is the one on the account, the next pass
+links the other. A mark goes when the address is no longer that account's,
+since the account's erasure takes the marked records with it. It stays while
+that erasure is under way.
+
+**Its own switch.** The guest Tickets' switch, and `guest-account-link` with
+`-apply`, `-off` or `-undo`, neither link a membership nor take a link back.
+With `CLUB_MEMBERSHIP` off nothing new is linked and the links stay.
+
+A pass that changed something logs counts only:
+`{"event":"club_membership_link","source":"sync","linked":1,…}`; one that
+failed, `club_membership_link_failed`. The next pass tries again.
 
 ## States and numbers
 
@@ -152,7 +190,14 @@ What day it is is read after them. So
   (`club_memberships_season_user_key`, `club_memberships_season_email_key`)
   let one through and the other is told of it;
 - an account's erasure holds the table (`SHARE ROW EXCLUSIVE`) before any row,
-  so no record of the person lands after it looked.
+  so no record of the person lands after it looked;
+- a link holds the account's subject lock and reads the account's state and
+  records after it. A record made on the account at that moment either comes
+  first, and the one that waits is marked a duplicate, or is refused as
+  `membership_exists`. An erasure asked for at that moment either comes first,
+  and nothing is linked, or finds the linked record and empties it;
+- two passes that read two accounts for one address link it once, to one of
+  them.
 
 ## Account erasure
 
@@ -173,9 +218,24 @@ payments and takes the person out, in `anonymize_core`'s transaction:
 
 The proof counts `club_memberships`, the records that lost their person.
 
-A person who never opens an account has no erasure of their own. The table has
-`person_expired_at` for the day their name and address go by age; no rule
-writes it yet.
+## Retention
+
+A person who never opens an account has no erasure of their own. The retention
+sweep ([retention-sweep.md](retention-sweep.md)) empties the name and address
+of a record that was never linked, and writes `person_expired_at`:
+
+| Rule | A record | Period |
+|---|---|---|
+| `club_membership_people` | not cancelled | `ClubMembershipPersonPeriod`, 180 days after the end of the year's last day |
+| `club_membership_cancelled_people` | cancelled | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` |
+
+The year, amount, day and method stay, and the record still counts in its
+year's numbers. It cannot be linked any more. A record on an account lasts as
+long as the account.
+
+The rules only count until `CLUB_MEMBERSHIP_RETENTION=apply` (`dry-run` or
+unset by default). The periods are two constants in
+`internal/retention/rules.go`.
 
 ## Going back a release
 

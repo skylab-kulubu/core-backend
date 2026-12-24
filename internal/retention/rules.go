@@ -170,6 +170,13 @@ const (
 	// identity (GuestIdentityPeriod): the same run, for a result published
 	// at least a day before.
 	CompetitionResultNamePeriod = day
+	// ClubMembershipPersonPeriod: the name and address of a club member who
+	// never opened an account (club_memberships, docs/club-membership.md),
+	// six months after the membership year's last day; the payment stays.
+	ClubMembershipPersonPeriod = 180 * day
+	// ClubMembershipCancelledPersonPeriod: the same of a cancelled record, 90
+	// days after it was cancelled.
+	ClubMembershipCancelledPersonPeriod = 90 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -214,6 +221,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamNoticeRules()...)
 	rules = append(rules, competitionStaffRules()...)
 	rules = append(rules, newsRules(c)...)
+	rules = append(rules, clubMembershipRules(c)...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -870,6 +878,34 @@ func newsRules(c Config) []Rule {
 		rules[i].Version, rules[i].Kind, rules[i].Action = 1, KindSweep, ActionDelete
 		if !c.NewsApply {
 			rules[i].CountOnly = NewsEnv + " is not " + string(ModeApply)
+		}
+	}
+	return rules
+}
+
+// clubMembershipRules empty the name and address of the club memberships that
+// were never linked to an account (docs/club-membership.md "Retention"). A
+// linked record holds neither: it lasts as long as its account. Until
+// CLUB_MEMBERSHIP_RETENTION=apply the rules only count.
+func clubMembershipRules(c Config) []Rule {
+	rules := []Rule{
+		{
+			Name: "club_membership_people", Period: ClubMembershipPersonPeriod,
+			// The year's last day counts to its end, in Istanbul.
+			where: `m.person_email IS NOT NULL AND m.cancelled_at IS NULL AND EXISTS (SELECT 1 FROM seasons s
+				WHERE s.id = m.season_id AND (s.membership_ends_on + 1)::timestamp AT TIME ZONE 'Europe/Istanbul' < $1)`,
+		},
+		{
+			Name: "club_membership_cancelled_people", Period: ClubMembershipCancelledPersonPeriod,
+			where: `m.person_email IS NOT NULL AND m.cancelled_at < $1`,
+		},
+	}
+	for i := range rules {
+		rules[i].Version, rules[i].Kind, rules[i].Action = 1, KindSweep, ActionScrub
+		rules[i].Table, rules[i].alias, rules[i].key = "club_memberships", "m", "id"
+		rules[i].set = `person_name = NULL, person_email = NULL, duplicate_of = NULL, person_expired_at = now()`
+		if !c.ClubMembershipApply {
+			rules[i].CountOnly = ClubMembershipEnv + " is not " + string(ModeApply)
 		}
 	}
 	return rules

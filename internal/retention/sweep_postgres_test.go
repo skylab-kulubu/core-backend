@@ -368,6 +368,10 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	for _, name := range []string{"news_trash", "news_unpublished_versions", "news_without_versions", "news_events_age", "news_surface_pins_ended"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
+	// So do the club membership rules (club_memberships_postgres_test.go).
+	for _, name := range []string{"club_membership_people", "club_membership_cancelled_people"} {
+		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	}
 	check(t, "dry run", dry, want)
 
 	apply, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule})
@@ -414,7 +418,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	}
 	for name, c := range want {
-		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" {
+		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" || strings.HasPrefix(name, "club_membership_") {
 			applied[name] = c
 		}
 	}
