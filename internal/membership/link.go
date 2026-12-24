@@ -67,11 +67,11 @@ const (
 func (s *PostgresStore) Link(ctx context.Context, id, owner uuid.UUID, address string) (LinkOutcome, error) {
 	outcome := NotLinkedChanged
 	err := s.write(ctx, []uuid.UUID{owner}, func(tx pgx.Tx) error {
-		active, err := activeAmong(ctx, tx, owner)
+		active, err := isActive(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		if len(active) == 0 {
+		if !active {
 			outcome = NotLinkedInactive
 			return nil
 		}
@@ -117,8 +117,8 @@ func (s *PostgresStore) Link(ctx context.Context, id, owner uuid.UUID, address s
 func (s *PostgresStore) ClearDuplicate(ctx context.Context, w Waiting) (cleared bool, err error) {
 	err = s.write(ctx, []uuid.UUID{w.DuplicateOwner}, func(tx pgx.Tx) error {
 		if w.DuplicateOwner != uuid.Nil {
-			active, err := activeAmong(ctx, tx, w.DuplicateOwner)
-			if err != nil || len(active) == 0 {
+			active, err := isActive(ctx, tx, w.DuplicateOwner)
+			if err != nil || !active {
 				return err
 			}
 		}
@@ -127,4 +127,12 @@ func (s *PostgresStore) ClearDuplicate(ctx context.Context, w Waiting) (cleared 
 		return err
 	})
 	return cleared && err == nil, err
+}
+
+// isActive is whether the account is active and no erasure of it is asked
+// for.
+func isActive(ctx context.Context, tx pgx.Tx, id uuid.UUID) (active bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.account_state = 'active'
+		AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`, id).Scan(&active)
+	return active, err
 }

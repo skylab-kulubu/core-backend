@@ -341,7 +341,7 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	clubMembership, err := clubMembershipOn(os.Getenv)
+	clubMembership, err := onOff(os.Getenv, "CLUB_MEMBERSHIP")
 	if err != nil {
 		obslog.Fatal(err)
 	}

@@ -307,8 +307,11 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 // activeAccounts refuses an entry that names an account that is not active,
 // by the field that names it.
 func activeAccounts(ctx context.Context, tx pgx.Tx, in Entry) error {
-	active, err := activeAmong(ctx, tx, in.UserID, in.ReceivedBy, in.RecordedBy)
-	if err != nil {
+	var active []uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(
+		SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND u.account_state = 'active'
+			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`,
+		[]uuid.UUID{in.UserID, in.ReceivedBy, in.RecordedBy}).Scan(&active); err != nil {
 		return err
 	}
 	switch {
@@ -320,15 +323,6 @@ func activeAccounts(ctx context.Context, tx pgx.Tx, in Entry) error {
 		return &InvalidError{Field: FieldReceivedBy, Reason: ReasonAccount}
 	}
 	return nil
-}
-
-// activeAmong is which of ids are active accounts: an active row and no
-// erasure requested.
-func activeAmong(ctx context.Context, tx pgx.Tx, ids ...uuid.UUID) (active []uuid.UUID, err error) {
-	err = tx.QueryRow(ctx, `SELECT ARRAY(
-		SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND u.account_state = 'active'
-			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`, ids).Scan(&active)
-	return active, err
 }
 
 // insertRecord writes the entry, or answers with the record its person
