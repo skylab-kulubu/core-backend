@@ -195,19 +195,19 @@ func (n *Notices) certificateRevoked(ctx context.Context, ref uuid.UUID, key str
 		first = parts[0]
 	}
 	vars := event.WithMailLook(map[string]string{"FirstName": first, "EventName": eventName, "AwardName": award, "Serial": serial, "OwnerTeam": organizer.Name(team)}, ev)
-	return n.tell(ctx, mail.CertificateRevokedType, key, owner, guest, email, name, vars)
+	return tell(ctx, n.mail, mail.CertificateRevokedType, key, owner, guest, email, name, vars)
 }
 
 // tell sends typ to an account, or by address to a guest.
-func (n *Notices) tell(ctx context.Context, typ, key string, owner *uuid.UUID, guest bool, email, name string, vars map[string]string) error {
+func tell(ctx context.Context, sender Mailer, typ, key string, owner *uuid.UUID, guest bool, email, name string, vars map[string]string) error {
 	if guest || owner == nil {
-		return n.mail.RecordMail(ctx, typ, key, email, name, vars)
+		return sender.RecordMail(ctx, typ, key, email, name, vars)
 	}
 	variables := make(map[string]any, len(vars))
 	for k, v := range vars {
 		variables[k] = v
 	}
-	return n.mail.RecordNotice(ctx, typ, key, *owner, variables)
+	return sender.RecordNotice(ctx, typ, key, *owner, variables)
 }
 
 // competitionEntry tells the person of competitor ref of their entry in a
@@ -243,6 +243,6 @@ func (n *Notices) competitionEntry(typ string, withdrawn bool) deliver {
 		vars := event.WithMailLook(map[string]string{
 			"EventId": eventID.String(), "EventName": ev.Name, "EventDate": date, "Venue": ev.Location, "OwnerTeam": organizer.Name(ev.OwnerTeam),
 		}, ev)
-		return n.tell(ctx, typ, key, &person, false, "", "", vars)
+		return tell(ctx, n.mail, typ, key, &person, false, "", "", vars)
 	}
 }

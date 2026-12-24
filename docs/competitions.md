@@ -1230,6 +1230,38 @@ team's `members`), in every version and in whatever team of the Competition
 they are; the team's name stays. Without it the team's own name goes,
 `teamName` too, and the members' stay.
 
+### Telling the competitors
+
+With `COMPETITION_RESULT_NOTIFICATION=on` the people in a published result are
+told that it is out: `competition.result-published`, to a member in the inbox
+and by e-mail, to a guest Ticket's guest by e-mail alone, at the Ticket's
+address, linked to an account or not. Unset or `off`: nobody is told and
+nothing is queued; any other value stops startup.
+
+- **Once, for the first version.** A correction is not told, and neither is the
+  first correction of a result published while the setting was off.
+- **It does not say the result.** No place and no score, also on a phone's
+  lock screen: the person reads theirs in the app
+  ([mobile-competitions.md](mobile-competitions.md)). `CompetitionId`,
+  `CompetitionName`, `EventId`, `EventName`, `OwnerTeam`, `Theme` and
+  `EventBannerUrl` always go.
+- **Who is in it.** Each Entrant of the result, a team's members as the result
+  has them, whoever's name is hidden too. An Entrant without a score is in no
+  result and is not told.
+- The publication queues one [`mail_outbox`](mail-outbox.md) row for each
+  Entrant in its own transaction, due two minutes later; who is told is read
+  when it is sent. Nobody is told of a Competition cancelled or archived by
+  then, of one whose Event is not published or is archived, or of an Entrant
+  that is out by then (withdrawn, or not in a correction). A person whose
+  account is being erased or is erased is told nothing.
+- Its push follows the person's `event:updates` choice
+  ([communication-preferences.md](communication-preferences.md#event-notifications)).
+
+To turn it on, SkyNotify has the type first: without it a notice is tried for
+24 hours, then given up. To go back to a core without it, turn it off and wait
+until `mail_outbox` holds no waiting row of the kind: the migration's down
+(`20261224910000_competition_result_notices`) refuses while one waits.
+
 ## Series
 
 A Series is a standing table over the published results of one team's
