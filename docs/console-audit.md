@@ -74,9 +74,10 @@ keeps Keycloak's time.
 
 ## A person's password and credentials
 
-With `SECURITY_NOTIFICATION=on` a person is told when their password is reset or
+With `SECURITY_NOTIFICATION=on` a person is told when their password is set or
 a credential of theirs removed in the console: a `USER` `ACTION` on
-`users/{u}/reset-password` or `users/{u}/credentials/{c}`. It is told by the
+`users/{u}/reset-password` or `users/{u}/credentials/{c}`, or a `USER` `UPDATE` of
+`users/{u}` that set the password (below). It is told by the
 [account security notices](account-security-notices.md) and is no row of the
 record; who did it is in Keycloak's own admin events, for 30 days. The other
 `USER` events are read past: their representation, the person's names and
@@ -94,6 +95,28 @@ addresses, is dropped as it is read.
   24 hours old is passed.
 - A reconciler's change is told as well (below): none of them touches a person's
   credentials.
+
+### An account's update
+
+An update set the password when `GET /users/{u}/credentials` says that the password
+was set in the ten seconds before it (`PasswordWindow`). Keycloak stamps both
+within the one request, by the same clock.
+
+- One password is told once. Its event is the first one since it was set: an
+  update after a reset (core's own too) or after another update is not told. Nor
+  is one at the moment of the person's own change, which Keycloak keeps as an
+  `UPDATE_CREDENTIAL` (`GET /events`): they are told of that one.
+- An update is looked at once it is ten seconds old, so usually in the pass that
+  reads it, else in the next.
+- Each pass reads a person's credentials once, however many updates their account
+  had, and at most 200 people's (`MaxPasswordChecks`); a password it finds costs one
+  more read. The next pass goes on with the others, and what needs no look does
+  not wait for them. core's own updates are not looked at.
+- A read that fails leaves the person waiting as above. After three in one pass
+  (`MaxFailedChecks`) the rest are left to the next, so a Keycloak that does not
+  answer does not hold the reader up.
+- An update not looked at within 24 hours is let go: `outcome="unchecked"` and a
+  WARN line with how many.
 
 ## Reconcilers
 
@@ -145,7 +168,8 @@ in-memory directory) it says OFF and reads nothing.
   (given to the account security notices, whose own metrics say what became of
   it), `duplicate`, `skipped_self`, `skipped_error`, `unsupported` (an event
   neither the record nor a notice has a use for, or one without an author),
-  `write_failed`. With `SECURITY_NOTIFICATION=on` every change of an account is
+  `write_failed`, `unchecked` (an account's update not looked at within 24 hours).
+  With `SECURITY_NOTIFICATION=on` every change of an account is
   read, most of them core's own, so `skipped_self` and `unsupported` rise with
   them.
 - `skylab_console_audit_pass_total{outcome}`: `ok`, `failed`, `locked`
