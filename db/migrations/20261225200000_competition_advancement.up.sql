@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS competition_advancements (
     revoked_by UUID REFERENCES users (id) ON DELETE SET NULL,
     revoke_reason TEXT CHECK (btrim(revoke_reason) <> '' AND char_length(revoke_reason) <= 1000),
     revoked_basis TEXT CHECK (revoked_basis IN ('privileged', 'leader', 'member_setting', 'staff')),
-    CONSTRAINT competition_advancements_rule_check CHECK ((rule = 'top_n') = (top_n IS NOT NULL)
+    CONSTRAINT competition_advancements_rule_params_check CHECK ((rule = 'top_n') = (top_n IS NOT NULL)
         AND (rule = 'threshold') = (threshold IS NOT NULL)),
     CONSTRAINT competition_advancements_revocation_check CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL)
         AND (revoked_at IS NOT NULL OR (revoked_by IS NULL AND revoked_basis IS NULL))),

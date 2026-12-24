@@ -93,9 +93,9 @@ func TestCompetitionAdvancementMigration(t *testing.T) {
 		n, threshold     *int
 		reason           string
 	}{
-		{"an unknown rule", "competition_advancements_rule_check1", r.stage, second, "random", nil, nil, "x"},
-		{"top_n without its n", "competition_advancements_rule_check", r.stage, second, "top_n", nil, nil, "x"},
-		{"manual with a threshold", "competition_advancements_rule_check", r.stage, second, "manual", nil, new(1), "x"},
+		{"an unknown rule", "competition_advancements_rule_check", r.stage, second, "random", nil, nil, "x"},
+		{"top_n without its n", "competition_advancements_rule_params_check", r.stage, second, "top_n", nil, nil, "x"},
+		{"manual with a threshold", "competition_advancements_rule_params_check", r.stage, second, "manual", nil, new(1), "x"},
 		{"the first 0", "competition_advancements_top_n_check", r.stage, second, "top_n", new(0), nil, "x"},
 		{"no reason", "competition_advancements_reason_check", r.stage, second, "manual", nil, nil, " "},
 		{"to the same Stage", "competition_advancements_stages_check", second, second, "manual", nil, nil, "x"},
