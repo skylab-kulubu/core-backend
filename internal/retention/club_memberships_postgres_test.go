@@ -21,7 +21,7 @@ func TestClubMembershipRulesForgetWhoNeverOpenedAnAccount(t *testing.T) {
 	year := func(last string) uuid.UUID {
 		id := uuid.New()
 		exec(t, pool, `INSERT INTO seasons (id, name, membership_starts_on, membership_ends_on, membership_fee_kurus)
-			VALUES ($1, $2, $2::date - 300, $2::date, 2000)`, id, last)
+			VALUES ($1, $2::text, $2::text::date - 300, $2::text::date, 2000)`, id, last)
 		return id
 	}
 	// testNow less 180 days is 8 April 2026, 15:00 in Istanbul.
