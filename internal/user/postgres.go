@@ -576,7 +576,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 	// being self-exclusive, so concurrent anonymizers serialize instead of each
 	// taking SHARE and deadlocking while upgrading for the users UPDATE.
 	if _, err := tx.Exec(ctx, `
-		LOCK TABLE events, event_images, users, certificate_templates, certificate_template_versions
+		LOCK TABLE events, event_images, users, certificate_templates, certificate_template_versions, club_memberships
 		IN SHARE ROW EXCLUSIVE MODE
 	`); err != nil {
 		return err
@@ -906,6 +906,13 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 	if err := clearTeamStatusNotes(ctx, tx, id, addresses); err != nil {
 		return err
 	}
+	// The club memberships keep the payment, without the person
+	// (docs/club-membership.md "Account erasure").
+	memberships, _, err := eraseClubMemberships(ctx, tx, []uuid.UUID{id}, normalizedAddresses(addresses), at)
+	if err != nil {
+		return err
+	}
+	counts[ClubMembershipsErasedCount] = memberships
 	// Before the News e-mails: a transition holds the News, then its rows.
 	if err := eraseNews(ctx, tx, id, counts); err != nil {
 		return err

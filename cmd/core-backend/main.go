@@ -167,6 +167,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == guestAccountLinkCommandName {
 		os.Exit(runGuestAccountLink(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == clubMembershipErasureCommandName {
+		os.Exit(runClubMembershipErasure(os.Args[2:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == retentionSweepCommandName {
 		os.Exit(runRetentionSweep(os.Args[2:], os.Getenv, os.Stdout))
 	}
