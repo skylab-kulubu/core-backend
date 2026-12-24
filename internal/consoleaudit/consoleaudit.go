@@ -217,6 +217,7 @@ type Service struct {
 	passes  map[string]int
 	gaps    int
 	direct  int
+	updates int
 	lastOK  time.Time
 	lagSecs float64
 }
@@ -267,7 +268,8 @@ const (
 
 // Pass reads what Keycloak has from the cursor on, at most MaxPages pages of
 // new events, and then tells the people whose accounts changed. It fails while
-// one of them cannot be told; what it read is recorded all the same.
+// one of them cannot be told; what it read is recorded all the same. An
+// account's update whose password cannot be read only waits.
 // The first pass sets the cursor to now: what came before is not read.
 func (s *Service) Pass(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, passTimeout)
@@ -357,7 +359,10 @@ func (s *Service) save(ctx context.Context) error {
 
 // readEvents handles the events from s.read on.
 func (s *Service) readEvents(ctx context.Context) error {
-	from := max(0, s.read.Time-Overlap.Milliseconds())
+	// Read PasswordWindow further back than the overlap: the overlap's first
+	// update of an account may follow the event that set the password.
+	overlap := s.read.Time - Overlap.Milliseconds()
+	from := max(0, overlap-PasswordWindow.Milliseconds())
 	handled := map[string]bool{}
 	for pages := 0; pages < MaxPages; {
 		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, s.ResourceTypes())
@@ -374,7 +379,7 @@ func (s *Service) readEvents(ctx context.Context) error {
 				continue
 			}
 			fresh = true
-			if err := s.handle(ctx, e); err != nil {
+			if err := s.handle(ctx, e, overlap); err != nil {
 				// The cursor stays at or before e: the next pass reads it
 				// again.
 				return errors.Join(err, s.save(ctx))
@@ -434,8 +439,9 @@ func (s *Service) forget() {
 
 // handle writes e's row and, for a new one, tells the notifiers. An error
 // is a row that could not be written: the reading stops before e. What a
-// person is to be told waits for tellAccounts.
-func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
+// person is to be told waits for tellAccounts. An account's update from before
+// overlap was looked at already: it only says what may have set a password.
+func (s *Service) handle(ctx context.Context, e identity.AdminEvent, overlap int64) error {
 	own := e.AuthUserID != "" && e.AuthUserID == s.self.String()
 	if e.Error == "" && e.ResourceType == accountResource {
 		s.notePassword(e, own)
@@ -454,7 +460,12 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 			s.countEvent(outcomeUnsupported)
 			return nil
 		}
-		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time, update: e.OperationType == "UPDATE"})
+		update := e.OperationType == "UPDATE"
+		if update && e.Time < overlap {
+			s.countEvent(outcomeDuplicate)
+			return nil
+		}
+		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time, update: update})
 		return nil
 	}
 	actor, err := uuid.Parse(e.AuthUserID)
@@ -509,19 +520,15 @@ func (s *Service) notePassword(e identity.AdminEvent, own bool) {
 // credentials, so one that does is not its work.
 func (s *Service) tellAccounts(ctx context.Context) error {
 	if len(s.waiting) == 0 {
+		s.count(func() { s.updates = 0 })
 		return nil
 	}
-	var failed error
+	// unread is a password's time that could not be read: the update waits,
+	// and the pass is no failed one for it.
+	var failed, unread error
 	// left could not be told, later is not looked at in this pass, rest was
 	// not reached.
 	var left, later, rest []accountNotice
-	fail := func(w accountNotice, err error) {
-		s.countEvent(outcomeWriteFailed)
-		if failed == nil {
-			failed = err
-		}
-		left = append(left, w)
-	}
 	checks := passwordChecks{times: map[uuid.UUID]time.Time{}}
 	unchecked := 0
 	for i, w := range s.waiting {
@@ -531,7 +538,10 @@ func (s *Service) tellAccounts(ctx context.Context) error {
 		}
 		switch {
 		case err != nil:
-			fail(w, err)
+			if unread == nil {
+				unread = err
+			}
+			left = append(left, w)
 		case answer == askLater:
 			later = append(later, w)
 		case answer == tooLate:
@@ -543,14 +553,18 @@ func (s *Service) tellAccounts(ctx context.Context) error {
 			again, tellErr := s.cfg.Accounts.ConsoleChanged(ctx, w.event, w.person, w.change, time.UnixMilli(w.at).UTC())
 			switch {
 			case tellErr != nil:
-				fail(w, tellErr)
+				s.countEvent(outcomeWriteFailed)
+				if failed == nil {
+					failed = tellErr
+				}
+				left = append(left, w)
 			case again:
 				s.countEvent(outcomeDuplicate)
 			default:
 				s.countEvent(outcomeAccountNotice)
 			}
 		}
-		if ctx.Err() != nil && i+1 < len(s.waiting) {
+		if ctx.Err() != nil {
 			rest = s.waiting[i+1:]
 			failed = ctx.Err()
 			break
@@ -562,6 +576,16 @@ func (s *Service) tellAccounts(ctx context.Context) error {
 	// Whoever was not reached comes first in the next pass, and whoever failed
 	// last: the ones that took this one's time would take that one's too.
 	s.waiting = slices.Concat(rest, later, left)
+	waiting := 0
+	for _, w := range s.waiting {
+		if w.update {
+			waiting++
+		}
+	}
+	s.count(func() { s.updates = waiting })
+	if unread != nil {
+		s.cfg.Logf("keycloak console audit: WARN %d update(s) of an account wait to be looked at: %v", waiting, unread)
+	}
 	if failed != nil {
 		failed = fmt.Errorf("consoleaudit: account notice, %d waiting: %w", len(s.waiting), failed)
 	}
@@ -1066,6 +1090,7 @@ func (s *Service) Prometheus() string {
 	}
 	fmt.Fprintf(&b, "# HELP skylab_console_audit_gap_total Passes that found the cursor older than Keycloak keeps events.\n# TYPE skylab_console_audit_gap_total counter\nskylab_console_audit_gap_total %d\n", s.gaps)
 	fmt.Fprintf(&b, "# HELP skylab_console_audit_direct_user_roles_total Roles mapped to or unmapped from a person directly in the console.\n# TYPE skylab_console_audit_direct_user_roles_total counter\nskylab_console_audit_direct_user_roles_total %d\n", s.direct)
+	fmt.Fprintf(&b, "# HELP skylab_console_audit_updates_waiting Updates of an account not looked at yet for a password they set, or not told.\n# TYPE skylab_console_audit_updates_waiting gauge\nskylab_console_audit_updates_waiting %d\n", s.updates)
 	last := 0.0
 	if !s.lastOK.IsZero() {
 		last = float64(s.lastOK.Unix())

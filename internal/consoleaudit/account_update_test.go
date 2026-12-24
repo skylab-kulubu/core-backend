@@ -141,6 +141,57 @@ func TestOnePasswordIsToldOnce(t *testing.T) {
 	}
 }
 
+// A process that starts while the overlap begins between what set the password
+// and a later update knows both all the same.
+func TestOnePasswordIsToldOnceWhereverTheOverlapBegins(t *testing.T) {
+	const reach = consoleaudit.Overlap + consoleaudit.PasswordWindow
+	for name, tc := range map[string]struct {
+		set  func(f *fixture, at time.Time)
+		told []string
+	}{
+		"a reset":      {func(f *fixture, at time.Time) { f.reset("set", at, admin) }, []string{"set"}},
+		"core's reset": {func(f *fixture, at time.Time) { f.reset("set", at, self) }, nil},
+		"an update":    {func(f *fixture, at time.Time) { f.updated("set", person, at, admin) }, []string{"set"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for since := consoleaudit.Overlap - time.Second; since <= reach+consoleaudit.PasswordWindow+time.Second; since += time.Second {
+				f, a := updateFixture(t)
+				at := f.now.Add(time.Second)
+				f.src.passwords[person] = at
+				tc.set(f, at)
+				f.updated("near", person, at.Add(5*time.Second), admin)
+				f.updated("edge", person, at.Add(consoleaudit.PasswordWindow), admin)
+				f.pass(t)
+				f.wantTold(t, a, tc.told...)
+				// The last event read, which the overlap counts from.
+				f.now = at.Add(since)
+				f.ykMember("yk")
+				f.pass(t)
+				f.restart(t)
+				f.pass(t)
+				f.wantTold(t, a, tc.told...)
+				f.wantRecorded(t, 1)
+			}
+		})
+	}
+}
+
+// An account closed since then has nobody to tell, and keeps nothing waiting.
+func TestAnUpdateOfAnAccountThatIsGoneIsLetGo(t *testing.T) {
+	f, a := updateFixture(t)
+	f.src.checkErr = fmt.Errorf("the account: %w", identity.ErrNotFound)
+	f.updated("update", person, f.now, admin)
+	f.pass(t)
+	f.pass(t)
+	f.wantTold(t, a)
+	if len(f.src.checked) != 1 {
+		t.Errorf("read %d times", len(f.src.checked))
+	}
+	if m := f.svc.Prometheus(); !strings.Contains(m, `outcome="unsupported"} 1`) || !strings.Contains(m, "updates_waiting 0\n") {
+		t.Error(m)
+	}
+}
+
 // An update is looked at once it is as old as the window, by core's clock,
 // which may differ from Keycloak's.
 func TestAnUpdateIsLookedAtOnceItHasSettled(t *testing.T) {
@@ -180,15 +231,27 @@ func TestAnUpdateThatCannotBeLookedAtWaits(t *testing.T) {
 			f.src.passwords[person] = f.now
 			f.ykMember("yk")
 			f.src.add(event("reset", f.now, "USER", "ACTION", "users/"+admin.String()+"/reset-password", "", admin, masterRealm))
-			f.failingPass(t)
+			f.pass(t)
 			f.wantRecorded(t, 1)
 			f.wantTold(t, a, "reset")
-			f.failingPass(t)
+			// It is a measure of its own, and no failed pass.
+			if m := f.svc.Prometheus(); !strings.Contains(m, "updates_waiting 1\n") || !strings.Contains(m, `outcome="write_failed"} 0`) {
+				t.Error(m)
+			}
+			if !slices.ContainsFunc(f.logs, func(line string) bool {
+				return strings.Contains(line, "WARN 1 update(s)") && strings.Contains(line, "503")
+			}) {
+				t.Errorf("logs %q", f.logs)
+			}
+			f.pass(t)
 			f.restart(t)
-			f.failingPass(t)
+			f.pass(t)
 			fail(f.src, nil)
 			f.pass(t)
 			f.wantTold(t, a, "reset", "stuck")
+			if m := f.svc.Prometheus(); !strings.Contains(m, "updates_waiting 0\n") {
+				t.Error(m)
+			}
 			f.wantRecorded(t, 1)
 			for _, line := range f.logs {
 				if strings.Contains(line, person.String()) {
@@ -207,7 +270,7 @@ func TestAnUpdateThatWaitedIsNotToldForAReset(t *testing.T) {
 	f.reset("own", f.now, self)
 	f.updated("update", person, f.now.Add(time.Second), admin)
 	for i := range 10 {
-		f.failingPass(t)
+		f.pass(t)
 		f.updated(fmt.Sprint("other", i), admin, f.now, self)
 	}
 	f.src.checkErr = nil
@@ -228,12 +291,12 @@ func TestFailedLooksArePutOffAfterAFew(t *testing.T) {
 		f.src.passwords[who] = f.now
 		f.updated(fmt.Sprint("u", i), who, f.now, admin)
 	}
-	f.failingPass(t)
+	f.pass(t)
 	if len(f.src.checked) != consoleaudit.MaxFailedChecks {
 		t.Fatalf("read %d people's credentials", len(f.src.checked))
 	}
 	f.wantTold(t, a)
-	f.failingPass(t)
+	f.pass(t)
 	if len(a.told) != 2*consoleaudit.MaxFailedChecks {
 		t.Fatalf("told %q", a.told)
 	}
@@ -245,7 +308,7 @@ func TestAnUpdateNotLookedAtForADayIsLetGo(t *testing.T) {
 	f.src.checkErr = errors.New("timeout")
 	f.src.passwords[person] = f.now
 	f.updated("update", person, f.now, admin)
-	f.failingPass(t)
+	f.pass(t)
 	f.now = f.now.Add(24 * time.Hour)
 	f.src.checkErr = nil
 	f.pass(t)
