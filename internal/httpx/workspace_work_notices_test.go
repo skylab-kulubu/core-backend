@@ -517,7 +517,7 @@ func TestWorkspaceMinutesNotice(t *testing.T) {
 	e.ok("cvLeader", fiber.MethodPut, meeting+"/minutes", minutesText(0, "Gizli karar"))
 	e.nobody("a draft")
 	e.publish("cvLeader", meeting)
-	s := e.told("published", "team.meeting.minutes_published", "cvMember")
+	s := e.told("published", "team.meeting.minutes-published", "cvMember")
 	e.says(s, "team_meeting", lastPart(meeting), "", map[string]any{
 		"MeetingTitle": "CV haftalık", "MeetingId": lastPart(meeting), "StartsAt": "01.12.2026 13:00",
 	})
@@ -596,7 +596,7 @@ func TestWorkspaceTaskDueSoon(t *testing.T) {
 	// Handed in after it was queued.
 	e.ok("dk", fiber.MethodPost, route+"/submission", `{}`)
 	e.at("2026-12-07T20:59:00Z")
-	s := e.told("the day before", "team.task.due_soon", "nlpMember")
+	s := e.told("the day before", "team.task.due-soon", "nlpMember")
 	e.says(s, "team_task", lastPart(route), "2026-12-08T20:59:00Z", map[string]any{
 		"TaskTitle": "Haftalık okuma", "TeamTaskId": lastPart(route), "DueAt": "08.12.2026 23:59",
 	})
@@ -609,7 +609,7 @@ func TestWorkspaceTaskDueSoon(t *testing.T) {
 	e.told("extended", "team.task.changed", "nlpMember")
 	e.at("2026-12-09T20:00:00Z")
 	e.at("2026-12-09T20:59:00Z")
-	if s := e.told("the day before the new due", "team.task.due_soon", "nlpMember"); s.variables["DueAt"] != "10.12.2026 23:59" {
+	if s := e.told("the day before the new due", "team.task.due-soon", "nlpMember"); s.variables["DueAt"] != "10.12.2026 23:59" {
 		t.Fatalf("says %v", s.variables)
 	}
 	// Published, and pulled in, less than a day before.
@@ -735,7 +735,7 @@ func TestWorkspaceWeeklyDigest(t *testing.T) {
 	if err := workspace.NewNoticeJob(e.svc).Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	s := e.told("Monday at nine", "team.leader.weekly_digest", "leader")
+	s := e.told("Monday at nine", "team.leader.weekly-digest", "leader")
 	report := decode[struct {
 		People []struct {
 			Attention []struct{} `json:"attention"`
@@ -765,7 +765,7 @@ func TestWorkspaceWeeklyDigest(t *testing.T) {
 	e.nobody("Tuesday")
 	// A quiet week still tells its alerts, its rate unknown.
 	e.at("2026-12-07T06:00:00Z")
-	if s := e.told("a quiet week", "team.leader.weekly_digest", "leader"); s.variables["MeetingCount"] != 0 || s.variables["AttendanceRate"] != "" || s.variables["WeekStart"] != "30.11.2026" {
+	if s := e.told("a quiet week", "team.leader.weekly-digest", "leader"); s.variables["MeetingCount"] != 0 || s.variables["AttendanceRate"] != "" || s.variables["WeekStart"] != "30.11.2026" {
 		t.Fatalf("says %v", s.variables)
 	}
 }
@@ -861,7 +861,7 @@ func TestWorkspaceLeaderNoticesWhileCoreIsReplaced(t *testing.T) {
 					types = append(types, s.typ)
 				}
 				slices.Sort(types)
-				if !slices.Equal(types, []string{"team.leader.weekly_digest", "team.status.reminder"}) {
+				if !slices.Equal(types, []string{"team.leader.weekly-digest", "team.status.reminder"}) {
 					t.Fatalf("%s: %v went", step, types)
 				}
 			}

@@ -14,15 +14,15 @@ import (
 // notifications"). The two of a task go through TeamTask, one request a
 // person; the others through TeamWork, one request for everybody.
 const (
-	TeamTaskDueSoonType      = "team.task.due_soon"
+	TeamTaskDueSoonType      = "team.task.due-soon"
 	TeamTaskChangedType      = "team.task.changed"
 	TeamMeetingReminderType  = "team.meeting.reminder"
 	TeamMeetingChangedType   = "team.meeting.changed"
-	TeamMinutesPublishedType = "team.meeting.minutes_published"
+	TeamMinutesPublishedType = "team.meeting.minutes-published"
 	TeamPollOpenedType       = "team.poll.opened"
 	TeamPollClosingType      = "team.poll.closing"
 	TeamNoticePostedType     = "team.notice.posted"
-	TeamWeeklyDigestType     = "team.leader.weekly_digest"
+	TeamWeeklyDigestType     = "team.leader.weekly-digest"
 	TeamStatusReminderType   = "team.status.reminder"
 )
 

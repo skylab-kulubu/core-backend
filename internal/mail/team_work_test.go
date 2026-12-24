@@ -35,7 +35,7 @@ func TestTeamWorkBody(t *testing.T) {
 		t.Fatalf("send: %v", err)
 	}
 	want, err := json.Marshal(map[string]any{
-		"type": "team.leader.weekly_digest",
+		"type": "team.leader.weekly-digest",
 		"recipients": []any{map[string]any{"sub": n.People[0].Person, "allowed_channels": []string{"email"}},
 			map[string]any{"sub": n.People[1].Person, "allowed_channels": []string{}}},
 		"variables":  map[string]any{"TeamName": "Yapay Zekâ", "TeamId": "team-1", "MeetingCount": 0, "Online": false, "AttendanceRate": "", "Alerts": []any{}},

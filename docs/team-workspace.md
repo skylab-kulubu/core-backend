@@ -1134,13 +1134,13 @@ effect only while `TEAM_WORKSPACE` is on or pilot.
 |---|---|---|---|
 | `TEAM_MEETING_NOTIFICATION` | `team.meeting.reminder` | the people the meeting expects, except who gave an [absence notice](#attendance) | an hour before it starts |
 | | `team.meeting.changed` | the people the meeting expects, except who changed it | the meeting is called off, or its start or place changes, once it starts within 24 hours or its people were told of it |
-| `TEAM_MINUTES_NOTIFICATION` | `team.meeting.minutes_published` | the people the meeting expected, except who published | the minutes are published; a correction tells nobody |
-| `TEAM_TASK_DUE_NOTIFICATION` | `team.task.due_soon` | whoever still owes the task (`assigned` or `returned`, in its scope) | 24 hours before their own due |
+| `TEAM_MINUTES_NOTIFICATION` | `team.meeting.minutes-published` | the people the meeting expected, except who published | the minutes are published; a correction tells nobody |
+| `TEAM_TASK_DUE_NOTIFICATION` | `team.task.due-soon` | whoever still owes the task (`assigned` or `returned`, in its scope) | 24 hours before their own due |
 | | `team.task.changed` | whoever still owes the task and whose own due moved | the task's due, their own or the bulk extension changed it |
 | `TEAM_POLL_NOTIFICATION` | `team.poll.opened` | who may vote, except who opened it | the poll is opened |
 | | `team.poll.closing` | everybody who may vote | 24 hours before it closes |
 | `TEAM_NOTICE_NOTIFICATION` | `team.notice.posted` | the notice's scope, except who wrote it (needs `TEAM_NOTICES=on`) | a notice is written; an edit tells nobody |
-| `TEAM_DIGEST_NOTIFICATION` | `team.leader.weekly_digest` | the top Team's Leaders | Monday at 09:00 in Istanbul, of the week that ended; not when every number is 0 and there is no alert |
+| `TEAM_DIGEST_NOTIFICATION` | `team.leader.weekly-digest` | the top Team's Leaders | Monday at 09:00 in Istanbul, of the week that ended; not when every number is 0 and there is no alert |
 | `TEAM_STATUS_NOTIFICATION` | `team.status.reminder` | the top Team's Leaders | the last [status update](#team-status) is 14 days old, or there is none; at most once in 14 days, from 10:00 to 18:00 in Istanbul |
 
 - **Once.** A notice of something written is queued in its transaction, two

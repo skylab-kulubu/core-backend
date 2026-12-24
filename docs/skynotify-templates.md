@@ -30,6 +30,10 @@ A send carries exactly one addressing:
 - `template_id` — the template's UUID. It stops matching the moment the row is
   archived or replaced, which is the failure this page exists for.
 
+A key, a Notification type's too, is 3 to 64 lowercase letters, digits, `.` and
+`-`, with a letter or a digit at both ends: SkyNotify refuses any other, `_`
+included. A test holds every key in the code to it.
+
 The key wins whenever it is set, and the id is then not sent at all. SkyNotify
 stops looking at the key as soon as an id is present, so a body holding both
 would silently pin the mail to the id and hide which addressing the deployment
@@ -116,10 +120,10 @@ assigned to a person, their submission returned, or accepted. They are
 optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
-`team.task.due_soon`, `team.task.changed`, `team.meeting.reminder`,
+`team.task.due-soon`, `team.task.changed`, `team.meeting.reminder`,
 `team.meeting.changed`,
-`team.meeting.minutes_published`, `team.poll.opened`, `team.poll.closing`,
-`team.notice.posted`, `team.leader.weekly_digest` and `team.status.reminder`
+`team.meeting.minutes-published`, `team.poll.opened`, `team.poll.closing`,
+`team.notice.posted`, `team.leader.weekly-digest` and `team.status.reminder`
 go the same way, each off until its stream's setting is on. A request with a
 variable missing would lose its inbox item, so every variable of a type
 always goes. See [team-workspace.md](team-workspace.md#work-notifications).
