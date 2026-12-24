@@ -1,10 +1,10 @@
 # Account security notices
 
-A person is told when their password, a passkey, an authenticator app or an
-e-mail address changes, whether they changed it or an administrator did. The
-notice is a Notification of SkyNotify's, so it comes by e-mail and lands in the
-inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the only sign of a change
-the person did not make, so neither can be turned off.
+A person is told when their password, a passkey, an authenticator app, a linked
+sign-in account or an e-mail address changes, whether they changed it or an
+administrator did. The notice is a Notification of SkyNotify's, so it comes by
+e-mail and lands in the inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the
+only sign of a change the person did not make, so neither can be turned off.
 
 Off until `SECURITY_NOTIFICATION=on`. Unset or `off`, no change is told; another
 value stops core. Code: `internal/securitynotice`.
@@ -14,7 +14,7 @@ value stops core. Code: `internal/securitynotice`.
 Two types of SkyNotify's, whose keys are also their e-mail templates':
 
 - `account.security-alert` goes to the person, by e-mail to their Primary
-  e-mail and to the inbox. `EventTitle` is one of the template's ten titles,
+  e-mail and to the inbox. `EventTitle` is one of the template's twelve titles,
   `EventDetail` one sentence, `OccurredAt` the time in Istanbul
   (`22.12.2026 16:20`).
 - `account.primary-email-changed` goes to the address the Primary e-mail was,
@@ -29,6 +29,7 @@ name or an administrator's.
 | a password set | Yeni parola belirlendi | Keycloak's `UPDATE_CREDENTIAL` |
 | a passkey or security key added, removed | Geçiş anahtarı eklendi, Geçiş anahtarı kaldırıldı | `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL` |
 | an authenticator app added, removed | Doğrulama uygulaması eklendi, Doğrulama uygulaması kaldırıldı | the same |
+| a sign-in account of an identity provider (Microsoft) linked, removed by the person | Giriş hesabı bağlandı, Giriş hesabı kaldırıldı | `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY` |
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
@@ -51,6 +52,13 @@ told. One's own account is not changed there, so nothing is told twice.
 event's transaction. `consumed_events` drops a repeat, so an event is told once.
 Each credential is its own notice, however close together. Keycloak cannot be
 read: the event is tried again.
+
+**Sign-in account events** are handled the same way. `FEDERATED_IDENTITY_LINK`
+is a link to an account that already existed, at a first Microsoft sign-in or
+from Hesap Merkezi. A first sign-in that opens a new account is a `REGISTER`
+alone, and one that signs in with a linked account makes neither, so neither is
+told. The event does not say which provider's account it is. An administrator's
+removal on the person card is told as theirs, by core's own write.
 
 **The addresses are compared.** Keycloak's events say that an e-mail changed,
 not what it was. The user sync ([user-sync.md](user-sync.md)) compares, as a step
@@ -204,8 +212,9 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
 2. Core is released with the setting off. Its migrations come with it.
 3. `core.keycloak` is bound to `KK.EVENT.CLIENT.<realm>.SUCCESS.*.UPDATE_CREDENTIAL`
    and `KK.EVENT.CLIENT.<realm>.SUCCESS.*.REMOVE_CREDENTIAL`, before the Keycloak
-   whose provider publishes them (3.7.0) is released. While the setting is off
-   core acks them.
+   whose provider publishes them (3.7.0) is released, and the same way to
+   `….FEDERATED_IDENTITY_LINK` and `….REMOVE_FEDERATED_IDENTITY` before 3.8.0.
+   While the setting is off core acks them.
 4. `KEYCLOAK_CONSOLE_AUDIT=on` for the changes in Keycloak's console, and the
    club's realm keeping its admin events (`adminEventsEnabled`; Realm settings >
    Events > Admin events settings). Check both before turning this on.

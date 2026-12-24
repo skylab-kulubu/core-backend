@@ -53,11 +53,13 @@ type keycloakHandling struct {
 		Wake()
 		WakeReconcile()
 	}
-	// credentials tells a person that a password, passkey or authenticator
-	// app of theirs changed (docs/account-security-notices.md), in the
-	// event's transaction; nil when SECURITY_NOTIFICATION is off.
+	// credentials tells a person that a password, passkey, authenticator app
+	// or linked sign-in account of theirs changed
+	// (docs/account-security-notices.md), in the event's transaction; nil when
+	// SECURITY_NOTIFICATION is off.
 	credentials interface {
 		CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.UUID, credential string, removed bool, at time.Time) error
+		SignInAccountChanged(ctx context.Context, tx pgx.Tx, person uuid.UUID, removed bool, at time.Time) error
 	}
 	logf func(string, ...any)
 
@@ -84,8 +86,9 @@ type keycloakHandling struct {
 //     in the event's transaction; a deleted Group brings the hourly pass
 //     forward.
 //   - With SECURITY_NOTIFICATION on (docs/account-security-notices.md), a
-//     credential of a person's added, changed or removed queues a notice to
-//     them, in the event's transaction.
+//     credential of a person's added, changed or removed, and a sign-in
+//     account linked to theirs or removed, queues a notice to them, in the
+//     event's transaction.
 //
 // A deletion from the account console (off in SKY LAB's realm) is logged as
 // a warning too. Any other event, a failed one, one of another realm, and
@@ -131,6 +134,12 @@ func keycloakEvents(k *keycloakHandling) events.Subscription {
 			if person, err := uuid.Parse(kc.UserID); err == nil && k.credentials != nil && kc.CredentialChange() {
 				if err := k.credentials.CredentialChanged(ctx, tx, person, kc.CredentialType, kc.Type == "REMOVE_CREDENTIAL", e.Time); err != nil {
 					return fmt.Errorf("telling the person of a credential change: %w", err)
+				}
+				acted = true
+			}
+			if person, err := uuid.Parse(kc.UserID); err == nil && k.credentials != nil && kc.SignInAccountChange() {
+				if err := k.credentials.SignInAccountChanged(ctx, tx, person, kc.Type == "REMOVE_FEDERATED_IDENTITY", e.Time); err != nil {
+					return fmt.Errorf("telling the person of a sign-in account change: %w", err)
 				}
 				acted = true
 			}

@@ -132,9 +132,32 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 		t.Fatalf("told %+v", got)
 	}
 
+	// A sign-in account linked and removed, each told once; a sign-up is a
+	// REGISTER alone, and says nothing.
+	for i, typ := range []string{"FEDERATED_IDENTITY_LINK", "FEDERATED_IDENTITY_LINK", "REMOVE_FEDERATED_IDENTITY"} {
+		if duplicate, err := handle("link-"+typ, "e-skylab", typ, ""); err != nil || duplicate != (i == 1) {
+			t.Fatalf("%s: duplicate %v, %v", typ, duplicate, err)
+		}
+	}
+	if _, err := handle("sign-up", "e-skylab", "REGISTER", ""); err != nil || wakes != 1 {
+		t.Fatalf("a sign-up: %v, %d wakes", err, wakes)
+	}
+	pass()
+	if len(got) != 4 {
+		t.Fatalf("told %+v", got[2:])
+	}
+	titles = map[string]bool{got[2].Variables["EventTitle"]: true, got[3].Variables["EventTitle"]: true}
+	if !titles["Giriş hesabı bağlandı"] || !titles["Giriş hesabı kaldırıldı"] {
+		t.Fatalf("told %+v", got[2:])
+	}
+	got, wakes = got[:2], 0
+
 	// Another realm's, and a change of e-mail: that one the user sync finds.
 	if _, err := handle("e-3", "e-skylab-sandbox", "UPDATE_CREDENTIAL", "password"); !errors.Is(err, events.ErrUnrelated) {
 		t.Fatalf("another realm's: %v", err)
+	}
+	if _, err := handle("e-3l", "e-skylab-sandbox", "FEDERATED_IDENTITY_LINK", ""); !errors.Is(err, events.ErrUnrelated) {
+		t.Fatalf("another realm's link: %v", err)
 	}
 	if _, err := handle("e-4", "e-skylab", "UPDATE_EMAIL", ""); err != nil || wakes != 1 {
 		t.Fatalf("a change of e-mail: %v, %d wakes", err, wakes)
@@ -158,6 +181,9 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	handling.credentials = nil
 	if _, err := handle("e-6", "e-skylab", "UPDATE_CREDENTIAL", "password"); !errors.Is(err, events.ErrUnrelated) {
 		t.Fatalf("off: %v", err)
+	}
+	if _, err := handle("e-7", "e-skylab", "FEDERATED_IDENTITY_LINK", ""); !errors.Is(err, events.ErrUnrelated) {
+		t.Fatalf("a link while off: %v", err)
 	}
 	pass()
 	if len(got) != 3 || got[2].Variables["EventTitle"] != "Doğrulama uygulaması eklendi" {
