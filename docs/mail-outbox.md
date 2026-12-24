@@ -89,7 +89,8 @@ rows of these kinds and removes the settled ones.
 Migration `20261225110000` adds `club_membership_recorded` and
 `club_membership_cancelled`. With `CLUB_MEMBERSHIP_NOTIFICATION` off nothing is
 queued and what still waits is settled `skipped`. A record waiting to be told
-that is cancelled meanwhile settles `skipped`: the cancellation is told alone.
+that is cancelled meanwhile settles `skipped`: the cancellation is told alone,
+or not at all while the person has another record in the year.
 The down migration refuses pending rows of these kinds and removes the settled
 ones.
 

@@ -42,6 +42,49 @@ func (s *PostgresStore) mailRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUI
 	return findMembership(ctx, tx, `m.id = $1`, id)
 }
 
+// onePerson are the records m of the person of record $1 in its year, that one
+// included: those on the same account, and those marked to repeat one that is
+// or was on it.
+const onePerson = `
+	FROM club_memberships c
+	LEFT JOIN club_memberships cd ON cd.id = c.duplicate_of
+	JOIN club_memberships m ON m.season_id = c.season_id
+	LEFT JOIN club_memberships md ON md.id = m.duplicate_of
+	WHERE c.id = $1 AND (m.id = c.id OR COALESCE(m.user_id, md.user_id) = COALESCE(c.user_id, cd.user_id))`
+
+// lockPerson has one cancellation at a time among the records of the person
+// of record id, always in the same order: the last of two sees the other.
+func lockPerson(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT m.id`+onePerson+` ORDER BY m.id FOR NO KEY UPDATE OF m`, id)
+	return err
+}
+
+// mailCancelled queues the mail that record id, just cancelled, was a
+// mistake, unless the person has another record that stands in the year: they
+// are a member still. The mail that id was made, if it waits, finds it
+// cancelled and does not go. When the other record's own mail did not go
+// either, as a duplicate's does not, it is queued now, so that the person is
+// told of their membership once.
+func (s *PostgresStore) mailCancelled(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error {
+	var other uuid.UUID
+	var untold bool
+	err := tx.QueryRow(ctx, `
+		SELECT m.id, EXISTS (SELECT 1 FROM mail_outbox q WHERE q.kind = $2 AND q.ref_id = $1 AND q.done_at IS NULL)
+			AND EXISTS (SELECT 1 FROM mail_outbox q WHERE q.kind = $2 AND q.ref_id = m.id AND q.outcome = 'skipped')
+			AND NOT EXISTS (SELECT 1 FROM mail_outbox q WHERE q.kind = $2 AND q.ref_id = m.id AND q.outcome IS DISTINCT FROM 'skipped')`+
+		onePerson+` AND m.id <> $1 AND `+standing+`
+		ORDER BY m.user_id IS NULL, m.recorded_at, m.id LIMIT 1`, id, string(mailoutbox.KindClubMembershipRecorded)).Scan(&other, &untold)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		_, err = mailoutbox.Enqueue(ctx, tx, mailoutbox.KindClubMembershipCancelled, id)
+		return err
+	case err != nil || !untold:
+		return err
+	}
+	_, err = s.mailRecorded(ctx, tx, other, now)
+	return err
+}
+
 // ResendMail queues the mail of a record without an account again, asked for
 // by an active account: at most MaxMails in all, MailInterval apart.
 func (s *PostgresStore) ResendMail(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {

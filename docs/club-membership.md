@@ -184,8 +184,13 @@ address, name or identifier is in a link.
   nothing.
 - **Read when it goes.** A record cancelled before its mail went is told as
   cancelled only. Nobody is told once their account is erased or its erasure
-  is asked for. A duplicate is not told that it was recorded; its cancellation
-  is told, as every other's.
+  is asked for. A duplicate is not told that it was recorded.
+- **Still a member.** The cancellation of a record is not told while the person
+  has another one that stands in the same year: on the account, or marked as a
+  duplicate of a record on it. This is read in the cancellation's transaction,
+  under a lock on that person's records, so of two cancelled at once the last
+  one is told. If the cancelled record's own mail was still waiting and the
+  other's had been passed over as a duplicate, the other's is queued.
 - **Linked in between.** A record that is linked to an account before its mail
   went tells the account. If the mail was tried before that, the account is not
   told: the address may have it already.
@@ -264,6 +269,8 @@ What day it is is read after them. So
 - of two records of one person, the unique indexes
   (`club_memberships_season_user_key`, `club_memberships_season_email_key`)
   let one through and the other is told of it;
+- a cancellation, while the [mails](#mails) are on, also locks the rows of its
+  person's records in that year, in the order of their ids;
 - an account's erasure holds the table (`SHARE ROW EXCLUSIVE`) before any row,
   so no record of the person lands after it looked.
 

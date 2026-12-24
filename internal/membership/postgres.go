@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
@@ -452,8 +451,14 @@ func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, year Year, now time.
 // stays one.
 func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {
 	err = s.write(ctx, []uuid.UUID{by}, func(tx pgx.Tx) error {
+		if s.tellMembers {
+			if err := lockPerson(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE club_memberships SET cancelled_at = $2, cancelled_by = $3 WHERE id = $1 AND cancelled_at IS NULL`,
-			id, s.now(), by)
+			id, now, by)
 		if subjectlock.IsInactiveAccountReference(err) {
 			return ErrForbidden
 		}
@@ -467,10 +472,9 @@ func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Members
 			return ErrAlreadyCancelled
 		}
 		if s.tellMembers {
-			// The mail of the record, if it still waits, finds it cancelled.
-			_, err = mailoutbox.Enqueue(ctx, tx, mailoutbox.KindClubMembershipCancelled, id)
+			return s.mailCancelled(ctx, tx, id, now)
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		return Membership{}, err

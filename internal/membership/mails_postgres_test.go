@@ -3,6 +3,7 @@ package membership_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"strings"
@@ -215,7 +216,7 @@ func TestAMailWaitsForSkyNotify(t *testing.T) {
 // the account of that address.
 func (c *club) link(id, account uuid.UUID) {
 	c.t.Helper()
-	c.exec(`UPDATE club_memberships SET user_id = $2, person_name = NULL, person_email = NULL, linked_at = now(), link_source = 'sync' WHERE id = $1`, id, account)
+	c.exec(`UPDATE club_memberships SET user_id = $2, person_name = NULL, person_email = NULL, duplicate_of = NULL, linked_at = now(), link_source = 'sync' WHERE id = $1`, id, account)
 }
 
 // Linked to an account before the mail went, the account is told; after a
@@ -246,6 +247,136 @@ func TestAMailOfARecordLinkedMeanwhile(t *testing.T) {
 	p.told("the account's own", letter{typ: mail.ClubMembershipRecordedType, person: twice, vars: vars})
 	c.exec(`UPDATE club_memberships SET duplicate_of = (SELECT id FROM club_memberships WHERE user_id = $2) WHERE id = $1`, record("iki2@example.test"), twice)
 	p.told("a duplicate")
+}
+
+// mark does what the linking does to a record of an account that has another
+// one in the year.
+func (c *club) mark(id, of uuid.UUID) {
+	c.t.Helper()
+	c.exec(`UPDATE club_memberships SET duplicate_of = $2 WHERE id = $1`, id, of)
+}
+
+// A person recorded twice in a year is a member while one of the two stands:
+// the cancellation of the other is not told, the last one's is.
+func TestACancelledRecordOfAPersonWithAnother(t *testing.T) {
+	c := newClub(t)
+	ctx := t.Context()
+	yk, member, other := c.person("yekta"), c.person("ayse"), c.person("elif")
+	c.at("2026-05-01T12:00:00+03:00")
+	before := c.year("2025-2026", "2025-09-01", "2026-08-31", yk)
+	c.record(membership.Entry{SeasonID: before, UserID: member, RecordedBy: yk})
+	c.at("2026-12-24T12:00:00+03:00")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	desk := 0
+	// twice are two records of the account in the year: its own, and one with
+	// an address that repeats it.
+	twice := func(account uuid.UUID) (own, repeats uuid.UUID) {
+		t.Helper()
+		desk++
+		address := fmt.Sprintf("adres%d@example.test", desk)
+		own = c.record(membership.Entry{SeasonID: year, UserID: account, RecordedBy: yk}).ID
+		repeats = c.record(membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: address, RecordedBy: yk}).ID
+		c.mark(repeats, own)
+		return own, repeats
+	}
+	cancel := func(id uuid.UUID) {
+		t.Helper()
+		if _, err := c.store.Cancel(ctx, id, yk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sends := func(id uuid.UUID) (n int) {
+		t.Helper()
+		if err := c.pool.QueryRow(ctx, `SELECT mail_sends FROM club_memberships WHERE id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	vars := map[string]string{"YearLabel": "2026–2027", "Amount": "20 TL", "ReceivedOn": "24.12.2026", "EndedOn": ""}
+	recorded := func(account uuid.UUID) letter {
+		return letter{typ: mail.ClubMembershipRecordedType, person: account, vars: vars}
+	}
+	cancelled := letter{typ: mail.ClubMembershipCancelledType, person: member, vars: map[string]string{"YearLabel": "2026–2027"}}
+
+	// The one that repeats, before any mail went: the account's own is told.
+	own, repeats := twice(member)
+	cancel(repeats)
+	p.told("the repeating one, at once", recorded(member))
+	cancel(own)
+	p.told("then the account's own", cancelled)
+
+	// The account's own, told already. The one left is linked to the account,
+	// and is the last.
+	own, repeats = twice(member)
+	p.told("recorded", recorded(member))
+	cancel(own)
+	p.told("the account's own")
+	if n := sends(repeats); n != 1 {
+		t.Fatalf("%d mails of the one left", n)
+	}
+	c.link(repeats, member)
+	cancel(repeats)
+	p.told("the last one", cancelled)
+
+	// The account's own, before its mail went: the one left waits too, and
+	// tells the person once.
+	own, repeats = twice(member)
+	cancel(own)
+	c.link(repeats, member)
+	p.told("the account's own, at once", recorded(member))
+	if n := sends(repeats); n != 1 {
+		t.Fatalf("%d mails of the one left", n)
+	}
+	cancel(repeats)
+	p.told("the last one again", cancelled)
+
+	// The same, once the one left was passed over as a duplicate: its mail
+	// goes after all.
+	own, repeats = twice(member)
+	p.err = errors.New("no answer")
+	if sent, left := p.pass(); len(sent) != 1 || left != 1 {
+		t.Fatalf("no answer: %+v and %d wait", sent, left)
+	}
+	p.err = nil
+	cancel(own)
+	c.link(repeats, member)
+	p.told("the one passed over", recorded(member))
+	if n := sends(repeats); n != 2 {
+		t.Fatalf("%d mails of the one passed over", n)
+	}
+	cancel(repeats)
+	p.told("the last one once more", cancelled)
+
+	// Both at once: one of the two is the last.
+	for range 10 {
+		own, repeats = twice(member)
+		p.told("two to cancel", recorded(member))
+		answers := make(chan error, 2)
+		for _, id := range []uuid.UUID{own, repeats} {
+			go func() {
+				_, err := c.store.Cancel(ctx, id, yk)
+				answers <- err
+			}()
+		}
+		for range 2 {
+			if err := <-answers; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if sent, left := p.pass(); len(sent) != 1 || left != 0 || sent[0].typ != mail.ClubMembershipCancelledType {
+			t.Fatalf("both at once: told %+v and %d wait", sent, left)
+		}
+	}
+
+	// The record of the year before, and another person's, keep nobody a member.
+	c.record(membership.Entry{SeasonID: year, UserID: other, RecordedBy: yk})
+	own = c.record(membership.Entry{SeasonID: year, UserID: member, RecordedBy: yk}).ID
+	if sent, left := p.pass(); len(sent) != 2 || left != 0 {
+		t.Fatalf("two people: told %+v and %d wait", sent, left)
+	}
+	cancel(own)
+	p.told("the only one of the year", cancelled)
 }
 
 func TestResendMail(t *testing.T) {
