@@ -62,6 +62,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -337,6 +338,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	newsMail, newsMailSummary, err := newsMailOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	clubMembership, err := clubMembershipOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -974,7 +979,10 @@ func main() {
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
-		log.Print("guest account links: ready (the switch is in the database)")
+		if clubMembership {
+			guestLinker.SetMemberships(membership.NewPostgresStore(pool, nil))
+		}
+		log.Printf("guest account links: ready (the switch is in the database); club memberships are linked: %s (CLUB_MEMBERSHIP)", onOffWord(clubMembership))
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
 	}
