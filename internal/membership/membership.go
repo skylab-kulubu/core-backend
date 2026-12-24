@@ -46,6 +46,8 @@ const (
 	CodeRecordLimit         = "membership_record_limit"
 	CodeKeyTooLong          = "request_key_too_long"
 	CodeKeyReused           = "idempotency_conflict"
+	CodeAddressHasAccount   = "membership_address_has_account"
+	CodeUnavailable         = "membership_unavailable"
 	// CodeInvalid is an InvalidError's.
 	CodeInvalid = "membership_invalid"
 )
@@ -53,8 +55,12 @@ const (
 var (
 	// ErrNotFound: no such record, or no such Season that is not archived.
 	ErrNotFound = errors.New("membership: not found")
-	// ErrForbidden: the account that writes is not active.
+	// ErrForbidden: the caller may not, or the account that writes is not
+	// active.
 	ErrForbidden = errors.New("membership: forbidden")
+	// ErrUnavailable: whose an address is could not be read; nothing was
+	// written.
+	ErrUnavailable = errors.New("membership: the accounts' addresses cannot be read")
 )
 
 // RefusalError is a refused write: the answer's status and code.
@@ -80,6 +86,7 @@ var (
 	ErrRecordLimit         = refusal(http.StatusTooManyRequests, CodeRecordLimit)
 	ErrKeyTooLong          = refusal(http.StatusBadRequest, CodeKeyTooLong)
 	ErrKeyReused           = refusal(http.StatusConflict, CodeKeyReused)
+	ErrAddressHasAccount   = refusal(http.StatusConflict, CodeAddressHasAccount)
 )
 
 // ExistsError is ErrExists with the record the person already has that year.
@@ -87,6 +94,13 @@ type ExistsError struct{ Existing Membership }
 
 func (e *ExistsError) Error() string { return ErrExists.Error() }
 func (e *ExistsError) Unwrap() error { return ErrExists }
+
+// AddressHasAccountError is ErrAddressHasAccount with the account: the
+// payment is recorded on it, not on the address.
+type AddressHasAccountError struct{ Account Actor }
+
+func (e *AddressHasAccountError) Error() string { return ErrAddressHasAccount.Error() }
+func (e *AddressHasAccountError) Unwrap() error { return ErrAddressHasAccount }
 
 // InvalidError is a field that cannot be written as it was sent.
 type InvalidError struct{ Field, Reason string }
@@ -111,6 +125,10 @@ const (
 	ReasonFormat   = "format"
 	ReasonTooLong  = "too_long"
 	ReasonRange    = "range"
+	// ReasonASCII: an address with a letter outside ASCII. The accounts and
+	// the mail providers of our people have none, so it is a slip of the
+	// keyboard (ş for s) that would never reach the person.
+	ReasonASCII = "ascii"
 	// ReasonAccount: no active account of that id.
 	ReasonAccount = "account"
 )
@@ -299,6 +317,7 @@ func (e Entry) checked() (Entry, error) {
 		}
 	} else {
 		e.Name = strings.Join(strings.Fields(e.Name), " ")
+		typed := strings.TrimSpace(e.Email)
 		e.Email = identity.NormalizeAddress(e.Email)
 		switch {
 		case e.Name == "" && e.Email == "":
@@ -311,6 +330,9 @@ func (e Entry) checked() (Entry, error) {
 			return e, &InvalidError{Field: FieldName, Reason: ReasonFormat}
 		case e.Email == "":
 			return e, &InvalidError{Field: FieldEmail, Reason: ReasonRequired}
+		case strings.ContainsFunc(typed, func(r rune) bool { return r > unicode.MaxASCII }):
+			// As typed: lower-casing makes an i of the dotted capital.
+			return e, &InvalidError{Field: FieldEmail, Reason: ReasonASCII}
 		case !identity.ValidAddress(e.Email):
 			return e, &InvalidError{Field: FieldEmail, Reason: ReasonFormat}
 		case identity.IsClubDomain(e.Email):
