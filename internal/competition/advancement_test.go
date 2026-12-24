@@ -110,6 +110,21 @@ func (s several) board(t *testing.T, stage uuid.UUID) competition.Leaderboard {
 	return board
 }
 
+// wantOutside checks which Stage the organizers read the table outside is of,
+// uuid.Nil for none.
+func (s several) wantOutside(t *testing.T, what string, want uuid.UUID) {
+	t.Helper()
+	for _, stage := range []uuid.UUID{s.first, s.final} {
+		var got uuid.UUID
+		if of := s.board(t, stage).Public.StageID; of != nil {
+			got = *of
+		}
+		if got != want {
+			t.Errorf("%s: the table outside is of %v, want %v", what, got, want)
+		}
+	}
+}
+
 // inTies puts the rows that share a rank, or have none, in the names' order:
 // Entrants added together are in no order of their own.
 func inTies(rows []string) string {
@@ -436,11 +451,13 @@ func runAdvancedTable(t *testing.T, f fixture) {
 	want("the qualifier", qualifier, " "+qualifier)
 	see(s.final, competition.VisibilityLive)
 	want("a final nobody is in yet", qualifier, " "+qualifier)
+	s.wantOutside(t, "a final nobody is in yet", s.first)
 	see(s.final, competition.VisibilityHidden)
 
 	made := s.advance(t, s.first, top(2))
 	s.score(t, s.final, "Bora 9")
 	want("a final that is hidden", "none", "none")
+	s.wantOutside(t, "a final that is hidden", s.final)
 	see(s.final, competition.VisibilityParticipants)
 	want("a final for the competitors", "none", "Final live: 1 Bora Işık 9")
 	see(s.final, competition.VisibilityLive)
@@ -457,6 +474,7 @@ func runAdvancedTable(t *testing.T, f fixture) {
 	s.undo(t, made.ID)
 	const corrected = "live: 1 Ada Işık 30, 2 Can Işık 25, 3 Bora Işık 20"
 	want("taken back", corrected, " "+corrected)
+	s.wantOutside(t, "taken back", s.first)
 	s.advance(t, s.first, top(2))
 	want("others advanced", "live: ", "Final live: ")
 	s.score(t, s.final, "Can 4, Ada 3")
@@ -465,6 +483,7 @@ func runAdvancedTable(t *testing.T, f fixture) {
 	s.publish(t, s.id, "")
 	const result = "published: 1 Can Işık 4, 2 Ada Işık 3"
 	want("published", result, " "+result)
+	s.wantOutside(t, "published", uuid.Nil)
 	if len(s.board(t, s.first).Rows) != 3 {
 		t.Error("the qualifier keeps who did not advance")
 	}
@@ -512,6 +531,7 @@ func runTableAfterItsEnd(t *testing.T, f fixture) {
 	want(s, "closed", qualifier)
 	made := s.advance(t, s.first, top(2))
 	want(s, "advanced after the closing", qualifier)
+	s.wantOutside(t, "advanced after the closing", s.first)
 	if board := s.board(t, s.final); !board.AheadOfPublic || len(board.Rows) != 2 {
 		t.Errorf("the organizers' final: %+v", board)
 	}

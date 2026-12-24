@@ -1102,9 +1102,11 @@ and the new value.
 
 **The organizers' table is always the live one**, `GET …/leaderboard`:
 
-- `public` is the table outside: `{state, audience, asOf}`, `state` `hidden`,
+- `public` is the table outside: `{state, audience, asOf, stageId?}`, `state` `hidden`,
   `live`, `frozen`, `ended` (closed, not published) or `published`, `audience`
-  `nobody`, `participants` or `everyone`, `asOf` the last moment it shows.
+  `nobody`, `participants` or `everyone`, `asOf` the last moment it shows,
+  `stageId` the Stage it is of, hidden or not (absent with one Stage, and once
+  published).
 - `aheadOfPublic` is `true` when the rows may hold what not everyone sees: a
   record the public table has not, an Entrant without a score, a hidden name (a
   person's or a team member's, hidden in the Competition or in its Series).

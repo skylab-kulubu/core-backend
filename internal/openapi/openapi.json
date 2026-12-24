@@ -9914,6 +9914,10 @@
                         "example": "everyone",
                         "type": "string"
                     },
+                    "stageId": {
+                        "description": "StageID is the Stage the table is of, hidden or not; absent in a\nCompetition with one, and once the result is published.",
+                        "type": "string"
+                    },
                     "state": {
                         "enum": [
                             "hidden",

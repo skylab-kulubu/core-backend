@@ -59,6 +59,9 @@ type TableView struct {
 	// AsOf is the moment its records end at (frozen, ended); null in the
 	// other states.
 	AsOf *time.Time `json:"asOf"`
+	// StageID is the Stage the table is of, hidden or not; absent in a
+	// Competition with one, and once the result is published.
+	StageID *uuid.UUID `json:"stageId,omitempty"`
 
 	// until is the last moment whose records it may ever show, zero for none:
 	// AsOf, set while the table is still live too, so that no clock decides
@@ -476,11 +479,14 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 		return Leaderboard{}, err
 	}
 	now := time.Now()
-	view := tableView(c, !s.publicOff && shownEvent(ev), now)
+	view, shown := tableView(c, !s.publicOff && shownEvent(ev), now), c.shownStage()
+	if len(c.Stages) > 1 && view.State != TablePublished {
+		view.StageID = &shown.ID
+	}
 	rows := l.table(stage, standings)
 	out := Leaderboard{
 		CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, AsOf: asOf,
-		Public: view, AheadOfPublic: stage.ID != c.shownStage().ID || view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
+		Public: view, AheadOfPublic: stage.ID != shown.ID || view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
 	}
 	if asOf != nil {
 		for i := range out.Rows {
