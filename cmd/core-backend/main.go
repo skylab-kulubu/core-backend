@@ -173,6 +173,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == teamHistoryImportCommandName {
+		os.Exit(runTeamHistoryImport(os.Args[2:], os.Getenv, os.Stdin, os.Stdout))
+	}
 	// The observability contract (docs/observability.md): one JSON object
 	// per log line on stdout (slog, and the log package's lines through
 	// obslog's bridge), and OpenTelemetry tracing from the OTEL_*

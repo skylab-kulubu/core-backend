@@ -402,7 +402,7 @@ start-up as before. With the job, the server runs with `off` and a role that onl
 
 The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`, `migrate`,
 `retention-sweep`, `replay-from-backup`, `erasure-manual-step`, `team-structure-report`, `map-check`,
-`media-scan-selftest`, `import-instagram`. Each is documented beside its feature.
+`media-scan-selftest`, `import-instagram`, `import-team-history`. Each is documented beside its feature.
 
 ## Tests
 
@@ -509,6 +509,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [team-audit](docs/team-audit.md) ·
 [team-codes](docs/team-codes.md) ·
 [team-delegation](docs/team-delegation.md) ·
+[team-history-import](docs/team-history-import.md) ·
 [team-invitations](docs/team-invitations.md) ·
 [team-membership-mail](docs/team-membership-mail.md) ·
 [team-page-consent](docs/team-page-consent.md) ·
