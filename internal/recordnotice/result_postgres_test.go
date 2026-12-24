@@ -30,6 +30,9 @@ type results struct {
 	event   event.Event
 	keys    map[string]bool
 	answers map[string]int
+	// site is the club site's root, "" with the public pages off; url is
+	// where the next notices must link.
+	site, url string
 }
 
 func newResults(t *testing.T) *results {
@@ -155,7 +158,7 @@ func (r *results) publish(id uuid.UUID, reason string) {
 func (r *results) told(when string, id uuid.UUID, name string, waiting int, want ...string) {
 	r.t.Helper()
 	ctx := r.t.Context()
-	sender, err := recordnotice.NewResults(r.pool, r)
+	sender, err := recordnotice.NewResults(r.pool, r, r.site)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -170,7 +173,7 @@ func (r *results) told(when string, id uuid.UUID, name string, waiting int, want
 		r.t.Fatal(err)
 	}
 	vars := map[string]any{"CompetitionId": id.String(), "CompetitionName": name, "EventId": r.event.ID.String(), "EventName": "AGC Buluşması",
-		"OwnerTeam": "AGC", "Theme": "", "EventBannerUrl": ""}
+		"OwnerTeam": "AGC", "ResultUrl": r.url, "Theme": "", "EventBannerUrl": ""}
 	var got []string
 	for _, n := range r.sent {
 		who := n.email
@@ -312,7 +315,50 @@ func TestResultPublishedToNobody(t *testing.T) {
 	r.publish(id, "")
 	r.exec(`UPDATE events SET status = 'draft' WHERE id = $1`, r.event.ID)
 	r.told("the Event is a draft", id, "", 0)
-	if _, err := recordnotice.NewResults(r.pool, nil); err == nil || errors.Is(err, mailoutbox.ErrNothingToSend) {
+	if _, err := recordnotice.NewResults(r.pool, nil, ""); err == nil || errors.Is(err, mailoutbox.ErrNothingToSend) {
 		t.Errorf("without SkyNotify: %v", err)
+	}
+}
+
+// The notice links to the public page only while the pages are on and the
+// Competition's own result is public, as it is when the notice is sent.
+func TestResultPublishedLink(t *testing.T) {
+	r := newResults(t)
+	r.store.NotifyResults(true)
+	ada := r.person("Ada", "Lovelace")
+	adaIn := r.member(ada)
+	const site = "https://site.example.test"
+	for _, tc := range []struct {
+		name                  string
+		pages, public, linked bool
+	}{
+		{"both on", true, true, true},
+		{"the Competition not public", true, false, false},
+		{"the pages off", false, true, false},
+		{"both off", false, false, false},
+	} {
+		id, _ := r.running(tc.name, adaIn)
+		c, err := r.svc.Get(t.Context(), r.lead, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.PublicResults || c.Slug == "" {
+			t.Fatalf("%s: public %v, slug %q", tc.name, c.PublicResults, c.Slug)
+		}
+		r.publish(id, "")
+		// Hidden only after the publication: the sending reads it.
+		if !tc.public {
+			if _, err := r.svc.Update(t.Context(), r.lead, id, competition.UpdateInput{PublicResults: new(false)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r.site, r.url = "", ""
+		if tc.pages {
+			r.site = site
+		}
+		if tc.linked {
+			r.url = site + "/yarisma/" + c.Slug
+		}
+		r.told(tc.name, id, tc.name, 0, ada.String())
 	}
 }

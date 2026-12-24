@@ -1244,7 +1244,10 @@ nothing is queued; any other value stops startup.
   lock screen: the person reads theirs in the app
   ([mobile-competitions.md](mobile-competitions.md)). `CompetitionId`,
   `CompetitionName`, `EventId`, `EventName`, `OwnerTeam`, `Theme` and
-  `EventBannerUrl` always go.
+  `EventBannerUrl` always go, and `ResultUrl`: the result's page on the club's
+  site, `/yarisma/{slug}`, empty while the page is not there for everyone
+  ([public-competitions.md](public-competitions.md#what-is-public)), as it is
+  when the notice is sent.
 - **Who is in it.** Each Entrant of the result, a team's members as the result
   has them, whoever's name is hidden too. An Entrant without a score is in no
   result and is not told.

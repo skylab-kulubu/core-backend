@@ -9,6 +9,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
+	"github.com/skylab-kulubu/core-backend/internal/news"
 )
 
 func TestCompetitionResultNotificationOn(t *testing.T) {
@@ -41,7 +42,7 @@ func TestPrepareCompetitionResultNotices(t *testing.T) {
 		logs := 0
 		pool := &pgxpool.Pool{}
 		deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
-		on := prepareCompetitionResultNotices(tc.on, pool, competition.NewPostgresStore(pool), tc.sky, deliverers, func(string, ...any) { logs++ })
+		on := prepareCompetitionResultNotices(tc.on, pool, competition.NewPostgresStore(pool), tc.sky, "", deliverers, func(string, ...any) { logs++ })
 		if on != tc.sends || logs != tc.logs {
 			t.Errorf("%s: on = %v, %d log lines", name, on, logs)
 		}
@@ -54,5 +55,27 @@ func TestPrepareCompetitionResultNotices(t *testing.T) {
 		} else if settles && !errors.Is(d.DeliverMail(t.Context(), uuid.New(), "k"), mailoutbox.ErrNothingToSend) {
 			t.Errorf("%s: not settled", name)
 		}
+	}
+}
+
+// The club's site is the register's, moved as the News pages are, and none
+// while the public pages are off.
+func TestPublicResultsSite(t *testing.T) {
+	t.Parallel()
+	surfaces, err := news.LoadSurfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := publicResultsSite(true, surfaces); got != "https://yildizskylab.com" {
+		t.Errorf("on: %q", got)
+	}
+	if got := publicResultsSite(false, surfaces); got != "" {
+		t.Errorf("off: %q", got)
+	}
+	if surfaces, err = surfaces.WithRoots("ana-site=https://sandbox.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if got := publicResultsSite(true, surfaces); got != "https://sandbox.example.test" {
+		t.Errorf("moved: %q", got)
 	}
 }

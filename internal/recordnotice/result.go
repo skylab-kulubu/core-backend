@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
@@ -17,17 +18,30 @@ import (
 // (docs/competitions.md "Telling the competitors"). The first publication
 // queues a notice for each Entrant (mail_outbox).
 type Results struct {
-	pool   *pgxpool.Pool
-	mail   Mailer
-	events *event.PostgresStore
+	pool         *pgxpool.Pool
+	mail         Mailer
+	events       *event.PostgresStore
+	competitions *competition.PostgresStore
+	site         string
 }
 
-// NewResults sends the notices queued in pool through sender.
-func NewResults(pool *pgxpool.Pool, sender Mailer) (*Results, error) {
+// NewResults sends the notices queued in pool through sender. site is the
+// root of the club's site while the public pages are on; without it no notice
+// links to a result.
+func NewResults(pool *pgxpool.Pool, sender Mailer, site string) (*Results, error) {
 	if pool == nil || sender == nil {
 		return nil, errors.New("result notices need the database and SkyNotify")
 	}
-	return &Results{pool: pool, mail: sender, events: event.NewPostgresStore(pool)}, nil
+	return &Results{pool: pool, mail: sender, events: event.NewPostgresStore(pool), competitions: competition.NewPostgresStore(pool), site: site}, nil
+}
+
+// resultURL is the public page of the result with slug, "" without a site or
+// a slug.
+func resultURL(site, slug string) string {
+	if site == "" || slug == "" {
+		return ""
+	}
+	return site + "/yarisma/" + slug
 }
 
 // competitor is a person of an Entrant, by the Ticket they are in with.
@@ -95,8 +109,12 @@ func (r *Results) DeliverMail(ctx context.Context, ref uuid.UUID, key string) er
 	if err != nil {
 		return err
 	}
+	slug, err := r.competitions.PublicSlug(ctx, competitionID)
+	if err != nil {
+		return err
+	}
 	vars := event.WithMailLook(map[string]string{
-		"CompetitionId": competitionID.String(), "CompetitionName": name,
+		"ResultUrl": resultURL(r.site, slug), "CompetitionId": competitionID.String(), "CompetitionName": name,
 		"EventId": eventID.String(), "EventName": ev.Name, "OwnerTeam": organizer.Name(ev.OwnerTeam),
 	}, ev)
 	var failed, refused error
