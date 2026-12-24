@@ -316,13 +316,14 @@ func TestALinkAndARecordOfOneAccountAtOnce(t *testing.T) {
 		t.Fatalf("no member: %v, %v", members, err)
 	}
 
-	// The address recorded again as its first record is linked: the next pass
-	// finds the two are one person's.
-	again := p.record(p.entry("ada@example.test"))
+	// An address whose record was linked just before it was recorded again:
+	// the next pass finds the two are one person's.
+	first := p.record(p.entry("bob@example.test"))
 	p.pass(p.addrs)
-	if k := p.kept(again); k.Owner != nil || k.DuplicateOf == nil {
-		t.Fatalf("the address recorded again %+v", k)
-	}
+	p.linked("the first of one address", first, p.bob)
+	again := p.record(p.entry("bob@example.test"))
+	p.pass(p.addrs)
+	p.waits("the address recorded again", again, first)
 }
 
 // Two accounts prove one address at the same time. A pass that sees both
