@@ -251,6 +251,10 @@ func (p *Plan) Write(ctx context.Context, pool *pgxpool.Pool, accounts map[int64
 	if err != nil {
 		return err
 	}
+	for _, kind := range []string{"courses", "modules", "progress", "notes", "meetings", "attendance", "tasks", "assignments"} {
+		counts.Add(kind+"_new", 0)
+		counts.Add(kind+"_there", 0)
+	}
 	w := &writer{batch: &pgx.Batch{}, old: old, who: who, counts: counts, addedBy: addedBy, team: p.team}
 	for _, c := range p.courses {
 		w.course(c)
@@ -266,8 +270,8 @@ func (p *Plan) Write(ctx context.Context, pool *pgxpool.Pool, accounts map[int64
 	for _, t := range p.tasks {
 		w.task(t)
 	}
-	if counts.Get("courses_new") > 0 && old.courses+counts.Get("courses_new") > workspace.MaxCourses ||
-		counts.Get("notes_new") > 0 && old.notes+counts.Get("notes_new") > workspace.MaxResources {
+	if courses, notes := counts.Get("courses_new"), counts.Get("notes_new"); courses > 0 && old.courses+courses > workspace.MaxCourses ||
+		notes > 0 && old.notes+notes > workspace.MaxResources {
 		return ErrFull
 	}
 	if !apply {
