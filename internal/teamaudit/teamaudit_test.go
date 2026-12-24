@@ -228,6 +228,43 @@ func TestUserRowsTargetThePersonAlone(t *testing.T) {
 	}
 }
 
+// A year of the club memberships has no Group and no person, and its row
+// keeps the days and the fee, never a note.
+func TestMembershipYearRowsHaveNoTarget(t *testing.T) {
+	t.Parallel()
+	season := uuid.NewString()
+	year := Record{
+		Actor:  Actor{ID: uuid.New(), Basis: BasisPrivileged, Client: "admin", CorrelationID: "req-1"},
+		Action: ActionMembershipYear,
+		After:  &State{MembershipYear: &MembershipYearInfo{SeasonID: season, StartsOn: "2026-10-01", EndsOn: "2027-09-30", FeeKurus: 2000, NoteChanged: true}},
+	}
+	got, bad := year.normalize()
+	if bad != "" {
+		t.Fatalf("year row: %s", bad)
+	}
+	if want := (MembershipYearInfo{SeasonID: season, StartsOn: "2026-10-01", EndsOn: "2027-09-30", FeeKurus: 2000, NoteChanged: true}); *got.After.MembershipYear != want {
+		t.Fatalf("after = %+v", got.After.MembershipYear)
+	}
+	for name, c := range map[string]struct {
+		change func(*Record)
+		code   string
+	}{
+		"a person": {func(r *Record) { r.TargetUserID = uuid.New() }, "invalid_target"},
+		"a group":  {func(r *Record) { r.GroupID = uuid.NewString() }, "invalid_path"},
+		"a path":   {func(r *Record) { r.GroupPath = "/UYELER" }, "invalid_path"},
+	} {
+		r := year
+		c.change(&r)
+		if _, got := r.normalize(); got != c.code {
+			t.Errorf("%s: %q, want %q", name, got, c.code)
+		}
+	}
+	year.After = &State{MembershipYear: &MembershipYearInfo{SeasonID: "2026"}}
+	if got, _ := year.normalize(); got.After.MembershipYear != nil {
+		t.Errorf("a year without a Season's id was kept: %+v", got.After.MembershipYear)
+	}
+}
+
 func slicesContains(actions []Action, a Action) bool {
 	for _, x := range actions {
 		if x == a {
