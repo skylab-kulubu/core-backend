@@ -23,8 +23,9 @@ var lessonSections = []section{
 
 // markdown renders a JSON value as Markdown whatever its shape: a list as
 // bullets, an object as its values in the order written, code as a block.
-// A text that is no JSON is itself.
-func markdown(raw string) string {
+// A text that is no JSON is itself. column is where it was: a text of a
+// column of code is code.
+func markdown(raw, column string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
@@ -33,9 +34,9 @@ func markdown(raw string) string {
 	dec.UseNumber()
 	v, err := decodeOrdered(dec)
 	if err != nil || dec.More() {
-		return raw
+		return render(raw, column)
 	}
-	return strings.TrimSpace(render(v, ""))
+	return strings.TrimSpace(render(v, column))
 }
 
 // field is one member of an object, kept in the order written.
@@ -84,7 +85,7 @@ func decodeOrdered(dec *json.Decoder) (any, error) {
 // codeKeys are the members whose text is code, titleKeys those that name
 // their object.
 var (
-	codeKeys  = map[string]bool{"code": true, "snippet": true, "syntax": true, "example_code": true, "solution": true, "starter_code": true}
+	codeKeys  = map[string]bool{"code_snippets": true, "code": true, "snippet": true, "syntax": true, "example_code": true, "solution": true, "starter_code": true}
 	titleKeys = map[string]bool{"title": true, "name": true, "concept": true, "rule": true, "question": true, "heading": true}
 )
 

@@ -1,10 +1,13 @@
 package teamhistory
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,29 +33,71 @@ var (
 // Match finds the account of each person of the source: the one enabled
 // account their address is proven to be of (commpref.VerifiedAddress), if it
 // is in the Team now. Everybody else is counted and left out; somebody
-// invited who has not accepted is not in the Team.
-func (p *Plan) Match(addresses map[string]commpref.VerifiedAddress, inTeam map[uuid.UUID]bool, counts *Counts) map[int64]uuid.UUID {
-	for _, name := range []string{"people_without_an_account", "people_with_an_address_of_two_accounts", "people_with_a_disabled_account", "people_not_in_the_team"} {
+// invited who has not accepted is not in the Team. leftOut are the source's
+// numbers of people not to import.
+func (p *Plan) Match(addresses map[string]commpref.VerifiedAddress, team map[uuid.UUID]identity.Person, leftOut map[int64]bool, counts *Counts) map[int64]uuid.UUID {
+	for _, name := range []string{"people_without_an_account", "people_with_an_address_of_two_accounts", "people_with_a_disabled_account", "people_not_in_the_team", "people_left_out", "people_named_otherwise"} {
 		counts.Add(name, 0)
 	}
 	out := map[int64]uuid.UUID{}
-	for person, raw := range p.people {
-		found := addresses[identity.NormalizeAddress(raw)]
+	for person, of := range p.people {
+		found := addresses[identity.NormalizeAddress(of.address)]
 		owner, ok := found.Owner()
+		account, inTeam := team[owner]
 		switch {
+		case leftOut[person]:
+			counts.Add("people_left_out", 1)
 		case len(found.Holders) == 0:
 			counts.Add("people_without_an_account", 1)
 		case len(found.Holders) > 1:
 			counts.Add("people_with_an_address_of_two_accounts", 1)
 		case !ok:
 			counts.Add("people_with_a_disabled_account", 1)
-		case !inTeam[owner]:
+		case !inTeam:
 			counts.Add("people_not_in_the_team", 1)
 		default:
 			out[person] = owner
+			counts.Add("people_named_otherwise", boolIndex(!sameName(of.name, accountName(account))))
 		}
 	}
 	return out
+}
+
+func accountName(p identity.Person) string { return clean(p.FirstName+" "+p.LastName, false) }
+
+var plainLetters = strings.NewReplacer("ç", "c", "ğ", "g", "ı", "i", "i\u0307", "i", "ö", "o", "ş", "s", "ü", "u", "â", "a", "î", "i", "û", "u")
+
+// sameName reports whether two names have a word in common, whatever their
+// case and Turkish letters.
+func sameName(a, b string) bool {
+	words := func(name string) []string { return strings.Fields(plainLetters.Replace(strings.ToLower(name))) }
+	other := words(b)
+	return slices.ContainsFunc(words(a), func(word string) bool { return slices.Contains(other, word) })
+}
+
+// Matches lists who matched whom for the one who runs the import: a line a
+// person with the source's number, name and address of them and the
+// account's name, those named otherwise first. It is personal data: never
+// printed, only written where the caller's own eyes read it.
+func (p *Plan) Matches(accounts map[int64]uuid.UUID, team map[uuid.UUID]identity.Person) string {
+	type line struct {
+		same   bool
+		person int64
+	}
+	lines := make([]line, 0, len(accounts))
+	for person, id := range accounts {
+		lines = append(lines, line{sameName(p.people[person].name, accountName(team[id])), person})
+	}
+	slices.SortFunc(lines, func(a, b line) int {
+		return cmp.Or(cmp.Compare(boolIndex(a.same), boolIndex(b.same)), cmp.Compare(a.person, b.person))
+	})
+	var b strings.Builder
+	b.WriteString("name\tsource id\tsource name\tsource address\taccount name\n")
+	for _, l := range lines {
+		of := p.people[l.person]
+		fmt.Fprintf(&b, "%s\t%d\t%s\t%s\t%s\n", [2]string{"DIFFERS", "same"}[boolIndex(l.same)], l.person, of.name, clean(of.address, false), accountName(team[accounts[l.person]]))
+	}
+	return b.String()
 }
 
 // begin starts a run's transaction: one that can only read unless apply. An
@@ -255,7 +300,7 @@ func (p *Plan) Write(ctx context.Context, pool *pgxpool.Pool, accounts map[int64
 		counts.Add(kind+"_new", 0)
 		counts.Add(kind+"_there", 0)
 	}
-	w := &writer{batch: &pgx.Batch{}, old: old, who: who, counts: counts, addedBy: addedBy, team: p.team}
+	w := &writer{batch: &pgx.Batch{}, old: old, who: who, counts: counts, addedBy: addedBy, team: p.team, before: p.before(old)}
 	for _, c := range p.courses {
 		w.course(c)
 	}
@@ -283,8 +328,32 @@ func (p *Plan) Write(ctx context.Context, pool *pgxpool.Pool, accounts map[int64
 	return tx.Commit(ctx)
 }
 
+// before are the source's people an earlier run wrote something of.
+func (p *Plan) before(old stored) map[int64]bool {
+	out := map[int64]bool{}
+	for _, c := range p.courses {
+		for _, m := range c.modules {
+			for _, one := range m.progress {
+				out[one.person] = out[one.person] || old.ids[one.id]
+			}
+		}
+	}
+	for _, m := range p.meetings {
+		for _, a := range m.attendance {
+			out[a.person] = out[a.person] || old.ids[a.id]
+		}
+	}
+	for _, t := range p.tasks {
+		for _, a := range t.assignments {
+			out[a.person] = out[a.person] || old.ids[a.id]
+		}
+	}
+	return out
+}
+
 // writer queues the inserts of what is new.
 type writer struct {
+	before  map[int64]bool
 	batch   *pgx.Batch
 	old     stored
 	who     map[int64]uuid.UUID
@@ -303,7 +372,8 @@ func (w *writer) isNew(kind string, id uuid.UUID) bool {
 
 // account is who a row of a person is written for: false, and counted, for
 // one left out, one already there, and a second row of the same person in
-// the same record (the first of the source stays).
+// the same record (the first stays; of an assignment, the one that is
+// done).
 func (w *writer) account(kind string, id, of uuid.UUID, person int64, taken map[pair]bool) (uuid.UUID, bool) {
 	who, ok := w.who[person]
 	at := pair{of, who}
@@ -328,22 +398,17 @@ func (w *writer) course(c course) {
 		w.batch.Queue(`INSERT INTO team_courses (id, team_group_id, title, summary, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $5)`,
 			c.id, w.team, c.title, c.summary, c.at)
 	}
-	// Who has something of this course from an earlier run has all of it: a
-	// completion they took back since stays taken back.
-	had := map[int64]bool{}
 	for _, m := range c.modules {
-		for _, one := range m.progress {
-			had[one.person] = had[one.person] || w.old.ids[one.id]
-		}
-	}
-	for _, m := range c.modules {
-		if w.isNew("modules", m.id) {
+		fresh := w.isNew("modules", m.id)
+		if fresh {
 			w.batch.Queue(`INSERT INTO team_course_modules (id, course_id, position, title, summary, starts_on, completion, created_at, updated_at)
 				VALUES ($1, $2, $3, $4, $5, $6::text::date, 'manual', $7, $7)`, m.id, c.id, m.position, m.title, m.summary, m.startsOn, c.at)
 		}
 		for _, one := range m.progress {
 			who, matched := w.who[one.person]
-			if had[one.person] && matched && !w.old.ids[one.id] && !w.old.completed[pair{m.id, who}] {
+			// An earlier run wrote all of a person at once: what is missing
+			// of a module it wrote too they took back since.
+			if !fresh && w.before[one.person] && matched && !w.old.ids[one.id] && !w.old.completed[pair{m.id, who}] {
 				w.counts.Add("progress_taken_back", 1)
 				continue
 			}

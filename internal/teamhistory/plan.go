@@ -40,9 +40,11 @@ type Options struct {
 	Seasons []season.Season
 	// MeetingLength is every meeting's: the source keeps no end.
 	MeetingLength time.Duration
-	// DateTimeZone is the zone of the source's DATETIME columns; TIMESTAMP
-	// columns are UTC, as a dump writes them.
+	// DateTimeZone is the zone of the source's DATETIME columns.
 	DateTimeZone *time.Location
+	// TimestampZone is the zone of its TIMESTAMP columns; nil takes UTC,
+	// and the source must say itself that it is (Plan.ZoneProblem).
+	TimestampZone *time.Location
 	// UnescapeHTML turns the source's HTML entities into characters.
 	UnescapeHTML bool
 	Now          time.Time
@@ -54,7 +56,8 @@ type Options struct {
 type Plan struct {
 	team uuid.UUID
 	// people are the source's people and their addresses.
-	people    map[int64]string
+	people    map[int64]sourcePerson
+	zone      error
 	courses   []course
 	notes     []note
 	meetings  []meeting
@@ -63,6 +66,8 @@ type Plan struct {
 	Refusals  *Counts
 	startHour [24]int
 }
+
+type sourcePerson struct{ name, address string }
 
 type course struct {
 	id             uuid.UUID
@@ -193,11 +198,12 @@ func NewPlan(source string, o Options) (*Plan, error) {
 	if !seasonName.MatchString(o.Season) {
 		return nil, errors.New("the source's season is written 2025-2026")
 	}
-	tables, err := readDump(source)
+	tables, zones, err := readDump(source)
 	if err != nil {
 		return nil, err
 	}
-	p := &planner{Options: o, tables: tables, plan: &Plan{team: o.Team, people: map[int64]string{}, Counts: &Counts{}, Refusals: &Counts{}}}
+	p := &planner{Options: o, tables: tables, plan: &Plan{team: o.Team, people: map[int64]sourcePerson{}, Counts: &Counts{}, Refusals: &Counts{}}}
+	p.plan.zone = p.zoneProblem(zones)
 	p.people()
 	modules := p.learning()
 	p.lessons()
@@ -207,6 +213,44 @@ func NewPlan(source string, o Options) (*Plan, error) {
 		return nil, p.err
 	}
 	return p.plan, nil
+}
+
+// ZoneProblem says why the source's times cannot be read: it holds
+// TIMESTAMP values and does not say that they are UTC. nil when it does, or
+// when Options.TimestampZone says what they are.
+func (p *Plan) ZoneProblem() error { return p.zone }
+
+var offset = regexp.MustCompile(`^[+-]\d\d:\d\d$`)
+
+func (p *planner) zoneProblem(zones []string) error {
+	timestamps := false
+	for _, t := range p.tables {
+		for _, kind := range t.types {
+			timestamps = timestamps || kind == "timestamp"
+		}
+	}
+	switch {
+	case !timestamps || p.TimestampZone != nil || len(zones) == 1 && zones[0] == "+00:00":
+		return nil
+	case len(zones) == 0:
+		return errors.New("the source does not say which zone its TIMESTAMP columns are in (no SET time_zone); say it with -timestamp-zone")
+	case len(zones) == 1 && offset.MatchString(zones[0]):
+		return fmt.Errorf("the source's TIMESTAMP columns are in %s, not in UTC (its SET time_zone); say the zone with -timestamp-zone", zones[0])
+	}
+	return errors.New("the source's TIMESTAMP columns are in another zone than UTC (its SET time_zone); say the zone with -timestamp-zone")
+}
+
+// Span is when the first and the last meeting start; false without one.
+func (p *Plan) Span() (first, last time.Time, ok bool) {
+	for i, m := range p.meetings {
+		if i == 0 || m.starts.Before(first) {
+			first = m.starts
+		}
+		if i == 0 || m.starts.After(last) {
+			last = m.starts
+		}
+	}
+	return first, last, len(p.meetings) > 0
 }
 
 // StartHours are how many meetings start in each hour of Istanbul's day:
@@ -300,6 +344,9 @@ func (p *planner) at(name string, row int, column string) (at time.Time, dayOnly
 		zone = p.DateTimeZone
 	case "timestamp":
 		zone = time.UTC
+		if p.TimestampZone != nil {
+			zone = p.TimestampZone
+		}
 	default:
 		p.fail(name, row, column)
 		return time.Time{}, false, false
@@ -336,7 +383,8 @@ func (p *planner) each(name string, read func(row int)) {
 
 func (p *planner) people() {
 	p.each("users", func(row int) {
-		p.plan.people[p.key("users", row, "id")] = p.tables["users"].rows[row]["email"].text
+		cells := p.tables["users"].rows[row]
+		p.plan.people[p.key("users", row, "id")] = sourcePerson{clean(cells["name"].text+" "+cells["surname"].text, false), cells["email"].text}
 	})
 	p.plan.Counts.Add("people_in_source", len(p.plan.people))
 }
@@ -475,7 +523,7 @@ func (p *planner) lessons() {
 		}
 		blocks := []string{p.text("kaggle_lessons", l.row, "description", true)}
 		for _, s := range lessonSections {
-			body := p.unescaped(markdown(p.tables["kaggle_lessons"].rows[l.row][s.column].text))
+			body := p.unescaped(markdown(p.tables["kaggle_lessons"].rows[l.row][s.column].text, s.column))
 			if body = clean(body, true); body != "" {
 				blocks = append(blocks, "## "+s.heading+"\n\n"+body)
 			}
@@ -670,5 +718,11 @@ func (p *planner) tasks(modules map[int64]uuid.UUID) {
 		}
 		t.assignments = append(t.assignments, a)
 	})
+	// Of two rows of one person the first is written: the one that is done.
+	for _, t := range p.plan.tasks {
+		slices.SortStableFunc(t.assignments, func(a, b assignment) int {
+			return cmp.Compare(boolIndex(b.submitted != nil), boolIndex(a.submitted != nil))
+		})
+	}
 	n.Add("tasks_planned", len(p.plan.tasks))
 }

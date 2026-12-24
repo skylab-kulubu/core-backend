@@ -7,7 +7,7 @@ import (
 
 func TestReadDumpKeepsOnlyTheWantedColumns(t *testing.T) {
 	t.Parallel()
-	tables, err := readDump(fakeDump(`INSERT INTO users (id, name, email, password) VALUES
+	tables, zones, err := readDump(fakeDump(`INSERT INTO users (id, name, email, password) VALUES
 (1, 'It\'s; (a) ''name''', 'bir@example.test', 'gizli-parola'), -- a comment; with a quote '
 (2, "x", 'iki@example.test', NULL);
 INSERT INTO ` + "`tasks` (`id`, `title`, `description`, `due_date`, `file_path`, `assigned_to`)" + ` VALUES
@@ -18,7 +18,7 @@ INSERT INTO votes (id, note) VALUES (1, 'gizli-oy;');
 		t.Fatal(err)
 	}
 	users := tables["users"].rows
-	if len(users) != 2 || users[0]["email"].text != "bir@example.test" || len(users[0]) != 2 {
+	if len(users) != 2 || users[0]["email"].text != "bir@example.test" || len(users[0]) != 3 || users[0]["name"].text != "It's; (a) 'name'" {
 		t.Fatalf("users: %+v", users)
 	}
 	tasks := tables["tasks"].rows
@@ -27,6 +27,9 @@ INSERT INTO votes (id, note) VALUES (1, 'gizli-oy;');
 	}
 	if tables["tasks"].types["due_date"] != "date" || tables["active_sessions"].types["created_at"] != "timestamp" {
 		t.Fatalf("types: %+v", tables["tasks"].types)
+	}
+	if len(zones) != 1 || zones[0] != "+00:00" {
+		t.Fatalf("zones: %q", zones)
 	}
 	if _, kept := tables["votes"]; kept {
 		t.Fatal("a table nobody asked for was kept")
@@ -45,7 +48,7 @@ func TestReadDumpErrorsQuoteNothing(t *testing.T) {
 		"a missing column": strings.Replace(fakeDump(""), "`email`", "`gizli`", 1),
 		"empty":            "",
 	} {
-		_, err := readDump(src)
+		_, _, err := readDump(src)
 		if err == nil || strings.Contains(err.Error(), "gizli") {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -64,8 +67,17 @@ func TestMarkdown(t *testing.T) {
 		`{"z": "önce", "a": ["b"]}`:                                  "önce\n\n- b",
 		`{"code": "` + "```" + `"}`:                                  "````\n```\n````",
 	} {
-		if got := markdown(raw); got != strings.TrimSpace(want) {
+		if got := markdown(raw, "exercises"); got != strings.TrimSpace(want) {
 			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestMarkdownOfAColumnOfCode(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{`["def __init__(self):\n    # yorum"]`, "def __init__(self):\n    # yorum"} {
+		if got := markdown(raw, "code_snippets"); got != "```\ndef __init__(self):\n    # yorum\n```" {
+			t.Errorf("%q", got)
 		}
 	}
 }

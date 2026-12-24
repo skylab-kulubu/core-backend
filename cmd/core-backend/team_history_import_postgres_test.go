@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -187,7 +188,7 @@ func TestTeamHistoryImport(t *testing.T) {
 	ctx := context.Background()
 	lines := []string{
 		"people_in_source: 5", "people_without_an_account: 1", "people_not_in_the_team: 1", "people_matched: 3",
-		"meetings_of_another_season: 1", "meeting_start_hours: 18=2", "meetings_new: 2", "attendance_new: 4", "attendance_of_people_left_out: 2",
+		"meetings_of_another_season: 1", "meeting_start_hours: 18=2", "meeting_first: 2025-10-14 18:00", "meeting_last: 2025-10-21 18:00", "meetings_new: 2", "attendance_new: 4", "attendance_of_people_left_out: 2",
 		"attendance_new_present: 2", "attendance_new_excused: 1", "attendance_new_absent: 1",
 		"tasks_new: 1", "tasks_of_people_left_out: 1", "assignments_new: 2", "assignments_new_submitted: 1", "assignments_new_missing: 1",
 		"task_rows_whose_files_stay_out: 1", "courses_new: 1", "modules_new: 2", "progress_new: 2", "notes_new: 2",
@@ -286,17 +287,58 @@ func TestTeamHistoryImportAgain(t *testing.T) {
 		t.Fatalf("the second run left %v, want %v", got, teamHistoryImported)
 	}
 
-	// A completion taken back stays so; the Leader's word on attendance too.
-	e.exec(`DELETE FROM team_module_progress WHERE id = (SELECT p.id FROM team_module_progress p JOIN team_course_modules m ON m.id = p.module_id WHERE m.title = 'İkinci')`)
+	// Completions taken back stay so, the last one of a person too; the
+	// Leader's word on attendance as well.
+	e.exec(`DELETE FROM team_module_progress`)
 	e.exec(`UPDATE team_meeting_attendance SET status = 'late', source = 'manual' WHERE user_id = $1`, e.people["uye"])
 	e.join("davetli", "/UYELER/ARGE/TESTLAB")
 	e.deps.Directory.(*identity.TeamDelegation).ForgetAll()
-	e.has(e.run(0, "-apply"), "people_matched: 4", "attendance_new: 1", "tasks_new: 1", "assignments_new: 2", "progress_new: 1", "progress_taken_back: 1")
-	if got, want := e.rows(), [8]int{2, 5, 2, 4, 3, 1, 2, 2}; got != want {
+	e.has(e.run(0, "-apply"), "people_matched: 4", "attendance_new: 1", "tasks_new: 1", "assignments_new: 2", "progress_new: 1", "progress_taken_back: 2")
+	if got, want := e.rows(), [8]int{2, 5, 2, 4, 3, 1, 1, 2}; got != want {
 		t.Fatalf("after one more accepted: %v, want %v", got, want)
 	}
 	if n := e.count(`SELECT count(*) FROM team_meeting_attendance WHERE user_id = $1 AND status = 'late'`, e.people["uye"]); n != 1 {
 		t.Error("the Leader's change was written over")
+	}
+}
+
+// Two rows of one person in one task are one assignment: the one that is
+// done, whichever comes first.
+func TestTeamHistoryImportKeepsTheDoneOfTwoRows(t *testing.T) {
+	t.Parallel()
+	e := newTeamHistoryEnv(t)
+	e.source += `INSERT INTO tasks (id, title, description, status, due_date, assigned_to, created_at, completed_at, season) VALUES
+		(8, 'Rapor', '', 'done', '2025-11-02', 3, '2025-10-21 10:00:00', '2025-11-01 21:00:00', '2025-2026');`
+	for range 2 {
+		e.has(e.run(0, "-apply"), "assignments_of_somebody_there: 1")
+		if n := e.count(`SELECT count(*) FROM team_task_assignments WHERE user_id = $1 AND status = 'submitted'`, e.people["cv"]); n != 1 || e.rows()[3] != 2 {
+			t.Fatalf("%d done, %v", n, e.rows())
+		}
+	}
+}
+
+// The list of who matched is a new file only its owner reads; nothing of it
+// is printed, and somebody left out gets no record.
+func TestTeamHistoryImportMatches(t *testing.T) {
+	t.Parallel()
+	e := newTeamHistoryEnv(t)
+	name := filepath.Join(t.TempDir(), "matches.tsv")
+	e.has(e.run(0, "-matches", name), "people_matched: 3", "people_named_otherwise: 0", "result: dry run")
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 || !strings.Contains(string(list), "uye@example.test") || strings.Contains(string(list), "davetli") {
+		t.Errorf("mode %v, %q", info.Mode(), list)
+	}
+	e.run(2, "-apply", "-matches", name)
+	e.has(e.run(0, "-apply", "-leave-out", "1"), "people_left_out: 1", "people_matched: 2")
+	if n := e.count(`SELECT count(*) FROM team_meeting_attendance WHERE user_id = $1`, e.people["uye"]); n != 0 {
+		t.Errorf("%d records of somebody left out", n)
 	}
 }
 
@@ -321,6 +363,12 @@ func TestTeamHistoryImportRefuses(t *testing.T) {
 	e.has(e.run(2, "-apply", "-expect-sha256", strings.Repeat("0", 64)), "result: refused, nothing written")
 	e.run(2, "-apply", "-team", "BASKALAB")
 	e.run(2, "-apply", "-sub-team", "cv=YOK")
+	utc := e.source
+	e.source = strings.Replace(utc, "SET time_zone", "-- SET time_zone", 1)
+	e.has(e.run(2, "-apply"), "meeting_first: 2025-10-14 18:00",
+		"refused: the source does not say which zone its TIMESTAMP columns are in (no SET time_zone); say it with -timestamp-zone")
+	e.has(e.run(0, "-timestamp-zone", "UTC"), "result: dry run")
+	e.source = utc
 	e.run(2, "-apply", "-added-by", e.people["davetli"].String())
 	e.source = strings.Replace(e.source, "VALUES (1, 'cv')", "VALUES (1, 'goru')", 1)
 	e.has(e.run(2, "-apply"), "meetings_of_an_unmapped_sub_team: 1")

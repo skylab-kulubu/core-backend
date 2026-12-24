@@ -18,7 +18,7 @@ func TestTeamHistoryImportFlags(t *testing.T) {
 	for _, args := range [][]string{
 		nil, {"-source", "-"}, append([]string{"extra"}, needed...), append([]string{"-meeting-minutes", "0"}, needed...),
 		append([]string{"-sub-team", "cv"}, needed...), append([]string{"-datetime-zone", "Nowhere/At_all"}, needed...),
-		append([]string{"-added-by", "somebody"}, needed...), append([]string{"-unknown"}, needed...),
+		append([]string{"-added-by", "somebody"}, needed...), append([]string{"-timestamp-zone", "Nowhere/At_all"}, needed...), append([]string{"-leave-out", "1,x"}, needed...), append([]string{"-unknown"}, needed...),
 	} {
 		var out bytes.Buffer
 		if code := runTeamHistoryImport(args, func(string) string { return "" }, strings.NewReader(""), &out); code != 2 {

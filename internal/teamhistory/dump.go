@@ -3,6 +3,7 @@ package teamhistory
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +27,7 @@ type table struct {
 // it passwords, notes about people, votes and files, is dropped while the
 // dump is read and never kept.
 var wanted = map[string][]string{
-	"users":           {"id", "email"},
+	"users":           {"id", "name", "surname", "email"},
 	"squads":          {"id", "code"},
 	"active_sessions": {"id", "session_name", "created_at", "season", "squad_id"},
 	"attendance":      {"id", "student_id", "session_id", "meeting_date", "status", "created_at"},
@@ -46,8 +47,9 @@ var presenceOnly = map[string]bool{"tasks.file_path": true}
 // readDump reads the wanted tables of a MariaDB dump as phpMyAdmin and
 // mysqldump write one: CREATE TABLE, and INSERT with its column list. No
 // error quotes the dump: one names the table, the row's number and the
-// column.
-func readDump(src string) (map[string]*table, error) {
+// column. zones are the session time zones the dump sets, which its
+// TIMESTAMP values are written in.
+func readDump(src string) (tables map[string]*table, zones []string, err error) {
 	s := &scanner{src: src}
 	out := map[string]*table{}
 	get := func(name string) *table {
@@ -61,36 +63,39 @@ func readDump(src string) (map[string]*table, error) {
 		if s.done() {
 			break
 		}
+		start := s.pos
 		var err error
 		switch strings.ToUpper(s.word()) {
 		case "CREATE":
 			if name, ok := s.createTable(); ok && wanted[name] != nil {
 				err = s.columns(name, get(name))
 			}
+		case "SET":
+			s.zone(s.src[start:])
 		case "INSERT":
 			if name, ok := s.insertInto(); ok && wanted[name] != nil {
 				err = s.insert(name, get(name))
 			}
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := s.statementEnd(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	for _, name := range tableNames() {
 		t := out[name]
 		if t == nil || len(t.types) == 0 {
-			return nil, fmt.Errorf("the source has no table %s", name)
+			return nil, nil, fmt.Errorf("the source has no table %s", name)
 		}
 		for _, column := range wanted[name] {
 			if t.types[column] == "" {
-				return nil, fmt.Errorf("the source's table %s has no column %s", name, column)
+				return nil, nil, fmt.Errorf("the source's table %s has no column %s", name, column)
 			}
 		}
 	}
-	return out, nil
+	return out, s.zones, nil
 }
 
 func tableNames() []string {
@@ -105,8 +110,20 @@ func tableNames() []string {
 var errUnreadable = errors.New("the source cannot be read: it is no complete MariaDB dump")
 
 type scanner struct {
-	src string
-	pos int
+	src   string
+	pos   int
+	zones []string
+}
+
+// setZone is a dump's SET of its session's time zone: a statement
+// (phpMyAdmin) or the content of a /*!40103 … */ comment (mysqldump).
+var setZone = regexp.MustCompile(`^(?i:/\*!\d*\s*)?(?i:SET\s+(?:SESSION\s+)?(?:@@session\.)?time_zone)\s*=\s*['"]([^'"]*)['"]`)
+
+// zone keeps the time zone text sets, if it sets one.
+func (s *scanner) zone(text string) {
+	if found := setZone.FindStringSubmatch(text[:min(len(text), 200)]); found != nil && !slices.Contains(s.zones, found[1]) {
+		s.zones = append(s.zones, found[1])
+	}
 }
 
 func (s *scanner) done() bool { return s.pos >= len(s.src) }
@@ -119,7 +136,7 @@ func (s *scanner) peek() byte {
 }
 
 // space skips white space and comments; what a /*! … */ comment holds is
-// only session settings.
+// only session settings, of which the time zone is kept.
 func (s *scanner) space() {
 	for !s.done() {
 		rest := s.src[s.pos:]
@@ -129,6 +146,7 @@ func (s *scanner) space() {
 		case rest[0] == '#', strings.HasPrefix(rest, "--") && (len(rest) == 2 || strings.ContainsRune(" \t\r\n", rune(rest[2]))):
 			s.skipPast("\n")
 		case strings.HasPrefix(rest, "/*"):
+			s.zone(rest)
 			s.skipPast("*/")
 		default:
 			return

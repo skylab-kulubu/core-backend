@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
@@ -79,6 +80,38 @@ func TestPlanMeetings(t *testing.T) {
 	// 15:00 and 21:30 UTC are 18:00 and, the next day, 00:30 in Istanbul.
 	if hours := p.StartHours(); hours[18] != 1 || hours[0] != 1 {
 		t.Errorf("start hours: %v", hours)
+	}
+}
+
+// TIMESTAMP values are UTC only when the source says so; otherwise somebody
+// must say what they are.
+func TestPlanZones(t *testing.T) {
+	t.Parallel()
+	const said = "SET time_zone = \"+00:00\";"
+	for name, c := range map[string]struct {
+		set  string
+		zone *time.Location
+		hour int
+		ok   bool
+	}{
+		"UTC":               {said, nil, 18, true},
+		"UTC, by mysqldump": {"/*!40103 SET TIME_ZONE='+00:00' */;", nil, 18, true},
+		"another zone":      {"SET time_zone = '+03:00';", nil, 18, false},
+		"two zones":         {said + " SET SESSION time_zone='SYSTEM';", nil, 18, false},
+		"not said":          {"-- SET time_zone = '+00:00';", nil, 18, false},
+		"restored after":    {said + " /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;", nil, 18, true},
+		"said by a flag":    {"SET time_zone = '+03:00';", workspace.Istanbul, 15, true},
+	} {
+		o := testOptions()
+		o.TimestampZone = c.zone
+		p, err := NewPlan(strings.Replace(fakeDump(fakePeople+fakeMeetings), said, c.set, 1), o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, last, ok := p.Span()
+		if got := p.ZoneProblem(); (got == nil) != c.ok || !ok || first.In(workspace.Istanbul).Hour() != c.hour || !last.After(first) {
+			t.Errorf("%s: %v, the first at %v", name, got, first.In(workspace.Istanbul))
+		}
 	}
 }
 
@@ -179,21 +212,30 @@ func TestPlanNotes(t *testing.T) {
 // Team now, matches.
 func TestMatch(t *testing.T) {
 	t.Parallel()
-	in, invited, off, twice := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	p := mustPlan(t, "INSERT INTO users (id, email) VALUES (1, ' Bir@Example.test '), (2, 'davetli@example.test'), (3, 'kapali@example.test'), (4, 'ortak@example.test'), (5, 'yok@example.test'), (6, '');", nil)
+	in, invited, off, twice, other := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	p := mustPlan(t, "INSERT INTO users (id, name, surname, email) VALUES (1, 'IŞIL', 'Çınar', ' Bir@Example.test '), (2, 'D', 'D', 'davetli@example.test'), (3, 'K', 'K', 'kapali@example.test'), "+
+		"(4, 'O', 'O', 'ortak@example.test'), (5, 'Y', 'Y', 'yok@example.test'), (6, 'B', 'B', ''), (7, 'Ayşe', 'Örnek', 'baska@example.test'), (8, 'Ayşe', 'Örnek', 'baska@example.test');", nil)
 	counts := &Counts{}
+	team := map[uuid.UUID]identity.Person{in: {FirstName: "Işıl", LastName: "Cinar"}, off: {}, twice: {}, other: {FirstName: "Mehmet", LastName: "Deneme"}}
 	got := p.Match(map[string]commpref.VerifiedAddress{
 		"bir@example.test":     {Holders: []uuid.UUID{in}, Enabled: true},
 		"davetli@example.test": {Holders: []uuid.UUID{invited}, Enabled: true},
 		"kapali@example.test":  {Holders: []uuid.UUID{off}},
 		"ortak@example.test":   {Holders: []uuid.UUID{in, twice}, Enabled: true},
-	}, map[uuid.UUID]bool{in: true, off: true, twice: true}, counts)
-	if len(got) != 1 || got[1] != in {
+		"baska@example.test":   {Holders: []uuid.UUID{other}, Enabled: true},
+	}, team, map[int64]bool{8: true}, counts)
+	if len(got) != 2 || got[1] != in || got[7] != other {
 		t.Fatalf("matched %v", got)
 	}
-	for name, want := range map[string]int{"people_without_an_account": 2, "people_with_an_address_of_two_accounts": 1, "people_with_a_disabled_account": 1, "people_not_in_the_team": 1} {
+	for name, want := range map[string]int{"people_without_an_account": 2, "people_with_an_address_of_two_accounts": 1, "people_with_a_disabled_account": 1,
+		"people_not_in_the_team": 1, "people_left_out": 1, "people_named_otherwise": 1} {
 		if counts.Get(name) != want {
 			t.Errorf("%s: %d, want %d", name, counts.Get(name), want)
 		}
+	}
+	// Who is named otherwise is listed first.
+	lines := strings.Split(p.Matches(got, team), "\n")
+	if len(lines) != 4 || lines[1] != "DIFFERS\t7\tAyşe Örnek\tbaska@example.test\tMehmet Deneme" || !strings.HasPrefix(lines[2], "same\t1\t") {
+		t.Fatalf("matches: %q", lines)
 	}
 }

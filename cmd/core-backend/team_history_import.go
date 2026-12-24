@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,11 +32,13 @@ import (
 //
 //	core-backend import-team-history -source <file|-> -team <code> -season 2025-2026
 //	    [-sub-team <source code>=<CODE>]… [-expect-sha256 <hex>] [-meeting-minutes 60]
-//	    [-datetime-zone Europe/Istanbul] [-unescape-html] [-added-by <account id>] [-undo] [-apply]
+//	    [-datetime-zone Europe/Istanbul] [-timestamp-zone <zone>] [-unescape-html] [-added-by <account id>]
+//	    [-matches <new file>] [-leave-out <source id>,…] [-undo] [-apply]
 //
 // It reads the server's environment, so it runs inside the core container.
-// Without -apply it writes nothing. It prints counts only: never a person,
-// an address, a title or a row, in an error neither.
+// Without -apply it writes nothing. It prints counts, and when the first and
+// the last meeting were: never a person, an address, a title or a row, in
+// an error neither.
 const teamHistoryImportCommandName = "import-team-history"
 
 const (
@@ -50,17 +53,24 @@ type teamHistoryImportOptions struct {
 	source, team, season, expectSHA string
 	// subTeams are the Sub-teams' codes by the source's, both as
 	// teamhistory.Code writes them.
-	subTeams    map[string]string
-	minutes     int
-	zone        *time.Location
-	unescape    bool
-	addedBy     *uuid.UUID
+	subTeams map[string]string
+	minutes  int
+	zone     *time.Location
+	unescape bool
+	// timestamps is the zone of the source's TIMESTAMP columns; nil: the
+	// source says itself that they are UTC.
+	timestamps *time.Location
+	addedBy    *uuid.UUID
+	// matches is the file the matched people are listed in, leftOut the
+	// source's numbers of people not to import.
+	matches     string
+	leftOut     map[int64]bool
 	undo, apply bool
 }
 
 func parseTeamHistoryImportFlags(args []string, out io.Writer) (teamHistoryImportOptions, bool) {
-	o := teamHistoryImportOptions{subTeams: map[string]string{}}
-	var zone, addedBy string
+	o := teamHistoryImportOptions{subTeams: map[string]string{}, leftOut: map[int64]bool{}}
+	var zone, timestamps, addedBy, leftOut string
 	flags := flag.NewFlagSet(teamHistoryImportCommandName, flag.ContinueOnError)
 	flags.SetOutput(out)
 	flags.StringVar(&o.source, "source", "", "the MariaDB dump; - reads it from standard input")
@@ -76,26 +86,39 @@ func parseTeamHistoryImportFlags(args []string, out io.Writer) (teamHistoryImpor
 		return nil
 	})
 	flags.IntVar(&o.minutes, "meeting-minutes", 60, "how long a meeting was: the source keeps no end (5-720)")
-	flags.StringVar(&zone, "datetime-zone", "Europe/Istanbul", "the zone of the source's DATETIME columns (TIMESTAMP columns are UTC)")
+	flags.StringVar(&zone, "datetime-zone", "Europe/Istanbul", "the zone of the source's DATETIME columns")
+	flags.StringVar(&timestamps, "timestamp-zone", "", "the zone of the source's TIMESTAMP columns, for a source that does not say it is UTC (SET time_zone)")
 	flags.BoolVar(&o.unescape, "unescape-html", false, "turn the source's HTML entities into characters")
 	flags.StringVar(&addedBy, "added-by", "", "the account the notes name as having added them: an active one in the Team (default: nobody)")
+	flags.StringVar(&o.matches, "matches", "", "a new file, readable by its owner alone, to list the matched people in (personal data: delete it once read)")
+	flags.StringVar(&leftOut, "leave-out", "", "the source's numbers of people not to import (comma-separated)")
 	flags.BoolVar(&o.undo, "undo", false, "delete what this source's import wrote, but what is in use since")
 	flags.BoolVar(&o.apply, "apply", false, "write; without it the command only counts")
 	if err := flags.Parse(args); err != nil {
 		return o, false
 	}
 	if flags.NArg() > 0 || o.source == "" || o.team == "" || o.season == "" || o.minutes < 5 || o.minutes > 720 {
-		fmt.Fprintf(out, "usage: %s -source <file|-> -team <code> -season 2025-2026 [-sub-team <source code>=<CODE>] [-expect-sha256 <hex>] [-meeting-minutes 60] [-datetime-zone <zone>] [-unescape-html] [-added-by <account id>] [-undo] [-apply]\n", teamHistoryImportCommandName)
+		fmt.Fprintf(out, "usage: %s -source <file|-> -team <code> -season 2025-2026 [-sub-team <source code>=<CODE>] [-expect-sha256 <hex>] [-meeting-minutes 60] [-datetime-zone <zone>] [-timestamp-zone <zone>] [-unescape-html] [-added-by <account id>] [-matches <new file>] [-leave-out <source id>,…] [-undo] [-apply]\n", teamHistoryImportCommandName)
 		return o, false
 	}
-	o.zone = istanbul()
-	if zone != "Europe/Istanbul" {
-		loc, err := time.LoadLocation(zone)
-		if err != nil {
-			fmt.Fprintln(out, "-datetime-zone: no such zone")
+	var err error
+	if o.zone, err = zoneNamed(zone); err != nil {
+		fmt.Fprintln(out, "-datetime-zone: no such zone")
+		return o, false
+	}
+	if timestamps != "" {
+		if o.timestamps, err = zoneNamed(timestamps); err != nil {
+			fmt.Fprintln(out, "-timestamp-zone: no such zone")
 			return o, false
 		}
-		o.zone = loc
+	}
+	for _, raw := range strings.FieldsFunc(leftOut, func(r rune) bool { return r == ',' }) {
+		id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil {
+			fmt.Fprintln(out, "-leave-out: write the source's numbers, comma-separated")
+			return o, false
+		}
+		o.leftOut[id] = true
 	}
 	if addedBy != "" {
 		id, err := uuid.Parse(addedBy)
@@ -106,6 +129,13 @@ func parseTeamHistoryImportFlags(args []string, out io.Writer) (teamHistoryImpor
 		o.addedBy = &id
 	}
 	return o, true
+}
+
+func zoneNamed(name string) (*time.Location, error) {
+	if name == "Europe/Istanbul" {
+		return istanbul(), nil
+	}
+	return time.LoadLocation(name)
 }
 
 // teamHistoryDirectory is what the import reads of Keycloak.
@@ -204,7 +234,7 @@ func teamHistoryImport(ctx context.Context, o teamHistoryImportOptions, in io.Re
 	}
 	plan, err := teamhistory.NewPlan(string(source), teamhistory.Options{
 		Team: teamID, SubTeams: subTeams, Season: o.season, Seasons: seasons, MeetingLength: time.Duration(o.minutes) * time.Minute,
-		DateTimeZone: o.zone, UnescapeHTML: o.unescape, Now: deps.Now().UTC(),
+		DateTimeZone: o.zone, TimestampZone: o.timestamps, UnescapeHTML: o.unescape, Now: deps.Now().UTC(),
 	})
 	if err != nil {
 		// Its errors name a table, a column and a row's number.
@@ -223,6 +253,14 @@ func teamHistoryImport(ctx context.Context, o teamHistoryImportOptions, in io.Re
 	fmt.Fprintf(out, "mode: import%s\n", dryRun(o.apply))
 	printTeamHistoryCounts(out, plan.Counts)
 	fmt.Fprintf(out, "meeting_start_hours:%s\n", startHours(plan))
+	if first, last, ok := plan.Span(); ok {
+		// To hold against a meeting whose time somebody knows.
+		const layout = "2006-01-02 15:04"
+		fmt.Fprintf(out, "meeting_first: %s\nmeeting_last: %s\n", first.In(istanbul()).Format(layout), last.In(istanbul()).Format(layout))
+	}
+	if err := plan.ZoneProblem(); err != nil {
+		return refused(err.Error())
+	}
 	if plan.Refusals.Any() {
 		printTeamHistoryCounts(out, plan.Refusals)
 		return refused("the counts above must be settled first (docs/team-history-import.md)")
@@ -231,18 +269,25 @@ func teamHistoryImport(ctx context.Context, o teamHistoryImportOptions, in io.Re
 	if err != nil {
 		return failed("keycloak", err)
 	}
-	inTeam := make(map[uuid.UUID]bool, len(people))
+	inTeam := make(map[uuid.UUID]identity.Person, len(people))
 	for _, p := range people {
-		inTeam[p.ID] = true
+		inTeam[p.ID] = p
 	}
-	if o.addedBy != nil && !inTeam[*o.addedBy] {
-		return refused(teamhistory.ErrAddedBy.Error())
+	if o.addedBy != nil {
+		if _, ok := inTeam[*o.addedBy]; !ok {
+			return refused(teamhistory.ErrAddedBy.Error())
+		}
 	}
 	addresses, err := deps.Addresses(ctx)
 	if err != nil {
 		return failed("keycloak", err)
 	}
-	accounts := plan.Match(addresses, inTeam, counts)
+	accounts := plan.Match(addresses, inTeam, o.leftOut, counts)
+	if o.matches != "" {
+		if err := writeOwnerOnly(o.matches, plan.Matches(accounts, inTeam)); err != nil {
+			return refused("the file of -matches cannot be made: it must be new, in a folder the command may write")
+		}
+	}
 	err = plan.Write(ctx, deps.Pool, accounts, o.addedBy, o.apply, counts)
 	switch {
 	case errors.Is(err, teamhistory.ErrNobody), errors.Is(err, teamhistory.ErrFull), errors.Is(err, teamhistory.ErrAddedBy):
@@ -254,6 +299,17 @@ func teamHistoryImport(ctx context.Context, o teamHistoryImportOptions, in io.Re
 	printTeamHistoryCounts(out, counts)
 	fmt.Fprintf(out, "result: %s\n", map[bool]string{true: "applied", false: "dry run"}[o.apply])
 	return 0
+}
+
+// writeOwnerOnly writes a new file only its owner reads; one that is there
+// is never written over.
+func writeOwnerOnly(name, text string) error {
+	file, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(text)
+	return errors.Join(err, file.Close())
 }
 
 func readTeamHistorySource(name string, in io.Reader) ([]byte, error) {
