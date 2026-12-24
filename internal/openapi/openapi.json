@@ -57996,7 +57996,7 @@
         },
         "/seasons/{id}": {
             "delete": {
-                "description": "Dönemi arşivler (geri alınabilir: POST /seasons/{id}/restore); arşivdeyse bir şey değişmez. Etkinliklerin dönem bağı kalır. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Dönemi arşivler (geri alınabilir: POST /seasons/{id}/restore); arşivdeyse bir şey değişmez. Etkinliklerin dönem bağı kalır. Üyelik kaydı olan dönem arşivlenmez (409). Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "deleteSeason",
                 "parameters": [
                     {
@@ -58053,6 +58053,16 @@
                             }
                         },
                         "description": "Dönem yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dönemde üyelik kaydı var (season_has_memberships)"
                     },
                     "413": {
                         "content": {
@@ -58516,7 +58526,7 @@
         },
         "/seasons/{id}/restore": {
             "post": {
-                "description": "Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner. Dönemin üyelik yılı arşivde olmayan başka bir dönemin üyelik yılıyla çakışıyorsa geri alınmaz (409). Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "restoreSeason",
                 "parameters": [
                     {
@@ -58580,6 +58590,16 @@
                             }
                         },
                         "description": "Dönem yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelik yılı başka bir dönemin üyelik yılıyla çakışıyor (membership_year_overlap)"
                     },
                     "413": {
                         "content": {
