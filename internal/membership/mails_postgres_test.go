@@ -348,14 +348,14 @@ func TestACancelledRecordOfAPersonWithAnother(t *testing.T) {
 	cancel(repeats)
 	p.told("the last one once more", cancelled)
 
-	// Both at once: one of the two is the last.
+	// Both at once, by two people: one of the two is the last.
 	for range 10 {
 		own, repeats = twice(member)
 		p.told("two to cancel", recorded(member))
 		answers := make(chan error, 2)
-		for _, id := range []uuid.UUID{own, repeats} {
+		for by, id := range map[uuid.UUID]uuid.UUID{yk: own, other: repeats} {
 			go func() {
-				_, err := c.store.Cancel(ctx, id, yk)
+				_, err := c.store.Cancel(ctx, id, by)
 				answers <- err
 			}()
 		}
