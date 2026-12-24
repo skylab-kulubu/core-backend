@@ -253,6 +253,10 @@ type LeaderboardRow struct {
 	// to, negative when the penalties outweigh; absent without any. An
 	// Entrant without a score has them too, and they count once it has one.
 	Adjustments *scoring.Points `json:"adjustments,omitempty"`
+	// TieReopened is whether the row shares its rank in a tie that was
+	// decided before and has to be decided again: somebody else reached it,
+	// so the tiebreak no longer counts (Adjustment.Lapsed).
+	TieReopened bool `json:"tieReopened"`
 	// EntryID is the Entrant's live manual score in the Stage: what a
 	// correction names as replacesId, and what a revocation revokes. Null in
 	// a Stage that is scored by verdicts.

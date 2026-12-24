@@ -20,7 +20,8 @@ const (
 	// AdjustmentBonus adds its points.
 	AdjustmentBonus = "bonus"
 	// AdjustmentTiebreak is a decision made outside the contest: the
-	// Entrant ranks ahead of the ones it was tied with (AheadOf).
+	// Entrant ranks ahead of the ones it was tied with (AheadOf), until
+	// somebody else reaches the tie.
 	AdjustmentTiebreak = "tiebreak"
 )
 
@@ -37,17 +38,23 @@ type Adjustment struct {
 	Points *scoring.Points `json:"points,omitempty"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of: the
 	// ones it shared its rank with when it was written. Later it orders
-	// only those of them still tied with it.
-	AheadOf      []uuid.UUID `json:"aheadOf,omitempty"`
-	Reason       string      `json:"reason"`
-	OccurredAt   time.Time   `json:"occurredAt"`
-	RecordedAt   time.Time   `json:"recordedAt"`
-	RecordedBy   *uuid.UUID  `json:"recordedBy,omitempty"`
-	Basis        string      `json:"basis,omitempty"`
-	RevokedAt    *time.Time  `json:"revokedAt,omitempty"`
-	RevokedBy    *uuid.UUID  `json:"revokedBy,omitempty"`
-	RevokeReason string      `json:"revokeReason,omitempty"`
-	RevokedBasis string      `json:"revokedBasis,omitempty"`
+	// only those of them still tied with it, and nobody while there is
+	// anyone else in the tie.
+	AheadOf []uuid.UUID `json:"aheadOf,omitempty"`
+	// Lapsed is whether a tiebreak that is not revoked no longer counts,
+	// though Entrants it decided between are still tied: somebody else
+	// reached the tie, or a later tiebreak replaced it. It is computed on
+	// every read, so it goes when they are gone. Always false on the others.
+	Lapsed       bool       `json:"lapsed"`
+	Reason       string     `json:"reason"`
+	OccurredAt   time.Time  `json:"occurredAt"`
+	RecordedAt   time.Time  `json:"recordedAt"`
+	RecordedBy   *uuid.UUID `json:"recordedBy,omitempty"`
+	Basis        string     `json:"basis,omitempty"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
+	RevokeReason string     `json:"revokeReason,omitempty"`
+	RevokedBasis string     `json:"revokedBasis,omitempty"`
 }
 
 // AdjustmentInput is a new Adjustment in a Stage (the first one when StageID
@@ -87,13 +94,53 @@ type stageLedger struct {
 // rank computes the Stage's live ranking: the active Entrants with a score,
 // what is revoked left out.
 func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
+	standings, chain, err := l.standings(stage)
+	if err != nil {
+		return nil, err
+	}
+	decisions, _ := l.decisions(stage)
+	return scoring.Rank(standings, chain, decisions), nil
+}
+
+// decisions are the Stage's live tiebreaks in the order they were written,
+// with their ids.
+func (l stageLedger) decisions(stage Stage) (out []scoring.TieDecision, ids []uuid.UUID) {
+	for _, a := range l.adjustments {
+		if a.StageID == stage.ID && a.RevokedAt == nil && a.Kind == AdjustmentTiebreak {
+			out, ids = append(out, scoring.TieDecision{Winner: a.EntrantID, Over: a.AheadOf}), append(ids, a.ID)
+		}
+	}
+	return out, ids
+}
+
+// lapsed are the Stage's live tiebreaks that no longer count
+// (Adjustment.Lapsed).
+func (l stageLedger) lapsed(stage Stage) (map[uuid.UUID]bool, error) {
+	decisions, ids := l.decisions(stage)
+	if len(decisions) == 0 {
+		return nil, nil
+	}
+	standings, chain, err := l.standings(stage)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]bool{}
+	for i, lapsed := range scoring.Lapsed(standings, chain, decisions) {
+		out[ids[i]] = lapsed
+	}
+	return out, nil
+}
+
+// standings are the active Entrants' scores in the Stage and the chain that
+// breaks equal ones, before any tiebreak.
+func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRule, error) {
 	strategy, ok := scoring.Lookup(stage.Strategy)
 	if !ok {
-		return nil, fmt.Errorf("competition: stage %s has unknown strategy %q", stage.ID, stage.Strategy)
+		return nil, nil, fmt.Errorf("competition: stage %s has unknown strategy %q", stage.ID, stage.Strategy)
 	}
 	chain, err := strategy.TieChain(stage.Config)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	in := scoring.Input{Config: stage.Config, Items: stage.liveItems()}
 	if stage.StartsAt != nil {
@@ -120,13 +167,8 @@ func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
 		}
 		in.Entries = append(in.Entries, entry)
 	}
-	var decisions []scoring.TieDecision
 	for _, a := range l.adjustments {
-		if a.StageID != stage.ID || a.RevokedAt != nil {
-			continue
-		}
-		if a.Kind == AdjustmentTiebreak {
-			decisions = append(decisions, scoring.TieDecision{Winner: a.EntrantID, Over: a.AheadOf})
+		if a.StageID != stage.ID || a.RevokedAt != nil || a.Kind == AdjustmentTiebreak {
 			continue
 		}
 		in.Adjustments = append(in.Adjustments, scoring.Adjustment{
@@ -134,10 +176,7 @@ func (l stageLedger) rank(stage Stage) ([]scoring.Ranked, error) {
 		})
 	}
 	standings, err := strategy.Standings(in)
-	if err != nil {
-		return nil, err
-	}
-	return scoring.Rank(standings, chain, decisions), nil
+	return standings, chain, err
 }
 
 // effect is what the adjustment does to the score: a penalty's points taken
@@ -238,7 +277,7 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			if !in.repeats(c, prior) {
 				return Adjustment{}, ErrIdempotencyConflict
 			}
-			return prior, nil
+			return s.markLapsed(ctx, c, prior)
 		}
 	}
 	if !allowed(c.Status, scoreStatuses) {
@@ -298,6 +337,21 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	return written, nil
 }
 
+// markLapsed is the adjustment with Lapsed as it is now.
+func (s *service) markLapsed(ctx context.Context, c Competition, a Adjustment) (Adjustment, error) {
+	if a.Kind != AdjustmentTiebreak || a.RevokedAt != nil {
+		return a, nil
+	}
+	list, err := s.adjustments(ctx, c)
+	if err != nil {
+		return Adjustment{}, err
+	}
+	if at := slices.IndexFunc(list, func(one Adjustment) bool { return one.ID == a.ID }); at >= 0 {
+		return list[at], nil
+	}
+	return a, nil
+}
+
 func (s *service) RevokeAdjustment(ctx context.Context, p authz.Principal, id, adjustmentID uuid.UUID, reason string) (Adjustment, error) {
 	c, basis, err := s.loadWriter(ctx, p, id)
 	if err != nil {
@@ -337,5 +391,23 @@ func (s *service) Adjustments(ctx context.Context, p authz.Principal, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Adjustments(ctx, c.ID)
+	return s.adjustments(ctx, c)
+}
+
+// adjustments are c's, with Lapsed as it is now.
+func (s *service) adjustments(ctx context.Context, c Competition) ([]Adjustment, error) {
+	l, err := s.ledger(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, stage := range c.Stages {
+		lapsed, err := l.lapsed(stage)
+		if err != nil {
+			return nil, err
+		}
+		for i := range l.adjustments {
+			l.adjustments[i].Lapsed = l.adjustments[i].Lapsed || lapsed[l.adjustments[i].ID]
+		}
+	}
+	return l.adjustments, nil
 }
