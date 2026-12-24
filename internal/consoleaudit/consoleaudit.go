@@ -8,8 +8,9 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. Nothing is undone: the console stays the emergency door,
-// and this is its detection.
+// panel does. A person's password reset or credential removed there is told
+// to them (Config.Accounts) and is no row. Nothing is undone: the console
+// stays the emergency door, and this is its detection.
 package consoleaudit
 
 import (
@@ -27,11 +28,15 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
-// ResourceTypes are the admin events the reader asks Keycloak for.
+// ResourceTypes are the admin events of the record.
 var ResourceTypes = []string{
 	"GROUP", "GROUP_MEMBERSHIP", "REALM_ROLE_MAPPING", "CLIENT_ROLE_MAPPING",
 	"CLIENT", "CLIENT_ROLE", "REALM_ROLE",
 }
+
+// accountResource are the events of a person's account, asked for with
+// Config.Accounts only.
+const accountResource = "USER"
 
 const (
 	// DefaultInterval is how often the store is read.
@@ -40,7 +45,9 @@ const (
 	MinInterval = 15 * time.Second
 	MaxInterval = 10 * time.Minute
 	// PageSize is how many events one read asks for; MaxPages bounds the
-	// reads of one pass (the next pass goes on).
+	// reads of one pass that bring an event it had not handled (the next pass
+	// goes on). One that brings none is not counted: the overlap alone may
+	// hold more than MaxPages.
 	PageSize = 200
 	MaxPages = 10
 	// Overlap is how far back of the cursor each pass reads again. Keycloak
@@ -77,15 +84,19 @@ type Source interface {
 type Cursor struct {
 	Time int64
 	IDs  []string
+	// AccountsSince is when Config.Accounts came to be told, in epoch
+	// milliseconds; 0 while it is not. Time does not say it: it stays at the
+	// last event of a quiet week.
+	AccountsSince int64
 }
 
 // advance is c past e.
 func (c Cursor) advance(e identity.AdminEvent) Cursor {
 	switch {
 	case e.Time > c.Time:
-		return Cursor{Time: e.Time, IDs: []string{e.ID}}
+		c.Time, c.IDs = e.Time, []string{e.ID}
 	case e.Time == c.Time && !slices.Contains(c.IDs, e.ID) && len(c.IDs) < maxCursorIDs:
-		return Cursor{Time: c.Time, IDs: append(slices.Clone(c.IDs), e.ID)}
+		c.IDs = append(slices.Clone(c.IDs), e.ID)
 	}
 	return c
 }
@@ -102,6 +113,14 @@ type Store interface {
 	Save(ctx context.Context, c Cursor) error
 }
 
+// AccountNotices tells a person what an administrator changed on their
+// account in Keycloak's console (securitynotice.Notices). The same event
+// again has no second effect, and is answered true; on an error it is asked
+// again.
+type AccountNotices interface {
+	ConsoleChanged(ctx context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) (again bool, err error)
+}
+
 // Config is what the reader needs. Membership, Terms and Roles may be nil
 // (the membership mail, the management terms and the privilege notice off):
 // the rows are written all the same.
@@ -115,6 +134,10 @@ type Config struct {
 	Membership identity.MembershipNotifier
 	Terms      identity.MembershipNotifier
 	Roles      identity.GroupRolesNotifier
+	// Accounts tells a person of their password reset and of a credential of
+	// theirs removed; nil when that is off, and their events are not read.
+	// Only what comes after it was turned on is told.
+	Accounts AccountNotices
 	// AutomationClients are the confidential clients of the club's realm
 	// whose service accounts reconcile it (account-center-config), by
 	// client id (resolved to Keycloak's internal id with view-clients; a
@@ -125,6 +148,14 @@ type Config struct {
 	Interval          time.Duration
 	Now               func() time.Time
 	Logf              func(string, ...any)
+}
+
+// accountNotice is what a person is to be told of an event.
+type accountNotice struct {
+	event  string
+	person uuid.UUID
+	change identity.AccountChange
+	at     int64
 }
 
 // Service reads the console's changes.
@@ -140,6 +171,12 @@ type Service struct {
 	// time: the overlap reads them again each pass, and they are skipped
 	// here without asking the database.
 	recent map[string]int64
+	// read is how far this process has read, and waiting the changes of an
+	// account read and not told yet. The stored cursor stays at the oldest
+	// of them, so that another process reads it again; this one reads on
+	// from read.
+	read    Cursor
+	waiting []accountNotice
 
 	mu      sync.Mutex
 	events  map[string]int
@@ -148,6 +185,14 @@ type Service struct {
 	direct  int
 	lastOK  time.Time
 	lagSecs float64
+}
+
+// ResourceTypes are the admin events s reads.
+func (s *Service) ResourceTypes() []string {
+	if s.cfg.Accounts == nil {
+		return ResourceTypes
+	}
+	return append(slices.Clone(ResourceTypes), accountResource)
 }
 
 // NewService checks cfg.
@@ -170,6 +215,7 @@ func NewService(cfg Config) (*Service, error) {
 // Outcomes of one event (skylab_console_audit_events_total).
 const (
 	outcomeRecorded      = "recorded"
+	outcomeAccountNotice = "account_notice"
 	outcomeDuplicate     = "duplicate"
 	outcomeSkippedSelf   = "skipped_self"
 	outcomeSkippedError  = "skipped_error"
@@ -184,7 +230,9 @@ const (
 	compositesPathSuffix = "/composites"
 )
 
-// Pass reads what Keycloak has from the cursor on, at most MaxPages pages.
+// Pass reads what Keycloak has from the cursor on, at most MaxPages pages of
+// new events, and then tells the people whose accounts changed. It fails while
+// one of them cannot be told; what it read is recorded all the same.
 // The first pass sets the cursor to now: what came before is not read.
 func (s *Service) Pass(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, passTimeout)
@@ -208,9 +256,22 @@ func (s *Service) pass(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("consoleaudit: cursor: %w", err)
 	}
+	accountsSince := int64(0)
+	if s.cfg.Accounts != nil {
+		accountsSince = now.UnixMilli()
+	}
 	if !ok {
 		s.cfg.Logf("keycloak console audit: first pass; changes from now on are read (%s)", now.UTC().Format(time.RFC3339))
-		return s.cfg.Store.Save(ctx, Cursor{Time: now.UnixMilli()})
+		s.read, s.waiting = Cursor{}, nil
+		return s.cfg.Store.Save(ctx, Cursor{Time: now.UnixMilli(), AccountsSince: accountsSince})
+	}
+	if (cursor.AccountsSince == 0) != (accountsSince == 0) {
+		// Just turned on, or off. Kept before anything is read: a Keycloak
+		// that is down does not move it.
+		cursor.AccountsSince = accountsSince
+		if err := s.cfg.Store.Save(ctx, cursor); err != nil {
+			return fmt.Errorf("consoleaudit: cursor: %w", err)
+		}
 	}
 	if s.self == uuid.Nil {
 		self, err := s.cfg.Source.ServiceAccountSubject(ctx)
@@ -231,13 +292,44 @@ func (s *Service) pass(ctx context.Context) error {
 		s.count(func() { s.gaps++ })
 		s.cfg.Logf("keycloak console audit: WARN the last event read is %d days old; Keycloak keeps %d days, so changes may have been missed", int(age.Hours()/24), int(Retention.Hours()/24))
 	}
-	from := max(0, cursor.Time-Overlap.Milliseconds())
+	if cursor.Time >= s.read.Time {
+		s.read = cursor
+	}
+	s.read.AccountsSince = cursor.AccountsSince
+	if err := errors.Join(s.readEvents(ctx), s.tellAccounts(ctx)); err != nil {
+		return err
+	}
+	s.count(func() {
+		s.lastOK = now
+		s.lagSecs = max(0, now.Sub(time.UnixMilli(s.read.Time)).Seconds())
+	})
+	return nil
+}
+
+// save stores where a process that knows nothing of this one has to read from.
+func (s *Service) save(ctx context.Context) error {
+	c := s.read
+	for _, w := range s.waiting {
+		if w.at < c.Time {
+			c.Time, c.IDs = w.at, nil
+		}
+	}
+	if err := s.cfg.Store.Save(ctx, c); err != nil {
+		return fmt.Errorf("consoleaudit: cursor: %w", err)
+	}
+	return nil
+}
+
+// readEvents handles the events from s.read on.
+func (s *Service) readEvents(ctx context.Context) error {
+	from := max(0, s.read.Time-Overlap.Milliseconds())
 	handled := map[string]bool{}
-	for page := 0; page < MaxPages; page++ {
-		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, ResourceTypes)
+	for pages := 0; pages < MaxPages; {
+		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, s.ResourceTypes())
 		if err != nil {
 			return fmt.Errorf("consoleaudit: read: %w", err)
 		}
+		fresh := false
 		for _, e := range events {
 			if handled[e.ID] {
 				continue
@@ -246,19 +338,20 @@ func (s *Service) pass(ctx context.Context) error {
 			if _, done := s.recent[e.ID]; done {
 				continue
 			}
+			fresh = true
 			if err := s.handle(ctx, e); err != nil {
 				// The cursor stays at or before e: the next pass reads it
 				// again.
-				if saveErr := s.cfg.Store.Save(ctx, cursor); saveErr != nil {
-					return saveErr
-				}
-				return err
+				return errors.Join(err, s.save(ctx))
 			}
 			s.recent[e.ID] = e.Time
-			cursor = cursor.advance(e)
+			s.read = s.read.advance(e)
 		}
-		if err := s.cfg.Store.Save(ctx, cursor); err != nil {
-			return fmt.Errorf("consoleaudit: cursor: %w", err)
+		if err := s.save(ctx); err != nil {
+			return err
+		}
+		if fresh {
+			pages++
 		}
 		if len(events) < PageSize {
 			break
@@ -274,19 +367,16 @@ func (s *Service) pass(ctx context.Context) error {
 	}
 	// What the overlap can no longer reach is forgotten.
 	for id, at := range s.recent {
-		if at < cursor.Time-2*Overlap.Milliseconds() {
+		if at < s.read.Time-2*Overlap.Milliseconds() {
 			delete(s.recent, id)
 		}
 	}
-	s.count(func() {
-		s.lastOK = now
-		s.lagSecs = max(0, now.Sub(time.UnixMilli(cursor.Time)).Seconds())
-	})
 	return nil
 }
 
 // handle writes e's row and, for a new one, tells the notifiers. An error
-// is a row that could not be written: the pass stops before e.
+// is a row that could not be written: the reading stops before e. What a
+// person is to be told waits for tellAccounts.
 func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	switch {
 	case e.Error != "":
@@ -295,6 +385,14 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	case e.AuthUserID != "" && e.AuthUserID == s.self.String():
 		// core's own write: its row names the person already.
 		s.countEvent(outcomeSkippedSelf)
+		return nil
+	case e.ResourceType == accountResource:
+		person, change, ok := accountChange(e)
+		if !ok || e.Time < s.read.AccountsSince {
+			s.countEvent(outcomeUnsupported)
+			return nil
+		}
+		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time})
 		return nil
 	}
 	actor, err := uuid.Parse(e.AuthUserID)
@@ -330,6 +428,65 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	s.countEvent(outcomeRecorded)
 	s.notify(ctx, c, actor.String(), at, automation)
 	return nil
+}
+
+// tellAccounts tells the people whose password was reset or whose credential
+// was removed. One who cannot be told keeps waiting, and nobody else does for
+// them. A reconciler's change is told as anybody's: none touches a person's
+// credentials, so one that does is not its work.
+func (s *Service) tellAccounts(ctx context.Context) error {
+	if len(s.waiting) == 0 {
+		return nil
+	}
+	var failed error
+	var left []accountNotice
+	for i, w := range s.waiting {
+		again, err := s.cfg.Accounts.ConsoleChanged(ctx, w.event, w.person, w.change, time.UnixMilli(w.at).UTC())
+		switch {
+		case err != nil:
+			s.countEvent(outcomeWriteFailed)
+			if failed == nil {
+				failed = err
+			}
+			left = append(left, w)
+		case again:
+			s.countEvent(outcomeDuplicate)
+		default:
+			s.countEvent(outcomeAccountNotice)
+		}
+		if rest := s.waiting[i+1:]; ctx.Err() != nil && len(rest) > 0 {
+			// Whoever was not reached comes first in the next pass: the ones
+			// that took this one's time would take that one's too.
+			left = append(slices.Clone(rest), left...)
+			failed = ctx.Err()
+			break
+		}
+	}
+	s.waiting = left
+	if failed != nil {
+		failed = fmt.Errorf("consoleaudit: account notice, %d waiting: %w", len(left), failed)
+	}
+	return errors.Join(failed, s.save(ctx))
+}
+
+// accountChange is whose account e changed and how: users/{user}/reset-password
+// or users/{user}/credentials/{credential}, both of an ACTION. False: another
+// event of an account.
+func accountChange(e identity.AdminEvent) (uuid.UUID, identity.AccountChange, bool) {
+	parts := strings.Split(strings.Trim(e.ResourcePath, "/"), "/")
+	if e.OperationType != "ACTION" || len(parts) < 3 || parts[0] != "users" {
+		return uuid.Nil, "", false
+	}
+	person, err := uuid.Parse(parts[1])
+	switch {
+	case err != nil:
+		return uuid.Nil, "", false
+	case len(parts) == 3 && parts[2] == "reset-password":
+		return person, identity.AccountChangePassword, true
+	case len(parts) == 4 && parts[2] == "credentials":
+		return person, identity.RemovedCredentialChange(e.CredentialType), true
+	}
+	return uuid.Nil, "", false
 }
 
 // automationIDs are AutomationClients (client ids of the club's realm) as
@@ -693,7 +850,7 @@ func (s *Service) countPass(outcome string)  { s.count(func() { s.passes[outcome
 
 // eventOutcomes and passOutcomes are every label the metrics carry.
 var (
-	eventOutcomes = []string{outcomeRecorded, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed}
+	eventOutcomes = []string{outcomeRecorded, outcomeAccountNotice, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed}
 	passOutcomes  = []string{passOK, passFailed, passLocked}
 )
 

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
@@ -27,6 +28,7 @@ var (
 type userStore interface {
 	competition.UserReader
 	Upsert(ctx context.Context, u user.User) (user.User, bool, error)
+	UpdateProfile(ctx context.Context, u user.User) (user.User, error)
 	RequestDeletion(ctx context.Context, id uuid.UUID, requestedBy *uuid.UUID) (user.DeletionRequest, error)
 }
 
@@ -165,8 +167,8 @@ func TestServiceValidatesTheCompetition(t *testing.T) {
 		{competition.CreateInput{Name: "  "}, competition.ErrNameRequired},
 		{competition.CreateInput{Name: atLimit.Name + "ş"}, competition.ErrNameTooLong},
 		{competition.CreateInput{Name: "x", Description: atLimit.Description + "ğ"}, competition.ErrDescriptionTooLong},
-		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeTeam}, competition.ErrTeamModeUnavailable},
-		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeBoth}, competition.ErrTeamModeUnavailable},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeTeam, TeamMin: 3, TeamMax: 2}, competition.ErrTeamSize},
+		{competition.CreateInput{Name: "x", EntrantMode: competition.ModeBoth, TeamMax: 101}, competition.ErrTeamSize},
 		{competition.CreateInput{Name: "x", EntrantMode: "pairs"}, competition.ErrEntrantModeInvalid},
 	} {
 		_, err := f.svc.Create(t.Context(), agcLeader, f.event.ID, tc.in)
@@ -551,7 +553,7 @@ func TestServiceScoreRefusals(t *testing.T) {
 	}
 	entrant := added[0].ID
 	foreignStage := other.Stages[0].ID
-	automatic, err := f.store.Create(ctx, competition.Competition{EventID: f.event.ID, Status: competition.StatusDraft}, competition.Stage{Strategy: "automatic"})
+	automatic, err := f.store.Create(ctx, competition.Competition{EventID: f.event.ID, Status: competition.StatusDraft}, competition.Stage{Strategy: "automatic"}, audit.Actor{})
 	if err != nil {
 		t.Fatal(err)
 	}

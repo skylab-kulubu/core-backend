@@ -1,0 +1,283 @@
+{
+  "key": "news",
+  "displayName": "Haberler",
+  "allowAnonymousRead": true,
+  "slug": {
+    "source": "UserDefined"
+  },
+  "displayField": "title",
+  "fields": [
+    {
+      "name": "title",
+      "type": "ShortText",
+      "label": "Başlık",
+      "required": true
+    },
+    {
+      "name": "summary",
+      "type": "LongText",
+      "label": "Özet"
+    },
+    {
+      "name": "body",
+      "type": "RichText",
+      "label": "İçerik",
+      "required": true
+    },
+    {
+      "name": "heroImage",
+      "type": "Url",
+      "label": "Kapak Görseli"
+    },
+    {
+      "name": "tags",
+      "type": "StringArray",
+      "label": "Etiketler",
+      "filterable": true
+    },
+    {
+      "name": "author",
+      "type": "ShortText",
+      "label": "Yazar",
+      "filterable": true
+    },
+    {
+      "name": "featured",
+      "type": "Bool",
+      "label": "Öne Çıkar",
+      "filterable": true
+    },
+    {
+      "name": "heroAlt",
+      "type": "ShortText",
+      "label": "Kapak alt metni"
+    },
+    {
+      "name": "gallery",
+      "type": "ObjectArray",
+      "label": "Galeri",
+      "itemFields": [
+        {
+          "name": "url",
+          "type": "Url",
+          "label": "Adres",
+          "required": true
+        },
+        {
+          "name": "alt",
+          "type": "ShortText",
+          "label": "Alt metin"
+        },
+        {
+          "name": "caption",
+          "type": "ShortText",
+          "label": "Açıklama"
+        }
+      ]
+    },
+    {
+      "name": "attachments",
+      "type": "ObjectArray",
+      "label": "Ekler",
+      "itemFields": [
+        {
+          "name": "url",
+          "type": "Url",
+          "label": "Adres",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "ShortText",
+          "label": "Ad"
+        },
+        {
+          "name": "type",
+          "type": "ShortText",
+          "label": "Tür"
+        },
+        {
+          "name": "sizeBytes",
+          "type": "Number",
+          "label": "Boyut (bayt)"
+        }
+      ]
+    },
+    {
+      "name": "links",
+      "type": "ObjectArray",
+      "label": "Bağlantılar",
+      "itemFields": [
+        {
+          "name": "href",
+          "type": "Url",
+          "label": "Adres",
+          "required": true
+        },
+        {
+          "name": "label",
+          "type": "ShortText",
+          "label": "Ad"
+        }
+      ]
+    },
+    {
+      "name": "cta",
+      "type": "Link",
+      "label": "Eylem düğmesi"
+    },
+    {
+      "name": "featuredUntil",
+      "type": "Date",
+      "label": "Öne çıkarma bitişi"
+    },
+    {
+      "name": "kind",
+      "type": "Select",
+      "label": "Tür",
+      "filterable": true,
+      "source": {
+        "kind": "static",
+        "values": [
+          "haber",
+          "duyuru"
+        ]
+      }
+    },
+    {
+      "name": "publishedAt",
+      "type": "Date",
+      "label": "Yayın tarihi",
+      "sortable": true,
+      "help": "UTC, Z ile (core yazar)."
+    },
+    {
+      "name": "expiresAt",
+      "type": "Date",
+      "label": "Bitiş"
+    },
+    {
+      "name": "ownerTeam",
+      "type": "ShortText",
+      "label": "Sahip ekip (kod)",
+      "filterable": true
+    },
+    {
+      "name": "ownerTeamName",
+      "type": "ShortText",
+      "label": "Sahip ekip"
+    },
+    {
+      "name": "relatedTeams",
+      "type": "StringArray",
+      "label": "İlgili ekipler (kod)",
+      "filterable": true
+    },
+    {
+      "name": "eventId",
+      "type": "ShortText",
+      "label": "Etkinlik (core kimliği)",
+      "filterable": true
+    },
+    {
+      "name": "seasonId",
+      "type": "ShortText",
+      "label": "Sezon (core kimliği)",
+      "filterable": true
+    },
+    {
+      "name": "seasonName",
+      "type": "ShortText",
+      "label": "Sezon"
+    },
+    {
+      "name": "formUrl",
+      "type": "Url",
+      "label": "Form"
+    },
+    {
+      "name": "surfaces",
+      "type": "StringArray",
+      "label": "Yüzeyler",
+      "filterable": true
+    },
+    {
+      "name": "audience",
+      "type": "Select",
+      "label": "Kitle",
+      "filterable": true,
+      "source": {
+        "kind": "static",
+        "values": [
+          "herkes"
+        ]
+      }
+    },
+    {
+      "name": "canonicalUrl",
+      "type": "Url",
+      "label": "Kanonik adres"
+    },
+    {
+      "name": "metaTitle",
+      "type": "ShortText",
+      "label": "SEO başlığı"
+    },
+    {
+      "name": "metaDescription",
+      "type": "LongText",
+      "label": "SEO açıklaması"
+    },
+    {
+      "name": "ogImage",
+      "type": "Url",
+      "label": "Paylaşım görseli"
+    },
+    {
+      "name": "credits",
+      "type": "ShortText",
+      "label": "Emeği geçenler"
+    },
+    {
+      "name": "coreId",
+      "type": "ShortText",
+      "label": "core kimliği",
+      "filterable": true
+    },
+    {
+      "name": "coreVersion",
+      "type": "Number",
+      "label": "core sürümü"
+    }
+  ],
+  "access": {
+    "create": {
+      "all": [
+        {
+          "claim": "azp",
+          "equals": "core-news-publisher"
+        },
+        {
+          "claim": "roles",
+          "anyOf": [
+            "content:write"
+          ]
+        }
+      ]
+    },
+    "write": {
+      "all": [
+        {
+          "claim": "azp",
+          "equals": "core-news-publisher"
+        },
+        {
+          "claim": "roles",
+          "anyOf": [
+            "content:write"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"golang.org/x/sync/errgroup"
 )
 
 // The recipient question (ADR 0072;
@@ -119,7 +122,11 @@ type RecipientDecision struct {
 	// is left to SkyNotify's own record and link.
 	Matched bool
 	// Sub is the person's; uuid.Nil when not matched or ambiguous.
-	Sub     uuid.UUID
+	Sub uuid.UUID
+	// Member is whether Sub is a Member: directly in a Group that makes its
+	// people one (authz.MemberPath). It decides nothing here; false when Sub
+	// is uuid.Nil.
+	Member  bool
 	Allowed bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
@@ -140,6 +147,9 @@ type addressIndex struct {
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
+	// members are the accounts of enabled that are Members; only the
+	// recipient question reads them (Recipients.readIndex).
+	members map[uuid.UUID]bool
 }
 
 // AddressKind is which of an account's verified identifiers an address is
@@ -188,17 +198,6 @@ func (x *addressIndex) add(raw string, id uuid.UUID, kind AddressKind) {
 	x.byAddress[address] = append(x.byAddress[address], id)
 }
 
-// personalEmailProven reports whether the proof stamp sky-account writes
-// reads as a moment (IdentityResource.isPersonalEmailVerified).
-func personalEmailProven(stamp string) bool {
-	stamp = strings.TrimSpace(stamp)
-	if stamp == "" {
-		return false
-	}
-	_, err := time.Parse(time.RFC3339Nano, stamp)
-	return err == nil
-}
-
 // noTeams is the tree of a club category's question.
 var noTeams = NewTree(nil, nil)
 
@@ -206,6 +205,7 @@ var noTeams = NewTree(nil, nil)
 type Recipients struct {
 	prefs    *Service
 	dir      AddressDirectory
+	groups   AudienceDirectory
 	accounts AudienceAccounts
 	ytuAlias string
 	pageSize int
@@ -227,10 +227,10 @@ type addressRead struct {
 }
 
 // NewRecipients answers over prefs' preferences and link key, reading the
-// verified addresses from dir and the School e-mail's link from the
-// identity provider ytuAlias.
-func NewRecipients(prefs *Service, dir AddressDirectory, accounts AudienceAccounts, ytuAlias string) *Recipients {
-	return &Recipients{prefs: prefs, dir: dir, accounts: accounts, ytuAlias: ytuAlias, pageSize: AddressDirectoryPage, now: time.Now, logf: log.Printf}
+// verified addresses from dir, who is a Member from groups and the School
+// e-mail's link from the identity provider ytuAlias.
+func NewRecipients(prefs *Service, dir AddressDirectory, groups AudienceDirectory, accounts AudienceAccounts, ytuAlias string) *Recipients {
+	return &Recipients{prefs: prefs, dir: dir, groups: groups, accounts: accounts, ytuAlias: ytuAlias, pageSize: AddressDirectoryPage, now: time.Now, logf: log.Printf}
 }
 
 // SetLogf replaces where a directory read is logged (tests).
@@ -250,7 +250,7 @@ func (r *Recipients) SetPageSize(n int) {
 // Enabled reports whether the question can be answered: the preferences
 // are on (every allowed person gets a signed link).
 func (r *Recipients) Enabled() bool {
-	return r != nil && r.prefs.Enabled() && r.dir != nil && r.accounts != nil
+	return r != nil && r.prefs.Enabled() && r.dir != nil && r.groups != nil && r.accounts != nil
 }
 
 // index is the directory to answer from. A fresh one answers; one older
@@ -322,10 +322,10 @@ func (r *Recipients) startRead(now time.Time) *addressRead {
 
 // addressDirectoryCounts are the counts of one directory read: the
 // accounts read (service accounts left out), the accounts linked to the YTÜ
-// identity provider, the accounts holding a School e-mail, and those whose
-// Primary e-mail is not verified (so not matched).
+// identity provider, the accounts holding a School e-mail, those whose
+// Primary e-mail is not verified (so not matched), and the Members.
 type addressDirectoryCounts struct {
-	accounts, linked, schoolEmail, primaryUnverified int
+	accounts, linked, schoolEmail, primaryUnverified, members int
 }
 
 // logRead logs one line per directory read, counts only: never an address
@@ -338,8 +338,8 @@ func (r *Recipients) logRead(c addressDirectoryCounts, took time.Duration, err e
 		r.logf(`{"event":"recipients_directory_read","level":"warn","ok":false,"ms":%d,"error":%q}`, took.Milliseconds(), err.Error())
 		return
 	}
-	r.logf(`{"event":"recipients_directory_read","ok":true,"ms":%d,"accounts":%d,"linked":%d,"school_email":%d,"primary_unverified":%d}`,
-		took.Milliseconds(), c.accounts, c.linked, c.schoolEmail, c.primaryUnverified)
+	r.logf(`{"event":"recipients_directory_read","ok":true,"ms":%d,"accounts":%d,"linked":%d,"school_email":%d,"primary_unverified":%d,"members":%d}`,
+		took.Milliseconds(), c.accounts, c.linked, c.schoolEmail, c.primaryUnverified, c.members)
 	if c.linked == 0 && c.schoolEmail > 0 {
 		r.logf(`{"event":"recipients_directory_alias_suspect","level":"warn","alias":%q,"linked":0,"school_email":%d,"hint":%q}`,
 			r.ytuAlias, c.schoolEmail, "no account is linked to the identity provider but accounts hold a School e-mail: "+YTUIdentityProviderEnv+" may be wrong")
@@ -347,10 +347,62 @@ func (r *Recipients) logRead(c addressDirectoryCounts, took time.Duration, err e
 }
 
 // readIndex reads the whole directory: the accounts linked to the YTÜ
-// identity provider, then every account page by page. Either read failing
-// fails it.
+// identity provider, every account page by page, then who is a Member. Any read failing fails it: a directory without its Members would
+// call every one of them a guest.
 func (r *Recipients) readIndex(ctx context.Context) (*addressIndex, addressDirectoryCounts, error) {
-	return readAddressIndex(ctx, r.dir, r.ytuAlias, r.pageSize)
+	index, counts, err := readAddressIndex(ctx, r.dir, r.ytuAlias, r.pageSize)
+	if err != nil {
+		return nil, counts, err
+	}
+	members, err := readMembers(ctx, r.groups, r.prefs.roots)
+	if err != nil {
+		return nil, counts, err
+	}
+	for id := range members {
+		if _, ok := index.enabled[id]; !ok {
+			delete(members, id)
+		}
+	}
+	index.members = members
+	counts.members = len(members)
+	return index, counts, nil
+}
+
+// readMembers reads who is a Member: the direct members of every Group that
+// makes its people one (authz.MemberPath). A read that may have missed
+// somebody is an error: a Group list without /UYELER or with a branch
+// missing, or a Group whose members are "not found" (deleted since the list
+// was read, or a proxy's answer while Keycloak restarts; the next read
+// tells).
+func readMembers(ctx context.Context, dir AudienceDirectory, roots []string) (map[uuid.UUID]bool, error) {
+	groups, err := listAllGroups(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(groups, func(g identity.Group) bool { return g.Path == authz.MembersRoot }) {
+		return nil, errNoMembersRoot
+	}
+	leaders := authz.DefaultPolicy().LeaderSubgroups
+	groups = slices.DeleteFunc(groups, func(g identity.Group) bool { return !authz.MemberPath(g.Path, roots, leaders) })
+	people := make([][]identity.AudiencePerson, len(groups))
+	reads, readCtx := errgroup.WithContext(ctx)
+	reads.SetLimit(audienceReaders)
+	for i, g := range groups {
+		reads.Go(func() (err error) {
+			people[i], err = dir.AudienceMembers(readCtx, g.ID)
+			return err
+		})
+	}
+	if err := reads.Wait(); err != nil {
+		return nil, fmt.Errorf("reading who is a Member: %w", err)
+	}
+	members := map[uuid.UUID]bool{}
+	for _, group := range people {
+		for _, p := range group {
+			members[p.ID] = true
+		}
+	}
+	return members, nil
 }
 
 // readAddressIndex reads the whole directory from dir, the School e-mail's
@@ -406,7 +458,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			if linked[h.ID] {
 				index.add(h.SchoolEmail, h.ID, AddressSchool)
 			}
-			if personalEmailProven(h.PersonalEmailVerifiedAt) {
+			if identity.PersonalEmailProven(h.PersonalEmailVerifiedAt) {
 				index.add(h.PersonalEmail, h.ID, AddressPersonal)
 			}
 		}
@@ -499,7 +551,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		case 0:
 			continue
 		case 1:
-			out[i] = RecipientDecision{Matched: true, Sub: holders[0]}
+			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}
 			if !seen[holders[0]] {
 				seen[holders[0]] = true
 				ids = append(ids, holders[0])

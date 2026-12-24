@@ -15,6 +15,14 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `task_assigned` | an assignment of a team workspace's task is opened while task notices are on ([team-workspace.md](team-workspace.md#task-notifications)) | the `team_task_assignments` row, due two minutes later | the publish's, the job's or the read's transaction | `workspace.TaskNotices.Assigned` |
 | `task_reviewed` | a submission is returned or accepted while they are on; a new review replaces the waiting row | the same, due two minutes later | the review's transaction | `workspace.TaskNotices.Reviewed` |
 | `security_notice` | a person's password, passkey, authenticator app or e-mail address changed while account security notices are on ([account-security-notices.md](account-security-notices.md)) | the `account_security_notices` row | the event's, the comparison's or the administrator write's transaction | `securitynotice.Notices.DeliverMail`, whenever core has Keycloak and SkyNotify |
+| `guest_items_linked` | the user sync's pass links a guest Ticket or certificate while record notices are on ([record-notices.md](record-notices.md)); a waiting row takes further links in | the account, due two minutes later | the link's transaction | `recordnotice.Notices` |
+| `app_role_changed` | somebody gives a person an app role directly, or takes it back, while record notices are on | the change's `team_audit_records` row, due two minutes later | the transaction that writes the row's outcome | `recordnotice.Notices` |
+| `certificate_revoked` | somebody but its owner revokes a certificate while record notices are on | the certificate, due ten minutes later | the revocation's transaction | `recordnotice.Notices` |
+| `competition_entry_added`, `competition_entry_removed` | somebody enters a person in a competition, moves an entry to them or brings it back; somebody takes it out, while record notices are on | the competitor, due two minutes later; undoing the other kind's untried row settles that one instead | the change's transaction | `recordnotice.Notices` |
+| `team_minutes_published`, `team_poll_opened`, `team_notice_posted` | a meeting's minutes are published, a poll is opened, a Team's notice is written while the stream is on ([team-workspace.md](team-workspace.md#work-notifications)) | the `team_meetings`, `team_polls` or `team_notices` row, due two minutes later | the write's transaction | `workspace.WorkNotices` |
+| `team_task_changed` | the due of a person who still owes a team workspace's task moves | a `team_work_notices` row with the due before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
+| `team_meeting_changed` | a team workspace's meeting its people heard of, or that starts within 24 hours, is called off, on again, or at another time or place | a `team_work_notices` row with the start and place before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
+| `team_meeting_reminder`, `team_task_due_soon`, `team_poll_closing`, `team_weekly_digest`, `team_status_reminder` | their time comes within six hours; a Monday at 09:00; a status update 14 days old | a `team_work_notices` row, one for a thing and its time, due at the notice's time (the last two, two minutes after they are queued) | the notice job's transaction (every minute) | `workspace.WorkNotices` |
 
 A row holds ids only: no address, name or variable. The deliverer reads them when it sends, so a row of a person erased since (their consent rows are deleted, their account gone) has nothing left to send and is settled `skipped`. One row of a kind and ref waits at a time (`mail_outbox_waiting_key`); a finalization's mail is written once ever (`mail_outbox_auto_finalized_key`).
 
@@ -60,8 +68,31 @@ Migration `20261222130000` adds `account_security_notices`, one row per notice.
 The purge settles a waiting row 48 hours old as `expired`, counted as given up,
 and one whose notice is gone (its person erased) as `skipped`, also when security
 notices are off. It then deletes every notice whose row settled, with the old
-address it may hold. The down migration refuses pending rows of this kind and
-removes the settled ones before restoring the previous kinds.
+address it may hold, and the recorded addresses
+(`account_security_addresses`) of accounts that are no longer active. The down
+migration refuses pending rows of this kind and removes the settled ones before
+restoring the previous kinds.
+
+## Record notices
+
+Migration `20261222140000` adds the kinds of a person's own records at once:
+`guest_items_linked`, `app_role_changed`, `certificate_revoked`,
+`competition_entry_added` and `competition_entry_removed`. With
+`RECORD_NOTIFICATION` off nothing is queued and what still waits is settled
+`skipped`. `guest_items_linked` is the only kind whose ref is a person:
+anonymizing the account deletes its rows. The down migration refuses pending
+rows of these kinds and removes the settled ones.
+
+## Team work notices
+
+Migration `20261224011000` adds the nine kinds of a team workspace's work at
+once, and `team_work_notices`, which makes one notice of each thing and time
+([team-workspace.md](team-workspace.md#work-notifications)). A stream that is
+off queues nothing and what still waits is settled `skipped`, one due at a
+time once it is ten minutes old: until then it may be the notice of the core
+that replaces this one. The down migration refuses pending rows of these kinds
+and removes the settled ones. Migration `20261224013000` adds
+`team_meeting_changed` the same way.
 
 ## Worker
 

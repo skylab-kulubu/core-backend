@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -75,8 +76,8 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 var eventCols = `e.id, e.name, e.description, e.location, e.location_lat, e.location_lng, e.location_address, e.owner_team, e.form_url, e.capacity, e.start_date, e.end_date, e.linkedin, ` + activeSQL + `, e.status, e.published_at, e.published_by, e.cancelled_at, e.cancelled_by, e.cancel_reason, e.cancel_notified_at, e.copied_from_event_id, e.ranked, e.prize_info, e.feedback_mode, e.feedback_form_url, e.feedback_form_alias, e.feedback_auto_send, e.registration_closed, e.registration_closes_at, e.registration_closed_at, ` + registrationOpenSQL + `, e.season_id, e.cover_image_id, ` + media.ServedKeySQL("m") + `, ` + media.LinkedImageSQL("m") + `, COALESCE(m.cover_colors, '{}'), e.attendance_rule, e.attendance_ratio, e.attendance_min_count, e.attendance_auto_finalize, e.extra_form_urls, e.mail_list_id, e.archived_at, e.archived_by, e.created_at, e.updated_at, ` +
 	servableCountSQL(Files) + `, ` + servableCountSQL(Videos) + `, e.map_media_id, ` + media.ServableKeySQL("mm") + `, ` +
 	`e.waitlist_enabled, ` + ticketCountSQL("active") + `, ` + ticketCountSQL("waitlisted") + `, ` +
-	`e.entry_mode, ` + liveSessionsSQL + `, e.external_registration_url, e.attendance_welcome_mail, e.attendance_recorded_mail, e.attendee_note, e.form_responses_auto_ticket, ` +
-	`e.theme, e.ticket_accent_color, ` + media.LinkedImageSQL("etm") + `, e.ticket_note`
+	`e.entry_mode, ` + LiveSessionsSQL + `, e.external_registration_url, e.attendance_welcome_mail, e.attendance_recorded_mail, e.attendee_note, e.form_responses_auto_ticket, ` +
+	`e.theme, e.ticket_accent_color, ` + media.LinkedImageSQL("etm") + `, e.ticket_note, e.attendance_summary_mail`
 
 // ticketCountSQL counts the Event's Tickets of status: a subquery on the
 // index of the Event's Tickets by status (docs/event-capacity.md).
@@ -329,7 +330,7 @@ func (s *PostgresStore) Create(ctx context.Context, e Event) (Event, error) {
 			location_lat, location_lng, location_address, map_retry_at, attendance_min_count,
 			attendance_auto_finalize, waitlist_enabled, entry_mode, external_registration_url,
 			attendance_welcome_mail, attendance_recorded_mail, attendee_note, form_responses_auto_ticket,
-			theme, ticket_accent_color, ticket_note
+			theme, ticket_accent_color, ticket_note, attendance_summary_mail
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
 			$18,
 			CASE WHEN $18 = 'published' THEN now() END,
@@ -339,7 +340,7 @@ func (s *PostgresStore) Create(ctx context.Context, e Event) (Event, error) {
 			$26, $27, $28, CASE WHEN $26::double precision IS NOT NULL THEN now() + `+mapSettleSQL+` END, $29,
 			$30, COALESCE($31::boolean, true), $32, $33,
 			COALESCE($34::boolean, true), COALESCE($35::boolean, true), COALESCE($36::text, ''), COALESCE($37::boolean, true),
-			$38, $39, COALESCE($40::text, ''))`,
+			$38, $39, COALESCE($40::text, ''), COALESCE($41::boolean, true))`,
 		e.ID, e.Name, e.Description, e.Location, e.OwnerTeam, e.FormURL, e.Capacity,
 		e.StartDate, e.EndDate, e.Linkedin, e.Ranked, e.PrizeInfo, e.SeasonID, e.CoverImageID,
 		attendanceRule(e.AttendanceRule), e.AttendanceRatio, extraFormBytes(e),
@@ -347,7 +348,7 @@ func (s *PostgresStore) Create(ctx context.Context, e Event) (Event, error) {
 		string(feedbackMode(e.FeedbackMode)), e.FeedbackFormURL, e.FeedbackFormAlias, e.FeedbackAutoSend,
 		e.LocationLat, e.LocationLng, e.LocationAddress, e.AttendanceMinCount, e.AttendanceAutoFinalize, e.WaitlistEnabled,
 		e.EntryMode, e.ExternalRegistrationURL, e.AttendanceWelcomeMail, e.AttendanceRecordedMail, e.AttendeeNote, e.FormResponsesAutoTicket,
-		e.Theme, e.TicketAccentColor, e.TicketNote)
+		e.Theme, e.TicketAccentColor, e.TicketNote, e.AttendanceSummaryMail)
 	if refusal, ok := media.DatabaseLinkRefusal(err); ok {
 		return Event{}, refusal
 	}
@@ -411,6 +412,7 @@ func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 			form_responses_auto_ticket = COALESCE($36::boolean, form_responses_auto_ticket),
 			theme = $37, ticket_accent_color = $38,
 			ticket_note = COALESCE($39::text, ticket_note),
+			attendance_summary_mail = COALESCE($40::boolean, attendance_summary_mail),
 			-- A new point clears the map drawn of the old one and its tries;
 			-- the worker draws another once the point has settled
 			-- (docs/event-map.md). The right-hand columns are the row's
@@ -430,7 +432,7 @@ func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 		string(feedbackMode(e.FeedbackMode)), e.FeedbackFormURL, e.FeedbackFormAlias, e.FeedbackAutoSend,
 		e.LocationLat, e.LocationLng, e.LocationAddress, e.AttendanceMinCount, e.AttendanceAutoFinalize, e.WaitlistEnabled,
 		e.EntryMode, e.ExternalRegistrationURL, e.AttendanceWelcomeMail, e.AttendanceRecordedMail, e.AttendeeNote, e.FormResponsesAutoTicket,
-		e.Theme, e.TicketAccentColor, e.TicketNote)
+		e.Theme, e.TicketAccentColor, e.TicketNote, e.AttendanceSummaryMail)
 	if refusal, ok := media.DatabaseLinkRefusal(err); ok {
 		return Event{}, refusal
 	}
@@ -1198,7 +1200,7 @@ func scanEvent(row rowScanner) (Event, error) {
 	var e Event
 	var coverURL, mapURL *string
 	var extraRaw []byte
-	var waitlist, liveSessions, welcomeMail, recordedMail, autoTicket bool
+	var waitlist, liveSessions, welcomeMail, recordedMail, summaryMail, autoTicket bool
 	var attendeeNote, ticketNote string
 	err := row.Scan(
 		&e.ID, &e.Name, &e.Description, &e.Location, &e.LocationLat, &e.LocationLng, &e.LocationAddress, &e.OwnerTeam, &e.FormURL, &e.Capacity,
@@ -1210,14 +1212,14 @@ func scanEvent(row rowScanner) (Event, error) {
 		&e.FileCount, &e.VideoCount, &e.MapImageID, &mapURL,
 		&waitlist, &e.ticketCount, &e.waitlistCount,
 		&e.EntryMode, &liveSessions, &e.ExternalRegistrationURL, &welcomeMail, &recordedMail, &attendeeNote, &autoTicket,
-		&e.Theme, &e.TicketAccentColor, &e.bannerImage, &ticketNote,
+		&e.Theme, &e.TicketAccentColor, &e.bannerImage, &ticketNote, &summaryMail,
 	)
 	e.Theme = readTheme(e.Theme)
 	e.FormResponsesAutoTicket = &autoTicket
 	e.AttendeeNote = &attendeeNote
 	e.TicketNote = &ticketNote
 	e.WaitlistEnabled = &waitlist
-	e.AttendanceWelcomeMail, e.AttendanceRecordedMail = &welcomeMail, &recordedMail
+	e.AttendanceWelcomeMail, e.AttendanceRecordedMail, e.AttendanceSummaryMail = &welcomeMail, &recordedMail, &summaryMail
 	e.EffectiveEntryMode = EffectiveEntryMode(e.EntryMode, liveSessions)
 	e.Full = e.Capacity > 0 && e.ticketCount >= e.Capacity
 	if coverURL != nil {
@@ -1346,10 +1348,15 @@ func (s *PostgresStore) Cancel(ctx context.Context, id uuid.UUID, by *uuid.UUID,
 	if competitionReason == "" {
 		competitionReason = CompetitionCancelReason
 	}
-	if _, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		UPDATE competitions SET status = 'cancelled', cancel_reason = $2,
 			status_before_event_cancel = status, cancelled_with_event_at = now(), updated_at = now()
-		WHERE event_id = $1 AND archived_at IS NULL AND status <> 'cancelled'`, id, competitionReason); err != nil {
+		WHERE event_id = $1 AND archived_at IS NULL AND status <> 'cancelled'
+		RETURNING id, status_before_event_cancel, status`, id, competitionReason)
+	if err != nil {
+		return false, err
+	}
+	if err := recordCompetitionMoves(ctx, tx, rows, by, competitionReason); err != nil {
 		return false, err
 	}
 	// The Ticket holders' mail, queued with the cancellation.
@@ -1364,7 +1371,7 @@ func (s *PostgresStore) Cancel(ctx context.Context, id uuid.UUID, by *uuid.UUID,
 	return true, nil
 }
 
-func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool) (bool, error) {
+func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, by *uuid.UUID, notify bool) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -1402,10 +1409,19 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool)
 			return false, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		UPDATE competitions SET status = status_before_event_cancel, cancel_reason = '',
 			status_before_event_cancel = NULL, cancelled_with_event_at = NULL, updated_at = now()
-		WHERE event_id = $1 AND cancelled_with_event_at IS NOT NULL`, id); err != nil {
+		WHERE event_id = $1 AND cancelled_with_event_at IS NOT NULL
+		RETURNING id, 'cancelled', status`, id)
+	if err != nil {
+		return false, err
+	}
+	err = recordCompetitionMoves(ctx, tx, rows, by, "")
+	if subjectlock.IsInactiveAccountReference(err) {
+		return false, ErrForbidden
+	}
+	if err != nil {
 		return false, err
 	}
 	// A place freed while it was cancelled goes to the waiting list now.
@@ -1416,6 +1432,31 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, notify bool)
 		return false, err
 	}
 	return true, nil
+}
+
+// recordCompetitionMoves writes the lifecycle record of the Competitions an
+// Event's cancellation, or its undoing, moved: rows are their id and their
+// status before and after.
+func recordCompetitionMoves(ctx context.Context, tx pgx.Tx, rows pgx.Rows, by *uuid.UUID, reason string) error {
+	type move struct {
+		id       uuid.UUID
+		from, to string
+	}
+	moves, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (move, error) {
+		var m move
+		err := row.Scan(&m.id, &m.from, &m.to)
+		return m, err
+	})
+	if err != nil {
+		return err
+	}
+	for _, m := range moves {
+		if err := audit.Record(ctx, tx, m.id, audit.Status, audit.Actor{ID: by},
+			audit.Data{From: m.from, To: m.to, Reason: reason, WithEvent: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStore) Unpublish(ctx context.Context, id uuid.UUID) (bool, error) {

@@ -74,3 +74,39 @@ func TestRetentionSweepCommandAgainstPostgres(t *testing.T) {
 		t.Fatalf("runs %q", runs)
 	}
 }
+
+// By hand, the News rules follow NEWS_RETENTION alone: --apply deletes with it
+// while the schedule is off, and without it only counts.
+func TestRetentionSweepCommandFollowsTheNewsSwitch(t *testing.T) {
+	pool := testpostgres.Start(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO news (id, kind, source, created_at, updated_at, trashed_at)
+		VALUES (gen_random_uuid(), 'haber', 'panel', $1, $1, $1)`, time.Now().Add(-40*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		schedule, news string
+		args           []string
+		left           int
+		says           string
+	}{
+		{"apply", "", []string{"--apply", "--rule", "news_trash"}, 1, "news_trash: counted, not changed"},
+		{"off", "dry-run", []string{"--apply", "--rule", "news_trash"}, 1, "news_trash: counted, not changed"},
+		{"off", "apply", []string{"--rule", "news_trash"}, 1, "dry run, nothing was changed"},
+		{"off", "apply", []string{"--apply", "--rule", "news_trash"}, 0, "schedule RETENTION_SWEEP_MODE=off"},
+	} {
+		env := retentionEnv(map[string]string{"DATABASE_URL": pool.Config().ConnString(), "RETENTION_SWEEP_MODE": step.schedule, "NEWS_RETENTION": step.news})
+		var out bytes.Buffer
+		code := runRetentionSweep(step.args, env, &out)
+		var left int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM news`).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if code != 0 || left != step.left || !strings.Contains(out.String(), step.says) {
+			t.Fatalf("schedule %s, NEWS_RETENTION=%s, %v: exit %d, %d News left\n%s", step.schedule, step.news, step.args, code, left, out.String())
+		}
+	}
+}

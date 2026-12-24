@@ -289,7 +289,7 @@ Never an answer's text (a guest's details are read from the mapped answers, the 
   mode, dry-run first.
 - **Account erasure:** `anonymize_core` deletes the person's rows, their
   account's and those of any of their addresses, and its proof keeps
-  `{"form_respondents_deleted": n}` ([account-lifecycle.md](account-lifecycle.md#service-erasure-steps));
+  `form_respondents_deleted` ([account-lifecycle.md](account-lifecycle.md#service-erasure-steps));
   the person's send-all jobs and form pulls forget who asked
   (`requested_by`).
 

@@ -70,7 +70,7 @@ func TestEventNotificationChannels(t *testing.T) {
 		},
 		"reminders": {"event.reminder", "core.feedback-request", "core.feedback-reminder"},
 		"messages":  {"event.message"},
-		"":          {"event.waitlist-joined", "event.registration-full", "event.attendance-welcome", "event.attendance-recorded"},
+		"":          {"event.waitlist-joined", "event.registration-full", "event.attendance-welcome", "event.attendance-recorded", "event.attendance-day-summary"},
 	} {
 		for _, typ := range types {
 			t.Run(typ, func(t *testing.T) {

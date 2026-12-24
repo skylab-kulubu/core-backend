@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/editablesites"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
@@ -39,15 +40,37 @@ type ManagedTeamsSource interface {
 // that decides their requests (docs/authz-roles.md), and which sites they
 // may edit in the CMS, a hint for the UI that decides nothing.
 type CapabilitiesHandler struct {
-	az         authz.Authorizer
-	sites      EditableSitesSource
-	teams      ManagedTeamsSource
-	expired    ExpiredMembershipsSource
-	attendance AttendanceMailSource
-	workspace  WorkspaceCapabilitiesSource
-	news       NewsCapabilitiesSource
-	reports    ProblemReportTeams
-	logger     *log.Logger
+	az             authz.Authorizer
+	sites          EditableSitesSource
+	teams          ManagedTeamsSource
+	expired        ExpiredMembershipsSource
+	attendance     AttendanceMailSource
+	workspace      WorkspaceCapabilitiesSource
+	news           NewsCapabilitiesSource
+	reports        ProblemReportTeams
+	reviews        AccessReviewSource
+	accessRequests AccessRequestsSource
+	// competitionCopy is whether core serves the Competition copy route.
+	competitionCopy bool
+	// clubOverview is whether core serves the club's Team overview.
+	clubOverview bool
+	logger       *log.Logger
+}
+
+// AccessReviewSource answers the open access review as a reviewer's menu
+// shows it (accessreview.Service, docs/access-reviews.md); nil when none is
+// open or the person answers nothing in it.
+type AccessReviewSource interface {
+	PendingFor(ctx context.Context, p authz.Principal) (*accessreview.Pending, error)
+	Mode() accessreview.Mode
+}
+
+// WithAccessReviews answers accessReview from source and features'
+// accessReviews true; without it, while the reviews are off, every caller's
+// are null and false.
+func (h *CapabilitiesHandler) WithAccessReviews(source AccessReviewSource) *CapabilitiesHandler {
+	h.reviews = source
+	return h
 }
 
 // WithProblemReports adds the panel's two problemReport keys only while
@@ -71,28 +94,63 @@ func (h *CapabilitiesHandler) WithWorkspace(source WorkspaceCapabilitiesSource) 
 	return h
 }
 
-// AttendanceMailSource answers which of the door's mails a scan queues now
+// AttendanceMailSource answers which of the door's mails core queues now
 // (ticket.PostgresStore.AttendanceMailOn, docs/attendance-mail.md).
 type AttendanceMailSource interface {
-	AttendanceMailOn() (welcome, recorded bool)
+	AttendanceMailOn() (welcome, recorded, summary bool)
 }
 
-// WithAttendanceMail answers features from source; without it both door
-// mails read off.
+// WithAttendanceMail answers features from source; without it the
+// door's mails read off.
 func (h *CapabilitiesHandler) WithAttendanceMail(source AttendanceMailSource) *CapabilitiesHandler {
 	h.attendance = source
 	return h
 }
 
+// WithCompetitionCopy answers that core serves
+// POST /v1/events/{eventId}/competitions/copy; without it the feature reads
+// off.
+func (h *CapabilitiesHandler) WithCompetitionCopy() *CapabilitiesHandler {
+	h.competitionCopy = true
+	return h
+}
+
+// WithClubOverview answers that core serves GET /v1/club/workspaces.
+func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
+	h.clubOverview = true
+	return h
+}
+
 // capabilityFeatures says whether core sends what an Event's switches ask
-// for: the same for every caller, a hint for the panel that decides nothing.
+// for, whether it reviews access, whether Teams have notices, and which routes a
+// client may find missing it serves: the same for every caller, a hint for
+// the panel that decides nothing.
 type capabilityFeatures struct {
 	// AttendanceWelcomeMail and AttendanceRecordedMail are whether a scan
 	// queues the door's "hoş geldin" and "katılımın alındı" mails now;
 	// off, an Event's attendanceWelcomeMail/attendanceRecordedMail is kept
-	// but sends nothing.
+	// but sends nothing. AttendanceSummaryMail is whether the day's
+	// summary is planned once the day's last Session is over.
 	AttendanceWelcomeMail  bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  bool `json:"attendanceSummaryMail"`
+	// AccessReviews is whether core serves the access reviews' routes
+	// (ACCESS_REVIEWS_MODE is not off), a review open or not.
+	AccessReviews bool `json:"accessReviews"`
+	// AccessReviewsTrial is whether a review started now is a trial that
+	// takes nobody out (ACCESS_REVIEWS_MODE is dry-run).
+	AccessReviewsTrial bool `json:"accessReviewsTrial"`
+	// CompetitionCopy is whether core serves
+	// POST /v1/events/{eventId}/competitions/copy; who may copy is in the
+	// caller's competition.manage.
+	CompetitionCopy bool `json:"competitionCopy"`
+	// ClubOverview is whether core serves GET /v1/club/workspaces; who may
+	// read it is in the caller's workspace.clubOverview.
+	ClubOverview bool `json:"clubOverview"`
+	// TeamNotices is whether the workspaces have notices
+	// (TEAM_NOTICES is on and TEAM_WORKSPACE not off): the panel offers
+	// "Ekip notu" only then.
+	TeamNotices bool `json:"teamNotices"`
 } //	@name	CapabilityFeatures
 
 // ExpiredMembershipsSource answers a person's management memberships whose
@@ -107,6 +165,19 @@ type ExpiredMembershipsSource interface {
 // without it every caller's list is empty.
 func (h *CapabilitiesHandler) WithExpiredMemberships(source ExpiredMembershipsSource) *CapabilitiesHandler {
 	h.expired = source
+	return h
+}
+
+// AccessRequestsSource counts the access requests waiting for a caller's
+// decision (accessrequest.Service, docs/access-requests.md).
+type AccessRequestsSource interface {
+	PendingFor(ctx context.Context, p authz.Principal) (int, error)
+}
+
+// WithAccessRequests answers pendingAccessRequests from source; without it
+// the answer has no such field.
+func (h *CapabilitiesHandler) WithAccessRequests(source AccessRequestsSource) *CapabilitiesHandler {
+	h.accessRequests = source
 	return h
 }
 
@@ -142,8 +213,11 @@ type capabilitiesAnswer struct {
 	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
-	// Features are what core sends now whatever an Event asks for
-	// (capabilityFeatures).
+	// PendingAccessRequests is how many waiting access requests the caller
+	// may decide: the panel's badge. Absent while ACCESS_REQUESTS is off, 0
+	// when they cannot be read, and at most half a minute old.
+	PendingAccessRequests *int `json:"pendingAccessRequests,omitempty"`
+	// Features are what is on for every caller (capabilityFeatures).
 	Features capabilityFeatures `json:"features"`
 	// Workspace is the team workspace's switch, the caller's workspaces
 	// with their role, and whether they see the club overview
@@ -151,17 +225,23 @@ type capabilitiesAnswer struct {
 	// menu. A hint: every request is decided again.
 	Workspace workspace.Capabilities `json:"workspace"`
 	// News is the News switch, the Teams whose News the caller writes and
-	// reviews, whether they approve and manage, and the surfaces they may
+	// reviews, whether they approve and manage, whether a News may be e-mailed,
+	// and the surfaces they may
 	// target (docs/news-workflow.md): the panel's News menu. A hint: every
 	// request is decided again.
 	News news.Capabilities `json:"news"`
+	// AccessReview is the open access review the caller answers in, and how
+	// many items wait for them (docs/access-reviews.md); null when there is
+	// none, and when it cannot be read. A hint: every answer is decided
+	// again.
+	AccessReview *accessreview.Pending `json:"accessReview"`
 } //	@name	MyCapabilities
 
 // Get answers GET /v1/users/me/capabilities. It is the caller's own answer,
 // so no cache keeps it.
 //
 //	@Summary		Yeteneklerimi getir
-//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının durumu (features), ekip çalışma alanı ve Haber yetenekleri. Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
@@ -193,9 +273,36 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	}
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),
-		ExpiredManagementMemberships: h.expiredMemberships(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
-		News: h.newsOf(c, p),
+		ExpiredManagementMemberships: h.expiredMemberships(c, p), PendingAccessRequests: h.pendingAccessRequests(c, p), Features: h.features(), Workspace: h.workspaceOf(c, p),
+		News: h.newsOf(c, p), AccessReview: h.accessReview(c, p),
 	})
+}
+
+// accessReview never fails the answer: a read that fails answers null and
+// is logged.
+func (h *CapabilitiesHandler) accessReview(c fiber.Ctx, p authz.Principal) *accessreview.Pending {
+	if h.reviews == nil || p.ServiceAccount || p.Product != "" {
+		return nil
+	}
+	pending, err := h.reviews.PendingFor(c.Context(), p)
+	if err != nil {
+		h.logRead(c, "access_review", "teams", 0, err)
+		return nil
+	}
+	return pending
+}
+
+// pendingAccessRequests never fails the answer: a count that cannot be read
+// is 0, and the read is logged.
+func (h *CapabilitiesHandler) pendingAccessRequests(c fiber.Ctx, p authz.Principal) *int {
+	if h.accessRequests == nil {
+		return nil
+	}
+	n, err := h.accessRequests.PendingFor(c.Context(), p)
+	if err != nil {
+		h.logRead(c, "access_requests", "requests", 0, err)
+	}
+	return &n
 }
 
 // newsOf never fails the answer: Teams that cannot be read answer none,
@@ -228,13 +335,15 @@ func (h *CapabilitiesHandler) workspaceOf(c fiber.Ctx, p authz.Principal) worksp
 	return got
 }
 
-// features reads the door's mails' state; without a source both are off.
+// features reads what is on; what has no source is off.
 func (h *CapabilitiesHandler) features() capabilityFeatures {
-	if h.attendance == nil {
-		return capabilityFeatures{}
+	out := capabilityFeatures{AccessReviews: h.reviews != nil, AccessReviewsTrial: h.reviews != nil && h.reviews.Mode() == accessreview.ModeDryRun,
+		CompetitionCopy: h.competitionCopy, ClubOverview: h.clubOverview,
+		TeamNotices: h.workspace != nil && h.workspace.NoticesOn()}
+	if h.attendance != nil {
+		out.AttendanceWelcomeMail, out.AttendanceRecordedMail, out.AttendanceSummaryMail = h.attendance.AttendanceMailOn()
 	}
-	welcome, recorded := h.attendance.AttendanceMailOn()
-	return capabilityFeatures{AttendanceWelcomeMail: welcome, AttendanceRecordedMail: recorded}
+	return out
 }
 
 // expiredMemberships never fails the answer: a read that fails answers an

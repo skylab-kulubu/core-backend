@@ -94,7 +94,7 @@ func TestMembershipNotificationOn(t *testing.T) {
 
 // Wired as main wires it with MEMBERSHIP_NOTIFICATION on, a membership route's
 // change reaches SkyNotify as one Notification, and a person's own change of a
-// Privileged Group alone is told; the privilege notice stays a mail by address.
+// Privileged Group alone is told; the privilege notice goes the same way.
 func TestMembershipNotificationThroughTheService(t *testing.T) {
 	type call struct {
 		path, key string
@@ -116,7 +116,11 @@ func TestMembershipNotificationThroughTheService(t *testing.T) {
 	dir := identity.NewMemory()
 	dir.PutGroup(identity.Group{ID: "g-weblab", Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB"})
 	dir.PutGroup(identity.Group{ID: "g-yk", Name: "YK", Path: "/UYELER/YK"})
-	ada, actor := uuid.New(), uuid.New()
+	ada, actor, board := uuid.New(), uuid.New(), uuid.New()
+	dir.PutUser(identity.Person{ID: board, Email: "board@example.test", FirstName: "Mary", LastName: "Shelley", Enabled: true})
+	if err := dir.AddMember(t.Context(), "g-yk", board); err != nil {
+		t.Fatal(err)
+	}
 	dir.PutUser(identity.Person{ID: ada, Email: "ada@example.test", FirstName: "Ada", LastName: "Lovelace", Enabled: true})
 	dir.PutUser(identity.Person{ID: actor, Email: "grace@example.test", FirstName: "Grace", LastName: "Hopper", Enabled: true})
 	sky := &mail.SkyNotify{BaseURL: skynotify.URL, Tokens: mail.StaticToken("t"), HTTP: skynotify.Client()}
@@ -128,7 +132,7 @@ func TestMembershipNotificationThroughTheService(t *testing.T) {
 		func(format string, a ...any) { fmt.Fprintf(&logs, format+"\n", a...) })
 	stop()
 	<-stopped
-	if !strings.Contains(logs.String(), "privilege notice club.privilege-change); a membership goes as a Notification (inbox and e-mail)") {
+	if !strings.Contains(logs.String(), "privilege notice club.privilege-change); each goes as a Notification (inbox and e-mail)") {
 		t.Fatalf("log %q", logs.String())
 	}
 	svc := identity.NewServiceWithOptions(dir, user.NewMemoryStore(), authz.NewAuthorizer(authz.DefaultPolicy()), identity.Options{Membership: notifier})
@@ -152,18 +156,21 @@ func TestMembershipNotificationThroughTheService(t *testing.T) {
 	defer mu.Unlock()
 	var told []string
 	for _, c := range calls {
-		if c.path == "/v1/mail_tasks/single" {
-			if c.body["template_key"] != "club.privilege-change" {
-				t.Errorf("by address: %v", c.body["template_key"])
-			}
+		if c.path != "/v1/notifications" {
+			t.Errorf("by address: %v", c.body["template_key"])
 			continue
 		}
 		to := c.body["recipients"].([]any)[0].(map[string]any)
+		if c.body["type"] == "club.privilege-change" {
+			told = append(told, "club.privilege-change "+to["sub"].(string))
+			continue
+		}
 		told = append(told, c.body["type"].(string)+" "+c.key+" "+to["sub"].(string))
 	}
 	want := []string{
 		"club.team-membership core:membership:" + ids["/UYELER/ARGE/WEBLAB "+ada.String()] + ":v1 " + ada.String(),
 		"club.role-membership core:membership:" + ids["/UYELER/YK "+actor.String()] + ":v1 " + actor.String(),
+		"club.privilege-change " + board.String(),
 	}
 	slices.Sort(told)
 	slices.Sort(want)

@@ -90,13 +90,14 @@ func (s *PostgresStore) EventAttendance(ctx context.Context, eventID uuid.UUID) 
 			SELECT DISTINCT ON (ticket_id) ticket_id, status
 			FROM certificate_jobs
 			WHERE event_id = $1
+			  AND NOT EXISTS (SELECT 1 FROM certificate_batches b WHERE b.id = batch_id AND b.award_id IS NOT NULL)
 			ORDER BY ticket_id, created_at DESC,
 			         CASE status WHEN 'queued' THEN 0 WHEN 'running' THEN 0 WHEN 'failed' THEN 1 ELSE 2 END
 		),
 		latest_revoked AS (
 			SELECT DISTINCT ON (ticket_id) ticket_id, serial, issued_at, revoked_at
 			FROM certificates
-			WHERE event_id = $1 AND revoked_at IS NOT NULL
+			WHERE event_id = $1 AND revoked_at IS NOT NULL AND kind = 'participation'
 			ORDER BY ticket_id, revoked_at DESC
 		)
 		SELECT t.id, t.ticket_type,
@@ -114,7 +115,7 @@ func (s *PostgresStore) EventAttendance(ctx context.Context, eventID uuid.UUID) 
 		FROM tickets t
 		LEFT JOIN users u ON u.id = t.owner_id
 		LEFT JOIN attended a ON a.ticket_id = t.id
-		LEFT JOIN certificates c ON c.event_id = $1 AND c.ticket_id = t.id AND c.revoked_at IS NULL
+		LEFT JOIN certificates c ON c.event_id = $1 AND c.ticket_id = t.id AND c.revoked_at IS NULL AND c.kind = 'participation'
 		LEFT JOIN latest_revoked r ON r.ticket_id = t.id AND c.id IS NULL
 		LEFT JOIN latest_job j ON j.ticket_id = t.id
 		WHERE t.event_id = $1 AND t.status = 'active'

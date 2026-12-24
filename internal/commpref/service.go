@@ -129,8 +129,8 @@ type Cell struct {
 	Enabled bool   `json:"enabled"`
 	Origin  Origin `json:"origin"`
 	// From is the team the value comes from when it is not the switch's
-	// own: an explicit choice above it (Karar D5) or, for a default, the
-	// team above the person is in (Y1).
+	// own: an explicit choice above it or, for a default, the team
+	// above the person is in.
 	From string `json:"from,omitempty"`
 	// Effective is whether the message goes: enabled and the channel's
 	// master switch on.
@@ -614,6 +614,17 @@ type groupListerComplete interface {
 	ListGroupsComplete(ctx context.Context) ([]identity.Group, error)
 }
 
+// listAllGroups reads dir's whole Group list. A list Keycloak read with a
+// branch missing is identity.ErrIncompleteGroups.
+func listAllGroups(ctx context.Context, dir interface {
+	ListGroups(ctx context.Context) ([]identity.Group, error)
+}) ([]identity.Group, error) {
+	if complete, ok := dir.(groupListerComplete); ok {
+		return complete.ListGroupsComplete(ctx)
+	}
+	return dir.ListGroups(ctx)
+}
+
 // RemoveDeletedTeams deletes the rows of teams whose Group is gone from
 // Keycloak. It deletes nothing, and says why, on a list it cannot trust: a
 // list without /UYELER, a list Keycloak read with a branch missing, more
@@ -626,12 +637,7 @@ func (s *Service) RemoveDeletedTeams(ctx context.Context) (int64, error) {
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	var groups []identity.Group
-	if complete, ok := s.dir.(groupListerComplete); ok {
-		groups, err = complete.ListGroupsComplete(ctx)
-	} else {
-		groups, err = s.dir.ListGroups(ctx)
-	}
+	groups, err := listAllGroups(ctx, s.dir)
 	if errors.Is(err, identity.ErrIncompleteGroups) {
 		return 0, s.refuseTeamCleanup("incomplete_list", errIncompleteGroupList)
 	}

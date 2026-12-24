@@ -69,6 +69,12 @@ const (
 	// has checked the person uploaded it for that assignment, and gives a
 	// read link only to the person and those who review it.
 	PurposeTeamSubmission = "team_submission"
+	// PurposeTeamResource is a file of a Team's resource library
+	// (docs/team-workspace.md "Resources"): private, encrypted and scanned.
+	// Core links it to one resource (RoleTeamResource) once it has checked
+	// that its uploader may add to the library, and gives a read link only
+	// to those who read the resource.
+	PurposeTeamResource = "team_resource"
 	// PurposeProblemReportImage is a private screenshot, linked by core
 	// after a clean scan and opened only through its report.
 	PurposeProblemReportImage = "problem_report_image"
@@ -80,6 +86,10 @@ const (
 	// and served only once the malware scan finds it clean
 	// (ErrCeilingNewsFile).
 	PurposeNewsFile = "news_file"
+	// PurposeTeamLogo is a Team's logo: public and square, PNG or WebP.
+	// Anyone signed in uploads one; core links it to a Team the uploader
+	// manages (docs/team-delegation.md "Team profile").
+	PurposeTeamLogo = "team_logo"
 )
 
 // requiredPurposes are the purposes core refers to in code. A catalogue that
@@ -87,8 +97,8 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeProblemReportImage,
-	PurposeNewsImage, PurposeNewsFile,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeProblemReportImage,
+	PurposeNewsImage, PurposeNewsFile, PurposeTeamLogo,
 }
 
 // ErrCatalogueInvalid is a catalogue file core cannot read as one: a field it
@@ -227,7 +237,7 @@ var purposeName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // catalogueTypes are the content types a purpose may name: the raster
 // formats, from the one table the sanitizer and the serving policy share,
 // and the other types core knows.
-var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, zipType, mp4Type, ttfType, otfType, woff2Type)
+var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, pptxType, zipType, mp4Type, ttfType, otfType, woff2Type)
 
 func rasterContentTypes() []string {
 	out := make([]string, 0, len(rasterFormats))

@@ -106,9 +106,11 @@ const (
 
 // Task is a Team's task.
 type Task struct {
-	ID              uuid.UUID      `json:"id"`
-	TeamGroupID     uuid.UUID      `json:"teamId"`
-	SeasonID        *uuid.UUID     `json:"seasonId"`
+	ID          uuid.UUID  `json:"id"`
+	TeamGroupID uuid.UUID  `json:"teamId"`
+	SeasonID    *uuid.UUID `json:"seasonId"`
+	// ModuleID is the course module the task belongs to; null for none.
+	ModuleID        *uuid.UUID     `json:"moduleId"`
 	Title           string         `json:"title"`
 	Description     string         `json:"description"`
 	DueAt           time.Time      `json:"dueAt"`
@@ -124,6 +126,16 @@ type Task struct {
 	CreatedAt       time.Time      `json:"createdAt"`
 	UpdatedAt       time.Time      `json:"updatedAt"`
 	ArchivedAt      *time.Time     `json:"archivedAt,omitempty"`
+	// SourceMeeting is the meeting whose action item the task is; null for
+	// any other task.
+	SourceMeeting *TaskMeeting `json:"sourceMeeting"`
+}
+
+// TaskMeeting names the meeting a task came from, to link to it.
+type TaskMeeting struct {
+	ID       uuid.UUID `json:"id"`
+	Title    string    `json:"title"`
+	StartsAt time.Time `json:"startsAt"`
 }
 
 // open reports whether people work on the task: published and not
@@ -162,6 +174,9 @@ type TaskInput struct {
 	LeadersIncluded *bool               `json:"leadersIncluded"`
 	Scope           *[]string           `json:"scope"`
 	People          *[]uuid.UUID        `json:"people"`
+	// ModuleID links the task to a course module of the Team (null
+	// unlinks), on a published task too.
+	ModuleID Nullable[uuid.UUID] `json:"moduleId"`
 }
 
 // draftOnly reports whether in changes what only a draft changes: its
@@ -200,10 +215,18 @@ func (in TaskInput) applyTo(base Task) (Task, error) {
 		out.LeadersIncluded = *in.LeadersIncluded
 	}
 	switch {
-	case !validTitle(out.Title), utf8.RuneCountInString(out.Description) > MaxDescription, out.DueAt.IsZero(),
-		out.CloseAt != nil && out.CloseAt.Before(out.DueAt), !validSubmissionType(out.SubmissionType),
-		out.MaxScore != nil && (*out.MaxScore < 1 || *out.MaxScore > MaxScoreCeiling):
-		return Task{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Task{}, invalid("title")
+	case utf8.RuneCountInString(out.Description) > MaxDescription:
+		return Task{}, invalid("description")
+	case out.DueAt.IsZero():
+		return Task{}, invalid("dueAt")
+	case out.CloseAt != nil && out.CloseAt.Before(out.DueAt):
+		return Task{}, invalid("closeAt")
+	case !validSubmissionType(out.SubmissionType):
+		return Task{}, invalid("submissionType")
+	case out.MaxScore != nil && (*out.MaxScore < 1 || *out.MaxScore > MaxScoreCeiling):
+		return Task{}, invalid("maxScore")
 	}
 	return out, nil
 }
@@ -244,6 +267,8 @@ type Assignment struct {
 	SubmitRefusal string `json:"submitRefusal,omitempty"`
 	// extendedTo is the stored extension.
 	extendedTo *time.Time
+	// removed: the retention sweep took the person off.
+	removed bool
 }
 
 // dueOf is the person's due: the later of the task's and their own
@@ -348,11 +373,11 @@ type SubmissionInput struct {
 func (in SubmissionInput) check(t SubmissionType) (SubmissionInput, error) {
 	out := SubmissionInput{Text: cleanText(in.Text, true), Files: []uuid.UUID{}, Links: []string{}}
 	if utf8.RuneCountInString(out.Text) > MaxSubmissionText {
-		return SubmissionInput{}, ErrInvalid
+		return SubmissionInput{}, invalid("text")
 	}
 	for _, id := range in.Files {
 		if id == uuid.Nil {
-			return SubmissionInput{}, ErrInvalid
+			return SubmissionInput{}, invalid("files")
 		}
 		if !containsID(out.Files, id) {
 			out.Files = append(out.Files, id)
@@ -361,16 +386,19 @@ func (in SubmissionInput) check(t SubmissionType) (SubmissionInput, error) {
 	for _, link := range in.Links {
 		link = strings.TrimSpace(link)
 		if !validLink(link) {
-			return SubmissionInput{}, ErrInvalid
+			return SubmissionInput{}, invalid("links")
 		}
 		out.Links = append(out.Links, link)
 	}
 	switch {
-	case t == SubmitFile && (len(out.Files) == 0 || len(out.Files) > MaxSubmissionFiles || len(out.Links) > 0),
-		t == SubmitLink && (len(out.Links) == 0 || len(out.Links) > MaxSubmissionLinks || len(out.Files) > 0),
-		t == SubmitText && (out.Text == "" || len(out.Files) > 0 || len(out.Links) > 0),
-		t == SubmitNone && (len(out.Files) > 0 || len(out.Links) > 0):
-		return SubmissionInput{}, ErrInvalid
+	case t == SubmitFile && (len(out.Files) == 0 || len(out.Files) > MaxSubmissionFiles),
+		(t == SubmitLink || t == SubmitText || t == SubmitNone) && len(out.Files) > 0:
+		return SubmissionInput{}, invalid("files")
+	case t == SubmitLink && (len(out.Links) == 0 || len(out.Links) > MaxSubmissionLinks),
+		(t == SubmitFile || t == SubmitText || t == SubmitNone) && len(out.Links) > 0:
+		return SubmissionInput{}, invalid("links")
+	case t == SubmitText && out.Text == "":
+		return SubmissionInput{}, invalid("text")
 	}
 	return out, nil
 }

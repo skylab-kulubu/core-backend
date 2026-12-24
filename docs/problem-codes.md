@@ -13,10 +13,105 @@ meaning of its own (a bare `409` read as "already in", a title read instead
 of a code): such clients are updated first, then the code ships. The
 panel's door (core-frontend#187) reads `already_checked_in` and
 `ambiguous_match`; sky-app reads a bare `409` from Apply as "already
-registered", so that answer stays codeless. Codes of other areas are listed in their own documents
-(for example docs/certificate-template-errors.md,
+registered", so that answer stays codeless. Codes of other areas are listed
+in their own documents (for example docs/certificate-template-errors.md,
 docs/attendee-import.md, docs/event-capacity.md). This document grows area by
-area; the Tickets and door section is the first.
+area.
+
+## Any route
+
+The general error handler and the server itself answer with these, on any
+path.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `request_malformed` | | the server could not read the request at all |
+| 404 | `route_not_found` | | no route has this path |
+| 405 | `method_not_allowed` | | the path has a route, for another method |
+| 409 | `user_conflict` | | the person's record could not be written: a value that must be unique is another person's, or too many people registered at once |
+| 413 | `body_too_large` | `max`: bytes | the body is larger than the route, or the server, takes |
+| 429 | `rate_limited` | `retryAfterSeconds` where the budget is a route's own | too many requests |
+| 431 | `headers_too_large` | | the headers are larger than 16 KB |
+| 500 | `internal_error` | `correlationId` | core failed |
+
+An answer whose reason has no code of its own carries the code of its
+status, which says no more than the status does:
+
+| Status | `code` |
+|---|---|
+| 400 | `bad_request` |
+| 401 | `token_missing` when the request has no `Authorization` header, `unauthorized` when it has one |
+| 403 | `forbidden` |
+| 404 | `not_found` |
+| 500 | `internal_error` |
+| 503 | `service_unavailable` |
+
+A client that falls back on the status does the same for these.
+
+**`correlationId`.** Every 5xx carries it: the request's `X-Request-Id`,
+which is the `request_id` of that request's log lines
+(docs/observability.md). A 5xx never answers with the error's own text; a
+person who reports the `correlationId` gives enough to find it.
+
+**Answers without a code.** A `409` whose reason has no code stays without
+one, because released clients read a bare `409` as "already there". So do the
+other statuses not named above, and the routes that hide themselves with an
+empty 404 (docs/guest-apply.md).
+
+## The caller
+
+The gates before a route. A client renews the session on `token_missing` and
+`token_invalid`; `account_blocked` and `token_subject_unknown` do not go away
+with a new token.
+
+| Status | `code` | `WWW-Authenticate` | Meaning |
+|---|---|---|---|
+| 401 | `token_missing` | | no bearer token |
+| 401 | `token_invalid` | | the token did not verify: expired, malformed, or issued for someone else |
+| 401 | `account_blocked` | `Bearer error="invalid_token"`, or none when the block is seen while core opens the person's record | the account is blocked or being deleted |
+| 401 | `token_subject_unknown` | `Bearer error="invalid_token"` | Keycloak does not know the token's person |
+| 503 | `account_check_unavailable` | | whether the account is blocked could not be read (`Retry-After`) |
+| 503 | `groups_unavailable` | | the person's Groups could not be read (`Retry-After`) |
+
+## Own profile
+
+`/v1/users/me` and its picture.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `profile_invalid` | `field`: `firstName` or `lastName` | the profile was sent without it |
+| 400 | `file_required` | | no file in the form's `image` or `file` field |
+| 400 | `file_unreadable` | | the file could not be read |
+| 400 | `media_invalid` | | the picture was refused without a more exact reason |
+| 401 | `account_blocked` | | as above |
+
+## Accounts, Groups and assignments
+
+`/v1/users`, `/v1/groups`, `/v1/apps` and `/v1/team-audit-records`, with
+`invalid_id`, `invalid_body` and `invalid_query` (below).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field` | the body leaves the field out, or empty |
+| 400 | `display_name_too_long` | `field`, `max` | `displayNameTr` or `displayNameEn` is too long |
+| 400 | `not_a_team` | | the Group is not a Team, and only a Team takes this |
+| 400 | `parent_id_invalid` | | a move's `parentRef` is not a Group id |
+| 400 | `leader_kind_invalid` | | `kind` is not one of the two kinds of Leader |
+| 400 | `parent_is_leader_group` | | nothing is created under a Leader group |
+| 400 | `team_settings_empty` | | the settings change sets nothing |
+| 400 | `team_setting_invalid` | `field` | the setting has no such value |
+| 400 | `problem_report_access_not_owned` | | the Team owns no product, so it has no problem report access to set |
+| 400 | `query_too_short` | `min` | a people search needs more characters |
+| 400 | `app_role_unknown` | | the assignment list's `role` is not a role of the app |
+| 400 | `target_type_invalid` | | `type` is not `group` or `user` |
+| 400 | `target_id_invalid` | | the target's `id` is not a UUID |
+| 400 | `role_unknown` | | the client has no such role |
+| 400 | `email_kind_invalid` | | the address `kind` is not one the account has |
+| 400 | `identity_conflict` | | Keycloak refused the write: the value (an e-mail, a username, a Group name) is in use |
+| 400 | `identity_invalid` | | refused without a more exact reason |
+| 409 | `user_conflict`, `account_blocked` | | as above |
+| 503 | `account_erasure_disabled` | `correlationId` | deleting accounts is off on this server |
+| 503 | `account_access_unavailable` | `correlationId` | the account's access could not be closed |
 
 ## The request's shape
 
@@ -28,10 +123,20 @@ Any route, before a service reads the request.
 | 400 | `invalid_body` | | the body is not the route's JSON |
 | 400 | `invalid_query` | `param`: the query parameter (`status`, `include`, `use`, `notify`, `kind`, …) | a query parameter has a value the route does not take |
 
-The Tickets and door routes use these codes. Event edits (`PUT` and `PATCH`
+The Tickets and door, account and Group routes use these codes. Event edits (`PUT` and `PATCH`
 on `/v1/events/{id}`), cancellation and its reversal (`POST` on the same
 path with `/cancel` or `/uncancel`) use `invalid_id` with `param: "id"`
-and `invalid_body`. Both POST routes still accept an omitted body.
+and `invalid_body`. Both POST routes still accept an omitted body. The other
+Event routes answer the same way: reading, archiving, restoring, publishing
+and unpublishing, organizers, image and video lists, a video's poster
+(`param` `id` or `mediaId`; a missing or zero `posterId` is `field_required`
+with `field`), the Ticket image, the form mapping and the respondents. Event
+lists name `lifecycle` or `drafts`, and `/v1/events/places` names `limit`,
+in `invalid_query`.
+
+When the request is well formed but the service refuses it without a more
+precise reason, the code names the record: `event_invalid`,
+`ticket_request_invalid` or `certificate_invalid` (400).
 
 ## Event creation and copying
 
@@ -65,7 +170,8 @@ without repeating the submitted value.
 The fields that reject null with `field_not_nullable` are `ranked`,
 `registrationClosed`, `feedbackMode`, `feedbackAutoSend`,
 `attendanceAutoFinalize`, `waitlistEnabled`, `attendanceWelcomeMail`,
-`attendanceRecordedMail`, `notifyTicketHolders` and `formResponsesAutoTicket`.
+`attendanceRecordedMail`, `attendanceSummaryMail`, `notifyTicketHolders` and
+`formResponsesAutoTicket`.
 
 Creating or updating a Session with `feedbackAutoSend` set to null also
 returns `field_not_nullable` with `field` set to `feedbackAutoSend`.
@@ -146,7 +252,9 @@ path ID takes precedence over a malformed body.
 | 400 | `invalid_id` | `param` is `id` on routes for an individual batch, template, asset or font. |
 | 400 | `invalid_query` | On `GET /v1/certificate-templates`, a nonempty `eventId` must be a UUID. The response includes `param` set to `eventId`. |
 | 400 | `invalid_query` | On `GET /v1/certificate-fonts` and `GET /v1/certificate-assets/{id}/text`, a nonempty `template` must be a UUID. The response includes `param` set to `template`. |
-| 400 | `invalid_body` | The JSON for template creation, editing, preview or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 413 | `body_too_large` | The body of `POST /v1/certificate-assets/{id}/text-conversion` is over 256 KiB; `max` is the limit in bytes. |
+| 400 | `invalid_body` | The JSON for template creation, editing, preview, a font, a text conversion or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
+| 400 | `invalid_query` | On `GET /v1/certificate-assets/{id}/preview`, `max` must be a number from 16 to 4000. The response includes `param` set to `max`. |
 | 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
 
 An unavailable mail queue still returns 503 `certificate_mail_unavailable`
@@ -165,8 +273,9 @@ undecodable body. The last two scope checks also apply to
 | 400 | `template_from_invalid` | The starting template's `from` must be empty, `blank`, `current` or a UUID. |
 | 400 | `template_id_required` | The binding needs a nonzero `templateId`. |
 | 400 | `template_binding_invalid` | The chosen template cannot be bound here. The response omits the template's owner. |
-| 400 | `binding_scope_invalid` | The scope must be `event` or `ownerTeam`. PUT also accepts `club`. |
-| 400 | `binding_scope_key_invalid` | An Event needs a UUID key and an Owner team needs a nonblank key. |
+| 400 | `template_award_title_missing` | A template bound to an Award or a Competition needs an `awardTitle` layer ([award-certificates.md](award-certificates.md#the-template)). |
+| 400 | `binding_scope_invalid` | The scope must be `event`, `ownerTeam`, `competition` or `award`. PUT also accepts `club`. |
+| 400 | `binding_scope_key_invalid` | An Event, a Competition and an Award need a UUID key and an Owner team needs a nonblank key. |
 
 Existing `owner_team_invalid`, `template_event_scoped` and
 `template_event_exists` responses keep their meanings. An unavailable
@@ -195,32 +304,146 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id` or `entryId`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId`, `adjustmentId`, `awardId`, `stageId`, `itemId`, `importId` or `version`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
-that parameter name. The routes that read a body return `invalid_body`
-when it cannot be decoded.
+that parameter name, as does an invalid `withEmail` on
+`GET /v1/competitions/{id}/leaderboard.csv`. The routes that read a body return `invalid_body`
+when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
+(or `own_entrant`) and `404` is `not_found`. The Series routes do the same;
+`GET /v1/series/{id}/leaderboard` returns `invalid_query` with `season` for
+one that is not a UUID or comes with a `period`.
 
 | Status | `code` | Extension | Meaning |
 |---|---|---|---|
-| 400 | `competition_invalid` | `reason`: one of the values below | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
-| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked, or the database refused a write that collided with a parallel one. Reload the Competition and check the latest change. |
+| 400 | `competition_invalid` | `reason`: one of the values below; `index` of a refused period in the list sent; `fields`: the refused settings of a Stage or an Item, by their path (`config.preset`) | An input the organizer can correct. `detail` is a fixed Turkish sentence for `reason`; it never repeats the input. |
+| 409 | `competition_conflict` | | Another write got there first: the score row is already revoked (or, to restore one, is not), or the database refused a write that collided with a parallel one. On a copy: its `id` is another Competition's. Reload the Competition and check the latest change. |
+| 409 | `event_cancelled` | | The Event a Competition is created in, copied into or, archived and not cancelled itself, restored in is cancelled. |
+| 409 | `entrant_status` | | The Entrant's status does not allow the change: withdraw needs `active`, disqualify `active` or `withdrawn`, reinstate one of the two that are out, a penalty, bonus or tiebreak `active`. Reload the Entrants. |
+| 409 | `entrant_ticket_inactive` | | The Entrant's Ticket was cancelled while it was out; it cannot be reinstated. |
+| 409 | `entrant_mode` | | The Competition's `entrantMode` does not take a person, or a team. |
+| 409 | `entrants_exist` | | `entrantMode` does not change once the Competition has an Entrant, one that is out included. |
+| 409 | `team_name_taken` | | Another team of the Competition has the name, case aside, `İ`, `I`, `ı` and `i` being the same. |
+| 400 | `team_import_refused` | `errors`: `[{line, code}]` | A list of teams with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Teams from a list"). `import_empty` and `import_unreadable` (400), `import_too_large` and `import_too_many_rows` (413) are the attendee import's. |
+| 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
+| 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
+| 400 | `missing_field` | | The import has no `basedOn`. Ask for the preview first. |
+| 413 | `import_too_large`, `import_too_many_rows`, `import_too_many_columns` | `maxBytes`, `maxRows`, `maxColumns` | The file of an import is over 5 MiB (its `mapping` over 256 KiB) or 10 000 results, or a row of a CSV one has more than 100 cells. |
+| 409 | `import_changed` | | The import would write something other than its preview (`basedOn`). Nothing is written; show the new preview and ask again. |
+| 409 | `nothing_to_import` | | The ledger already has every result of the file that can be written. |
+| 404 | `import_not_found` | | The Competition has no such import. |
+| 409 | `import_reverted` | | The import is taken back already. |
+| 409 | `not_tied` | | A tiebreak for an Entrant that shares its rank with nobody. Reload the leaderboard. |
+| 409 | `tie_changed` | `aheadOf`: the Entrant ids tied with it now | A tiebreak whose `aheadOf` is not who is tied now. Nothing is written; show the new list and ask again. |
+| 409 | `result_changed` | | The result is not the one the caller previewed (`basedOn`): a score, an adjustment, an Entrant's status, an Award or the published version changed. Nothing is written; show the new preview and ask again. |
+| 409 | `slug_taken` | | Another Competition, or another Series, has the `slug`. |
+| 409 | `series_owner_mismatch` | | The Event is not of the Series' Owner team nor of one of its Sub-teams. |
+| 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
+| 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
+| 409 | `stage_changed` | | The Stage or one of its questions changed after the `configVersion` or the `basedOn` of an edit. Nothing is written; reload the Competition and its questions. |
+| 404 | `stage_not_found` | | The Competition has no Stage with that id. |
+| 404 | `item_not_found` | | The Stage has no question with that id, or it is archived and the request changes something else of it. |
+| 404 | `period_not_found` | | The Series has no period with that `slug`. |
+| 404 | `award_not_found` | | The Competition has no such Award, or it is archived and the write needs a live one. |
+| 409 | `award_published` | | The Award is in a published result, so it is not deleted. Archive it. |
+| 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
+| 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
+| 409 | `nothing_to_publish` | | The places, scores, awards and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
+| 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write, a verdict or an import for something else, of the Competition. |
+| 409 | `staff_assigned` | | The person already is the Competition's staff. |
+| 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
+| 404 | `staff_not_found` | | The person is not the Competition's staff now. |
+| 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
+| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff search and an assignment. With `Retry-After`. |
+| 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
+
+`POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
+items: `[{index, code, current?}]`, every refused item with its own code
+(`own_entrant`, `missing_field`, `invalid_points`, `duplicate_entrant`,
+`unknown_entrant`, `reason_required`, `score_changed`). The answer's `code`
+is one of them ([competitions.md](competitions.md) "Writing several scores").
+`duplicate_entrant` (400) is only this route's: an Entrant is named twice.
 
 | `reason` | Routes | Meaning |
 |---|---|---|
-| `name_required` | create, `PATCH` | The name is empty after trimming. |
-| `name_too_long` | create, `PATCH` | The name is longer than 200 characters. |
+| `name_required` | create, copy, `PATCH` | The name is empty after trimming. |
+| `name_too_long` | create, copy, `PATCH` | The name is longer than 200 characters. |
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
-| `team_mode_unavailable` | create | `entrantMode` is `team` or `both`; only `individual` is available. |
-| `entrant_mode_invalid` | create | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write, revoke | The reason is longer than 1000 characters. |
+| `team_size_invalid` | create, `PATCH` | `teamMin` or `teamMax` is not 1–100, or the least is above the most. |
+| `entrant_mode_invalid` | create, `PATCH` | `entrantMode` is not a known mode. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, revert an import, restore, Entrant status, publication, name hiding, edit a team, Stage, question | The reason is longer than 1000 characters. |
+| `entrant_kind_invalid` | add Entrants | `kind` is not `individual` or `team`, or `teamName` comes without `kind: team`. |
+| `team_name_required` | add a team, edit a team | The team's name is empty after trimming. |
+| `team_name_too_long` | add a team, edit a team | The team's name is longer than 100 characters. |
+| `team_name_invalid` | add a team, edit a team | The team's name has a control character. |
+| `import_columns_missing` | import teams | The list's first row does not name a team column and a `ticketId` or e-mail one. |
+| `import_format_unknown` | import results | `format` is not `csv`, `ctfd` or `codeforces_gym`. |
+| `import_format_stage` | import results | The format has totals and the Stage is scored by questions, or the other way round. |
+| `import_result_columns_missing` | import results | The first row lacks a column the format needs. |
+| `import_columns_ambiguous` | import results | The first row names two columns for one thing core reads, such as `puan` and `score`. |
+| `import_mapping_invalid` | import results | `mapping` cannot be read, or has an account twice or with nobody, or two columns for one thing. |
+| `import_mapping_required` | import results | A Codeforces file without a `mapping`. |
+| `team_empty` | edit a team, reinstate | Nobody would be left in a team that is not withdrawn, or a team to reinstate has no member. |
+| `entrant_not_team` | edit a team | The Entrant is a person. |
+| `ticket_not_member` | edit a team | A Ticket to take out is not in the team. |
 | `ticket_list_empty` | add Entrants | `ticketIds` is empty. |
-| `too_many_tickets` | add Entrants | `ticketIds` has more than 500 Tickets. |
-| `ticket_id_required` | add Entrants | A Ticket id is the zero UUID. |
-| `duplicate_ticket` | add Entrants | The same Ticket is listed twice. |
-| `ticket_invalid` | add Entrants | A Ticket is not an active Ticket of the Competition's Event. |
-| `stage_not_manual` | score write | The stage does not take manual scores. |
+| `too_many_tickets` | add Entrants, edit a team | More than 500 Tickets. |
+| `ticket_id_required` | add Entrants, edit a team | A Ticket id is the zero UUID. |
+| `duplicate_ticket` | add Entrants, edit a team | The same Ticket is listed twice. |
+| `ticket_invalid` | add Entrants, edit a team | A Ticket is not an active Ticket of the Competition's Event, or its account is deleted (or being deleted), or its guest's name was erased. |
+| `stage_not_manual` | score write (single and bulk), restore | The stage does not take manual scores, or the row is not one. |
+| `adjustment_kind_invalid` | adjustment | `kind` is not `penalty`, `bonus` or `tiebreak`. |
+| `adjustment_points_invalid` | adjustment | A penalty or bonus without `points`, or with one that is not above zero. |
+| `tiebreak_points` | adjustment | A tiebreak with `points`. |
+| `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
+| `score_list_empty` | bulk score write | `items` is empty. |
+| `too_many_scores` | bulk score write | `items` has more than 500 scores. |
+| `strategy_unknown` | Stage | `strategy` is not a known way to score. |
+| `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
+| `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
+| `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
+| `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
+| `stage_visibility_unknown` | Stage | `visibility` is not `hidden`, `live`, `frozen` or `participants`. |
+| `stage_freeze_required` | Stage | `visibility` is `frozen` and there is no `freezeAt`. |
+| `stage_freeze_invalid` | Stage | `freezeAt` is outside the Stage's dates, or the table does not freeze. |
+| `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
+| `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |
+| `item_key_taken` | questions | Another live question of the Stage has the `key`. |
+| `item_name_invalid` | questions | `name` is longer than 200 characters or has a NUL character. |
+| `item_config_invalid` | questions, Stage | The strategy does not take the question's setting; `fields` names what is wrong. |
+| `item_position_invalid` | questions | `position` is not a place in the list. |
+| `too_many_items` | questions | The Stage has 100 questions, the archived ones included. |
+| `unknown_item` | verdict, restore | `itemId` is not a live question of the Stage. |
+| `verdict_invalid` | verdict | `verdict` is not `accepted`, `rejected` or `compile_error`. |
+| `verdict_subtasks_invalid` | verdict | `subtasks` is not what a `rejected` submission can have got from the question's subtasks, or the Stage's rules have none (`ioi` has). |
+| `verdict_outside_stage` | verdict, restore | `occurredAt` is before the Stage's `startsAt` or after its `endsAt`. |
+| `verdict_in_future` | verdict | `occurredAt` is more than 5 minutes ahead. |
+| `verdict_time_required` | verdict | No `occurredAt`, in a Stage without an `endsAt` or a closed Competition. |
+| `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
+| `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
+| `staff_query_too_short` | staff candidates | `q` has fewer than 3 characters, or no word of 2. |
+| `staff_query_too_long` | staff candidates | `q` is longer than 64 characters. |
+| `staff_not_member` | assign staff | The person is not a Member, or their account is closed. |
+| `staff_no_account` | assign staff | The person never signed in to core, or their account is being deleted. |
+| `owner_team_required` | create a Series | `ownerTeam` is empty. |
+| `entrant_person_unknown` | hide a name in a Series | The Entrant is a team, or its Ticket has neither an account nor an e-mail, so its person cannot be found in the other rounds. Hide the name in its own Competition's result. |
+| `aggregation_invalid` | Series | `aggregation` is not a known rule. |
+| `tie_rule_invalid` | Series | `tieRule` is not `shared` or `more_rounds`. |
+| `best_n_invalid` | Series | `bestN` is not 1–100, or is missing with `best_n`. |
+| `rank_points_invalid` | Series | `rankPoints` has more than 100 points or a negative one, or is empty with `rank_points`. |
+| `too_many_score_presets` | Series | `scorePresets` has more than 20 scores. |
+| `too_many_periods` | periods | More than 100 periods. |
+| `period_dates_invalid` | periods | A day is missing or not a date, or the last is before the first. |
+| `period_overlap` | periods | The period shares a day with another. |
+| `period_slug_taken` | periods | Two periods have the same `slug`. |
+| `award_title_required` | Awards | `title` is empty. |
+| `award_title_too_long` | Awards | `title` is longer than 200 characters. |
+| `award_kind_invalid` | create an Award | `kind` is not `rank_range` or `manual`. |
+| `award_ranks_invalid` | Awards | A `rank_range` Award without `rankFrom`, outside 1–10000 or with `rankTo` before `rankFrom`; or a `manual` one with either. |
+| `award_position_invalid` | Awards | `position` is not a place in the list. |
+| `award_not_manual` | an Award's recipients | The Award goes by its range, not by hand. |
+| `too_many_awards` | create an Award | The Competition has 100 already, archived ones included. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 
 Character limits count characters, not bytes. The existing
@@ -228,6 +451,56 @@ Character limits count characters, not bytes. The existing
 (403), `reason_required`, `invalid_points`, `missing_field`,
 `unknown_entrant` and `unknown_stage` (400) codes keep their meanings and
 status codes.
+
+## Team invitations
+
+[Team invitations](team-invitations.md). The membership decision's own
+refusals (`protected_group`, `group_tree_mismatch`, `protection_unverified`)
+are answered as on the member routes.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invitation_target` | | The Group is no Team or Sub-team: a Leader group, a Privileged root, an area, a permission package; or a protected Group, which takes no invitation. |
+| 400 | `invitation_email` | | Not an address core takes, or one on the club's own domain. |
+| 409 | `invitation_team_full` | | 50 invitations already wait in the Team. |
+| 409 | `invitation_closed` | | The invitation is finished. |
+| 410 | `invitation_void` | | To the invited: the inviter may no longer add to the Team, the Team is protected now, or it is not there. |
+| 410 | `invitation_expired` | | To the invited: the last day has passed. |
+| 429 | `invitation_rate` | | A limit on invitations or resends is reached; the answer does not say which. |
+| 503 | `invitation_unavailable` | | Something the answer rests on could not be read; nothing changed. `Retry-After`. |
+
+## Attendance displays
+
+[Attendance display links](attendance-display.md), besides the door's own
+codes (`event_closed` with `reason`, `invalid_id`, `invalid_body`).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `attendance_display_invalid` | `fields` | `label` is not 1–80 characters, `ttlSeconds` is not 60–180, or `sessionId` is not a live Session of the Event. |
+| 400 | `session_times_required` | | The Session to pin has no start or no end time. |
+| 400 | `event_dates_required` | | The Event has no date, so the link would never die. |
+| 429 | `attendance_display_rate_limited` | `retryAfterSeconds` | The link's screens asked more than 20 times this minute. |
+
+## Access requests
+
+[Access requests](access-requests.md). The membership decision's and the
+add's own refusals (`group_tree_mismatch`, `team_code_not_unique`,
+`group_limit`, `rate_limited`, `protection_unverified`) are answered as on the
+member routes and leave the request waiting.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `access_request_target` | | The Group takes no request: no Team, not publicly listed, protected, or not there. |
+| 400 | `access_request_justification` | | Longer than 500 characters, or not plain text. |
+| 403 | `access_request_own` | | The caller's own request; somebody else decides it. |
+| 409 | `access_request_member` | | The person is in the Team already, or a Leader over it. |
+| 409 | `access_request_open` | | Their request for this Team already waits. |
+| 409 | `access_request_closed` | | The request is finished. |
+| 410 | `access_request_void` | | The Team is protected now or gone, or the person's account is not active. |
+| 429 | `access_request_limit` | | 3 of the person's requests already wait. |
+| 429 | `access_request_rate` | | 5 requests in 24 hours. |
+| 429 | `access_request_cooldown` | | The Team denied the person less than 30 days ago. |
+| 503 | `access_request_unavailable` | | Something the answer rests on could not be read; nothing changed. `Retry-After`. |
 
 ## Problem reports
 
@@ -252,6 +525,44 @@ private Media codes `media_link_invalid`, `media_link_expired`,
 `private_media_disabled` and `private_media_unavailable`
 ([media-lifecycle.md](media-lifecycle.md#refusals-1)).
 
+## Team profile
+
+`PATCH /v1/groups/{groupId}/profile`
+([team-delegation.md](team-delegation.md#team-profile)). The logo's codes are
+also those of `PATCH /v1/groups/{groupId}` when it changes `logo_media_id`.
+The delegated writes' other codes are in the same document.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | `PATCH /v1/groups/{groupId}/profile`: the body is not JSON, or has a field that is not the profile's |
+| 400 | `team_profile_invalid` | `field`; `reason`: `too_long` (with `max`) or `invalid_characters` | a name or a description cannot be stored |
+| 400 | `group_attribute_too_long` | `attribute`, `max` | `PATCH /v1/groups/{groupId}` only: an attribute value is longer than Keycloak stores (255 characters) |
+| 422 | `media_not_linkable` | `mediaId`, `role` | the logo does not exist, is archived or expired, or someone else uploaded it |
+| 422 | `media_purpose_mismatch` | `mediaId`, `role`, `purpose` | the caller's own upload, but not a `team_logo` |
+| 422 | `media_not_square` | `mediaId`, `role` | the logo is not as wide as it is high |
+
+## Team status and club overview
+
+`GET` and `POST /v1/workspaces/{groupId}/status-updates`,
+`GET /v1/club/workspaces` and `GET /v1/club/workspaces.csv`
+([team-workspace.md](team-workspace.md#team-status)). The workspace's other
+routes answer 403 and 404 without a code.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is not the route's JSON or has an unknown field |
+| 400 | `field_required` | `field` | `status` is missing or empty |
+| 400 | `field_invalid` | `field` | `status` is none of `on_track`, `at_risk`, `off_track` |
+| 400 | `field_too_long` | `field`, `max` | `note` is over 2 000 characters |
+| 400 | `invalid_query` | `param` | `season` or `area` is no id, or `weeks` is not 1 to 53 |
+| 400 | `area_invalid` | | `area` is no area of the members' tree |
+| 403 | `workspace_forbidden` | | the caller may not read or write here; a service account never may |
+| 404 | `workspace_not_found` | | the Group is no top Team, or its workspace is not open |
+| 413 | `body_too_large` | `max` | the body is over 16384 bytes |
+| 503 | `directory_unavailable` | | Keycloak could not be read; `Retry-After` gives 30 seconds |
+| 503 | `club_overview_timeout` | | the overview was not ready within 15 seconds; `Retry-After` gives 30 seconds |
+| 503 | `audit_unavailable` | | the Team audit record could not be opened, so there is no file |
+
 ## Event messages
 
 The [Event message routes](event-messages.md) use the request codes above.
@@ -270,6 +581,94 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 429 | `event_message_rate_limited` | Five messages in 24 hours for this Event. Retry-After gives whole seconds, rounded up |
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
+
+## Short links
+
+`/v1/urls` and `/v1/go`. `invalid_id`, `invalid_body` and
+`invalid_query` (`lifecycle`, `days`) say what the request got wrong.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `short_url_invalid` | `reason`: `alias_invalid` (a character or length an alias cannot have), `alias_reserved` (a path skyl.app keeps for itself), `url_required`, `url_other_form` (a form's link that does not lead to the form), `days_out_of_range`, `token_subject_invalid` (a service account's own list) | the link cannot be written, or read, like this |
+| 400 | `qr_content_invalid` | | the link with its tags cannot be drawn as a QR code |
+| 401 | `account_blocked` | | a signed-in click, or the caller, whose account is blocked or being deleted (`WWW-Authenticate`) |
+| 409 | `slug_taken` | | another link has, or had, the alias |
+| 503 | `attribution_unavailable` | | whether the click may be written to the person could not be read (`Retry-After`) |
+
+`managed` (409) and `event_managed` (403) are unchanged.
+
+## Days, Sessions and Seasons
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `field_required` | `field`: `eventId` of a day; `eventDayId`, `title`, `speakerName` or `sessionType` of a Session | the field is missing or empty |
+| 400 | `session_times_invalid` | | the Session ends before, or when, it starts |
+| 400 | `season_invalid` | `reason`: `name_required`, `active_null`; none when the Event refused | the Season cannot be written like this |
+
+`?at=` and `?lifecycle=` answer `invalid_query`.
+
+## SkyPass
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `skypass_invalid` | the scanned value is not a pass, a card or a Wallet code core reads; which one is wrong is not told |
+| 409 | `skypass_conflict` | the card is another person's, or the Google Wallet pass has ended |
+
+`skypass_qr_expired`, `skypass_wallet_code_used`,
+`skypass_wallet_rate_limited`, `skypass_google_wallet_off` and
+`skypass_google_wallet_unavailable` are unchanged.
+
+## Media
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `file_required` | the form has no `file` |
+| 400 | `file_unreadable` | the form's file could not be read |
+| 400 | `media_invalid` | the file or the request is refused without a more exact reason (docs/media-lifecycle.md has the exact ones) |
+| 409 | `media_purge_in_progress` | the Media is being removed for good |
+| 410 | `media_purged` | the Media was removed for good |
+
+## Management membership terms
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_query` | `param`: `season`, `role` or `status` | the list's filter has a value the route does not take |
+| 400 | `ends_at_invalid` | | `endsAt` is not a day, or not in the future |
+| 400 | `field_required` | `field`: `userId` | a handover to nobody |
+| 400 | `term_invalid` | | a handover to the person who holds the term, or in an unknown `mode` |
+
+## Team workspace
+
+The meetings, tasks and assignments of a Team (docs/team-workspace.md, which
+has their other codes; docs/sky-app-team-workspace.md for the app).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `invalid_body` | | the body is no JSON object, or has a field the route does not know |
+| 400 | `invalid_query` | `param`: `from`, `to`, `season`, `series`, `status` or `scope` | a list's filter has a value the route does not take |
+| 400 | `workspace_invalid` | `field`: the body's field (`title`, `dueAt`, `score`, `links`, …), absent when the change of an assignment changes nothing | the field breaks its rule: missing, too long, out of range, or not for this kind of task |
+
+A path id that is no UUID is `404` here, as a record that is not there.
+
+## Access reviews
+
+The [access review routes](access-reviews.md#routes) use `invalid_id` with
+`param` `reviewId`, `invalid_query` with `scope`, `groupId`, `state`,
+`cursor` or `limit`, and `invalid_body`: for the decisions also when there
+are none, more than 200, one item twice or an unknown `decision`. With
+`ACCESS_REVIEWS_MODE=off` every route answers a plain 404.
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `review_period` | | `opensAt` is in the past or more than 30 days ahead, or the review would not last 3 to 60 days, both days counted |
+| 403 | `self_review` | `items` | Among the items is the caller's own membership or assignment. Nothing was written. `items` names every item the caller may not answer, as `itemId` and `code` (`self_review` or `forbidden`) |
+| 403 | `forbidden` | `items` | The caller may not answer one of the items: they do not manage its Team, or they are no Privileged writer. Nothing was written |
+| 409 | `review_not_open` | | The review has no items yet: its first day has not come, or Keycloak could not be read whole |
+| 409 | `review_closed` | | The review takes no more answers, or is already closed or closing |
+| 409 | `review_running` | | Another review has not closed yet; one runs at a time |
+| 409 | `review_trial` | | The review is a trial, or core runs in `dry-run`: its answers take nobody out |
+| 409 | `review_busy` | | Core's own job is at work on the reviews. Nothing was changed; try again in a moment |
+| 503 | `directory_unavailable` | | Keycloak could not be read, so core could not tell who may answer or what still exists. Nothing was written. Retry-After gives 30 seconds |
 
 ## Tickets and door
 
@@ -319,7 +718,6 @@ docs/guest-self-check-in.md), `guest_check_in_rate_limited`,
 `event_not_published`, `registration_closed` (409), the `import_*` codes
 (docs/attendee-import.md).
 
-Not yet coded: `401`, `403` and `404` that the status already explains
-(no token, not allowed, no such Ticket, Event or Session), and a `409` of a
-Ticket that is already there; the general error handler gives them a code
-next.
+A `401`, `403` or `404` that the status already explains (no token, not
+allowed, no such Ticket, Event or Session) carries the status's own code; a
+`409` of a Ticket that is already there has none ("Any route").

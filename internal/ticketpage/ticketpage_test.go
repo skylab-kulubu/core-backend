@@ -280,7 +280,7 @@ func TestPageStates(t *testing.T) {
 		t.Fatalf("cancelled pdf: %v", err)
 	}
 	// Undoing the cancellation opens the page again.
-	if _, err := f.events.Uncancel(ctx, f.ev.ID, false); err != nil {
+	if _, err := f.events.Uncancel(ctx, f.ev.ID, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if view, err := f.svc.Page(ctx, g.AccessKey); err != nil || view.State != ticketpage.StateActive {

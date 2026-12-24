@@ -229,12 +229,12 @@ func (s *service) AppAssignments(ctx context.Context, p authz.Principal, clientI
 	roles := app.Roles
 	if filter.Role != "" {
 		if !slices.Contains(app.Roles, filter.Role) {
-			return AppAssignments{}, ErrInvalid
+			return AppAssignments{}, invalid("app_role_unknown")
 		}
 		roles = []string{filter.Role}
 	}
 	if filter.Type != "" && filter.Type != AppTargetGroup && filter.Type != AppTargetUser {
-		return AppAssignments{}, ErrInvalid
+		return AppAssignments{}, invalid("target_type_invalid")
 	}
 	mappings, err := s.appMappings(ctx, app, roles)
 	if err != nil {
@@ -508,11 +508,11 @@ func (s *service) checkAppChange(ctx context.Context, p authz.Principal, clientI
 	}
 	in.Type, in.ID, in.Role = strings.TrimSpace(in.Type), strings.TrimSpace(in.ID), strings.TrimSpace(in.Role)
 	if in.Role == "" {
-		return appChange{}, ErrInvalid
+		return appChange{}, fieldRequired("role")
 	}
 	id, err := uuid.Parse(in.ID)
 	if err != nil {
-		return appChange{}, ErrInvalid
+		return appChange{}, invalid("target_id_invalid")
 	}
 	app, err := s.appOf(clientID)
 	if err != nil {
@@ -533,7 +533,7 @@ func (s *service) checkAppChange(ctx context.Context, p authz.Principal, clientI
 		}
 		c.record = teamaudit.Record{Action: action, TargetUserID: id, After: after}
 	default:
-		return appChange{}, ErrInvalid
+		return appChange{}, invalid("target_type_invalid")
 	}
 	if s.allow(p, authz.TypeAppAssignment, authz.Update) != nil {
 		s.denyApp(ctx, c.record, teamaudit.BasisNone, "forbidden")
@@ -608,33 +608,31 @@ func (s *service) assignable(ctx context.Context, person Person) (bool, error) {
 	return shadow.AccountState == user.AccountActive, nil
 }
 
-// denyApp writes the denied row of a refused change. A row that cannot be
-// written changes nothing (the change is refused anyway) and is logged.
+// denyApp writes the denied row of a refused app or direct role change. A
+// row that cannot be written changes nothing (the change is refused anyway)
+// and is logged.
 func (s *service) denyApp(ctx context.Context, r teamaudit.Record, basis teamaudit.Basis, code string) {
 	if s.audit == nil {
 		return
 	}
 	actor, ok := teamaudit.ActorFrom(ctx)
 	if !ok {
-		log.Printf("app assignments: denied %s not recorded: no actor", r.Action)
+		log.Printf("team audit: denied %s not recorded: no actor", r.Action)
 		return
 	}
 	actor.Basis, actor.ViaGroupID = basis, ""
 	r.Actor = actor
 	if err := s.audit.Deny(ctx, r, code); err != nil {
-		log.Printf("app assignments: denied %s not recorded: %v", r.Action, err)
+		log.Printf("team audit: denied %s not recorded: %v", r.Action, err)
 	}
 }
 
 // holds reports whether the change's target holds its role directly.
 func (s *service) holds(ctx context.Context, c appChange) (bool, error) {
-	var roles []ClientRole
-	var err error
 	if c.record.TargetUserID != uuid.Nil {
-		roles, err = s.dir.UserExtraRoles(ctx, c.record.TargetUserID)
-	} else {
-		roles, err = s.dir.GroupClientRoles(ctx, c.group.ID)
+		return s.holdsDirectly(ctx, c.record.TargetUserID, c.role)
 	}
+	roles, err := s.dir.GroupClientRoles(ctx, c.group.ID)
 	if err != nil {
 		return false, err
 	}
@@ -653,6 +651,7 @@ func (s *service) writeApp(ctx context.Context, c appChange, add bool) error {
 	defer s.delegation.ForgetAll()
 	defer s.seats.forget()
 	defer s.appStats.forget()
+	ctx = roleChangeOf(ctx, c.person)
 	return recordWrite(ctx, s.audit, log.Printf, c.record, func() (*teamaudit.State, error) {
 		switch {
 		case c.record.TargetUserID != uuid.Nil && add:
@@ -673,6 +672,10 @@ func (s *service) writeApp(ctx context.Context, c appChange, add bool) error {
 func (s *service) AssignApp(ctx context.Context, p authz.Principal, clientID string, in AppAssignmentInput) (AppAssignment, bool, error) {
 	if err := s.allow(p, authz.TypeAppAssignment, authz.Read); err != nil {
 		return AppAssignment{}, false, err
+	}
+	// Before the lock: every Team code write waits while it is held.
+	if id, err := uuid.Parse(strings.TrimSpace(in.ID)); err == nil && strings.TrimSpace(in.Type) == AppTargetUser {
+		ctx = s.givingRole(ctx, id, ClientRole{ClientID: clientID, Role: strings.TrimSpace(in.Role)})
 	}
 	var c appChange
 	created := false
@@ -866,7 +869,7 @@ func (s *service) AppTargets(ctx context.Context, p authz.Principal, clientID, k
 		return out, nil
 	case AppTargetUser:
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		shown, masked, err := s.candidateUsers(ctx, q)
 		if err != nil {
@@ -887,5 +890,5 @@ func (s *service) AppTargets(ctx context.Context, p authz.Principal, clientID, k
 		}
 		return out, nil
 	}
-	return nil, ErrInvalid
+	return nil, invalid("target_type_invalid")
 }

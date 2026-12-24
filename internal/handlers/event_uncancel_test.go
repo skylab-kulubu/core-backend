@@ -41,7 +41,7 @@ func TestEventUncancel(t *testing.T) {
 		{"another team's draft does not exist", draftEditor, e.otherDraft.ID.String(), fiber.StatusNotFound, ""},
 	} {
 		got := draftCall(t, e.app(t, tc.ident), fiber.MethodPost, "/v1/events/"+tc.path+"/uncancel", "")
-		if code, _ := problemCodeOf(got); got.status != tc.status || code != tc.code {
+		if code, _ := problemCodeOf(got); got.status != tc.status || code != codeOf(tc.status, tc.code) {
 			t.Errorf("%s: %d %q, want %d %q %s", tc.name, got.status, code, tc.status, tc.code, got.raw)
 		}
 	}

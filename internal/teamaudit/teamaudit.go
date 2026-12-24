@@ -98,6 +98,11 @@ const (
 	// report, the format and the row count), never a row's content. It is
 	// written whole (ok or failed) when the file is made.
 	ActionTicketExport Action = "ticket.export"
+	// ActionWorkspaceExport is a download of a Team's attendance matrix or
+	// task table (docs/team-workspace.md "Report"): the Group is the
+	// report's scope, the Team or a Sub-team, and State.Export says what
+	// was downloaded, never a row's content.
+	ActionWorkspaceExport Action = "workspace.export"
 	// ActionRaffleDraw and ActionRaffleForfeit are an Event's raffle drawn,
 	// and a winner who did not come replaced by the next alternate
 	// (docs/raffle.md), recorded as ActionTicketImport: the Event's team,
@@ -138,9 +143,11 @@ const (
 	ActionUserLockoutClear     Action = "user.lockout.clear"
 	ActionUserProfile          Action = "user.profile"
 	// ActionUserRoles is a role mapped to, or unmapped from, a person
-	// directly (not through a Group) in Keycloak's console
-	// (docs/console-audit.md): the groups-only model has none, so each
-	// one is worth a row.
+	// directly (not through a Group), through core
+	// (POST and DELETE /v1/users/{id}/client-roles) or in Keycloak's
+	// console (docs/console-audit.md): the groups-only model has none, so
+	// each one is worth a row. After carries the roles given, before the
+	// roles taken (State.Roles).
 	ActionUserRoles Action = "user.roles"
 )
 
@@ -168,7 +175,7 @@ var Actions = []Action{
 	ActionGroupRoles, ActionGroupAttributes, ActionAppAssign, ActionAppUnassign,
 	ActionTermExtend, ActionTermHandover, ActionTermExpired,
 	ActionTicketResend, ActionTicketLinkRenew, ActionTicketCancel, ActionTicketRestore, ActionTicketPromote,
-	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport,
+	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport, ActionWorkspaceExport,
 	ActionRaffleDraw, ActionRaffleForfeit,
 	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
@@ -284,6 +291,12 @@ const SystemTermExpiry = "system:term-expiry"
 // 30 days after the term's end (ADR-0078 karar 3, 2026-11-24).
 const SystemTermRemoval = "system:term-removal"
 
+// SystemAccessReview is the Client of the member.remove and app.unassign
+// rows an access review writes when it closes (docs/access-reviews.md): no
+// token was used, but the actor is the person who gave the answer, on their
+// own basis.
+const SystemAccessReview = "system:access-review"
+
 // Actor is who makes the change, as the request carries them.
 type Actor struct {
 	// ID is the caller's subject (the token's sub).
@@ -352,6 +365,17 @@ func (r Record) withVia(ctx context.Context) Record {
 	}
 	return r
 }
+
+type noNoticeKey struct{}
+
+// WithoutNotice returns ctx whose changes tell nobody (NotifyAppRoles):
+// a service account's roles, or a role the person holds another way too.
+func WithoutNotice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noNoticeKey{}, true)
+}
+
+// NoticeFrom reports whether a change made with ctx may tell its person.
+func NoticeFrom(ctx context.Context) bool { return ctx.Value(noNoticeKey{}) == nil }
 
 // RecordedAttributes are the Group attributes whose values a row keeps: a
 // Team's names, descriptions and logo, its public and door flags and its
@@ -484,8 +508,8 @@ type ImportCounts struct {
 	Skipped int    `json:"skipped,omitempty"`
 }
 
-// ExportInfo is what an attendee export downloaded
-// (docs/attendee-export.md): the report, the file format, whether it was
+// ExportInfo is what an attendee export (docs/attendee-export.md) or a
+// workspace export downloaded: the report, the file format, whether it was
 // the rows the panel showed (Selected) and how many rows the file has.
 // Never a row's content.
 type ExportInfo struct {
@@ -584,7 +608,8 @@ type AppReader interface {
 	// outcome, newest first, at most limit.
 	AppRows(ctx context.Context, client string, limit int) ([]Row, error)
 	// LatestAppRows are, for each target and role of the client, the
-	// newest app.assign or app.unassign row that ended ok.
+	// newest app.assign or app.unassign row that ended ok; of two at the
+	// same moment the app.assign.
 	LatestAppRows(ctx context.Context, client string) ([]Row, error)
 }
 

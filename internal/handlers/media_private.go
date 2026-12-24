@@ -108,7 +108,7 @@ func (h *MediaHandler) IssueReadLink(c fiber.Ctx) error {
 //	@ID				downloadMediaContent
 //	@Tags			Medya
 //	@Security
-//	@Produce		application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,font/ttf,font/otf,font/woff2,application/octet-stream
+//	@Produce		application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,font/ttf,font/otf,font/woff2,application/octet-stream
 //	@Param			id		path		string	true	"Medya kimliği"	format(uuid)
 //	@Param			token	query		string	true	"Okuma bağlantısının token'ı"
 //	@Success		200		{file}		binary	"Dosya"

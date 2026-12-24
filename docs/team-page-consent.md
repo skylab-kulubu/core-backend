@@ -38,8 +38,13 @@ sign-in and without people:
 ```
 GET /v1/teams
 → [{"id": "…", "team": "WEBLAB", "path": "/UYELER/ARGE/WEBLAB",
-    "displayName": {"tr": "Web Lab", "en": "…"}}]
+    "displayName": {"tr": "Web Lab", "en": "…"},
+    "logoUrl": "https://…", "logoSizes": {"card": {"url": "…"}, "page": {"url": "…"}}}]
 ```
+
+`logoUrl` and `logoSizes` are left out for a team without a logo
+([team-delegation.md](team-delegation.md#logo)); the two rosters carry them
+too.
 
 `id` is the team's Keycloak Group id (2026-12-04): the id a News's
 `ownerTeamId` and `relatedTeamIds` take ([news-workflow.md](news-workflow.md)),

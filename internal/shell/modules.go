@@ -73,9 +73,9 @@ var (
 // (core-frontend src/app, public and next.config.ts): a module there would
 // hide a page of the panel, or be hidden by it.
 var reservedPrefixes = []string{
-	"admin", "announcements", "api", "apps", "certificates", "competitors", "dashboard", "events", "fonts",
+	"access-reviews", "admin", "announcements", "api", "apps", "certificates", "competitors", "dashboard", "events", "fonts",
 	"groups", "handoff-targets", "login", "logout", "management-memberships", "map", "map-regions", "media",
-	"my-teams", "my-work", "news", "playground", "playground-assets", "qr", "sandbox-api", "seasons",
+	"my-teams", "my-work", "news", "playground", "playground-assets", "qr", "sandbox-api", "seasons", "series",
 	"sessions", "subject-requests", "teams", "urls", "users",
 }
 

@@ -244,29 +244,13 @@ func (s *service) delegatedAddMember(ctx context.Context, p authz.Principal, gro
 			s.deny(ctx, teamaudit.ActionMemberAdd, target.Group, userID, d, d.Refusal)
 			return decisionError(d)
 		}
-		clash, err := s.delegation.nameClash(ctx, target)
+		already, err := s.leaderAdd(ctx, target, userID)
 		if err != nil {
+			var refused *DelegationError
+			if errors.As(err, &refused) {
+				s.deny(ctx, teamaudit.ActionMemberAdd, target.Group, userID, d, refused.Code)
+			}
 			return err
-		}
-		if clash != "" {
-			s.deny(ctx, teamaudit.ActionMemberAdd, target.Group, userID, d, CodeTeamCodeNotUnique)
-			return refusedWith(http.StatusConflict, CodeTeamCodeNotUnique)
-		}
-		shadow, err := s.users.Get(ctx, userID)
-		if errors.Is(err, user.ErrNotFound) || (err == nil && (shadow.AccountState != user.AccountActive || userID == user.DeletedSubject)) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		groups, err := s.dir.GroupsForUser(ctx, userID)
-		if err != nil {
-			return err
-		}
-		already := slices.ContainsFunc(groups, func(current Group) bool { return current.ID == target.Group.ID })
-		if !already && len(groups)+1 > s.delegation.options.GroupLimit {
-			s.deny(ctx, teamaudit.ActionMemberAdd, target.Group, userID, d, CodeGroupLimit)
-			return refusedWith(http.StatusConflict, CodeGroupLimit)
 		}
 		defer s.forgetGroups(userID)
 		notify := s.membership != nil && !already && s.membership.Notifies(g)
@@ -280,11 +264,58 @@ func (s *service) delegatedAddMember(ctx context.Context, p authz.Principal, gro
 	})
 }
 
+// leaderAdd is whether userID is already directly in target, or why a Leader
+// who manages it cannot add them: a DelegationError (team_code_not_unique,
+// group_limit), or ErrNotFound for a person without an active account.
+func (s *service) leaderAdd(ctx context.Context, target authz.ManagedGroup, userID uuid.UUID) (already bool, err error) {
+	clash, err := s.delegation.nameClash(ctx, target)
+	if err != nil {
+		return false, err
+	}
+	if clash != "" {
+		return false, refusedWith(http.StatusConflict, CodeTeamCodeNotUnique)
+	}
+	shadow, err := s.users.Get(ctx, userID)
+	if errors.Is(err, user.ErrNotFound) || (err == nil && (shadow.AccountState != user.AccountActive || userID == user.DeletedSubject)) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	groups, err := s.dir.GroupsForUser(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	already = slices.ContainsFunc(groups, func(current Group) bool { return current.ID == target.Group.ID })
+	if !already && len(groups)+1 > s.delegation.options.GroupLimit {
+		return false, refusedWith(http.StatusConflict, CodeGroupLimit)
+	}
+	return already, nil
+}
+
+// CheckLeaderAdd is what a Leader who manages the Group groupID would be
+// refused with for adding userID, nil when nothing stands in the way. It
+// neither spends the Leader's budget of writes nor writes a denied row: a
+// team invitation asks it first, since it is the invited who may try again
+// and again (docs/team-invitations.md).
+func (s *service) CheckLeaderAdd(ctx context.Context, groupID string, userID uuid.UUID) error {
+	if !s.delegation.On() {
+		return ErrForbidden
+	}
+	target, _, err := s.delegation.target(ctx, groupID, true)
+	if err != nil {
+		return err
+	}
+	_, err = s.leaderAdd(ctx, target, userID)
+	return err
+}
+
 // delegatedRemoveMember removes userID from the roster of the Group
 // groupRef for a Leader who manages it: from the Group the person sits in
 // (the Source group), which they must manage too, strictly when it is a
 // Leader group (leader_group_needs_parent). Each refusal is a denied row.
-func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+// direct is removeMember's.
+func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID, direct bool) error {
 	return s.delegatedWrite(ctx, p, teamaudit.ActionMemberRemove, groupRef, userID, authz.Policy.Manages, func(ctx context.Context, m authz.TeamManager, target authz.ManagedGroup, g Group) error {
 		d := s.delegation.policy.Manages(m, target)
 		if !d.Allowed {
@@ -294,6 +325,9 @@ func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, 
 		hits, err := s.memberHits(ctx, g)
 		if err != nil {
 			return err
+		}
+		if direct && !onRosterOf(hits, g, userID) {
+			return ErrNotFound
 		}
 		source, sourceTarget := g, target
 		for _, h := range hits {
@@ -403,7 +437,7 @@ func (s *service) MemberCandidates(ctx context.Context, p authz.Principal, group
 	var g Group
 	if s.allow(p, authz.TypeGroup, authz.Read) == nil {
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		var err error
 		if g, err = s.dir.GetGroup(ctx, groupRef); err != nil {
@@ -418,7 +452,7 @@ func (s *service) MemberCandidates(ctx context.Context, p authz.Principal, group
 			return nil, err
 		}
 		if utf8.RuneCountInString(q) < candidateQueryMin {
-			return nil, ErrInvalid
+			return nil, queryTooShort()
 		}
 		if !s.delegation.allowSearch(userID) {
 			return nil, &DelegationError{Status: http.StatusTooManyRequests, Code: CodeRateLimited, RetryAfter: 60}

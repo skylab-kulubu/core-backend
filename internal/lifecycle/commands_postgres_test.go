@@ -304,7 +304,7 @@ func TestPostgresLifecycleCommandsAreIdempotent(t *testing.T) {
 		{
 			name:    "competitor",
 			archive: func() error { return competitorStore.Withdraw(ctx, createdCompetitor.ID, &actorID) },
-			restore: func() error { return competitorStore.Reinstate(ctx, createdCompetitor.ID) },
+			restore: func() error { return competitorStore.Reinstate(ctx, createdCompetitor.ID, nil) },
 			state: func() (*time.Time, *uuid.UUID, error) {
 				got, err := competitorStore.GetIncludingWithdrawn(ctx, createdCompetitor.ID)
 				return got.WithdrawnAt, got.WithdrawnBy, err

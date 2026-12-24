@@ -33,10 +33,16 @@ type service struct {
 	competitors Store
 	events      event.Store
 	authz       authz.Authorizer
+	// competitions is nil without WithCompetitions.
+	competitions Competitions
 }
 
-func NewService(competitors Store, events event.Store, az authz.Authorizer) Service {
-	return &service{competitors: competitors, events: events, authz: az}
+func NewService(competitors Store, events event.Store, az authz.Authorizer, opts ...Option) Service {
+	s := &service{competitors: competitors, events: events, authz: az}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // visibleEvent is the current Event id names, ErrNotFound when p may not see
@@ -129,6 +135,12 @@ func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Com
 	return s.withEvent(ctx, got), nil
 }
 
+// actor is p's id, uuid.Nil for a caller that is no person.
+func actor(p authz.Principal) uuid.UUID {
+	id, _ := uuid.Parse(p.ID)
+	return id
+}
+
 func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput) (Competitor, error) {
 	if in.UserID == uuid.Nil || in.EventID == uuid.Nil {
 		return Competitor{}, ErrCreateFieldsRequired
@@ -163,6 +175,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput)
 		EventID:  in.EventID,
 		Score:    score,
 		IsWinner: winner,
+		By:       actor(p),
 	})
 	if err != nil {
 		return Competitor{}, err
@@ -239,6 +252,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	existing.EventID = in.EventID
 	existing.Score = in.Score
 	existing.IsWinner = in.IsWinner
+	existing.By = actor(p)
 	updated, err := s.competitors.Update(ctx, existing)
 	if err != nil {
 		return Competitor{}, err
@@ -292,7 +306,7 @@ func (s *service) Reinstate(ctx context.Context, p authz.Principal, id uuid.UUID
 	if err := ev.StatusError(); err != nil {
 		return Competitor{}, fmt.Errorf("%w: %w", ErrConflict, err)
 	}
-	if err := s.competitors.Reinstate(ctx, id); err != nil {
+	if err := s.competitors.Reinstate(ctx, id, lifecycle.ActorID(p.ID)); err != nil {
 		return Competitor{}, err
 	}
 	got, err := s.competitors.Get(ctx, id)
@@ -312,6 +326,9 @@ func (s *service) Mine(ctx context.Context, p authz.Principal) ([]Competitor, er
 	}
 	comps, err := s.competitors.ListByUser(ctx, userID)
 	if err != nil {
+		return nil, err
+	}
+	if comps, err = s.withResults(ctx, userID, comps); err != nil {
 		return nil, err
 	}
 	return s.withEvents(ctx, p, comps), nil

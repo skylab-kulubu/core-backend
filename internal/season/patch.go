@@ -23,10 +23,10 @@ type Patch struct {
 
 func (p Patch) apply(existing Season) (Season, error) {
 	if p.Name.Set && strings.TrimSpace(p.Name.Value) == "" {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonNameRequired}
 	}
 	if p.Active.Null {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonActiveNull}
 	}
 	out := existing
 	out.Name = p.Name.Or(existing.Name)

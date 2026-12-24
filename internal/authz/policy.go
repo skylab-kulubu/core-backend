@@ -23,6 +23,8 @@ const (
 	// Approve is approving a News version for publishing (TypeNews,
 	// news:approve).
 	Approve Action = "APPROVE"
+	// Publish is publishing a Competition's results (TypeCompetition).
+	Publish Action = "PUBLISH"
 	// ReadFull is reading a record whole, beyond what a limited reader
 	// sees: a User's full card (profile, Groups, roles) and every Team's
 	// members on the dashboard. Privileged readers (DK, global:read) and
@@ -121,6 +123,10 @@ type Resource struct {
 	OwnerTeam    string
 	OwnerID      string
 	DoorStaffIDs []string
+	// CompetitionStaffIDs are the staff of the one Competition a decision of
+	// TypeCompetition is on (docs/competitions.md "Staff"); empty for a
+	// decision on the Event, or on another Competition of it.
+	CompetitionStaffIDs []string
 	// TeamDoorScan is the Owner team's Team door scan.
 	TeamDoorScan bool
 	// CoOwnerTeams and CoOrganizerIDs are the Event's Co-organizer teams

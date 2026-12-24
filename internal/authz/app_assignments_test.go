@@ -38,6 +38,11 @@ func TestAppCatalogueIsAppRoles(t *testing.T) {
 	}
 	for _, r := range AppRoles() {
 		roles = append(roles, r.Client+" "+r.Role)
+		app, _ := AppOf(apps, r.Client)
+		// A notice reads "<label> rolü verildi" and never shows the code.
+		if label := app.RoleLabel(r.Role); label == "" || label == r.Role || strings.HasSuffix(label, "rolü") {
+			t.Errorf("%s %s: label %q", r.Client, r.Role, label)
+		}
 	}
 	slices.Sort(catalogue)
 	slices.Sort(roles)
@@ -71,13 +76,13 @@ func TestParseAppsRefuses(t *testing.T) {
 		"unclassified":  `{"apps": [{"client": "skycloud", "name": "A", "roles": ["skycloud:access"]}]}`,
 		"other client":  `{"apps": [{"client": "skynotify", "name": "A", "roles": ["skyforms:access"]}]}`,
 		"broker":        `{"apps": [{"client": "broker", "name": "A", "roles": ["read-token"]}]}`,
-		"suggest other": `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"], "suggestedRoles": ["skyforms:form:manage"]}]}`,
+		"suggest other": `{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"], "suggestedRoles": ["skyforms:form:manage"]}], "roleLabels": {"skyforms:access": "Forms erişimi"}}`,
 	} {
 		if _, err := ParseApps([]byte(raw)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	apps, err := ParseApps([]byte(`{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}]}`))
+	apps, err := ParseApps([]byte(`{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access"]}], "roleLabels": {"skyforms:access": "Forms erişimi"}}`))
 	if err != nil || apps[0].SuggestedRoles == nil {
 		t.Errorf("%+v, %v", apps, err)
 	}
@@ -175,5 +180,22 @@ func TestAllowAppAssignment(t *testing.T) {
 	}
 	if c := off.Capabilities(admin); c.Can["apps.read"] || c.Can["apps.assign"] {
 		t.Errorf("off: capabilities %v", c.Can)
+	}
+}
+
+// A role without a label, or with a code for one, loads and is named: only its
+// notice is missing.
+func TestUnlabelledRoles(t *testing.T) {
+	t.Parallel()
+	apps, err := ParseApps([]byte(`{"apps": [{"client": "forms", "name": "A", "roles": ["skyforms:access", "skyforms:form:manage", "skyforms:response:manage"]}],
+		"roleLabels": {"skyforms:access": "Forms erişimi", "skyforms:form:manage": "skyforms:form:manage"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := UnlabelledRoles(apps); !slices.Equal(got, []string{"forms skyforms:form:manage", "forms skyforms:response:manage"}) {
+		t.Fatalf("unlabelled %v", got)
+	}
+	if apps, err = LoadApps(); err != nil || len(UnlabelledRoles(apps)) != 0 {
+		t.Fatalf("config/app-assignments.json: %v has no label: %v", UnlabelledRoles(apps), err)
 	}
 }

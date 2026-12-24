@@ -178,7 +178,7 @@ func TestWorkspaceCloseFollowsTheSettings(t *testing.T) {
 	e := newWorkspaceEnv(t, "pilot")
 	got := e.send("leader", fiber.MethodPut, "/v1/groups/"+e.ids[airlab]+"/settings", `{"absenceNoticeExcused":false}`)
 	wantStatus(t, "notices off", got, fiber.StatusOK, "")
-	if want := `{"competitionManagers":"leaders","meetingLateMinutes":10,"absenceNoticeExcused":false}`; string(got.body) != want {
+	if want := `{"competitionManagers":"leaders","meetingLateMinutes":10,"absenceNoticeExcused":false,"memberResources":true}`; string(got.body) != want {
 		t.Fatalf("settings %s, want %s", got.body, want)
 	}
 	meeting := e.meeting("leader", airlab, `{"title":"Üyeler","startsAt":"2026-12-01T09:10:00Z","durationMinutes":60,"leadersIncluded":false}`)
@@ -285,7 +285,7 @@ func TestWorkspaceTeamSettingsFollowTheSwitch(t *testing.T) {
 		}
 	}
 	answer("AIRLAB, in the pilot", put(e, "leader", airlab, `{"meetingLateMinutes":5}`),
-		`{"competitionManagers":"leaders","meetingLateMinutes":5,"absenceNoticeExcused":true}`)
+		`{"competitionManagers":"leaders","meetingLateMinutes":5,"absenceNoticeExcused":true,"memberResources":true}`)
 
 	wantStatus(t, "WEBLAB, outside the pilot", put(e, "webLeader", web, `{"meetingLateMinutes":5}`), fiber.StatusBadRequest, "")
 	answer("WEBLAB with another setting", put(e, "webLeader", web, `{"competitionManagers":"members","absenceNoticeExcused":false}`),
@@ -296,14 +296,14 @@ func TestWorkspaceTeamSettingsFollowTheSwitch(t *testing.T) {
 	}
 
 	wantStatus(t, "a Sub-team", put(e, "leader", cv, `{"meetingLateMinutes":5}`), fiber.StatusBadRequest, "")
-	answer("a Sub-team with another setting", put(e, "leader", cv, `{"competitionManagers":"leaders","meetingLateMinutes":5}`),
+	answer("a Sub-team with another setting", put(e, "leader", cv, `{"competitionManagers":"leaders","meetingLateMinutes":5,"memberResources":false}`),
 		`{"competitionManagers":"leaders"}`)
 	if v := attribute(e, cv, "team_meeting_late_minutes"); v != "" {
 		t.Errorf("CV's late setting written: %q", v)
 	}
 
 	off := newWorkspaceEnv(t, "")
-	wantStatus(t, "off", put(off, "leader", airlab, `{"absenceNoticeExcused":false}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "off", put(off, "leader", airlab, `{"absenceNoticeExcused":false,"memberResources":false}`), fiber.StatusBadRequest, "")
 	answer("off with another setting", put(off, "leader", airlab, `{"competitionManagers":"leaders","meetingLateMinutes":5}`),
 		`{"competitionManagers":"leaders"}`)
 	if v := attribute(off, airlab, "team_meeting_late_minutes"); v != "" {

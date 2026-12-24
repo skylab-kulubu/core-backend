@@ -105,10 +105,15 @@ flagged. Purged blobs are skipped and a missing object counts as done. A row
 that fails is logged with its id and skipped, so it never holds up the rows
 after it; passes repeat a minute apart until one ends with nothing failed.
 Every step is idempotent, so the backfills are safe to interrupt and re-run.
+One replica at a time makes a backfill's pass, under a session advisory lock
+on a connection of its own (`internal/sessionlock`; the cover colour, size and
+legacy purpose backfills too). The others skip the pass and ask again a minute
+later: they finish the work if the holder stopped half way, and find nothing
+to do if it did not.
 Upload and template publishing flag what they write themselves.
 
-Known gap: until Skyforms sends the `answer_file` purpose, Answer
-files are still public legacy media; tracked by the media redesign.
+Only an upload with the `answer_file` purpose is an Answer file to core. A
+file a form uploads without a purpose is legacy media and follows its rules.
 `GET /v1/media/{id}` answers a caller without a token with the fields that
 render the Media only. A signed-in caller gets `uploadedBy`, `name` and
 `deletedBy` only as a Media manager, the uploader or the service account of
@@ -327,9 +332,11 @@ The initial entries:
 | `certificate_asset` | certificate_template_editor | PNG, JPEG, PDF | 20 MiB | private | single-step | core |
 | `certificate_font` | certificate_font_editor | TTF, OTF, WOFF2 (by the first bytes, kept as they came; [certificate-fonts.md](certificate-fonts.md)) | 10 MiB | private | single-step | core (a certificate font's file; a layout that uses it) |
 | `team_submission` | team_workspace (a person, no service account, while `TEAM_WORKSPACE` is pilot or on) | PDF, JPEG, PNG, DOCX, ZIP (a ZIP that is no DOCX; a notebook goes inside one), scanned | 50 MiB | private | single-step | core (a team task submission's files; [team-workspace.md](team-workspace.md#tasks)) |
+| `team_resource` | team_workspace | PDF, JPEG, PNG, DOCX, PPTX, ZIP (any other package), scanned | 50 MiB | private | single-step | core (a file of a Team's resource library; [team-workspace.md](team-workspace.md#resources)) |
 | `problem_report_image` | problem_reporter (a person, no service account, while `PROBLEM_REPORT_IMAGES` is on) | PNG, JPEG, re-encoded, scanned | 10 MiB | private | single-step | core (a problem report's screenshots; [problem-reports.md](problem-reports.md#screenshots)) |
 | `news_image` | news_author (a person who writes News now, while `NEWS_WORKFLOW` is on) | JPEG, PNG, WebP, GIF | 10 MiB | public | single-step | core (a News version's cover, gallery, body images and share image; [news-workflow.md](news-workflow.md#media)) |
 | `news_file` | news_author | PDF | 50 MiB | public, scanned | direct | core (a News version's attachments) |
+| `team_logo` | authenticated | PNG, WebP | 1 MiB | public | single-step | core (a Team's logo, square, linked only by the person who uploaded it; [team-delegation.md](team-delegation.md#logo)) |
 | `cms_image` | cms_editor (a person who edits some site in the CMS) | JPEG, PNG, WebP, GIF, SVG | 10 MiB | public | single-step | cms (no service client yet: kept, see above) |
 | `cms_file` | authenticated | PDF | 20 MiB | public | single-step | cms (no service client yet) |
 | `answer_file` | authenticated | PDF, JPEG, PNG, DOCX | 50 MiB | private, scanned | single-step | forms |
@@ -471,14 +478,15 @@ that shows `a\u202Egnp.exe` as `aexe.png`. With a purpose,
 core checks, in order: the purpose exists, the caller may upload it, private
 Media is on if the purpose is private, it is single-step, something can attach
 it, a malware scanner is configured if the purpose needs a scan, the size, and the type detected from the content (a raster format, PDF by
-its header, or DOCX: a ZIP package whose `[Content_Types].xml` declares a
-macro-free Word document part `word/document.xml`). `POST /v1/users/me/profile-picture` always uploads
+its header, or DOCX and PPTX: a ZIP package whose `[Content_Types].xml` declares a
+macro-free main part, `word/document.xml` or `ppt/presentation.xml`; where a
+purpose takes ZIP but not PPTX, a PPTX is a ZIP). `POST /v1/users/me/profile-picture` always uploads
 as `profile_picture`: raster images up to 5 MiB, no PDF, no SVG.
 
 Media uploaded without a purpose are `legacy` and keep the rules they have
 always had: a raster image or SVG up to 10 MiB, a PDF under a `.pdf`
 name up to 20 MiB, any other named file up to 20 MiB (served as a download
-by the serving policy), refused with a plain `400` without a code. Once
+by the serving policy), refused with `400` `media_invalid`. Once
 Skyforms and CMS send purposes, `legacy` falls to the strict rule (raster
 only, 5 MiB, 24 hours unless attached) by a catalogue change.
 
@@ -521,7 +529,7 @@ Each signed-in person has one budget for single-step uploads, shared by
 - at most 100 uploads per rolling 10 minutes;
 - at most 2048 MiB (2 GiB) of request body per rolling 24 hours.
 
-These are higher than the spec's example numbers (30 and 500 MB) on purpose.
+These are higher than a first estimate (30 and 500 MB) on purpose.
 Superadmin's gallery input uploads every selected image in one loop, so a
 lower count would refuse an organizer's gallery partway through, on every
 retry, and leave the uploads before it unattached; a normal event photo day
@@ -1239,6 +1247,7 @@ a member roster) loads the small image:
 | Event summary (`event.Resource`): `GET /v1/door/events`; the `event` of every ticket answer (`/v1/tickets/me`, `/v1/tickets`, `/v1/tickets/{id}`, `/v1/tickets/user/{userId}/event/{eventId}`, `/v1/events/{eventId}/tickets`, the application answers under `/v1/events/{eventId}/applications/…`); the `event` of every competitor answer (`/v1/competitors…`, `/v1/events/{eventId}/competitors…`; leaderboards have none) | `coverImageUrl` | `coverImageSizes` |
 | The caller's profile (`GET`/`PUT`/`PATCH /v1/users/me`, `POST /v1/users/me/profile-picture`) | `profilePictureUrl` | `profilePictureSizes` |
 | Public team roster (`GET /v1/teams/{team}/members`) | `members[].profilePictureUrl` | `members[].profilePictureSizes` |
+| A Team's logo (`GET /v1/teams`, both rosters, `PATCH /v1/groups/{groupId}/profile`) | `logoUrl` | `logoSizes` |
 | User reads (`GET /v1/users` list entries, `GET /v1/users/{id}` card) | `profilePictureUrl` | `profilePictureSizes` |
 | Dashboard summary's joiners (`GET /v1/dashboard/summary`) | `members.recentJoiners[].profilePictureUrl` | `members.recentJoiners[].profilePictureSizes` |
 
@@ -1401,8 +1410,14 @@ anonymization and maintenance SQL:
 | Published certificate template version (`layout` and `asset_manifest`) | `certificate_template_version` | `certificate_asset` |
 | A certificate font's checked file (`certificate_fonts.media_id`, migration `20261127183000`) | `certificate_font` | `certificate_font` |
 | A team task submission's files (`team_task_submission_files.media_id`, migration `20261202120000`) | `team_task_submission` | `team_submission` |
+| A team resource's file (`team_resources.media_id`, migration `20261223150000`) | `team_resource` | `team_resource` |
 | A problem report's screenshots (`problem_report_images`, migration `20261219170000`) | `problem_report` | `problem_report_image` |
 | A News version's Media (`news_version_media`, written from the version's own fields; migration `20261203183000`) | `news_version` | `news_cover`, `news_gallery`, `news_body`, `news_og` (`news_image`), `news_attachment` (`news_file`) |
+
+A Team's logo is the one link no table of core's holds: its Keycloak
+Group's attribute names it, and core writes the attachment itself
+(`owner_type` `group`, `owner_id` the Group's id, role `team_logo`,
+migration `20261223160000`; [team-delegation.md](team-delegation.md#logo)).
 
 `owner_service` is `core` for all of them. Only a changed link is written: a
 record that still links a Media archived after it was linked can be saved as
@@ -3733,7 +3748,7 @@ rule is one function, `personalOnErasureSQL` in
 **Known consequence.** Until the CMS attaches the Media
 its pages use, a legacy image a CMS page uses only by its address,
 with no Media attachment, looks unused: it is purged when its uploader's
-account is erased, and the page loses the image. This was decided knowingly.
+account is erased, and the page loses the image.
 
 No new saga step does this; the two existing ones do:
 

@@ -10,7 +10,10 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
@@ -23,6 +26,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
@@ -51,7 +55,7 @@ type unusedEventMessages struct{ handlers.EventMessages }
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
 // behind a switch (the News workflow on, the team workspace on, management
-// membership terms in apply mode), raffles and the ticket image. Its
+// membership terms in apply mode, team invitations and access requests on), raffles and the ticket image. Its
 // services are never called.
 func openAPIApp(t *testing.T) *fiber.App {
 	t.Helper()
@@ -78,9 +82,28 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	if err != nil {
 		t.Fatal(err)
 	}
+	deps.AccessReviews, err = accessreview.NewService(accessreview.Config{Mode: accessreview.ModeDryRun,
+		Store: accessreview.NewPostgresStore(nil), Directory: dir, Seasons: season.NewMemoryStore(), Accounts: user.NewMemoryStore(),
+		Teams: delegation, Rosters: teammail.DirectoryRosters{Directory: dir}, Authz: deps.Authz})
+	if err != nil {
+		t.Fatal(err)
+	}
 	deps.ManagementTerms, err = membershipterm.NewService(membershipterm.Config{Mode: membershipterm.ModeApply,
 		Store: membershipterm.NewPostgresStore(nil), Directory: dir, Seasons: season.NewMemoryStore(),
 		Rosters: teammail.DirectoryRosters{Directory: dir}, Audit: teamaudit.NewMemory()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.TeamInvitations, err = teaminvite.NewService(teaminvite.Config{Settings: teaminvite.Settings{Enabled: true},
+		Store: teaminvite.NewPostgresStore(nil), Memberships: deps.Identity, Groups: dir,
+		People: teammail.DirectoryPeople{}, Accounts: user.NewMemoryStore(), Directory: identity.NewMemoryAccounts(), YTUProvider: "OBS", Mail: &invitationPost{},
+		DeclineKey: teaminvite.DeriveDeclineKey(nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.AccessRequests, err = accessrequest.NewService(accessrequest.Config{Enabled: true, Store: accessrequest.NewPostgresStore(nil),
+		Memberships: deps.Identity, Teams: delegation, Groups: dir, Accounts: user.NewMemoryStore(),
+		Mail: accessrequest.MailConfig{Mailer: &requestPost{}, People: teammail.DirectoryPeople{}, Directory: dir, AccountCenterURL: "https://my.test"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +117,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
+	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}

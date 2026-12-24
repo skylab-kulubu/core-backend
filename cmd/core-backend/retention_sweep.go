@@ -58,8 +58,13 @@ func runRetentionSweep(args []string, getenv func(string) string, out io.Writer)
 		return 2
 	}
 	// The periods are the configured interval whatever the mode, so a run by
-	// hand with the schedule off still keeps the record's periods right.
+	// hand with the schedule off still keeps the record's periods right; the
+	// News rules' switch holds for it too.
 	if config.Period, err = erasure.PeriodicDestructionIntervalFromEnv(getenv); err != nil {
+		fmt.Fprintln(out, err)
+		return 2
+	}
+	if config.NewsApply, err = retention.NewsApplyFromEnv(getenv); err != nil {
 		fmt.Fprintln(out, err)
 		return 2
 	}
@@ -163,6 +168,9 @@ func retentionSweepCommand(ctx context.Context, out io.Writer, runner retentionR
 		for _, r := range report.Rules {
 			if r.Rule.NotApplicable != "" {
 				fmt.Fprintf(out, "%s: not applicable: %s\n", r.Rule.Name, r.Rule.NotApplicable)
+			}
+			if r.Rule.CountOnly != "" && mode == retention.ModeApply {
+				fmt.Fprintf(out, "%s: counted, not changed: %s\n", r.Rule.Name, r.Rule.CountOnly)
 			}
 		}
 	}

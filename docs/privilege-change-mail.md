@@ -1,8 +1,8 @@
 # Privilege notice (role mappings and Privileged Group membership)
 
 When management rights are given or taken through core, the people who
-watch over them hear of it by mail (grup-yonetimi 05: no mail goes to
-all of UYELER, as across the industry). Two rules:
+watch over them hear of it by mail (no mail goes to all of
+UYELER, as across the industry). Two rules:
 
 | Change | Route | Told | Not told |
 | --- | --- | --- | --- |
@@ -88,11 +88,32 @@ role mapping / Privileged membership write ──▶ Keycloak ──▶ INSERT p
   ([team-audit.md](team-audit.md)) is the record; the queue's metrics show
   the mail.
 
+## To the inbox
+
+With `MEMBERSHIP_NOTIFICATION=on` (one switch with the membership mail,
+[team-membership-mail.md](team-membership-mail.md#to-the-inbox)) each
+recipient's notice goes as a Notification of type `club.privilege-change`
+(`POST /v1/notifications`), so it lands in their inbox too. Who is told, the
+variables, the retries and the 72 hours stay as above. Off, the default, it is
+a mail by address.
+
+- One row is one Notification to one person, under
+  `Idempotency-Key: core:privilege_notice:<privilege_notice_mails.id>:v1`, the
+  same on every try; `422 notification.idempotency_key_reused` counts as
+  `sent`.
+- A recipient without a primary e-mail is told in the inbox; a service account
+  is still skipped as `no_email`.
+- Seed the type first (skynotify-frontend). Until SkyNotify knows it (`422
+  notification.type_unknown`) the row waits, its e-mail too, and is given up
+  after 72 hours. Turn the switch only while the three queues are empty
+  ([team-membership-mail.md](team-membership-mail.md#to-the-inbox)).
+
 ## Configuration
 
 | Variable | Unset | Empty |
 | --- | --- | --- |
 | `SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY` | `club.privilege-change` | notice off |
+| `MEMBERSHIP_NOTIFICATION` | `off` | `off`; `on` sends to the inbox too |
 
 It needs core's SkyNotify client, like the membership mail. The startup line
 says `team membership mail: on (…; privilege notice club.privilege-change)`
@@ -136,8 +157,7 @@ The down migration drops the table and whatever waits in it.
 
 ## Compared with other products
 
-What matches, and every deviation (benchmarked as the club decided,
-2026-10-12):
+What matches, and every deviation (as of 2026-10-12):
 
 - **Microsoft Entra PIM** notifies administrators when a privileged role is
   assigned, and the person assigned; PIM for Groups does the same for a

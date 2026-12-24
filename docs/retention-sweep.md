@@ -27,6 +27,16 @@ rule), so they cannot drift: apply's batch selects exactly the rows the dry
 run counted (`TestDryRunAndApplyShareOneWhereClause`,
 `TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent`).
 
+**The News rules have a second switch.** `NEWS_RETENTION`: `dry-run` (or
+unset; default) or `apply`; any other value stops core at startup while the
+sweep is on, and the command. Until it is `apply`, an apply run, the
+command's `--apply --allow-large --rule` included, only counts what the
+News rules (below) find: the rule is recorded and logged as `dry_run` (or
+`would_refuse_large`), nothing is deleted, and its rows raise no `overdue`.
+With it `apply`, the daily run deletes when `RETENTION_SWEEP_MODE` is `apply`
+too; the command's `--apply` deletes at any `RETENTION_SWEEP_MODE`, as for
+every rule.
+
 **Apply also changes two hourly cleanups**, because only apply has something
 that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):
 
@@ -45,7 +55,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v20)
+## Rules (rule set v36)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -189,18 +199,69 @@ The team workspace ([`team-workspace.md`](team-workspace.md#retention-and-erasur
 |---|---|---|---|
 | `team_absence_notes` | a `team_absence_notices` row | `TeamAbsenceNoticePeriod`, 30 days after its meeting's start | row deleted; the Excused it made stays |
 | `team_attendance_changes_age` | a `team_meeting_attendance_changes` row | `TeamAttendanceChangePeriod`, a year after `changed_at` | row deleted |
-| `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied; the row stays as a count |
+| `team_attendance_people` | a `team_meeting_attendance` row that still names a person | once two Seasons that began after the meeting's Season (its end; a meeting without one: its start) have both ended, a day after the second's last day (`TeamAttendancePeopleSlack`); a Season without a start or an end, or archived, counts for nothing | `user_id` and `marked_by` emptied, `person_removed_at` set (v2, rule set v21); the row stays as a count |
 | `team_checkin_failures_age` | a `team_checkin_failures` row: a wrong meeting code a person entered | `TeamCheckinFailurePeriod`, a day after `failed_at`, whatever `TEAM_WORKSPACE` says (the workspace job deletes them an hour old while it runs) | row deleted |
+| `team_action_item_requests_age` | a `team_action_item_requests` row: the digests of the `Idempotency-Key` and the body a meeting's action item was made with (rule set v21) | `TeamActionItemRequestPeriod`, 30 days after `created_at` | row deleted; the task stays |
 
 Team tasks ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v17, [ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
-| `team_task_files` | a `team_task_submission_files` row: a file of a task submission | `TeamTaskFilePeriod`, a year after the task's Season ended (the day after its last day); a task without a Season, a year after its due | row deleted; its Media is detached and purged 30 days later as any detached Media |
-| `team_task_submission_content` | a `team_task_submissions` row not yet emptied | the same | `links` and `body` emptied, `content_removed_at` set; the version, its time and lateness stay |
-| `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied; the row, its status and score stay as counts |
+| `team_task_files` | a `team_task_submission_files` row: a file of a task submission | `TeamTaskFilePeriod`, a year after the task's Season ended (the day after its last day; for a Season with no end date, its archiving or the task's due, whichever is later, and never while it runs); a task without a Season, a year after its due | row deleted; its Media is detached and purged 30 days later as any detached Media (v2, rule set v23) |
+| `team_task_submission_content` | a `team_task_submissions` row not yet emptied | the same | `links` and `body` emptied, `content_removed_at` set; the version, its time and lateness stay (v2, rule set v23) |
+| `team_task_people` | a `team_task_assignments` row that still names a person | once two Seasons after the task's Season (its end; without one, its due) have both ended, a day after the second's last day (`TeamTaskPeopleSlack`), as `team_attendance_people` | `user_id`, `reviewed_by`, `updated_by` emptied, `person_removed_at` set (v2, rule set v21); the row, its status and score stay as counts |
 | `team_task_comments` | a `team_task_comments` row (the conversation under an assignment, reviews included) | the same | row deleted |
 | `team_task_named_people` | a `team_task_people` row: a person a task named | the same | row deleted |
+
+Team polls ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v22):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_poll_votes` | a `team_poll_votes` row: who gave which vote in a Team's poll | `TeamPollVotePeriod`, 30 days after the poll's `closed_at`; an open poll's votes are never selected, and the workspace job closes every poll at its date, whatever `TEAM_WORKSPACE` says | row deleted; the counts, written at the close, stay |
+
+The learning path and the resource library ([`team-workspace.md`](team-workspace.md#retention-and-erasure); rule set v23):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_resource_files` | a `team_resources` row that still has its file, archived or not | `TeamResourceFilePeriod`, a year after the Season it was added in ended (as `team_task_files`); one without a Season, a year after it was added | `media_id` emptied, `file_removed_at` set; the resource, its title and tags stay; its Media is detached and purged 30 days later as any detached Media |
+| `team_module_progress_people` | a `team_module_progress` row that still names a person | once two Seasons that began after the module was completed have both ended, a day after the second's last day (`TeamModuleProgressSlack`) | `user_id` emptied; the row stays as a count |
+
+Team status ([`team-workspace.md`](team-workspace.md#team-status); rule set v28):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_status_updates_age` | a `team_status_updates` row: how a Team stood, as its Leader wrote it | `TeamStatusUpdatePeriod`, three years after `written_at` | row deleted |
+
+Notices ([`team-workspace.md`](team-workspace.md#notices); rule set v30):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_notices_archived` | an archived `team_notices` row; one nobody archived is never selected | `TeamNoticePeriod`, 365 days after `archived_at` | row deleted, its text and scope with it |
+
+News e-mails ([`news-workflow.md`](news-workflow.md#e-mail); rule set v35):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `news_mail_outbox_age` | a `news_mail_outbox` row that ended (sent, failed or cancelled): to whom a News was e-mailed, who asked for it and who approved it | `NewsMailPeriod`, three years after `done_at`; one still waiting is never selected | row deleted |
+
+News ([`news-workflow.md`](news-workflow.md#retention-and-erasure); rule set
+v36). They only count until `NEWS_RETENTION=apply` ([Modes](#modes)); the
+order is a run's, so a News the second rule leaves without a version goes in
+the same run:
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `news_trash` | a `news` row in the trash | `NewsTrashPeriod`, 30 days after `trashed_at` | row deleted, with its versions, their Media links and its notices |
+| `news_unpublished_versions` | a `news_versions` row that came back (`returned`, `rejected`, `withdrawn`, `dropped`) and was never published, of any News; a draft or one still waiting is never selected | `NewsUnpublishedPeriod`, 365 days after `updated_at`, its last change | row deleted, with its Media links |
+| `news_without_versions` | a `news` row without a version (the rule above or account erasure took the last one) | `NewsTrashPeriod`, 30 days after `updated_at` | row deleted |
+| `news_events_age` | a `news_events` row, the publisher's too | `NewsAuditPeriod`, three years after `occurred_at` | row deleted |
+| `news_surface_pins_ended` | a `news_surface_pins` row whose pin ended; who pinned is in the audit rows | `NewsPinPeriod`, 30 days after `pinned_until` | row deleted |
+
+`news_trash` and `news_without_versions` never select a News that is live,
+waits, was ever published, or that inscribed knows, whatever its other
+columns say. A published version is kept as long as its News, and nothing
+here writes to inscribed. A Media no version links any more is detached with
+the row and purged 7 days later; one that another version shows stays.
 
 Problem reports (rule set v18, their screenshots v20)
 
@@ -218,6 +279,42 @@ The cutoff uses the submission time. A retry, delivery or withdrawal leaves
 that time unchanged. The rule runs independently of `EVENT_MESSAGES` and
 follows the sweep mode above. The delivery worker handles the separate
 [two-hour deadline](data-lifecycle.md#event-messages).
+
+Team invitations ([`team-invitations.md`](team-invitations.md#data-and-retention); rule set v24), whatever `TEAM_INVITATIONS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `team_invitations_age` | a `team_invitations` row that is finished (accepted, declined, expired, revoked or void); its address went with that ending | `TeamInvitationPeriod`, 90 days after `finished_at` | row deleted |
+| `team_invitation_address_counts_age` | a `team_invitation_address_counts` row: how many invitations an address got on a day, by its SHA-256 | `TeamInvitationCountPeriod`, 30 Istanbul days after `day` | row deleted |
+
+Access reviews (rule set v25)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `access_review_items_age` | an `access_review_items` row: a person reviewed in one Group or app role, the answer and who gave it | `AccessReviewItemPeriod`, 30 days after the review closed; one that waits in `closing` counts from its last moment | row deleted; the `access_reviews` row stays with its counts, which name nobody |
+
+Access requests ([`access-requests.md`](access-requests.md#data-and-retention); rule set v26), whatever `ACCESS_REQUESTS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `access_requests_age` | an `access_requests` row that is finished (approved, denied, expired, cancelled or void); its justification went with that ending | `AccessRequestPeriod`, 365 days after `finished_at` | row deleted |
+
+Published competition results (rule set v27; the members of teams v31)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_result_names` | a `competition_result_rows` row that still shows the name of an individual Entrant whose Ticket no longer names anybody: a guest's emptied by `guest_identity`, or a member's without an owner | `CompetitionResultNamePeriod`, a day after the version was published | `display_name` emptied, `name_state` `erased`; the place and score stay ([competitions.md](competitions.md) "Result publication") |
+| `competition_result_member_names` | a `competition_result_members` row (a member of a team) that still shows such a name | the same | the same |
+
+They run after `guest_identity`, so a guest's name leaves the published results
+in the run that empties their Ticket. Account erasure clears a member's rows
+itself. A team's own name stays.
+
+A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34; the versions between are taken by rules of parallel changes)
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
 
 ## Schedule, lock and periods
 
@@ -341,7 +438,8 @@ rule=…`):
 - `run_failed`: the latest run stopped before its end;
 - `rule_failed`, `refused_large`: in the latest run;
 - `overdue`: rows a day past their period remain after an apply run's rule,
-  or an alarming audit counts any (its hourly cleanup is not working);
+  or an alarming audit counts any (its hourly cleanup is not working); not
+  the rows of a rule its own switch only lets count;
 - `period_without_run`: the last period closed without the run its mode
   needed (above): an apply run for an apply period, any run for a dry-run
   period.
@@ -408,6 +506,10 @@ operations on age, so one run removes them again.
    --allow-large --rule NAME` for each rule the dry run says
    `would_refuse_large` about, then `RETENTION_SWEEP_MODE=apply` and
    redeploy.
-4. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
+4. The News rules apart: read their counts, clear a `would_refuse_large` one
+   as above (with `NEWS_RETENTION=apply` in the command's environment), then
+   `NEWS_RETENTION=apply` and redeploy. A deleted version does not come back;
+   the switch taken off stops the next run.
+5. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
    fields do not come back (backups hold them for 31/90 days, [ADR 0053](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0053-erasure-is-replayed-after-a-restore-from-matching-backups.md)); the
    hourly cleanups return to 90 days and a year.

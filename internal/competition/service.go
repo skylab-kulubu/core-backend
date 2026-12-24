@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/ownerteam"
 )
 
 // Service is the organizers' side of competitions, and Mine a person's own.
@@ -21,6 +24,11 @@ import (
 // (authz.TypeCompetition): a Leader of that team, or competition:manage.
 type Service interface {
 	Create(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CreateInput) (Competition, error)
+	// Copy copies one Competition into the Event, for who may manage both
+	// Events' Competitions. The same id from the same source into the same
+	// Event answers the copy made already (fresh false); an id any other
+	// Competition has is ErrConflict.
+	Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CopyInput) (c Competition, fresh bool, err error)
 	ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error)
 	Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error)
 	Update(ctx context.Context, p authz.Principal, id uuid.UUID, in UpdateInput) (Competition, error)
@@ -32,21 +40,148 @@ type Service interface {
 	Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, reason string) (Competition, error)
 	Archive(ctx context.Context, p authz.Principal, id uuid.UUID) error
 	Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error)
+	// History is who created, edited, moved, archived or copied the
+	// Competition, latest first.
+	History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
 
 	AddEntrants(ctx context.Context, p authz.Principal, id uuid.UUID, ticketIDs []uuid.UUID) ([]Entrant, error)
+	// AddTeam adds a team of the Tickets by name, ChangeTeam renames one and
+	// takes members out and in; nobody changes a team they are in, or puts
+	// themselves into one that is there.
+	AddTeam(ctx context.Context, p authz.Principal, id uuid.UUID, name string, ticketIDs []uuid.UUID) (Entrant, error)
+	ChangeTeam(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, in TeamInput) (Entrant, error)
+	// ImportTeams makes the teams of a list (docs/competitions.md "Teams from
+	// a list"), or with dryRun only says what it would make. A list with a bad
+	// row writes nothing: TeamImportRefusedError.
+	ImportTeams(ctx context.Context, p authz.Principal, id uuid.UUID, text string, dryRun bool) (TeamImport, error)
+	// AddEntrantsFromAttendance adds the Event's Tickets of scope that are
+	// not in the Competition yet; the others are counted, not refused.
+	AddEntrantsFromAttendance(ctx context.Context, p authz.Principal, id uuid.UUID, scope AttendanceScope) (AttendanceEntrants, error)
 	Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error)
+	// Withdraw and Disqualify take an Entrant out of the standings,
+	// Reinstate brings it back; its ledger rows stay as they are. Each needs
+	// a reason, and nobody does it to an Entrant they are in.
+	Withdraw(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
+	Disqualify(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
+	Reinstate(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error)
 
 	SetScore(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoreInput) (Entry, error)
+	// SetScores is SetScore for several Entrants, all or none: on SetScore's
+	// terms for each (*ScoresError names the refused ones), but a live score
+	// is only replaced by the item that names it.
+	SetScores(ctx context.Context, p authz.Principal, id uuid.UUID, in ScoresInput) ([]Entry, error)
 	Revoke(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, reason string) (Entry, error)
+	// RestoreEntry writes a revoked row's score or verdict again, as a new
+	// row. replacesID is the live score the caller saw and means to replace;
+	// with nil a live score is never overwritten (ErrScoreChanged). A verdict
+	// replaces nothing, and comes back once (ErrConflict).
+	RestoreEntry(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, replacesID *uuid.UUID, reason string) (Entry, error)
 	Entries(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entry, error)
+
+	// A Stage's strategy and its Items (stage.go).
+	//
+	// UpdateStage changes how the Stage is scored; the standings are the new
+	// setting's from then on. ErrReasonRequired once there is a result that
+	// changes with it (rescoreNeedsReason).
+	UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error)
+	// Items are the Stage's, the archived ones included.
+	Items(ctx context.Context, p authz.Principal, id, stageID uuid.UUID) ([]Item, error)
+	CreateItem(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in ItemInput) (Item, error)
+	UpdateItem(ctx context.Context, p authz.Principal, id, stageID, itemID uuid.UUID, in ItemInput) (Item, error)
+	// AddVerdict writes what became of an Entrant's submission to an Item,
+	// on SetScore's terms; Revoke takes one back.
+	AddVerdict(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in VerdictInput) (Entry, error)
+
+	// PreviewImport is what ImportResults would write of the file, and
+	// writes nothing; both on SetScore's terms (import.go).
+	PreviewImport(ctx context.Context, p authz.Principal, id uuid.UUID, in ImportInput) (ImportPreview, error)
+	// ImportResults writes the previewed rows, all or none:
+	// ErrImportChanged when they are others by now, *ImportRefusedError when
+	// some cannot be written and in.SkipRefused is false.
+	ImportResults(ctx context.Context, p authz.Principal, id uuid.UUID, in ImportInput) (Import, error)
+	Imports(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Import, error)
+	// RevertImport revokes every live row of the import; one that a typed
+	// score replaced since stays replaced.
+	RevertImport(ctx context.Context, p authz.Principal, id, importID uuid.UUID, reason string) (Import, error)
+
+	// Adjust writes a penalty, a bonus or a tiebreak, RevokeAdjustment
+	// takes one back; both on SetScore's terms.
+	Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, in AdjustmentInput) (Adjustment, error)
+	RevokeAdjustment(ctx context.Context, p authz.Principal, id, adjustmentID uuid.UUID, reason string) (Adjustment, error)
+	Adjustments(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Adjustment, error)
 	// EntrantCandidates are the Event's Tickets an organizer may add, with
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
+	LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, asOf *time.Time) (Leaderboard, error)
+	// ExportLeaderboard is Leaderboard for a file. The Entrants' e-mail
+	// addresses come only when asked for, to who may read the Event's
+	// Tickets, and the lifecycle record says who took them.
+	ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, withEmail bool) (LeaderboardExport, error)
+
+	// Awards are the Competition's Awards, archived ones included. The
+	// writes below take a Competition that takes a score; a published
+	// version keeps the Awards it gave.
+	Awards(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Award, error)
+	CreateAward(ctx context.Context, p authz.Principal, id uuid.UUID, kind string, in AwardInput) (Award, error)
+	UpdateAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID, in AwardInput) (Award, error)
+	// DeleteAward deletes one no published version names (ErrAwardPublished).
+	DeleteAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) error
+	// ArchiveAward leaves the Award out of the versions to come,
+	// RestoreAward takes it back in, with its recipients.
+	ArchiveAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) (Award, error)
+	RestoreAward(ctx context.Context, p authz.Principal, id, awardID uuid.UUID) (Award, error)
+	// GiveAward gives a manual Award to an active Entrant, TakeAward takes
+	// it back. Nobody does it for an Entrant they are in.
+	GiveAward(ctx context.Context, p authz.Principal, id, awardID, entrantID uuid.UUID) (Award, error)
+	TakeAward(ctx context.Context, p authz.Principal, id, awardID, entrantID uuid.UUID) (Award, error)
+
+	// PreviewResult is what publishing the result now would write, and the
+	// digest PublishResult names.
+	PreviewResult(ctx context.Context, p authz.Principal, id uuid.UUID) (ResultPreview, error)
+	// PublishResult writes the previewed result as the Competition's next
+	// version, a snapshot no later change touches; a running Competition is
+	// closed with it.
+	PublishResult(ctx context.Context, p authz.Principal, id uuid.UUID, in PublishInput) (Result, error)
+	Results(ctx context.Context, p authz.Principal, id uuid.UUID) ([]ResultVersion, error)
+	Result(ctx context.Context, p authz.Principal, id uuid.UUID, version int) (Result, error)
+	// HideName keeps an Entrant's name off every published version, the
+	// ones there are and the ones to come, for good.
+	HideName(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) error
+	// HideMemberName is HideName for one member of a team, by Ticket.
+	HideMemberName(ctx context.Context, p authz.Principal, id, entrantID, ticketID uuid.UUID, reason string) error
+
+	// The Series and the Competitions in them (series.go).
+	CreateSeries(ctx context.Context, p authz.Principal, in SeriesInput) (Series, error)
+	ListSeries(ctx context.Context, p authz.Principal, ownerTeam string, visibility lifecycle.Visibility) ([]Series, error)
+	GetSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
+	UpdateSeries(ctx context.Context, p authz.Principal, id uuid.UUID, in SeriesInput) (Series, error)
+	// SetSeriesPeriods replaces the whole list; *PeriodError names a refused
+	// one.
+	SetSeriesPeriods(ctx context.Context, p authz.Principal, id uuid.UUID, periods []SeriesPeriod, basedOn *time.Time) (Series, error)
+	ArchiveSeries(ctx context.Context, p authz.Principal, id uuid.UUID) error
+	RestoreSeries(ctx context.Context, p authz.Principal, id uuid.UUID) (Series, error)
+	SeriesHistory(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error)
+	// HideSeriesName keeps the name of the Entrant's person off every public
+	// result of the Series, the ones there are and the ones to come;
+	// ShowSeriesName takes that back. ticketID names a member of a team.
+	// ErrPersonUnknown for a team without one, and for someone no other
+	// Ticket can be matched to.
+	HideSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, ticketID *uuid.UUID) error
+	ShowSeriesName(ctx context.Context, p authz.Principal, seriesID, entrantID uuid.UUID, ticketID *uuid.UUID) error
+	// SeriesLeaderboard adds up the published results only.
+	SeriesLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, f LeaderboardFilter) (SeriesLeaderboard, error)
+	// CreateInSeries is Create in the Series, by the Event's name on "".
+	CreateInSeries(ctx context.Context, p authz.Principal, seriesID, eventID uuid.UUID, name string) (Competition, error)
+	// SetSeries puts the Competition into the Series, or out of its one on
+	// nil.
+	SetSeries(ctx context.Context, p authz.Principal, id uuid.UUID, seriesID *uuid.UUID) (Competition, error)
 
 	// Mine are the Competitions the caller's own Tickets are in, the
 	// latest Event first. Not an organizer's call: any signed-in person's.
 	Mine(ctx context.Context, p authz.Principal) ([]MyCompetition, error)
+
+	StaffService
 }
 
 // Limits of what an organizer types in.
@@ -61,7 +196,8 @@ const (
 // What each status allows (spec §7): Entrants join while the Competition is
 // a draft, open or running; scores are written in every status but
 // cancelled, closed included, since results are mostly typed in after the
-// Event.
+// Event; an Entrant is withdrawn, disqualified or reinstated whenever a
+// score may be written.
 var (
 	entrantStatuses = []Status{StatusDraft, StatusOpen, StatusRunning}
 	scoreStatuses   = []Status{StatusDraft, StatusOpen, StatusRunning, StatusClosed}
@@ -71,20 +207,48 @@ type service struct {
 	store  Store
 	events event.Store
 	authz  authz.Authorizer
+	teams  *ownerteam.Rule
+	people StaffPeople
+	// publicOff is whether the public pages are off (WithPublic).
+	publicOff bool
 }
 
-func NewService(store Store, events event.Store, az authz.Authorizer) Service {
-	return &service{store: store, events: events, authz: az}
+// Option configures the Service.
+type Option func(*service)
+
+// WithOwnerTeams checks a Series' Owner team and finds its Sub-teams by rule.
+// Without it a code is kept as given and no team has Sub-teams.
+func WithOwnerTeams(rule *ownerteam.Rule) Option {
+	return func(s *service) { s.teams = rule }
+}
+
+// WithPublic tells whether the public pages are on: with p nil nobody but the
+// organizers sees a table. Without it they are.
+func WithPublic(p *Public) Option {
+	return func(s *service) { s.publicOff = p == nil }
+}
+
+func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
+	s := &service{store: store, events: events, authz: az}
+	for _, option := range options {
+		option(s)
+	}
+	return s
 }
 
 // eventFor is the Competition's Event; an archived Event hides its
 // Competitions (spec §7), and so does a draft from whoever may not see it
 // (ADR 0066, event.VisibleTo).
 func (s *service) eventFor(ctx context.Context, p authz.Principal, eventID uuid.UUID) (event.Event, error) {
+	return s.visibleEvent(ctx, p, eventID, s.events.Get)
+}
+
+// visibleEvent is the Event get reads, as p may see it.
+func (s *service) visibleEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, get func(context.Context, uuid.UUID) (event.Event, error)) (event.Event, error) {
 	if eventID == uuid.Nil {
 		return event.Event{}, ErrNotFound
 	}
-	ev, err := s.events.Get(ctx, eventID)
+	ev, err := get(ctx, eventID)
 	if errors.Is(err, event.ErrNotFound) {
 		return event.Event{}, ErrNotFound
 	}
@@ -104,16 +268,30 @@ func (s *service) allow(p authz.Principal, ev event.Event, action authz.Action) 
 	return nil
 }
 
+// actor is p in the lifecycle record of ev's Competitions.
+func (s *service) actor(p authz.Principal, ev event.Event) audit.Actor {
+	return audit.Actor{
+		ID:    lifecycle.ActorID(p.ID),
+		Basis: string(s.authz.CompetitionBasis(p, event.AuthzResource(ev, authz.TypeCompetition, time.Now()))),
+	}
+}
+
 // load is a Competition the caller may act on, with its Owner team.
 func (s *service) load(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action, includeArchived bool) (Competition, error) {
+	c, _, err := s.loadToChange(ctx, p, id, action, includeArchived)
+	return c, err
+}
+
+// loadToChange is load for a change the lifecycle record keeps.
+func (s *service) loadToChange(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action, includeArchived bool) (Competition, audit.Actor, error) {
 	c, ev, err := s.fetch(ctx, p, id, includeArchived)
 	if err != nil {
-		return Competition{}, err
+		return Competition{}, audit.Actor{}, err
 	}
 	if err := s.allow(p, ev, action); err != nil {
-		return Competition{}, err
+		return Competition{}, audit.Actor{}, err
 	}
-	return c, nil
+	return c, s.actor(p, ev), nil
 }
 
 // loadWriter is load for a write the ledger keeps, with the basis the
@@ -130,7 +308,8 @@ func (s *service) loadWriter(ctx context.Context, p authz.Principal, id uuid.UUI
 	return c, basis, nil
 }
 
-// fetch is the Competition and its Event, as the caller may see them.
+// fetch is the Competition and its Event, as the caller may see them; the
+// Event says whether the caller is staff of this Competition (withStaff).
 func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, includeArchived bool) (Competition, event.Event, error) {
 	get := s.store.Get
 	if includeArchived {
@@ -141,11 +320,24 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 		return Competition{}, event.Event{}, err
 	}
 	ev, err := s.eventFor(ctx, p, c.EventID)
+	if err == nil {
+		ev, err = s.withStaff(ctx, p, ev, c.ID)
+	}
 	if err != nil {
 		return Competition{}, event.Event{}, err
 	}
+	return s.of(p, ev, c), ev, nil
+}
+
+// of is c with what it takes from its Event and the caller.
+func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competition {
 	c.OwnerTeam = ev.OwnerTeam
-	return c, ev, nil
+	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
+	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
+	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
+	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
+		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))
+	return c
 }
 
 // inEntrant reports whether p owns one of e's Tickets.
@@ -162,12 +354,21 @@ func inEntrant(p authz.Principal, e Entrant) bool {
 	return false
 }
 
-func withOwner(c Competition, err error, owner string) (Competition, error) {
+// answer is the Competition as the API answers it: got, as the store gave it,
+// with what loaded, the same Competition or one of its Event, has beyond it.
+func (s *service) answer(ctx context.Context, loaded, got Competition, err error) (Competition, error) {
 	if err != nil {
 		return Competition{}, err
 	}
-	c.OwnerTeam = owner
-	return c, nil
+	got.OwnerTeam, got.Can = loaded.OwnerTeam, loaded.Can
+	// An archived Series is nowhere to be read, so nothing points to it.
+	if got.seriesArchived {
+		got.SeriesID, got.ScorePresets = nil, []scoring.Points{}
+	}
+	if got.UnpublishedChanges, err = s.unpublishedChanges(ctx, got); err != nil {
+		return Competition{}, err
+	}
+	return got, nil
 }
 
 func cleanName(raw string) (string, error) {
@@ -210,6 +411,11 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	if err := s.allow(p, ev, authz.Create); err != nil {
 		return Competition{}, err
 	}
+	return s.create(ctx, p, ev, in, nil)
+}
+
+// create is Create once the caller may, in the Series when one is given.
+func (s *service) create(ctx context.Context, p authz.Principal, ev event.Event, in CreateInput, seriesID *uuid.UUID) (Competition, error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
 		return Competition{}, err
@@ -218,12 +424,15 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 	if err != nil {
 		return Competition{}, err
 	}
-	switch in.EntrantMode {
-	case "", ModeIndividual:
-	case ModeTeam, ModeBoth:
-		return Competition{}, ErrTeamModeUnavailable
-	default:
-		return Competition{}, ErrEntrantModeInvalid
+	mode := ModeIndividual
+	if in.EntrantMode != "" {
+		if mode, err = cleanEntrantMode(in.EntrantMode); err != nil {
+			return Competition{}, err
+		}
+	}
+	least, most := teamLimit(in.TeamMin), teamLimit(in.TeamMax)
+	if err := checkTeamSize(least, most); err != nil {
+		return Competition{}, err
 	}
 	strategy, _ := scoring.Lookup(scoring.SourceManual)
 	config := json.RawMessage(`{}`)
@@ -231,10 +440,81 @@ func (s *service) Create(ctx context.Context, p authz.Principal, eventID uuid.UU
 		return Competition{}, err
 	}
 	created, err := s.store.Create(ctx, Competition{
-		EventID: ev.ID, Name: name, Description: desc, EntrantMode: ModeIndividual,
-		Status: StatusDraft, CreatedBy: lifecycle.ActorID(p.ID),
-	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1})
-	return withOwner(created, err, ev.OwnerTeam)
+		EventID: ev.ID, Name: name, Description: desc, EntrantMode: mode, TeamMin: least, TeamMax: most,
+		Status: StatusDraft, SeriesID: seriesID,
+	}, Stage{Position: 1, Strategy: strategy.Key(), Config: config, ConfigVersion: 1, Visibility: VisibilityHidden}, s.actor(p, ev))
+	return s.answer(ctx, s.of(p, ev, created), created, err)
+}
+
+func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID, in CopyInput) (Competition, bool, error) {
+	target, err := s.eventFor(ctx, p, eventID)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if err := s.allow(p, target, authz.Create); err != nil {
+		return Competition{}, false, err
+	}
+	if in.ID == uuid.Nil || in.SourceID == uuid.Nil {
+		return Competition{}, false, ErrInvalid
+	}
+	if in.Name != nil {
+		name, err := cleanName(*in.Name)
+		if err != nil {
+			return Competition{}, false, err
+		}
+		in.Name = &name
+	}
+	// A retried request finds its copy whatever became of the source or of
+	// the Event since.
+	if made, ok, err := s.madeCopy(ctx, p, target, in); ok || err != nil {
+		return made, false, err
+	}
+	// Whoever may not even read the source is not told that it is there.
+	_, source, err := s.fetch(ctx, p, in.SourceID, false)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if s.allow(p, source, authz.Read) != nil {
+		return Competition{}, false, ErrNotFound
+	}
+	if err := s.allow(p, source, authz.Update); err != nil {
+		return Competition{}, false, err
+	}
+	copied, err := s.store.Copy(ctx, CopyWrite{
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target),
+	})
+	if errors.Is(err, ErrConflict) {
+		// Another request took the id meanwhile: the same copy, or not.
+		if made, ok, err := s.madeCopy(ctx, p, target, in); ok || err != nil {
+			return made, false, err
+		}
+	}
+	copied, err = s.answer(ctx, s.of(p, target, Competition{}), copied, err)
+	return copied, err == nil, err
+}
+
+// madeCopy finds the copy a request with the id made already: ok when the id
+// is a current Competition of the target copied from the same source,
+// ErrConflict when it is any other, nothing when the id is free.
+func (s *service) madeCopy(ctx context.Context, p authz.Principal, target event.Event, in CopyInput) (Competition, bool, error) {
+	existing, err := s.store.GetIncludingArchived(ctx, in.ID)
+	if errors.Is(err, ErrNotFound) {
+		return Competition{}, false, nil
+	}
+	if err != nil {
+		return Competition{}, false, err
+	}
+	history, err := s.store.History(ctx, in.ID)
+	if err != nil {
+		return Competition{}, false, err
+	}
+	if existing.ArchivedAt != nil || existing.EventID != target.ID || !slices.ContainsFunc(history, func(e HistoryEvent) bool {
+		return e.Kind == audit.CopiedFrom && e.Data.CompetitionID != nil && *e.Data.CompetitionID == in.SourceID
+	}) {
+		return Competition{}, false, ErrConflict
+	}
+	existing, err = s.answer(ctx, s.of(p, target, existing), existing, nil)
+	return existing, err == nil, err
 }
 
 func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, visibility lifecycle.Visibility) ([]Competition, error) {
@@ -249,18 +529,21 @@ func (s *service) ListByEvent(ctx context.Context, p authz.Principal, eventID uu
 	if err != nil {
 		return nil, err
 	}
-	for i := range list {
-		list[i].OwnerTeam = ev.OwnerTeam
+	for i, c := range list {
+		if list[i], err = s.answer(ctx, s.of(p, ev, c), c, nil); err != nil {
+			return nil, err
+		}
 	}
 	return list, nil
 }
 
 func (s *service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
-	return s.load(ctx, p, id, authz.Read, false)
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	return s.answer(ctx, c, c, err)
 }
 
 func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, in UpdateInput) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Update, false)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
 	if err != nil {
 		return Competition{}, err
 	}
@@ -268,26 +551,38 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		return Competition{}, ErrStatus
 	}
 	if in.Name != nil {
-		if c.Name, err = cleanName(*in.Name); err != nil {
+		name, err := cleanName(*in.Name)
+		if err != nil {
 			return Competition{}, err
 		}
+		in.Name = &name
 	}
 	if in.Description != nil {
-		if c.Description, err = cleanDescription(*in.Description); err != nil {
+		desc, err := cleanDescription(*in.Description)
+		if err != nil {
+			return Competition{}, err
+		}
+		in.Description = &desc
+	}
+	if in.EntrantMode != nil {
+		if _, err := cleanEntrantMode(*in.EntrantMode); err != nil {
 			return Competition{}, err
 		}
 	}
-	updated, err := s.store.Update(ctx, c)
-	return withOwner(updated, err, c.OwnerTeam)
+	if in.Slug != nil && !validSlug(*in.Slug) {
+		return Competition{}, ErrSlugInvalid
+	}
+	updated, err := s.store.Update(ctx, c.ID, in, by)
+	return s.answer(ctx, c, updated, err)
 }
 
 func (s *service) transition(ctx context.Context, p authz.Principal, id uuid.UUID, from []Status, to Status, reason string) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Update, false)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Update, false)
 	if err != nil {
 		return Competition{}, err
 	}
-	moved, err := s.store.Transition(ctx, id, from, to, reason)
-	return withOwner(moved, err, c.OwnerTeam)
+	moved, err := s.store.Transition(ctx, id, from, to, reason, by)
+	return s.answer(ctx, c, moved, err)
 }
 
 func (s *service) Open(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
@@ -321,22 +616,31 @@ func (s *service) Cancel(ctx context.Context, p authz.Principal, id uuid.UUID, r
 }
 
 func (s *service) Archive(ctx context.Context, p authz.Principal, id uuid.UUID) error {
-	if _, err := s.load(ctx, p, id, authz.Delete, true); err != nil {
+	_, by, err := s.loadToChange(ctx, p, id, authz.Delete, true)
+	if err != nil {
 		return err
 	}
-	return s.store.Archive(ctx, id, lifecycle.ActorID(p.ID))
+	return s.store.Archive(ctx, id, by)
 }
 
 func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, error) {
-	c, err := s.load(ctx, p, id, authz.Delete, true)
+	c, by, err := s.loadToChange(ctx, p, id, authz.Delete, true)
 	if err != nil {
 		return Competition{}, err
 	}
-	if err := s.store.Restore(ctx, id); err != nil {
+	if err := s.store.Restore(ctx, id, by); err != nil {
 		return Competition{}, err
 	}
 	restored, err := s.store.Get(ctx, id)
-	return withOwner(restored, err, c.OwnerTeam)
+	return s.answer(ctx, c, restored, err)
+}
+
+func (s *service) History(ctx context.Context, p authz.Principal, id uuid.UUID) ([]HistoryEvent, error) {
+	c, err := s.load(ctx, p, id, authz.Read, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.History(ctx, c.ID)
 }
 
 func allowed(status Status, in []Status) bool {
@@ -356,52 +660,14 @@ func (s *service) AddEntrants(ctx context.Context, p authz.Principal, id uuid.UU
 	if !allowed(c.Status, entrantStatuses) {
 		return nil, ErrStatus
 	}
-	if len(ticketIDs) == 0 {
-		return nil, ErrTicketListEmpty
-	}
-	if len(ticketIDs) > MaxEntrantsPerRequest {
-		return nil, ErrTooManyTickets
-	}
-	seen := make(map[uuid.UUID]bool, len(ticketIDs))
-	for _, tid := range ticketIDs {
-		if tid == uuid.Nil {
-			return nil, ErrTicketIDRequired
-		}
-		if seen[tid] {
-			return nil, ErrDuplicateTicket
-		}
-		seen[tid] = true
-	}
-	refs, err := s.store.Tickets(ctx, ticketIDs)
-	if err != nil {
+	if _, err := s.eventTickets(ctx, c, ticketIDs); err != nil {
 		return nil, err
-	}
-	ofEvent := 0
-	for _, ref := range refs {
-		if ref.EventID == c.EventID {
-			ofEvent++
-		}
-	}
-	if ofEvent != len(ticketIDs) {
-		return nil, ErrTicketInvalid
 	}
 	newIDs, err := s.store.AddIndividuals(ctx, c.ID, ticketIDs, lifecycle.ActorID(p.ID))
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.store.Entrants(ctx, c.ID)
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[uuid.UUID]Entrant, len(all))
-	for _, e := range all {
-		byID[e.ID] = e
-	}
-	out := make([]Entrant, 0, len(newIDs))
-	for _, eid := range newIDs {
-		out = append(out, byID[eid])
-	}
-	return out, nil
+	return s.entrantsOf(ctx, c.ID, newIDs)
 }
 
 func (s *service) Entrants(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Entrant, error) {
@@ -494,6 +760,105 @@ func (s *service) Revoke(ctx context.Context, p authz.Principal, id, entryID uui
 	return s.store.Revoke(ctx, c.ID, entryID, lifecycle.ActorID(p.ID), string(basis), why)
 }
 
+func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entryID uuid.UUID, replacesID *uuid.UUID, reason string) (Entry, error) {
+	c, basis, err := s.loadWriter(ctx, p, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !allowed(c.Status, scoreStatuses) {
+		return Entry{}, ErrStatus
+	}
+	why, err := cleanReason(reason)
+	if err != nil {
+		return Entry{}, err
+	}
+	ledger, err := s.store.Entries(ctx, c.ID)
+	if err != nil {
+		return Entry{}, err
+	}
+	at := slices.IndexFunc(ledger, func(e Entry) bool { return e.ID == entryID })
+	if at < 0 {
+		return Entry{}, ErrNotFound
+	}
+	row := ledger[at]
+	if row.RevokedAt == nil {
+		return Entry{}, ErrConflict
+	}
+	if row.Source == scoring.SourceNative || row.Points == nil && row.Verdict == "" {
+		return Entry{}, ErrStageNotManual
+	}
+	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)
+	if err != nil {
+		return Entry{}, err
+	}
+	if entrant.Status != EntrantActive {
+		return Entry{}, ErrUnknownEntrant
+	}
+	if inEntrant(p, entrant) {
+		return Entry{}, ErrOwnEntrant
+	}
+	if row.Verdict != "" {
+		return s.restoreVerdict(ctx, row, replacesID, why, lifecycle.ActorID(p.ID), string(basis))
+	}
+	return s.store.SetManualScore(ctx, ManualScore{
+		CompetitionID: c.ID, StageID: row.StageID, EntrantID: row.EntrantID, ReplacesID: replacesID, RestoresID: &row.ID,
+		Points: *row.Points, ExternalRank: row.ExternalRank, Reason: why, Actor: lifecycle.ActorID(p.ID), Basis: string(basis),
+	})
+}
+
+// entrant is one Entrant of the Competition.
+func (s *service) entrant(ctx context.Context, competitionID, entrantID uuid.UUID) (Entrant, error) {
+	all, err := s.store.Entrants(ctx, competitionID)
+	if err != nil {
+		return Entrant{}, err
+	}
+	at := slices.IndexFunc(all, func(e Entrant) bool { return e.ID == entrantID })
+	if at < 0 {
+		return Entrant{}, ErrNotFound
+	}
+	return all[at], nil
+}
+
+func (s *service) Withdraw(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantActive}, EntrantWithdrawn, reason)
+}
+
+func (s *service) Disqualify(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantActive, EntrantWithdrawn}, EntrantDisqualified, reason)
+}
+
+func (s *service) Reinstate(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (Entrant, error) {
+	return s.setEntrantStatus(ctx, p, id, entrantID, []string{EntrantWithdrawn, EntrantDisqualified}, EntrantActive, reason)
+}
+
+func (s *service) setEntrantStatus(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, from []string, to, reason string) (Entrant, error) {
+	c, basis, err := s.loadWriter(ctx, p, id)
+	if err != nil {
+		return Entrant{}, err
+	}
+	if !allowed(c.Status, scoreStatuses) {
+		return Entrant{}, ErrStatus
+	}
+	why, err := cleanReason(reason)
+	if err != nil {
+		return Entrant{}, err
+	}
+	e, err := s.entrant(ctx, c.ID, entrantID)
+	if err != nil {
+		return Entrant{}, err
+	}
+	if inEntrant(p, e) {
+		return Entrant{}, ErrOwnEntrant
+	}
+	if err := s.store.SetEntrantStatus(ctx, EntrantStatusChange{
+		CompetitionID: c.ID, EntrantID: e.ID, From: from, To: to, Reason: why,
+		By: audit.Actor{ID: lifecycle.ActorID(p.ID), Basis: string(basis)},
+	}); err != nil {
+		return Entrant{}, err
+	}
+	return s.entrant(ctx, c.ID, e.ID)
+}
+
 // ownEntry reports whether the ledger row entryID is of an Entrant p is in;
 // a row that is not the Competition's is the store's to refuse.
 func (s *service) ownEntry(ctx context.Context, p authz.Principal, competitionID, entryID uuid.UUID) (bool, error) {
@@ -565,66 +930,52 @@ func (s *service) Entries(ctx context.Context, p authz.Principal, id uuid.UUID) 
 // ledger on every read: ranked Entrants first, then the active ones
 // without a score.
 func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error) {
-	c, err := s.load(ctx, p, id, authz.Read, false)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	stage, err := stageOf(c, nil)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	strategy, ok := scoring.Lookup(stage.Strategy)
-	if !ok {
-		return Leaderboard{}, fmt.Errorf("competition: stage %s has unknown strategy %q", stage.ID, stage.Strategy)
-	}
-	entrants, err := s.store.Entrants(ctx, c.ID)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	ledger, err := s.store.Entries(ctx, c.ID)
-	if err != nil {
-		return Leaderboard{}, err
-	}
-	in := scoring.Input{Config: stage.Config}
-	byID := map[uuid.UUID]Entrant{}
-	for _, e := range entrants {
-		if e.Status == EntrantActive {
-			in.Entrants = append(in.Entrants, e.ID)
-			byID[e.ID] = e
+	return s.LeaderboardAt(ctx, p, id, nil)
+}
+
+// table is the Stage's standings as they are shown: the ranked Entrants in
+// their order, then the active ones without a score.
+func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []LeaderboardRow {
+	live := map[uuid.UUID]uuid.UUID{}
+	for _, row := range l.entries {
+		if stage.Strategy == scoring.SourceManual && row.isLiveScore(stage.ID) {
+			live[row.EntrantID] = row.ID
 		}
 	}
-	liveManual := map[uuid.UUID]uuid.UUID{}
-	for _, row := range ledger {
-		if row.StageID != stage.ID || row.RevokedAt != nil || row.Points == nil {
+	adjusted := map[uuid.UUID]*scoring.Points{}
+	for _, a := range l.adjustments {
+		if a.StageID != stage.ID || a.RevokedAt != nil || a.Points == nil {
 			continue
 		}
-		if row.Source == scoring.SourceManual {
-			liveManual[row.EntrantID] = row.ID
+		total := a.effect()
+		if sum := adjusted[a.EntrantID]; sum != nil {
+			total += *sum
 		}
-		in.Entries = append(in.Entries, scoring.Entry{
-			EntrantID: row.EntrantID, Source: row.Source, Value: *row.Points, OccurredAt: row.OccurredAt,
-		})
+		adjusted[a.EntrantID] = &total
 	}
-	standings, err := strategy.Standings(in)
-	if err != nil {
-		return Leaderboard{}, err
+	byID := map[uuid.UUID]Entrant{}
+	for _, e := range l.entrants {
+		byID[e.ID] = e
 	}
-	out := Leaderboard{CompetitionID: c.ID, StageID: stage.ID, Strategy: strategy.Key(), Rows: []LeaderboardRow{}}
+	out := []LeaderboardRow{}
 	ranked := map[uuid.UUID]bool{}
-	for _, r := range scoring.Rank(standings) {
+	for _, r := range standings {
 		e := byID[r.EntrantID]
-		rank, score := r.Rank, r.Score
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members, Score: &score}
-		if id, ok := liveManual[e.ID]; ok {
+		rank, score, raw := r.Rank, r.Score, r.Score
+		if sum := adjusted[e.ID]; sum != nil {
+			raw -= *sum
+		}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items}
+		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}
-		out.Rows = append(out.Rows, row)
+		out = append(out, row)
 		ranked[e.ID] = true
 	}
-	for _, e := range entrants {
+	for _, e := range l.entrants {
 		if e.Status == EntrantActive && !ranked[e.ID] {
-			out.Rows = append(out.Rows, LeaderboardRow{EntrantID: e.ID, DisplayName: e.DisplayName, Members: e.Members})
+			out = append(out, LeaderboardRow{EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
 		}
 	}
-	return out, nil
+	return out
 }

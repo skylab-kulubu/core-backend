@@ -259,7 +259,7 @@ func TestAttendanceStatusPrecedence(t *testing.T) {
 	}
 	revoke := func(c certificate.Certificate) {
 		t.Helper()
-		if _, err := f.store.Revoke(ctx, c.Serial); err != nil {
+		if _, err := f.store.Revoke(ctx, c.Serial, uuid.Nil); err != nil {
 			t.Fatal(err)
 		}
 	}

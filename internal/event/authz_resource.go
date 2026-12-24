@@ -10,8 +10,9 @@ import (
 // AuthzResource is the one place a decision on an Event is built from the
 // Event (docs/co-organizers.md): its Owner team, its Co-organizer teams with
 // their management, its Co-organizer people whose rights have not ended at
-// now (CoOrganizerPersonExpiry; an Event with no date ends none), and its
-// door staff. A decision of type t (the Event, its days, Sessions, Tickets,
+// now (CoOrganizerPersonExpiry; an Event with no date ends none), its
+// door staff, and, for t a Competition, the staff of the one it is read for
+// (Event.CompetitionStaffIDs), whose rights end as a Co-organizer person's. A decision of type t (the Event, its days, Sessions, Tickets,
 // certificates, Competitions) on e reads this; an architecture test keeps
 // any other package from building one out of an Event's Owner team.
 func AuthzResource(e Event, t authz.Type, now time.Time) authz.Resource {
@@ -22,10 +23,15 @@ func AuthzResource(e Event, t authz.Type, now time.Time) authz.Resource {
 	for _, team := range e.CoOrganizers {
 		r.CoOwnerTeams = append(r.CoOwnerTeams, authz.CoTeam{Code: team.Code, MembersManage: team.Management == ManagementMembers})
 	}
-	if len(e.CoOrganizerIDs) > 0 {
+	if len(e.CoOrganizerIDs) > 0 || len(e.CompetitionStaffIDs) > 0 {
 		if end, ok := CoOrganizerPersonExpiry(e); !ok || now.Before(end) {
 			for _, id := range e.CoOrganizerIDs {
 				r.CoOrganizerIDs = append(r.CoOrganizerIDs, id.String())
+			}
+			if t == authz.TypeCompetition {
+				for _, id := range e.CompetitionStaffIDs {
+					r.CompetitionStaffIDs = append(r.CompetitionStaffIDs, id.String())
+				}
 			}
 		}
 	}
@@ -61,6 +67,7 @@ var viewerAbilities = []struct {
 	{"certificate.revoke", authz.TypeCertificate, authz.Revoke},
 	{"certificate.template.assign", authz.TypeCertificateTemplate, authz.Assign},
 	{"competition.manage", authz.TypeCompetition, authz.Update},
+	{"competition.publish", authz.TypeCompetition, authz.Publish},
 	{"competition.archive", authz.TypeCompetition, authz.Delete},
 	{"certificate.read", authz.TypeCertificate, authz.Read},
 	{"door.checkIn", authz.TypeTicket, authz.Validate},

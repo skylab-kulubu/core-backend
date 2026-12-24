@@ -248,6 +248,10 @@ type Store interface {
 	// GetAttachment returns the Media's attachment with this id; ErrNotFound
 	// when the Media has none.
 	GetAttachment(ctx context.Context, mediaID, attachmentID uuid.UUID) (Attachment, error)
+	// AttachedTo returns, in one read, the Media attachments of core's own
+	// records of ownerType in the role, those of the named owners, each with
+	// its Media: by owner, then in the order they were written.
+	AttachedTo(ctx context.Context, ownerType string, role Role, ownerIDs []string) ([]AttachedMedia, error)
 	// Detach removes the Media's attachment with this id if the service
 	// owns it, and does nothing otherwise. A Media whose last Media
 	// attachment goes is detached: purged 30 days later, or never for a

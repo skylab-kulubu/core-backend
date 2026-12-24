@@ -85,7 +85,7 @@ no memory reservation unless Swarm should refuse to place core without it.
 Raising `MEDIA_DECODE_SLOTS` needs `D` (480 MiB) more per slot.
 
 The limit is set in the Swarm settings wizard
-(`ops/wizards/swarm-settings-wizard.sh`, horizontal-scale ticket 36), not by
+(`ops/wizards/swarm-settings-wizard.sh`), not by
 core. After setting it, check inside the container:
 
 - the startup log shows the `GOMEMLIMIT … 90% of the container's memory

@@ -27,6 +27,10 @@ func membershipTemplateKeys(sky *mail.SkyNotify, lookup func(string) (string, bo
 	// The management term mails (docs/management-membership-terms.md) the
 	// same way.
 	sky.ManagementTermTemplateKey = templateKey(lookup, "SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY", mail.DefaultManagementTermTemplateKey)
+	// The team invitation (docs/team-invitations.md) the same way.
+	sky.TeamInvitationTemplateKey = templateKey(lookup, "SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY", mail.DefaultTeamInvitationTemplateKey)
+	// The access request mails (docs/access-requests.md) the same way.
+	sky.AccessRequestTemplateKey = templateKey(lookup, "SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY", mail.DefaultAccessRequestTemplateKey)
 }
 
 // membershipNotificationOn reads MEMBERSHIP_NOTIFICATION
@@ -44,9 +48,8 @@ func membershipNotificationOn(getenv func(string) string) (bool, error) {
 // SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY set empty, it is off: nil
 // notifiers, so the writes read nothing for them, and a closed channel. A
 // kind whose key alone is empty is off on its own; so is the notice
-// without a notice queue. notify (MEMBERSHIP_NOTIFICATION=on) sends the
-// membership mail as a Notification, so it lands in the inbox too; the
-// privilege notice stays a mail by address.
+// without a notice queue. notify (MEMBERSHIP_NOTIFICATION=on) sends both
+// as Notifications, so they land in the inbox too.
 func startTeamMembershipMail(ctx context.Context, notify bool, queue teammail.Queue, notices teammail.NoticeQueue, sky *mail.SkyNotify, dir identity.Directory, accounts teammail.Accounts, privilegedRoots []string, logf func(string, ...any)) (identity.MembershipNotifier, identity.GroupRolesNotifier, interface{ Prometheus() string }, <-chan struct{}) {
 	off := make(chan struct{})
 	close(off)
@@ -89,7 +92,7 @@ func startTeamMembershipMail(ctx context.Context, notify bool, queue teammail.Qu
 	}
 	as := ""
 	if notify {
-		as = "; a membership goes as a Notification (inbox and e-mail)"
+		as = "; each goes as a Notification (inbox and e-mail)"
 	}
 	logf("team membership mail: on (template %s; role %s; group %s; privilege notice %s)%s", keyOr(mail.MembershipTeam), keyOr(mail.MembershipRole), keyOr(mail.MembershipGroup), notice, as)
 	var groupRoles identity.GroupRolesNotifier

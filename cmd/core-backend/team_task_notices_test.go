@@ -46,7 +46,7 @@ func TestPrepareTeamTaskNotices(t *testing.T) {
 				t.Fatalf("%d deliverers", len(deliverers))
 			}
 			for kind, d := range deliverers {
-				_, settles := d.(noTaskNotices)
+				_, settles := d.(noNotices)
 				if settles == tc.on {
 					t.Fatalf("%s: settles %v", kind, settles)
 				}

@@ -309,7 +309,7 @@ func (b *builder) attendees() Table {
 		Column{Header: "Kayıt kaynağı", Width: 12},
 		Column{Header: "Kayıt tarihi", Kind: DateTime, Width: 17},
 		Column{Header: "Alana giriş (gün)", Kind: Number, Width: 10},
-		Column{Header: "Alana giriş zamanları", Width: 30},
+		Column{Header: "Alana giriş zamanları", Kind: Stamp, Width: 30},
 		Column{Header: "Katıldığı oturum sayısı", Kind: Number, Width: 12},
 	)
 	cols = append(cols, b.countColumns()...)
@@ -417,7 +417,7 @@ var entrySourceLabels = map[ticket.EntrySource]string{
 
 // entries is the Venue entries, day by day.
 func (b *builder) entries() Table {
-	cols := []Column{{Header: "Gün", Width: 11}}
+	cols := []Column{{Header: "Gün", Kind: Stamp, Width: 11}}
 	cols = append(cols, personAndContact()...)
 	cols = append(cols,
 		Column{Header: "Giriş zamanı", Kind: DateTime, Width: 17},
@@ -507,7 +507,7 @@ func doorStaff(stats *ticket.DoorStaffStats) Table {
 		{Header: "Geri aldığı", Kind: Number, Width: 10},
 		{Header: "İlk işlem", Kind: DateTime, Width: 17},
 		{Header: "Son işlem", Kind: DateTime, Width: 17},
-		{Header: "En yoğun saat", Width: 20},
+		{Header: "En yoğun saat", Kind: Stamp, Width: 20},
 	}
 	rows := [][]any{}
 	if stats == nil {

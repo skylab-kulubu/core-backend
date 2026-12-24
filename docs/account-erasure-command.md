@@ -60,7 +60,7 @@ Errors use RFC 7807 (ADR-0010) and carry a fixed `code`. No response writes back
   - The horizon is the existing `DeferredRetryHorizon` (48 hours by default, counted from the request's creation). After the horizon the ordinary budget applies: 8 attempts × 30 seconds, then `manual_intervention` and the alarm.
   - This window comfortably outlasts the nightly 03:30 secret rotation (ADR-0050).
 - A **permanent failure** is a configuration or contract fault: an endpoint not deployed, a missing marker, a token that keeps the audience but lacks the role. An operator fixes it, and the existing retry path then returns the request to `pending`. An endpoint that is not deployed yet cannot be fixed that way: the operator carries out the service's part by hand and records it with `core-backend erasure-manual-step` ([account-lifecycle.md](account-lifecycle.md#service-erasure-steps), A service without its endpoint).
-- **A missing erase role shows up as `401`, not `403`.** The `account-erase-<service>` scope is bound to the service's erase role, so when `service-account-core-erasure` lacks that role Keycloak leaves the scope, and with it the service's audience, out of the token. The service refuses the token for its missing `aud` with `401`. Core treats that as a refused token: it drops the token and retries as usual, and after 8 attempts (about 4 minutes) the request goes to `manual_intervention` with `erase_<service>_failed`, not `erase_<service>_rejected_403` (local harness, account-erasure ticket 10). `erase_<service>_rejected_403` appears only when the token keeps the audience and loses the role.
+- **A missing erase role shows up as `401`, not `403`.** The `account-erase-<service>` scope is bound to the service's erase role, so when `service-account-core-erasure` lacks that role Keycloak leaves the scope, and with it the service's audience, out of the token. The service refuses the token for its missing `aud` with `401`. Core treats that as a refused token: it drops the token and retries as usual, and after 8 attempts (about 4 minutes) the request goes to `manual_intervention` with `erase_<service>_failed`, not `erase_<service>_rejected_403` (seen in the local harness). `erase_<service>_rejected_403` appears only when the token keeps the audience and loses the role.
   - For `manual_intervention` with `erase_<service>_failed`, the operator first checks `core-erasure`'s roles: the dry run of e-skylab-keycloak's `config/create-erasure-client.sh --admin-user <admin>` (inside the Keycloak image, without `--apply`) changes nothing and prints what is missing. `would assign role <client>/<role> to service-account-core-erasure` is this case; the same run with `--apply` gives the role back, and the retry then asks for a new token.
 
 ## 5. Authentication
@@ -72,7 +72,7 @@ Core takes the token from a separate Keycloak client, `core-erasure`.
 - **Token claims:** `azp=core-erasure`, the service's resource client in `aud`, its erase role in `resource_access`, and `sub` (the service account's), which the client's `basic` default scope adds. Core asks for no other scope.
 - **Why a separate client:** a token for one service must not carry another service's erase role. Otherwise the service that receives the token could replay it to another service and have it erase arbitrary addresses.
   - Core's own client (`core`) has `fullScopeAllowed` on. Turning it off would affect core's current tokens (SkyNotify sends, Admin REST).
-  - The precedent is Keycloak's mail client (`keycloak-mailer`, K5).
+  - The precedent is Keycloak's mail client (`keycloak-mailer`).
 
 | Service | Resource client (`aud` must contain it) | Role (`resource_access.<client>.roles`) | Current check | Added on the erase endpoint |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ Rules shared by all three services:
 
 ## 9. CMS (inscribed)
 
-The CMS is stock inscribed (ADR-0056) in `Auth__Mode=External`. It keeps no accounts, sessions, addresses or request logs. The one personal datum it holds is the editor's Keycloak `sub` in `UpdatedBy` of `content_blocks`, `collection_items` and `collection_definitions` (account-erasure spec §3.2). The endpoint inscribed adds follows this contract with these differences:
+The CMS is stock inscribed (ADR-0056) in `Auth__Mode=External`. It keeps no accounts, sessions, addresses or request logs. The one personal datum it holds is the editor's Keycloak `sub` in `UpdatedBy` of `content_blocks`, `collection_items` and `collection_definitions`. The endpoint inscribed adds follows this contract with these differences:
 
 - **Path:** `ACCOUNT_ERASURE_CMS_URL` may end in a path prefix, for example `http://<inscribed>:5000/cms`; core appends `/internal/v1/account-erasures/{request_id}` to it.
 - **Work:** one transaction replaces `UpdatedBy = subject_id` in the three tables with `00000000-0000-4000-8000-000000000000`, archived rows included, without changing `Version` or `UpdatedAt`. `emails` is accepted and not used. Content (`Data`, News `author` and `body`) and Redis drafts are left alone; the drafts expire within 7 days.

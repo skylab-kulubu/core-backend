@@ -78,7 +78,7 @@ func (s *service) LinkStats(ctx context.Context, p authz.Principal, id uuid.UUID
 		days = LinkStatsDays
 	}
 	if days < 1 || days > LinkStatsMaxDays {
-		return LinkStats{}, ErrInvalid
+		return LinkStats{}, &InvalidError{Reason: ReasonDaysOutOfRange}
 	}
 	u, err := s.store.Get(ctx, id)
 	if err != nil {
