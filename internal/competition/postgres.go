@@ -21,7 +21,15 @@ import (
 
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// tellResults: a first published version queues its notices
+	// (NotifyResults).
+	tellResults bool
 }
+
+// NotifyResults sets whether the people in a Competition are told that its
+// result was published (docs/competitions.md "Telling the competitors"). Call
+// it before the store serves.
+func (s *PostgresStore) NotifyResults(on bool) { s.tellResults = on }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}

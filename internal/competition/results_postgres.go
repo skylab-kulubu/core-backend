@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -130,6 +131,9 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		if err := keepSeriesNames(ctx, tx, c.ID); err != nil {
 			return err
 		}
+		if err := s.tellPublished(ctx, tx, version, d.rows); err != nil {
+			return err
+		}
 		if c.Status != StatusClosed {
 			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, closed_at = `+closedAtSQL+`, updated_at = now() WHERE id = $1`,
 				c.ID, string(StatusClosed)); err != nil {
@@ -146,6 +150,21 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		return Result{}, writeErr(err)
 	}
 	return s.Result(ctx, p.CompetitionID, version)
+}
+
+// tellPublished queues, in the publication's transaction, that the first
+// version is out, one notice for each Entrant of it. A correction tells
+// nobody.
+func (s *PostgresStore) tellPublished(ctx context.Context, tx pgx.Tx, version int, rows []ResultRow) error {
+	if !s.tellResults || version != 1 {
+		return nil
+	}
+	entrants := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		entrants[i] = row.EntrantID
+	}
+	_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindCompetitionResultPublished, entrants, mailoutbox.RecordNoticeDelay)
+	return err
 }
 
 func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d draft) error {

@@ -3591,6 +3591,19 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
 		  )`,
+	// The mail_outbox kind of a published result (docs/competitions.md
+	// "Telling the competitors").
+	20261224910000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
+	// The kind check 20261224910000 widened NOT VALID, validated.
+	20261224911000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
