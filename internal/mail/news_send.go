@@ -78,7 +78,12 @@ type NewsSendStatus struct {
 	// neither.
 	ScheduledAt *time.Time `json:"scheduled_at"`
 	FireError   *string    `json:"fire_error"`
-	Recipients  struct {
+	// Stopped is paused, cancelled_partway or cancelled_before_time, Remaining
+	// how many wait or were left without the mail by it. Null for a send nobody
+	// stopped, and an older SkyNotify says neither.
+	Stopped    *string `json:"stopped"`
+	Remaining  *int64  `json:"remaining"`
+	Recipients struct {
 		Pending    int64 `json:"pending"`
 		Processing int64 `json:"processing"`
 		Sent       int64 `json:"sent"`
