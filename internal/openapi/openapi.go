@@ -229,6 +229,11 @@ var nullableProperties = map[string][]string{
 	"CompetitionSeriesRequest":      {"seriesId"},
 	// A manual Award has no places.
 	"competition.Award": {"rankFrom", "rankTo"},
+	// No membership year today, or none to set (docs/dashboard-summary.md).
+	"dashboard.Members":        {"yearMembers"},
+	"dashboard.YearMembers":    {"teamNotMembers"},
+	"dashboard.Todo":           {"membershipYear"},
+	"dashboard.MembershipYear": {"endsOn"},
 	// A Stage's date is taken off with null.
 	"CompetitionStageRequest": {"startsAt", "endsAt"},
 	// No membership year whose members the caller may e-mail

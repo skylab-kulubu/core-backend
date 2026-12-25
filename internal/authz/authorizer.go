@@ -214,9 +214,10 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 // (Policy.ClubMembership), for a person, never a service account: ADMIN and
 // YK (membership:manage) do everything; a Privileged reader (DK, global:read)
 // reads; a holder of membership:record records and reads, whatever the mode,
-// but cancels nothing and sets no year. DK records nothing even with the
-// role. membership:record is read apart from the Privileged checks: it stands
-// for no Privileged Group, so ADMIN and YK lacking it are no disagreement.
+// but cancels nothing, sets no year, and is not shown on a roster who has not
+// paid (List). DK records nothing even with the role. membership:record is
+// read apart from the Privileged checks: it stands for no Privileged Group, so
+// ADMIN and YK lacking it are no disagreement.
 func (a *authorizer) allowMembership(p Principal, action Action) bool {
 	if !a.policy.ClubMembership || p.ID == "" || p.ServiceAccount || p.Product != "" {
 		return false
@@ -224,6 +225,8 @@ func (a *authorizer) allowMembership(p Principal, action Action) bool {
 	switch action {
 	case Read:
 		return hasRole(p, RoleMembershipRecord) || a.privilegedRead(p, RoleMembershipManage)
+	case List:
+		return a.privilegedRead(p, RoleMembershipManage)
 	case Create:
 		return (hasRole(p, RoleMembershipRecord) && !a.readerOnly(p)) || a.privileged(p, RoleMembershipManage)
 	case Update, Delete:

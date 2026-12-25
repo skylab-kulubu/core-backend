@@ -30,6 +30,23 @@ func ParseDay(raw string) (d Day, ok bool) {
 	return Day(t.Format(time.DateOnly)), true
 }
 
+// LabelAfter is the name of the year to set after one that ends on last: the
+// twelve months from the next day, or the later ones today is in when those
+// are over too.
+func LabelAfter(last, today Day) string {
+	starts, err := time.Parse(time.DateOnly, string(last))
+	if err != nil {
+		return ""
+	}
+	for starts = starts.AddDate(0, 0, 1); ; starts = starts.AddDate(1, 0, 0) {
+		if ends := dayIn(starts.AddDate(1, 0, -1)); ends >= today {
+			return Label(dayIn(starts), ends)
+		}
+	}
+}
+
+func dayIn(date time.Time) Day { return Day(date.Format(time.DateOnly)) }
+
 // Label is the name of a year from its first and last day: "2026–2027", or
 // "2027" when both are in the same calendar year.
 func Label(startsOn, endsOn Day) string {
