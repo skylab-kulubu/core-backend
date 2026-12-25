@@ -1452,7 +1452,7 @@ func main() {
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
 	memberships := membership.NewPostgresStore(pool, nil)
 	var membershipMailer handlers.ClubMembershipMails
-	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, mailDeliverers, log.Printf) {
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
 		membershipMailer = memberships
 	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)

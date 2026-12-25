@@ -26,12 +26,12 @@ func clubMembershipMailsOn(getenv func(string) string) (bool, error) {
 // still waits is settled unsent. register is the page where a person opens an
 // account. It reports whether they are on.
 func prepareClubMembershipMails(on bool, pool *pgxpool.Pool, store *membership.PostgresStore, sky *mail.SkyNotify, register string,
-	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) bool {
+	addresses membership.Addresses, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) bool {
 	var sender membership.Mailer
 	if sky != nil {
 		sender = sky
 	}
-	mails, err := membership.NewMails(pool, sender, register)
+	mails, err := membership.NewMails(pool, sender, register, addresses)
 	if on && err != nil {
 		logf("club membership mails: OFF, %v", err)
 	}

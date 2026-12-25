@@ -197,7 +197,10 @@ address, name or identifier is in a link.
   duplicate of a record on it. This is read in the cancellation's transaction,
   under a lock on that person's records, so of two cancelled at once the last
   one is told. If the cancelled record's own mail was still waiting and the
-  other's had been passed over as a duplicate, the other's is queued.
+  other's had been passed over as a duplicate, the other's is queued. It is
+  asked again at every try to send, with the account's verified addresses too:
+  a person recorded again meanwhile, or recorded twice and not linked yet, is
+  not told. While the addresses cannot be read the mail waits.
 - **Linked in between.** A record that is linked to an account before its mail
   went tells the account. If the mail was tried before that, the account is not
   told: the address may have it already.

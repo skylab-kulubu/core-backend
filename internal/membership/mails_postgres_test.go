@@ -27,14 +27,15 @@ type letter struct {
 
 // post is SkyNotify: it keeps what it is sent, or answers err.
 type post struct {
-	c    *club
-	sent []letter
-	err  error
+	c         *club
+	sent      []letter
+	err       error
+	addresses membership.Addresses
 }
 
 func newPost(c *club) *post {
 	c.store.NotifyMembers(true)
-	return &post{c: c}
+	return &post{c: c, addresses: &addressBook{owners: map[string]uuid.UUID{}}}
 }
 
 func (p *post) RecordNotice(_ context.Context, typ, key string, person uuid.UUID, vars map[string]any) error {
@@ -54,7 +55,7 @@ func (p *post) RecordMail(_ context.Context, typ, key, email, fullName string, v
 // pass sends what waits and answers it with how much still does.
 func (p *post) pass() ([]letter, int) {
 	p.c.t.Helper()
-	mails, err := membership.NewMails(p.c.pool, p, registerPage)
+	mails, err := membership.NewMails(p.c.pool, p, registerPage, p.addresses)
 	if err != nil {
 		p.c.t.Fatal(err)
 	}
@@ -377,6 +378,97 @@ func TestACancelledRecordOfAPersonWithAnother(t *testing.T) {
 	}
 	cancel(own)
 	p.told("the only one of the year", cancelled)
+}
+
+// unreadable are the verified addresses while Keycloak does not answer.
+type unreadable struct{}
+
+func (unreadable) Owner(context.Context, string) (uuid.UUID, bool, error) {
+	return uuid.Nil, false, errors.New("no directory")
+}
+
+func (unreadable) Of(context.Context, ...uuid.UUID) (map[uuid.UUID][]string, error) {
+	return nil, errors.New("no directory")
+}
+
+// Whether a cancellation is told is asked again at every try: a person who is
+// a member by then hears of the record that stands alone.
+func TestACancellationOfWhoeverIsAMemberWhenItGoes(t *testing.T) {
+	c := newClub(t)
+	yk, member := c.person("yekta"), c.person("ayse")
+	year := c.year("2026-2027", "2026-09-01", "2027-08-31", yk)
+	p := newPost(c)
+	book := &addressBook{owners: map[string]uuid.UUID{}}
+	p.addresses = book
+	onAccount := membership.Entry{SeasonID: year, UserID: member, RecordedBy: yk}
+	at := func(address string) membership.Entry {
+		return membership.Entry{SeasonID: year, Name: "Hesapsız Üye", Email: address, RecordedBy: yk}
+	}
+	cancel := func(id uuid.UUID) {
+		t.Helper()
+		if _, err := c.store.Cancel(t.Context(), id, yk); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vars := map[string]string{"YearLabel": "2026–2027", "Amount": "20 TL", "ReceivedOn": "24.12.2026", "EndedOn": ""}
+	invite := maps.Clone(vars)
+	invite["RegisterURL"] = registerPage
+	recorded := letter{typ: mail.ClubMembershipRecordedType, person: member, vars: vars}
+	invited := func(address string) letter {
+		return letter{typ: mail.ClubMembershipInviteType, email: address, name: "Hesapsız Üye", vars: invite}
+	}
+	yearOnly := map[string]string{"YearLabel": "2026–2027"}
+	cancelled := letter{typ: mail.ClubMembershipCancelledType, person: member, vars: yearOnly}
+	// unanswered is a try SkyNotify does not take: the mail waits.
+	unanswered := func() {
+		t.Helper()
+		p.err = errors.New("no answer")
+		if sent, left := p.pass(); len(sent) != 1 || sent[0].typ != mail.ClubMembershipCancelledType || left != 1 {
+			t.Fatalf("no answer: %+v and %d wait", sent, left)
+		}
+		p.err = nil
+	}
+
+	// Recorded again while the cancellation waits, on the account and with an
+	// address.
+	first := c.record(onAccount).ID
+	p.told("recorded", recorded)
+	cancel(first)
+	unanswered()
+	second := c.record(onAccount).ID
+	p.told("recorded again", recorded)
+	cancel(second)
+	p.told("the last one", cancelled)
+
+	first = c.record(at("uye@example.test")).ID
+	p.told("an address", invited("uye@example.test"))
+	cancel(first)
+	unanswered()
+	second = c.record(at("uye@example.test")).ID
+	p.told("the address again", invited("uye@example.test"))
+	cancel(second)
+	p.told("the last one of the address", letter{typ: mail.ClubMembershipCancelledType, email: "uye@example.test", name: "Hesapsız Üye", vars: yearOnly})
+
+	// Two records of one person that no linking has met yet, either one
+	// cancelled.
+	own, other := c.record(onAccount).ID, c.record(at("ayse2@example.test")).ID
+	p.told("both", recorded, invited("ayse2@example.test"))
+	book.verify("ayse2@example.test", member)
+	cancel(own)
+	p.told("the account's, its address has one")
+	own = c.record(onAccount).ID
+	p.told("the account's again", recorded)
+	cancel(other)
+	p.told("the address's, its account has one")
+
+	// Without the addresses it is not known, and the mail waits.
+	p.addresses = unreadable{}
+	cancel(own)
+	if sent, left := p.pass(); len(sent) != 0 || left != 1 {
+		t.Fatalf("no directory: %+v and %d wait", sent, left)
+	}
+	p.addresses = book
+	p.told("the addresses are back", cancelled)
 }
 
 func TestResendMail(t *testing.T) {
