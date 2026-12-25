@@ -275,7 +275,9 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	can := map[string]bool{}
 	maps.Copy(can, caps.Can)
 	caps.Can = can
-	_, mayMail := mayResendMembershipMail(h.az, p)
+	// membership.record is the authorizer's answer to the same question, not
+	// counted as a request's.
+	_, mayMail := mayResendMembershipMail(p, can["membership.record"])
 	can["membership.mail"] = h.membershipMails && mayMail
 	if h.reports != nil {
 		access, err := h.reports.CapabilitiesFor(c.Context(), p)
