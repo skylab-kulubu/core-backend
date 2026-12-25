@@ -1649,7 +1649,8 @@ func main() {
 		formsCounters.recorder = formsRecorder
 	}
 	worker("integration events", eventsStopped)
-	urlSvc := shorturl.NewService(urlStore, az)
+	// A link to a News's page is counted for the News, whoever made it.
+	urlSvc := shorturl.NewService(urlStore, az, shorturl.WithNewsPages(news.Pages{Store: news.NewPostgresStore(pool), Surfaces: newsSurfaces}))
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
@@ -1774,6 +1775,7 @@ func main() {
 			// The sites told about a change (docs/news-workflow.md "Site
 			// revalidation").
 			Revalidate: newsHooks,
+			ShortLinks: urlSvc,
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},

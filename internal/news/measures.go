@@ -22,15 +22,26 @@ type Measures struct {
 	NewsID uuid.UUID `json:"newsId"`
 	// Email is what came of its e-mails.
 	Email *EmailMeasure `json:"email"`
-	// Links, Views and Conversion have no source yet: null.
-	Links      any `json:"links" swaggertype:"object"`
+	// Links are the clicks on its short links; null: none goes to it.
+	Links *LinkMeasure `json:"links"`
+	// Views and Conversion have no source yet: null.
 	Views      any `json:"views" swaggertype:"object"`
 	Conversion any `json:"conversion" swaggertype:"object"`
 }
 
+// ListedMeasures are the measures of one of several News: Measures without
+// the breakdowns.
+type ListedMeasures struct {
+	NewsID     uuid.UUID     `json:"newsId"`
+	Email      *EmailMeasure `json:"email"`
+	Links      *LinkTotals   `json:"links"`
+	Views      any           `json:"views" swaggertype:"object"`
+	Conversion any           `json:"conversion" swaggertype:"object"`
+}
+
 // MeasuresPage are the measures of several News, in the order asked for.
 type MeasuresPage struct {
-	Items []Measures `json:"items"`
+	Items []ListedMeasures `json:"items"`
 }
 
 // EmailMeasure is what came of every e-mail of a News, from here and from
@@ -98,8 +109,18 @@ func (s *Service) Measures(ctx context.Context, p authz.Principal, ids []uuid.UU
 			read = append(read, id)
 		}
 	}
-	items, err := s.measures(ctx, read)
-	return MeasuresPage{Items: items}, err
+	measures, err := s.measures(ctx, read)
+	if err != nil {
+		return MeasuresPage{}, err
+	}
+	page := MeasuresPage{Items: make([]ListedMeasures, len(measures))}
+	for i, m := range measures {
+		page.Items[i] = ListedMeasures{NewsID: m.NewsID, Email: m.Email}
+		if m.Links != nil {
+			page.Items[i].Links = &m.Links.LinkTotals
+		}
+	}
+	return page, nil
 }
 
 // MeasuresOf answers GET /v1/news/{id}/measures.
@@ -120,9 +141,13 @@ func (s *Service) measures(ctx context.Context, ids []uuid.UUID) ([]Measures, er
 	if err != nil {
 		return nil, err
 	}
+	links, err := s.store.linkMeasures(ctx, ids, clubDay(s.now()))
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Measures, len(ids))
 	for i, id := range ids {
-		out[i] = Measures{NewsID: id, Email: emails[id]}
+		out[i] = Measures{NewsID: id, Email: emails[id], Links: links[id]}
 	}
 	return out, nil
 }

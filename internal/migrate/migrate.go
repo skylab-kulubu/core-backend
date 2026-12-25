@@ -3708,6 +3708,16 @@ $guard$)
 	// What came of a News's e-mails.
 	20261225300000: `
 		SELECT 1 WHERE to_regclass('public.news_mail_totals') IS NOT NULL`,
+	// A News's short links and their clicks by day.
+	20261225310000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey'
+		  AND to_regclass('public.urls_page_news_idx') IS NOT NULL AND to_regclass('public.urls_current_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_click_days') IS NOT NULL`,
+	// The links made before, bound to their News, and their clicks.
+	20261225310100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
