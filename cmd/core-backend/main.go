@@ -990,6 +990,7 @@ func main() {
 	if authzPolicy.ClubMembership {
 		newsAudience.SetYearMembership(memberships)
 		recipients.SetYearMembership(memberships)
+		newsAudience.SetRecipients(recipients)
 	}
 	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
@@ -1649,7 +1650,8 @@ func main() {
 		formsCounters.recorder = formsRecorder
 	}
 	worker("integration events", eventsStopped)
-	urlSvc := shorturl.NewService(urlStore, az)
+	// A link to a News's page is counted for the News, whoever made it.
+	urlSvc := shorturl.NewService(urlStore, az, shorturl.WithNewsPages(news.Pages{Store: news.NewPostgresStore(pool), Surfaces: newsSurfaces}))
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
@@ -1774,6 +1776,7 @@ func main() {
 			// The sites told about a change (docs/news-workflow.md "Site
 			// revalidation").
 			Revalidate: newsHooks,
+			ShortLinks: urlSvc,
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},
@@ -1788,8 +1791,9 @@ func main() {
 		// Before the workers and the routes, which read it.
 		newsSky := newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), newsMailTimeout)
 		prepareNewsMail(newsMail, newsSky.NewsSendConfigured(), newsSvc, news.Mail{Mailer: newsSky, Audiences: newsAudience,
-			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary}, log.Printf)
+			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary, Totals: newsSky}, log.Printf)
 		worker("news mail", newsSvc.RunMailer(workers))
+		worker("news measures", newsSvc.RunMeasures(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))

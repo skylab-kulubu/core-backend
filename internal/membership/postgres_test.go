@@ -685,15 +685,24 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 
 	// Who can be written to: the duplicate, the cancelled and the erased are
 	// nobody, though the numbers count the erased one's payment.
-	accounts := func(when string, want []uuid.UUID, wantUnlinked int) {
+	accounts := func(when string, want []uuid.UUID, wantUnlinked ...string) {
 		t.Helper()
-		if ids, noAccount, err := c.store.YearAccounts(ctx, year); err != nil || !slices.Equal(ids, want) || noAccount != wantUnlinked {
-			t.Errorf("%s: the accounts %v and %d without one, %v", when, ids, noAccount, err)
+		ids, others, err := c.store.YearAccounts(ctx, year)
+		var unlinked []string
+		for _, m := range others {
+			unlinked = append(unlinked, m.Email)
+			if at := slices.Index(slices.Collect(maps.Values(records)), m.ID); at < 0 || m.Name == "" {
+				t.Errorf("%s: %+v is no record of the year", when, m)
+			}
+		}
+		slices.Sort(unlinked)
+		if err != nil || !slices.Equal(ids, want) || !slices.Equal(unlinked, wantUnlinked) {
+			t.Errorf("%s: the accounts %v and %v without one, %v; want %v and %v", when, ids, unlinked, err, want, wantUnlinked)
 		}
 	}
-	accounts("the year", []uuid.UUID{member}, 1)
-	if ids, noAccount, err := c.store.YearAccounts(ctx, uuid.New()); err != nil || len(ids) != 0 || noAccount != 0 {
-		t.Errorf("of a year nobody set: %v, %d, %v", ids, noAccount, err)
+	accounts("the year", []uuid.UUID{member}, "sule@example.test")
+	if ids, others, err := c.store.YearAccounts(ctx, uuid.New()); err != nil || len(ids) != 0 || len(others) != 0 {
+		t.Errorf("of a year nobody set: %v, %v, %v", ids, others, err)
 	}
 
 	// Its first record cancelled, the other repeats nothing any more.
@@ -703,7 +712,7 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 	if y := c.summary(year); y.Members != 2 || y.Duplicates != 0 || y.Unlinked != 2 {
 		t.Errorf("after the cancellation %+v", y)
 	}
-	accounts("after the cancellation", []uuid.UUID{}, 2)
+	accounts("after the cancellation", []uuid.UUID{}, "isil.kisisel@example.test", "sule@example.test")
 }
 
 // One person records so many payments a day, and no more.

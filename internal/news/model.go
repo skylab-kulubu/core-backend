@@ -224,6 +224,11 @@ const (
 	CodeRestrictNotAllowed = "news_restrict_not_allowed"
 	CodeArchiveNotAllowed  = "news_archive_not_allowed"
 	CodeDecisionNotAllowed = "news_decision_not_allowed"
+	// The short link's (docs/news-workflow.md "Short link").
+	CodeNoPage              = "news_no_page"
+	CodeSeasonNotFound      = "news_season_not_found"
+	CodeNoShortLink         = "news_no_short_link"
+	CodeShortLinkNotAllowed = "news_short_link_not_allowed"
 	// The publisher's (docs/news-workflow.md "Consistency").
 	CodeNotManager           = "news_not_manager"
 	CodePublisherOff         = "news_publisher_off"
@@ -448,6 +453,18 @@ type News struct {
 	// removed are the Media YK took off the News (removal.go): the
 	// versions above are read without them.
 	removed removals
+}
+
+// recordSlug is the slug of the News's record and of its page: the one its
+// record has, else the one it will get; empty before the first approval.
+func (n News) recordSlug() string {
+	switch {
+	case n.Inscribed.PublishedSlug != nil:
+		return *n.Inscribed.PublishedSlug
+	case n.Slug != nil:
+		return *n.Slug
+	}
+	return ""
 }
 
 // Latest is the version a list shows: the draft, else the one waiting,

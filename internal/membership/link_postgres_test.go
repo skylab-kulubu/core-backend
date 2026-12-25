@@ -111,9 +111,9 @@ func TestALinkedRecordIsOnceInTheAudience(t *testing.T) {
 	}
 	audience := func(when string, wantNoAccount int, want ...uuid.UUID) {
 		t.Helper()
-		ids, noAccount, err := c.store.YearAccounts(ctx, year)
-		if err != nil || !slices.Equal(sorted(ids), sorted(want)) || noAccount != wantNoAccount {
-			t.Errorf("%s: %v and %d without an account, %v; want %v and %d", when, ids, noAccount, err, want, wantNoAccount)
+		ids, others, err := c.store.YearAccounts(ctx, year)
+		if err != nil || !slices.Equal(sorted(ids), sorted(want)) || len(others) != wantNoAccount {
+			t.Errorf("%s: %v and %v without an account, %v; want %v and %d", when, ids, others, err, want, wantNoAccount)
 		}
 	}
 

@@ -15,7 +15,7 @@ table.
 
 ## The route
 
-`POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500]`
+`POST /v1/audiences/resolve[?withoutAccount=true][&countOnly=true][&after=<next>][&limit=1..500]`
 
 Only a **service account** token holding core's client role
 `audience:read` (`resource_access.core.roles`; SkyNotify's) is
@@ -53,6 +53,11 @@ Body (JSON, unknown fields refused):
   followers.
 - `visibilityTeams`: only with `ekipler`, 1 to 32 teams, as `teams`.
 
+`?withoutAccount=true` adds the current year's members who have no account yet
+to `members` and `year_members` ([below](#members-without-an-account)). It is
+in the query so that a release that does not know it ignores it, where an
+unknown body field is refused.
+
 ### Faz 1: only public records
 
 Private records open in a second step ([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md)). Until then
@@ -83,26 +88,34 @@ error that names the variable.
       "reason": "WEBLAB · Web Geliştirme ekibinde olduğun için",
       "categoryLabel": "WEBLAB · Web Geliştirme · Duyurular",
       "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…",
+      "turnedOnAt": "2026-12-25T09:00:00Z",
       "allowedChannels": ["email"]
     }
   ],
-  "next": "<userId>" | null,
-  "counts": {"members": 0, "followers": 0, "total": 0},
+  "next": "<cursor>" | null,
+  "counts": {"members": 0, "followers": 0, "withoutAccount": 0, "total": 0},
   "skipped": {"notMember": 0, "notVisible": 0, "disabled": 0, "noEmail": 0, "unverified": 0, "optedOut": 0, "duplicateEmail": 0, "noAccount": 0},
   "year": {"seasonId": "…", "label": "2026–2027"}
 }
 ```
 
 - `email` is the Primary e-mail (Keycloak `email`); core never answers a
-  second address.
+  second address. For a member without an account it is the address their
+  membership was recorded with, and `userId` and `unsubscribeUrl` are absent.
 - `name` is core's profile name, Keycloak's when core has no row.
 - `categories` are the categories the person entered through that are on
   for them, membership ones first. `unsubscribeUrl` turns exactly these
   off (one-click, RFC 8058; [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
+- `turnedOnAt`: when the person last turned one of `categories` on
+  themselves in the Account Center, that category and no other. Absent when it
+  is on without that: by default or by a choice on a team above it. SkyNotify
+  keeps its own record of closed addresses; one closed before this time is open
+  again to this send, so the person's last word stands. The address is always a
+  verified one: an account whose e-mail is unverified is not in the audience.
 - `via`: `member` when at least one category comes through membership,
   else `follower`. `reason` is the first category's: "SKY LAB hesabın
   olduğu için" (members), "2026–2027 yılı üyesi olduğun için" (the year's
-  members), "<ekip> ekibinde olduğun için" (the team the
+  members, and in either audience who has no account), "<ekip> ekibinde olduğun için" (the team the
   person is in: the named one or one above it), "<ekip> ekibini takip
   ettiğin için" (the team whose choice they follow: the named one or one
   above it).
@@ -117,8 +130,8 @@ error that names the variable.
   `email` alone today and leaves out whoever turned it off (`optedOut`), so
   it is `["email"]`; a channel joins when core keeps its preferences. The
   in-app inbox is not one: it does not look at preferences.
-- `counts.total` = `members` + `followers` = the number of recipients over
-  all pages.
+- `counts.total` = `members` + `followers` + `withoutAccount` = the number of
+  recipients over all pages.
 - `year` is there for `year_members` alone.
 - `?countOnly=true` answers `counts`, `skipped` and `year` only (no `items`,
   no `next`, no address): the live count of SkyNotify's form. Its numbers are the
@@ -126,9 +139,10 @@ error that names the variable.
 
 ### Pages
 
-Recipients are in user id order. A page holds at most `limit` (default and
-maximum 500); `next` is the last user id of the page when more follow, and
-`?after=<that id>` asks the next page (exclusive). Every page computes the
+Recipients are in the order of an id: the user id, or the membership record's
+for a member without an account. A page holds at most `limit` (default and
+maximum 500); `next` is the last id of the page when more follow, and
+`?after=<next>` asks the next page (exclusive). A caller only hands it back. Every page computes the
 whole audience again on the snapshot of the moment (below), so `counts` and
 `skipped` are the whole audience's on every page. Within one snapshot the
 pages neither repeat nor miss anyone; a person who joins or leaves between
@@ -145,16 +159,17 @@ checks the address too before sending a News send.
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `audience_invalid` | a body that does not read, an unknown field or value, a list too long or present where it may not be, `limit` outside 1–500, `after` no UUID, `countOnly` not `true`/`false` |
+| 400 | `audience_invalid` | a body that does not read, an unknown field or value, a list too long or present where it may not be, `limit` outside 1–500, `after` no UUID, `countOnly` or `withoutAccount` not `true`/`false` |
 | 400 | `audience_team_unknown` | a name in `teams` or `visibilityTeams` that is no team |
 | 400 | `audience_visibility_not_enabled` | `uyeler` or `ekipler` in Faz 1 |
 | 409 | `audience_year_not_set` | `year_members` while today is in no membership year |
 | 409 | `audience_year_changed` | `seasonId` is not today's year |
 | 503 | `audience_year_members_off` | `year_members` while `CLUB_MEMBERSHIP` is off |
+| 503 | `audience_year_members_unavailable` (`Retry-After: 30`) | with `year_members` or `withoutAccount`, the year or its members' records could not be read; ask again |
 | 403 | `audience_service_only` | a person's token |
 | 403 | `audience_role_missing` | a service account without `audience:read` |
 | 503 | `audience_unavailable` | no link key set (`COMMUNICATION_PREFERENCE_KEY` or a newer version): no link can be signed |
-| 503 | `audience_directory_unavailable` (`Retry-After: 30`) | Keycloak did not answer, or its Group list has no `/UYELER` |
+| 503 | `audience_directory_unavailable` (`Retry-After: 30`) | Keycloak did not answer, or its Group list has no `/UYELER`; with `withoutAccount`, whose an address is cannot be told |
 
 ## Who is in it
 
@@ -163,9 +178,11 @@ checks the address too before sending a News send.
 - **`members`**: everyone registered, whether they paid a year's fee or not:
   whoever is directly in a Group of the `/UYELER` tree
   (`/UYELER` itself, an area, a team, a leader subgroup, a Privileged root
-  under `/UYELER`). Category `club:<kind>`.
+  under `/UYELER`). Category `club:<kind>`. With `withoutAccount`, also the
+  current year's members who have no account.
 - **`year_members`**: those of them with a record that stands in the
-  membership year ([below](#the-years-members)). Category `club:<kind>` too.
+  membership year ([below](#the-years-members)), and with `withoutAccount`
+  those who have no account. Category `club:<kind>` too.
 - **`teams`**, for each named team T (category `team:<T>:<kind>`):
   - **members**: everyone in T or a team below it (leaders included). A
     Privileged root inside T (`AUTHZ_PRIVILEGED_ROOTS`) holds no team, so
@@ -196,9 +213,8 @@ checks the address too before sending a News send.
 `seasonId`, read from the records at every page. They are in the categories of
 the send to everyone, so the same choice turns both off, and the same filters
 apply: whoever turned the club's announcements off is not mailed for having
-paid. A member who has no account yet has no unsubscribe link and is not
-mailed; `skipped.noAccount` counts them. A record that repeats another one is
-not counted, and one whose account is in no `/UYELER` Group is `notMember`.
+paid. A record that repeats another one is not counted, and one whose account
+is in no `/UYELER` Group is `notMember`.
 
 The audience never widens. It is refused, and answers nobody, when
 `CLUB_MEMBERSHIP` is off (`503`), when today is in no year or `seasonId` is not
@@ -206,6 +222,38 @@ today's year (`409`), and when the records cannot be read. `seasonId` is the
 year the sender counted: a send prepared in one year and going out in the
 next ends instead of reaching the next year's members, on its second page as
 on its first. The other two types take no `seasonId`.
+
+### Members without an account
+
+Who paid but has no account yet is in the audience only when it is asked for
+with `withoutAccount=true`: whoever asks has to give them a way out, since core
+has no preference of theirs to turn off. SkyNotify gives its own link, which
+closes the address, and leaves out who used it. Otherwise nobody without an
+account is answered, and on `year_members` `skipped.noAccount` counts them; so
+an older SkyNotify never mails anyone it cannot let out, and an older core,
+which does not know the question, adds nobody.
+
+They are the records that stand in today's year and name no account, whichever
+of the two audiences it is; between two years there are none, and `members`
+goes on without them. Whose the address is follows the
+[recipient question](#recipients): each person is reached once.
+
+| The address of the record | |
+|---|---|
+| no account has it | mailed, counted in `withoutAccount` |
+| an account verified it | that account is the member, at its own Primary e-mail and by its own choice |
+| an account has it unverified, or two accounts have it | nobody; `unverified` on `year_members` |
+| two records have it | mailed once |
+| emptied by the [retention](club-membership.md#retention) | nobody; `noAccount` |
+
+An address that is one account's verified Primary e-mail is that account's even
+when another account has it verified as its school or personal address: the mail
+goes to the same mailbox. The recipient question answers `ambiguous` there.
+
+A cancelled, erased or past record is not read. When the records or the address
+directory cannot be read the audience is refused (`503`), never answered without
+them.
+The panel's count asks with it as well.
 
 SkyNotify learns `year_members` before core offers it to anyone. Until then a
 core that sends it is refused by SkyNotify (`400`) and the e-mail is given up;
@@ -231,13 +279,17 @@ Each candidate is counted once, under the first of these that holds:
 4. `disabled`: disabled in Keycloak, or being erased or erased in core (an account deletion request, a non-active
    account or the deletion marker; the placeholder subject);
 5. `noEmail`: no Primary e-mail;
-6. `unverified`: Keycloak `emailVerified` false;
+6. `unverified`: Keycloak `emailVerified` false; and on `year_members` a
+   record whose address is an account's that has not verified it;
 7. `optedOut`: every category they entered through is off for them
    (the channel's master switch, the category, or what it inherits; the
    rules of [communication-preferences.md](communication-preferences.md#values)
    on channel `email`). Entering through several teams, one on is enough;
-8. `duplicateEmail`: an earlier recipient (lower user id) has the same
-   address, lower-cased.
+8. `duplicateEmail`: an earlier recipient (lower user id; an account before a
+   member without one) has the same address, lower-cased.
+
+A member without an account passes the last filter alone. A private record
+(`uyeler`, `ekipler`) goes to none of them: `notVisible`.
 
 Duplicates by person go first: a person who enters through several teams
 and as a follower is one candidate, with every category that is on.
@@ -261,13 +313,15 @@ and counted nowhere; Keycloak does not answer such records for real users.
   stays in the process's memory, at most until then.
 - **Core's database**: the preference rows of every candidate in one query,
   the people who turned the kind on on the teams' chains in one, and
-  core's account state and names in one.
+  core's account state and names in one. With `withoutAccount`, the year's
+  records in one, and the recipient question for the addresses no Primary
+  e-mail of the snapshot is.
 
 ## Personal data
 
 The answer carries addresses and names, to SkyNotify's service account only.
 Core logs one JSON line per request with counts and no person:
-`{"event":"news_audience","client":"skynotify","type":"teams","teams":1,"kind":"duyuru","visibility":"","count_only":false,"page":12,"total":12,"members":10,"followers":2,"not_member":0,"not_visible":0,"disabled":1,"no_email":0,"unverified":0,"opted_out":3,"duplicate_email":0,"no_account":0}`.
+`{"event":"news_audience","client":"skynotify","type":"teams","teams":1,"kind":"duyuru","visibility":"","count_only":false,"page":12,"total":12,"members":10,"followers":2,"without_account":0,"not_member":0,"not_visible":0,"disabled":1,"no_email":0,"unverified":0,"opted_out":3,"duplicate_email":0,"no_account":0}`.
 Keycloak errors name a status, never a person or a Group. The unsubscribe
 links are never logged (see their section).
 
@@ -285,7 +339,7 @@ depth; it is not done.
 |---|---|
 | `COMMUNICATION_PREFERENCE_KEY` (or its key ring) | required: without a key version the route answers `503 audience_unavailable` ([communication-preferences.md](communication-preferences.md#settings)) |
 | `NEWS_AUDIENCE_PRIVATE_VISIBILITY` | `off` (default): only `herkes`, an absent `visibility` is `herkes`. `on`: `uyeler` and `ekipler` too, and `visibility` is required ([ADR 0067](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0067-news-and-announcements-are-mailed-through-skymail-and-core-picks-the-audience.md), second step) |
-| `CLUB_MEMBERSHIP` | `off` (default, unset too): `year_members` is refused (`503`) and no recipient has `yearMember: true`. `on`: both are read from the [club memberships](club-membership.md) |
+| `CLUB_MEMBERSHIP` | `off` (default, unset too): `year_members` is refused (`503`), `withoutAccount` adds nobody and no recipient has `yearMember: true`. `on`: all three are read from the [club memberships](club-membership.md) |
 
 Startup logs `news audience: on|off (private visibility true|false)`, and
 with `on` the warning above; and `membership year in the audience and the

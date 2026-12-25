@@ -46,6 +46,9 @@ notice kind `mail_failed` ([E-mail](#e-mail)). `20261224900000` adds the
 versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
 its down refuses while a version says it, and a code rollback needs none, but one step before core is
 upgraded again (there).
+`20261225300000` adds `news_mail_totals` ([Measures](#measures)),
+`20261225310000` `urls.news_id` and `news_click_days` ([Short link](#short-link)),
+and `20261225310100` fills both from the links and the clicks there are.
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -539,6 +542,10 @@ cannot be read answers none and is logged.
 | 409 | `news_no_draft` | nothing to submit |
 | 409 | `news_no_change` | the draft, or the narrowing, changes nothing readers see |
 | 409 | `news_featured_limit` | five News are featured already (`field: featuredUntil`) |
+| 403 | `news_short_link_not_allowed` | the News has no short link and the caller may not make one |
+| 404 | `news_no_short_link` | nobody opened the News's short link |
+| 409 | `news_no_page` | no site shows a page of the News |
+| 404 | `news_season_not_found` | the year asked for in `GET /v1/news/measures/summary` is not there, is archived or lacks a date |
 | 403 | `news_site_not_allowed` | the site is another Team's: its Leaders and YK decide what it shows |
 | 409 | `news_pin_limit` | the site has three pinned News already |
 | 409 | `news_surface_not_accepted` | YK approves a version none of whose sites accepted it (`field: surfaces`) |
@@ -893,7 +900,10 @@ skipped, superseded, retried, stopped, drift, recreated, missing),
 of what YK approves, and the e-mail goes once, after inscribed has the
 version. SkyNotify writes and sends it (`POST /v1/news_sends/approved`): it
 reads the record from inscribed and asks core who the audience is
-([news-audience.md](news-audience.md)). core never holds the recipients.
+([news-audience.md](news-audience.md)). core never holds the recipients. To
+everyone registered and to the year's members it goes to the current year's
+members who have no account too; the panel's count
+(`GET /v1/news/{id}/email/count`) says how many (`counts.withoutAccount`).
 
 **The request** (`email` of the version): `requested`, `audience` (one of
 `all`, everyone registered; `teamIds`; and `yearMembers` with `seasonId`, the
@@ -1078,6 +1088,195 @@ and a row that ended goes three years later
 `email_failed`, `email_cancelled` (the scheduler's and publisher's as
 `system`; `sync.maybeSent` when it may have gone), `email_test`.
 
+## Short link
+
+One short link to the News's page, which everyone who shares the News uses.
+The channel is told by the code after it (`skyl.app/<alias>/ig`, `/wa`, `/in`,
+`/yt`, `/ma`), so the link itself names none: it goes to the News's canonical
+address with `utm_campaign=<slug>` alone.
+
+| Route | Who | Answers |
+|---|---|---|
+| `GET /v1/news/{id}/short-link` | whoever reads the News | `{alias, shortUrl, url, channels}`, `channels` the codes that may go after `shortUrl` as `{code, source}`, always in the same order; `404 news_no_short_link` when nobody opened one. Opens nothing |
+| `PUT /v1/news/{id}/short-link` | the same for the link there is; opening one also takes the right to make short links (`url:create`, `url:access`, ADMIN, YK), else `403 news_short_link_not_allowed` | `200` with the link there is, `201` with the one it opened |
+
+The alias is the News's slug, `-2`, `-3` … after it when the name is taken.
+Two requests at once open one link (`urls_current_news_idx`: one active a
+News). A disabled link is not answered; the next `PUT` opens another. One is
+opened only while the News is published (`409 news_not_published`) and a site
+shows its page (`409 news_no_page`).
+
+**The News manages it** (`urls.news_id`), as a form does its own
+([form-short-links.md](form-short-links.md)). `/v1/urls` answers it with
+`newsId`, among its opener's links too (`source=news`), and refuses to rename
+or retarget it to everyone, and to disable or restore it to whoever may not
+change other people's links (`409 managed`; `url:moderator`, ADMIN and YK
+may). So a printed code outlives the people around it:
+
+- *The News's address changes* (its sites, its slug): the link keeps its name
+  and goes to the new page from the moment the publisher has written it there.
+  The slug is the one inscribed's record has (`published_slug`), so the link
+  never goes ahead of the page.
+- *The News is unpublished, expires or is archived:* the link stays and goes
+  to the page's last address; published again, it is the same link.
+- *The News is deleted:* the link stays, still nobody's to change but a
+  moderator's.
+- *Its opener's account is erased:* `created_by` empties, nothing else.
+
+**Every link to the page counts for the News** (`urls.page_news_id`), whoever
+made it and whatever tags its target has: core compares the target with the
+surfaces' pages when a link is made and when its target changes. The links
+made before were bound once by the migration. A person's own link stays
+theirs and has no `newsId`, even when its target is exactly the shared one's.
+The binding empties when the News is deleted.
+
+**The clicks** on them are counted in `news_click_days`, one row per News, day
+(Europe/Istanbul) and channel: `clicks`, `scans` (those from a QR code) and
+`automated` (link previews and crawlers, not in `clicks`). A click's channel
+is its own (the code after the link, `utm_source`, the app it came from), else
+the one in the link's target. The count is written in the transaction of the
+click's own row (`url_hits`), so there is never one without the other, and
+stays when that row is deleted. A click that cannot be written, or takes more
+than a second in all (`shorturl.HitBudget`: a connection, the clicker's
+account, the link and the News, whichever it waits for), is not counted; the
+hop goes on, and `skylab_short_link_clicks_lost_total`
+([observability.md](observability.md#metrics)) says so.
+
+**Rolling back.** The release before neither reads nor writes `news_id`,
+`page_news_id` or `news_click_days`: clicks it takes are in `url_hits` alone,
+and a shared link is its opener's to change while it runs. Down loses the
+counts of the clicks whose rows are deleted, and which links are shared; up
+counts the rest again.
+
+## Measures
+
+What came of a News after its publication, in counts: never a person, an
+address or a link. Whoever reads the News reads them.
+
+| Route | What |
+|---|---|
+| `GET /v1/news/{id}/measures` | `{newsId, email, links, views, conversion}`; `404` as `GET /v1/news/{id}` |
+| `GET /v1/news/measures?ids=` | `{items}`: the same, `links` without its breakdowns, for at most 100 News, ids separated by commas, in the order asked for, each once. One that is not there or not readable is left out. No id, more than 100 or something else than an id: `400 invalid_query` (`param: ids`) |
+| `GET /v1/news/measures/summary?season=` | a year's News added up, by Team and month ([A year's measures](#a-years-measures)); `403 news_view_not_allowed`, `404 news_season_not_found` |
+
+How to read an answer, in every section:
+
+| Answer | Means |
+|---|---|
+| a section `null` | no source, or never read |
+| a count `null`, `smallGroup: false` | not known |
+| a count `null`, `smallGroup: true` | too few, not given (the rule of ten below) |
+| `0` | really none |
+
+`views` and `conversion` have no source yet: `null`.
+
+**The rule of ten** (`internal/smallgroup`, the one place it is written). It
+looks at the size of the group: what a group of fewer than ten people did is
+not given, nor anything it could be worked out from by subtraction. Of ten or
+more a small count is given too (six openers of 41 tracked):
+
+- How many a News went to (`recipients`, `sent`, `undelivered`) is always
+  given: it is the News's own number, not a part of it.
+- Fewer than ten tracked recipients: `tracked`, `openers` and `clickers` are
+  neither given nor kept (`small_group`).
+- A breakdown's rows of fewer than ten are added up in `other`. When `other`
+  is fewer than ten too, the smallest row left joins it; with no row left
+  beside it, the breakdown is not given.
+- Counts over time keep their places: a withheld one is `null`, and when the
+  withheld ones add up to fewer than ten, the smallest of the others is
+  withheld with them.
+
+**`email`** is every e-mail of the News together, those sent on SkyNotify's
+own screen too, each address once: `sends` (`0`: never e-mailed),
+`recipients`, `sent`, `undelivered` (`null`: not known), `tracked` (the
+recipients whose opens and clicks are counted), `openers`, `clickers`,
+`smallGroup` and `readAt`. Core reads it from SkyNotify (`GET
+/v1/news_sends?slug=`, with the service account and role the sends go with)
+into `news_mail_totals`, one row per News inscribed has. Every hour in the
+first two days after a publication, and for as long as a mail of the News is
+on its way (`settled`) or its opens and clicks are counted
+(`tracking_open_until`); otherwise daily, so that a mail sent by hand later is
+noticed within a day, for a year after the publication, since by then hardly
+anybody sends a News by hand. After the year only a News whose opens and
+clicks are still counted is read. A change that is published starts the times
+again. One pass, every five minutes, asks about at most 200 News.
+
+SkyNotify deletes the opens and clicks 90 days after a mail and then answers
+`null`; the last counts stay here, and so they do when it counts nobody any
+more (`tracked` `0`). People who leave the tracking leave the counts with
+them: when fewer than ten are left, the last counts go too. The counts change
+over time, so after one more mail to a single person two readings may differ
+by that person's; who opened or clicked is only in SkyNotify, for those who
+may see it there. While it does not answer (down, or without the route) every
+count and `readAt` stay as they were, and a News it never answered about has
+`email: null`; one without the route (`404`, `405`) is asked again in an hour,
+and the log has a line when it stops answering and when it answers again.
+`NEWS_MAIL=off` stops the reading, not the answer.
+
+**`links`** are the clicks on every short link of the News ([Short
+link](#short-link)), `null` when none goes to it. Clicks, not people: one
+person's two clicks are two. `total` (without the automated ones) and
+`automated` are always given; `scans` are those from a QR code. In the single
+answer alone, `sources` are the clicks by channel (`""`: untagged) and `daily`
+those of each day from the first click's on, 90 days at most, `0` for a day
+without one. A click after them is in `total` alone, and is withheld with a
+day when there are fewer than ten.
+
+**Rolling back.** The release before neither reads nor writes `news_mail_totals`. Down
+loses the counts; SkyNotify gives them again for a News of the last 90 days.
+
+### A year's measures
+
+`GET /v1/news/measures/summary?season=` answers `{season, totals, previous,
+byTeam, byMonth, top}`: every News for its readers (`news:manage`,
+`news:approve`, DK, `global:read`), a Leader's Teams' and those of the Teams
+below for them, as `view=team` lists them. Others get `403
+news_view_not_allowed`. It adds nothing to what is stored.
+
+**The year** is the one whose days, first and last included and in
+Europe/Istanbul, the News was **first** published in. Published again it stays
+there; unpublished, expired or archived it still counts; never published it
+does not. The `seasonId` a version names is not read. Of two years that share a
+day the one that started later has it. A year that is archived or lacks a date
+is none.
+
+- `season` absent: the year running now, or else the one that ended last (the
+  home page's rule). `season=none`: the News that fall in no year; then, and
+  when there is no year at all, `season` is `null` and `byMonth` is empty.
+- `previous` is the year that started last before it, `null` when there is
+  none. While the year runs, `previous` counts the News first published in as
+  many of its days as this one has had, `through` the last of them (its own end
+  when it was shorter); beside any other year it counts all of it. Clicks are
+  today's totals in both, so the comparison leans a little towards the older
+  News, which have had longer to be clicked.
+
+**A row** (`totals`, `previous.totals`, each of `byTeam` and `byMonth`):
+
+| Field | What | `null` |
+|---|---|---|
+| `haber`, `duyuru` | the News of each kind | |
+| `sent` | the e-mails that went out; a person is counted again for every News. While some of the row's News were not read yet it is the sum of those that were, and still grows | the row has News and none of them was read yet |
+| `tracked`, `clickers` | the recipients whose clicks are counted, and those of them who clicked: the rate is `clickers / tracked`, never of `sent`. In both a person is counted again for every News | both, when no News of the row has both |
+| `excluded` | the News left out of the rate for having fewer than ten tracked | |
+| `linkClicks` | the clicks on the short links | |
+| `views`, `applications` | no source yet | always |
+
+`byTeam` is by the owner Team, a Sub-team's own row and not its parent's;
+`ownerTeamId: null` is the club's, `ownerTeam: null` beside an id a Team that
+is gone. `byMonth` has every month of the year by the News's first
+publication, not by when it was clicked. Each adds up to `totals`. `top` are
+the ten most clicked (`clickers` and `linkClicks` together), under the title
+last published.
+
+**The rule of ten here** (`smallgroup.Rate`). Each figure is a sum of what the
+same reader sees on each News's own page, and a News goes into the rate whole
+or not at all. What came of one with fewer than ten tracked is not even kept,
+so a total less its Teams or months leaves nothing of it: only `excluded` says
+it is there. `tracked` is therefore `null` or at least ten.
+
+**Cost.** Two queries whatever the number of News (the Seasons, the News with
+their counts), and Keycloak once per Team named.
+
 ## Notices
 
 Written with the transition in `news_notices` (kind, News, version,
@@ -1182,6 +1381,7 @@ What goes by itself, and when:
 | a Media no version links any more | 7 days | the Media purge ([Media](#media)) |
 | `news_events` | three years | `news_events_age` |
 | `news_mail_outbox`, once ended | three years | `news_mail_outbox_age` |
+| `news_mail_totals` ([Measures](#measures)), `news_click_days` ([Short link](#short-link)) | with their News: no person in them | |
 | `news_surface_pins`, once ended | 30 days; at the next pin on the same site | `news_surface_pins_ended`; the pin |
 | `news_surface_requests`, `news_media_removals` | with their version, their News | |
 | `news_notices`, once done | 30 days | the scheduler |

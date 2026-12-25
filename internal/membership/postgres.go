@@ -648,16 +648,39 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error)
 	return page, nil
 }
 
-// YearAccounts is the accounts of the year's members, and how many of its
-// members have none: a record that repeats a standing one is nobody more.
-func (s *PostgresStore) YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, noAccount int, err error) {
-	err = s.pool.QueryRow(ctx, `
-		SELECT COALESCE(array_agg(m.user_id) FILTER (WHERE m.user_id IS NOT NULL), '{}'),
-			count(*) FILTER (WHERE m.user_id IS NULL AND d.id IS NULL)
+// WithoutAccount is a member of a year whose record names no account yet. Name
+// and Email are empty once their retention passed.
+type WithoutAccount struct {
+	ID          uuid.UUID
+	Name, Email string
+}
+
+// YearAccounts is the accounts of the year's members, and its members whose
+// record names none: a record that repeats a standing one is nobody more.
+// Whose an address is, is not decided here (commpref.Recipients).
+func (s *PostgresStore) YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, others []WithoutAccount, err error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT m.user_id, m.id, COALESCE(m.person_name, ''), COALESCE(m.person_email, '')
 		FROM club_memberships m
 		LEFT JOIN club_memberships d ON d.id = m.duplicate_of AND d.cancelled_at IS NULL AND d.erased_at IS NULL
-		WHERE m.season_id = $1 AND `+standing, seasonID).Scan(&ids, &noAccount)
-	return ids, noAccount, err
+		WHERE m.season_id = $1 AND (m.user_id IS NOT NULL OR d.id IS NULL) AND `+standing, seasonID)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var account uuid.NullUUID
+		var other WithoutAccount
+		if err := rows.Scan(&account, &other.ID, &other.Name, &other.Email); err != nil {
+			return nil, nil, err
+		}
+		if account.Valid {
+			ids = append(ids, account.UUID)
+		} else {
+			others = append(others, other)
+		}
+	}
+	return ids, others, rows.Err()
 }
 
 // YearMembers is which of the accounts are members of the year, in one query.

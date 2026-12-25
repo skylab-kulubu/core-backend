@@ -24,6 +24,8 @@ type fakeYears struct {
 	today     uuid.UUID
 	accounts  map[uuid.UUID][]uuid.UUID
 	addresses map[uuid.UUID][]string
+	// others are more of today's members without an account.
+	others []membership.WithoutAccount
 	// held are the addresses in core's rows of the accounts.
 	held  []string
 	fail  error
@@ -41,8 +43,12 @@ func (y *fakeYears) CurrentYear(context.Context) (membership.Year, bool, error) 
 	return year, y.today != uuid.Nil, nil
 }
 
-func (y *fakeYears) YearAccounts(_ context.Context, season uuid.UUID) ([]uuid.UUID, int, error) {
-	return slices.Clone(y.accounts[season]), len(y.addresses[season]), y.fail
+func (y *fakeYears) YearAccounts(_ context.Context, season uuid.UUID) ([]uuid.UUID, []membership.WithoutAccount, error) {
+	var others []membership.WithoutAccount
+	for _, a := range y.addresses[season] {
+		others = append(others, membership.WithoutAccount{ID: uuid.NewSHA1(season, []byte(a)), Name: "Hesapsız Üye", Email: a})
+	}
+	return slices.Clone(y.accounts[season]), append(others, y.others...), y.fail
 }
 
 func (y *fakeYears) YearMembers(_ context.Context, season uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
@@ -59,7 +65,7 @@ func (y *fakeYears) YearAddresses(_ context.Context, season uuid.UUID, addresses
 	y.asked = append(y.asked, addresses...)
 	out := map[string]bool{}
 	for _, a := range addresses {
-		if slices.Contains(y.addresses[season], a) {
+		if slices.Contains(y.addresses[season], a) || slices.ContainsFunc(y.others, func(m membership.WithoutAccount) bool { return normalizeAddress(m.Email) == normalizeAddress(a) }) {
 			out[a] = true
 		}
 	}
@@ -140,7 +146,6 @@ func TestAudienceMembersDoNotDependOnTheYear(t *testing.T) {
 // everyone, to another year's members or to nobody in silence.
 func TestAudienceYearMembersAreRefusedNotWidened(t *testing.T) {
 	ctx := context.Background()
-	down := errors.New("postgres is down")
 	for name, tc := range map[string]struct {
 		change func(f *audienceFixture, y *fakeYears)
 		req    AudienceRequest
@@ -149,7 +154,7 @@ func TestAudienceYearMembersAreRefusedNotWidened(t *testing.T) {
 		"off":               {func(f *audienceFixture, _ *fakeYears) { f.audience.SetYearMembership(nil) }, yearMembers(thisYear), ErrYearMembersOff},
 		"no year":           {func(_ *audienceFixture, y *fakeYears) { y.today = uuid.Nil }, yearMembers(thisYear), ErrYearNotSet},
 		"the year is over":  {func(_ *audienceFixture, y *fakeYears) { y.today = nextYear }, yearMembers(thisYear), ErrYearChanged},
-		"unread":            {func(_ *audienceFixture, y *fakeYears) { y.fail = down }, yearMembers(thisYear), down},
+		"unread":            {func(_ *audienceFixture, y *fakeYears) { y.fail = errors.New("postgres is down") }, yearMembers(thisYear), ErrYearMembersUnavailable},
 		"no year named":     {nil, yearMembers(uuid.Nil), ErrInvalid},
 		"with teams":        {nil, AudienceRequest{Type: AudienceYearMembers, SeasonID: thisYear, Teams: []string{"g-front"}, Kind: KindAnnouncement}, ErrInvalid},
 		"members of a year": {nil, AudienceRequest{Type: AudienceMembers, SeasonID: thisYear, Kind: KindAnnouncement}, ErrInvalid},
@@ -302,10 +307,9 @@ func TestRecipientsYearMemberIsReadNow(t *testing.T) {
 // "yes" a mail nobody consented to.
 func TestRecipientsYearUnreadFailsTheQuestion(t *testing.T) {
 	f := newRecipientsFixture(t)
-	down := errors.New("postgres is down")
-	f.recipients.SetYearMembership(&fakeYears{today: thisYear, fail: down})
+	f.recipients.SetYearMembership(&fakeYears{today: thisYear, fail: errors.New("postgres is down")})
 	for _, q := range []RecipientQuery{email("personal@example.test"), email("elif@example.test")} {
-		if out, err := f.recipients.Resolve(context.Background(), ChannelEmail, Club(KindAnnouncement), []RecipientQuery{q}); !errors.Is(err, down) || out != nil {
+		if out, err := f.recipients.Resolve(context.Background(), ChannelEmail, Club(KindAnnouncement), []RecipientQuery{q}); !errors.Is(err, ErrYearMembersUnavailable) || out != nil {
 			t.Fatalf("%+v = %+v, %v", q, out, err)
 		}
 	}
