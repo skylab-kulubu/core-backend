@@ -975,7 +975,26 @@ send is over. SkyNotify answers a send somebody scheduled there with its time
 still to come (`delivery.status: scheduled`): that one is asked about hourly
 however far its time is, and a minute after it when SkyNotify says when it is
 (`scheduled_at`; every five minutes while it is late). The day and the week
-count from when it no longer waits. One cancelled there before its time ends as `cancelled`, one that could
+count from when it no longer waits.
+
+A send paused in SkyNotify, by a person or by itself when too many of its mails
+fail (`delivery.stopped: paused`, `delivery.remaining` the people it has yet to
+go to), is not over though its `delivery.status` may be `failed`, and nobody is
+told that it failed. It is asked about hourly too, and once it is resumed it is
+asked about as if it had been handed over then. After 90 days of one pause core stops asking:
+nobody is coming back to an e-mail that old, and it is not asked about for ever
+(`result_unknown`, below).
+
+One lasting failure makes a send `failed` to SkyNotify while others still wait
+for theirs (`delivery.waiting`). It is asked about like one still `sending`, for
+as long, until nobody waits; so is a `cancelled_partway` one while mails of it
+are under way, whose `remaining` may grow until then. An older SkyNotify that
+gives no counts has nobody waiting: `failed` is its end.
+
+`stopped` and `remaining` are left out of a send nobody stopped, by an older
+SkyNotify, and for a word core does not know.
+
+One cancelled there before its time ends as `cancelled`, one that could
 not go at its time as `failed` (the approvers told), its code SkyNotify's reason
 (`fire_error`): `sender_not_allowed`, `audience_unavailable`, `audience_empty`,
 `template_unavailable`, `content_invalid`, `content_gone`, `category_unknown`,
@@ -985,11 +1004,15 @@ not go at its time as `failed` (the approvers told), its code SkyNotify's reason
 `fire_failed`: none given, as by an older SkyNotify, or one core does not know.
 Neither reached anybody, and the audience may be asked for again. One cancelled halfway
 is `sent` or `failed` to SkyNotify, by its recipients: it stays `sent` here and
-keeps its audience.
+keeps its audience, with `delivery.stopped: cancelled_partway` and in `remaining`
+how many it did not go to for that, maybe none. They get it by a send from
+SkyNotify, not by another from here. (`cancelled_before_time` is the `cancelled`
+one above.)
 
 A `sent` one with `code: result_unknown` is one core stopped asking about before
 it had its outcome: SkyNotify does not know it, or does not show it to core
-(`404`), or a week went by without an answer, or with it still `sending`.
+(`404`), or a week went by without an answer, or with it still going out, or 90
+days with it paused.
 `delivery` is then the last answer, if there was one. It is not `failed` and
 nobody is told, for it may well have gone; and it keeps its audience, for
 somebody would otherwise be offered to send again what most have. Should it not
