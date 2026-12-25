@@ -131,7 +131,7 @@ func (l stageLedger) lapsed(stage Stage) (map[uuid.UUID]bool, error) {
 	return out, nil
 }
 
-// standings are the active Entrants' scores in the Stage and the chain that
+// standings are the Stage's active Entrants' scores in it and the chain that
 // breaks equal ones, before any tiebreak.
 func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRule, error) {
 	strategy, ok := scoring.Lookup(stage.Strategy)
@@ -147,7 +147,7 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 		in.StartsAt = *stage.StartsAt
 	}
 	for _, e := range l.entrants {
-		if e.Status == EntrantActive {
+		if e.Status == EntrantActive && stage.has(e.ID) {
 			in.Entrants = append(in.Entrants, e.ID)
 		}
 	}

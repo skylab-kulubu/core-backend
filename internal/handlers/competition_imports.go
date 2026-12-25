@@ -256,16 +256,17 @@ func (h *CompetitionHandler) RevertImport(c fiber.Ctx) error {
 // ExportLeaderboard is GET /v1/competitions/{id}/leaderboard.csv.
 //
 //	@Summary		Sıralamayı CSV olarak indir
-//	@Description	Canlı sıralamanın (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
+//	@Description	Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralamasının (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
 //	@ID				exportCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Produce		text/csv
 //	@Param			id			path		string	true	"Yarışma"	format(uuid)
+//	@Param			stageId		query		string	false	"Aşama; verilmezse ilk aşama"	format(uuid)
 //	@Param			withEmail	query		string	false	"E-posta sütunu"	Enums(true,false)
 //	@Success		200			{file}		binary	"CSV dosya"
 //	@Header			200			{string}	Content-Disposition	"attachment; dosya adı"
-//	@Failure		400			{object}	openapi.Problem	"id (invalid_id) ya da withEmail (invalid_query) geçersiz"
+//	@Failure		400			{object}	openapi.Problem	"id (invalid_id), stageId ya da withEmail (invalid_query) geçersiz ya da aşama bu yarışmanın değil (unknown_stage)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok"
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -275,6 +276,10 @@ func (h *CompetitionHandler) ExportLeaderboard(c fiber.Ctx) error {
 	if raw != "" && raw != "true" && raw != "false" {
 		return badQuery(c, "withEmail")
 	}
+	stageID, ok := queryStage(c)
+	if !ok {
+		return badQuery(c, "stageId")
+	}
 	p, err := caller(c)
 	if err != nil {
 		return competitionError(c, err)
@@ -283,7 +288,7 @@ func (h *CompetitionHandler) ExportLeaderboard(c fiber.Ctx) error {
 	if !ok {
 		return badID(c, "id")
 	}
-	board, err := h.svc.ExportLeaderboard(c.Context(), p, id, raw == "true")
+	board, err := h.svc.ExportLeaderboard(c.Context(), p, id, stageID, raw == "true")
 	if err != nil {
 		return competitionError(c, err)
 	}
