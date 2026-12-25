@@ -1788,8 +1788,9 @@ func main() {
 		// Before the workers and the routes, which read it.
 		newsSky := newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), newsMailTimeout)
 		prepareNewsMail(newsMail, newsSky.NewsSendConfigured(), newsSvc, news.Mail{Mailer: newsSky, Audiences: newsAudience,
-			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary}, log.Printf)
+			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary, Totals: newsSky}, log.Printf)
 		worker("news mail", newsSvc.RunMailer(workers))
+		worker("news measures", newsSvc.RunMeasures(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))

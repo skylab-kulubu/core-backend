@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -143,6 +144,16 @@ func (s *SkyNotify) SendNewsTest(ctx context.Context, key, email, name string, v
 }
 
 func (s *SkyNotify) news(ctx context.Context, method, path, key string, in, out any) error {
+	err := s.askNews(ctx, method, path, key, in, out)
+	var refused *NewsSendError
+	if errors.As(err, &refused) && refused.Status != 0 {
+		warn(s.Logger, eventCallFailed, kindNewsSend, refused.Status, sendReason(refused.Status), refused.Code)
+	}
+	return err
+}
+
+// askNews is news without its log line, for a question asked over and over.
+func (s *SkyNotify) askNews(ctx context.Context, method, path, key string, in, out any) error {
 	if !s.NewsSendConfigured() {
 		return ErrTemplateUnconfigured
 	}
@@ -192,6 +203,5 @@ func (s *SkyNotify) news(ctx context.Context, method, path, key string, in, out 
 	if json.Unmarshal(raw, &params) == nil {
 		refused.TaskID = params.Params.TaskID
 	}
-	warn(s.Logger, eventCallFailed, kindNewsSend, resp.StatusCode, sendReason(resp.StatusCode), refused.Code)
 	return refused
 }

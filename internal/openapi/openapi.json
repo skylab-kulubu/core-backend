@@ -15057,6 +15057,70 @@
                 },
                 "type": "object"
             },
+            "news.EmailMeasure": {
+                "properties": {
+                    "clickers": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "openers": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "readAt": {
+                        "type": "string"
+                    },
+                    "recipients": {
+                        "type": "integer"
+                    },
+                    "sends": {
+                        "description": "Sends 0: the News was never e-mailed.",
+                        "type": "integer"
+                    },
+                    "sent": {
+                        "type": "integer"
+                    },
+                    "smallGroup": {
+                        "description": "SmallGroup: fewer than ten are tracked, so what they did is not given.",
+                        "type": "boolean"
+                    },
+                    "tracked": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Tracked are the recipients whose opens and clicks are counted; Openers\nand Clickers those of them who did."
+                    },
+                    "undelivered": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Undelivered null: not known."
+                    }
+                },
+                "type": "object"
+            },
             "news.EmailSend": {
                 "properties": {
                     "audience": {
@@ -15348,6 +15412,68 @@
                             }
                         ],
                         "description": "YearMembers is the membership year whose members the caller may e-mail;\nnull for whoever may not choose them, while there is no year, and while\nthe club memberships are off."
+                    }
+                },
+                "type": "object"
+            },
+            "news.Measures": {
+                "properties": {
+                    "conversion": {
+                        "anyOf": [
+                            {
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "email": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/news.EmailMeasure"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Email is what came of its e-mails."
+                    },
+                    "links": {
+                        "anyOf": [
+                            {
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Links, Views and Conversion have no source yet: null."
+                    },
+                    "newsId": {
+                        "type": "string"
+                    },
+                    "views": {
+                        "anyOf": [
+                            {
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "type": "object"
+            },
+            "news.MeasuresPage": {
+                "properties": {
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/news.Measures"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     }
                 },
                 "type": "object"
@@ -53746,6 +53872,84 @@
                 ]
             }
         },
+        "/news/measures": {
+            "get": {
+                "description": "Haber listesinin yanına konacak sayılar: her haber için GET /v1/news/{id}/measures yanıtı, istenen sırada, tekrarlanan kimlik bir kez. Olmayan ya da okunamayan haber yanıtta yer almaz. Null, smallGroup ve 0'ın anlamı tek haberdekiyle aynıdır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "listNewsMeasures",
+                "parameters": [
+                    {
+                        "description": "Haber kimlikleri, virgülle ayrılmış, en çok 100",
+                        "in": "query",
+                        "name": "ids",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.MeasuresPage"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "ids boş, 100'den çok ya da kimlik değil (invalid_query, param: ids)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token bir kişinin değil"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable); Retry-After 30"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Birden çok haberin ölçümü",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
         "/news/pinned": {
             "get": {
                 "description": "Sitenin Liderlerinin en üste sabitlediği, sitede yayında olan haberler; en son sabitlenen önce, en çok limit (3). Girişsiz okunur, yanıt herkese aynıdır. Haberin geri kalanı (özet, kapak, gövde) yayın yerindeki kayıttan slug ile okunur. İstemci adresi başına dakikada 120 istek; Cache-Control public, max-age=300 ve ETag. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
@@ -55081,6 +55285,85 @@
                     }
                 ],
                 "summary": "Haberin denetim kaydını getir",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/measures": {
+            "get": {
+                "description": "Haber yayından sonra ne oldu: e-postası kaç kişiye gitti, kaçı açtı, kaçı bağlantıya tıkladı. Yalnız sayı döner, kişi dönmez. Kaynağı olmayan ya da daha hiç okunmamış bölüm null'dır. Bölümün içinde: alan null ve smallGroup false ise bilinmiyor, null ve smallGroup true ise takip edilen alıcı 10'dan az olduğu için verilmiyor, 0 ise gerçekten sıfır; takip edilen 10 ve üstüyse küçük sayı da verilir (41 alıcıdan 6'sı açtı). undelivered null her zaman bilinmiyor demektir; kaç kişiye gittiği (recipients, sent) hep verilir. email bütün gönderimlerin toplamıdır (SkyNotify ekranından yapılanlar da), her adres bir kez sayılır; readAt sayının SkyNotify'dan okunduğu andır: yayından sonraki iki gün ve postanın açılma ve tıklamaları sayıldığı sürece saatte bir, onun dışında yayından sonra bir yıl günde bir okunur; son sayı durur. links, views ve conversion bugün hep null. Haberi okuyabilen herkes okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "operationId": "getNewsMeasures",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.Measures"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok ya da okunamıyor"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable); Retry-After 30"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberin ölçümü",
                 "tags": [
                     "Haberler"
                 ]
