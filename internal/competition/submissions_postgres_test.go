@@ -18,8 +18,10 @@ import (
 func (h handingIn) upload(t *testing.T, p authz.Principal, fileType string, size int) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
-	if _, err := h.pool.Exec(t.Context(), `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, visibility, uploaded_by, expires_at)
-		VALUES ($1, 'sunum.pdf', $2, $3, $4, 'FILE', 'competition_submission', 'scanning', 'private', $5, now() + interval '1 day')`,
+	if _, err := h.pool.Exec(t.Context(), `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, visibility,
+			encryption_algorithm, wrapped_data_key, key_version, uploaded_by, expires_at)
+		VALUES ($1, 'sunum.pdf', $2, $3, $4, 'FILE', 'competition_submission', 'scanning', 'private',
+			'aes-256-gcm-chunked-v1', 'vault:v1:AAAA', 1, $5, now() + interval '1 day')`,
 		id, fileType, "files/"+id.String(), size, p.ID); err != nil {
 		t.Fatal(err)
 	}
