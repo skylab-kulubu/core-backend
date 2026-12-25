@@ -13897,6 +13897,7 @@
                         "type": "integer"
                     },
                     "waiting": {
+                        "description": "Waiting are the people it has yet to go to: a failed one with some is\nstill going out.",
                         "type": "integer"
                     }
                 },

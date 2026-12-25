@@ -243,12 +243,22 @@ func sendOver(status string) bool {
 	return slices.Contains([]string{"sent", "failed", notifyCancelled, notifyFireFailed}, status)
 }
 
-// nextMailCheck is when m, of status now, is asked about again; nil: no more.
-// One that waits for its time is asked about right after at, if SkyNotify says
-// it, and every few minutes while it is late. A paused one is not over whatever
+// over reports whether d is a send's outcome. A paused one's is not, whatever
 // its status: SkyNotify pauses by itself one too many of whose mails fail, and
-// that one reads failed.
-func nextMailCheck(m mailCheck, now time.Time, status string, at *time.Time) *time.Time {
+// that one reads failed. Nor is a failed one's that still has people to go to,
+// which one lasting failure makes of it, or a cancelled_partway one's whose
+// last mails are under way: who is left out is not known yet.
+func (d EmailDelivery) over() bool {
+	if d.Stopped == notifyPaused || d.Waiting > 0 && (d.Status == "failed" || d.Stopped == notifyCancelledPartly) {
+		return false
+	}
+	return sendOver(d.Status)
+}
+
+// nextMailCheck is when m, which stands as d now, is asked about again; nil: no more.
+// One that waits for its time is asked about right after at, if SkyNotify says
+// it, and every few minutes while it is late.
+func nextMailCheck(m mailCheck, now time.Time, d EmailDelivery, at *time.Time) *time.Time {
 	age := now.Sub(m.since)
 	if m.pausedAt != nil {
 		if now.Sub(*m.pausedAt) >= mailPausedFor {
@@ -257,7 +267,7 @@ func nextMailCheck(m mailCheck, now time.Time, status string, at *time.Time) *ti
 		next := now.Add(mailCheckLate)
 		return &next
 	}
-	if status == notifyScheduled {
+	if d.Status == notifyScheduled {
 		next := now.Add(mailCheckLate)
 		if at != nil {
 			if due := at.Add(mailCheckFirst); !due.After(now) {
@@ -268,7 +278,7 @@ func nextMailCheck(m mailCheck, now time.Time, status string, at *time.Time) *ti
 		}
 		return &next
 	}
-	if age >= mailCheckFor || sendOver(status) && age >= mailCheckSettle {
+	if age >= mailCheckFor || d.over() && age >= mailCheckSettle {
 		return nil
 	}
 	next := now.Add(mailCheckEarly)
@@ -302,7 +312,7 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 		}
 		if err != nil {
 			// SkyNotify does not answer now: the others wait too.
-			return s.store.nextMailCheck(ctx, m, nextMailCheck(mailCheck{since: m.since}, now, "", nil))
+			return s.store.nextMailCheck(ctx, m, nextMailCheck(mailCheck{since: m.since}, now, EmailDelivery{}, nil))
 		}
 		d := EmailDelivery{Status: got.Status, Waiting: got.Recipients.Pending + got.Recipients.Processing, Sent: got.Recipients.Sent,
 			Failed: got.Recipients.Failed, Undelivered: got.Recipients.Undelivered, CheckedAt: now}
@@ -310,7 +320,7 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 			d.Stopped, d.Remaining = *got.Stopped, got.Remaining
 		}
 		paused := d.Stopped == notifyPaused
-		if m.status == notifyScheduled || got.Status == notifyScheduled || m.pausedAt != nil || paused {
+		if m.last.Status == notifyScheduled || got.Status == notifyScheduled || m.pausedAt != nil || paused {
 			// It waited for its time, or was paused, at the last answer, or is.
 			m.since = now
 		}
@@ -319,7 +329,7 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 		} else if m.pausedAt == nil {
 			m.pausedAt = &now
 		}
-		if err := s.store.saveDelivery(ctx, m, d, fireCode(got.FireError), nextMailCheck(m, now, got.Status, got.ScheduledAt)); err != nil {
+		if err := s.store.saveDelivery(ctx, m, d, fireCode(got.FireError), nextMailCheck(m, now, d, got.ScheduledAt)); err != nil {
 			return err
 		}
 		report.Checked++

@@ -44,8 +44,12 @@ type newsNotify struct {
 	fireError   *string
 	stopped     *string
 	remaining   *int64
-	asked       int
-	tests       []newsTestMail
+	// waiting is how many a send has yet to go to; none says no counts, as a
+	// SkyNotify without them.
+	waiting int64
+	none    bool
+	asked   int
+	tests   []newsTestMail
 	// during runs inside a send, before it is answered.
 	during func()
 	// counted are the audiences asked about.
@@ -58,7 +62,7 @@ type newsTestMail struct {
 }
 
 func newNewsNotify() *newsNotify {
-	return &newsNotify{sends: map[string]mail.NewsSend{}, ids: map[string]uuid.UUID{}, status: "sending"}
+	return &newsNotify{sends: map[string]mail.NewsSend{}, ids: map[string]uuid.UUID{}, status: "sending", waiting: 1}
 }
 
 func (f *newsNotify) SendNews(_ context.Context, key string, send mail.NewsSend) (mail.NewsSent, error) {
@@ -100,7 +104,9 @@ func (f *newsNotify) NewsSendStatus(_ context.Context, id uuid.UUID) (mail.NewsS
 		return mail.NewsSendStatus{}, &mail.NewsSendError{SendError: mail.SendError{Status: 404}}
 	}
 	out := mail.NewsSendStatus{Status: f.status, ScheduledAt: f.scheduledAt, FireError: f.fireError, Stopped: f.stopped, Remaining: f.remaining}
-	out.Recipients.Sent, out.Recipients.Pending = 10, 1
+	if !f.none {
+		out.Recipients.Sent, out.Recipients.Processing = 10, f.waiting
+	}
 	return out, nil
 }
 
@@ -1195,6 +1201,117 @@ func TestNewsEmailStoppedThere(t *testing.T) {
 				wantStatus(t, "asked again", again, 200, "")
 			} else {
 				wantStatus(t, "asked again", again, 409, "news_email_already_sent")
+			}
+		})
+	}
+}
+
+// One lasting failure makes a send read failed while most wait for theirs: it
+// is asked about until nobody does, so a pause late in it is seen, and so is
+// its end. Nobody is told that it failed.
+func TestNewsEmailFailedWhileSending(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	id := e.submitted("")
+	e.approved(id)
+	e.publish(0)
+	e.mailPass(0)
+	stands := func(at time.Duration, status string, waiting int64, stopped string, remaining *int64) {
+		t.Helper()
+		e.notify.set(func() { e.notify.waiting = waiting })
+		e.notify.stop(status, stopped, remaining)
+		e.mailPass(at)
+		m := e.mails(id)[0]
+		d := m["delivery"].(map[string]any)
+		wantStopped, wantLeft := any(nil), any(nil)
+		if stopped != "" {
+			wantStopped, wantLeft = stopped, float64(*remaining)
+		}
+		if d["status"] != status || d["waiting"] != float64(waiting) || d["stopped"] != wantStopped || d["remaining"] != wantLeft ||
+			m["state"] != news.MailSent || m["code"] != nil {
+			t.Fatalf("after %v: %v", at, m)
+		}
+	}
+	// 2,000 people at 25 a minute.
+	stands(2*time.Minute, "sending", 1950, "", nil)
+	stands(8*time.Minute, "failed", 1800, "", nil)
+	stands(62*time.Minute, "failed", 450, "", nil)
+	stands(71*time.Minute, "failed", 250, "paused", new(int64(250)))
+	stands(3*time.Hour, "failed", 250, "paused", new(int64(250)))
+	stands(5*time.Hour, "failed", 200, "", nil)
+	stands(7*time.Hour, "failed", 0, "", nil)
+	asked := e.notify.asked
+	e.mailPass(9 * time.Hour)
+	if e.notify.asked != asked {
+		t.Fatal("asked after it was over")
+	}
+	var told int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'`, id).Scan(&told); err != nil {
+		t.Fatal(err)
+	}
+	if told != 0 || e.countKind(id, news.EventEmailFailed) != 0 {
+		t.Fatalf("%d notices, events %v", told, e.kinds(id))
+	}
+}
+
+// How long a send that reads failed, or was cancelled partway, is asked about.
+func TestNewsEmailAskedUntilNobodyWaits(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		name    string
+		stopped string
+		// waiting at two hours; none: SkyNotify says no counts.
+		waiting int64
+		none    bool
+		// silent: no answer from then on.
+		silent bool
+		more   bool
+		code   any
+	}{
+		{"failed, some wait", "", 3, false, false, true, "result_unknown"},
+		{"failed, some wait, then no answer", "", 3, false, true, true, "result_unknown"},
+		{"failed, nobody waits", "", 0, false, false, false, nil},
+		{"failed, no counts", "", 3, true, false, false, nil},
+		{"cancelled partway, some under way", "cancelled_partway", 1, false, false, true, "result_unknown"},
+		{"cancelled partway, none under way", "cancelled_partway", 0, false, false, false, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.notify.set(func() { e.notify.waiting, e.notify.none = c.waiting, c.none })
+			var left *int64
+			if c.stopped != "" {
+				left = new(int64(4))
+			}
+			e.notify.stop("failed", c.stopped, left)
+			e.mailPass(2 * time.Hour)
+			asked := e.notify.asked
+			e.notify.set(func() { e.notify.silent = c.silent })
+			if left != nil {
+				// One under way was skipped after all.
+				e.notify.stop("failed", c.stopped, new(int64(5)))
+			}
+			e.mailPass(3 * time.Hour)
+			if (e.notify.asked > asked) != c.more {
+				t.Fatalf("asked %d times, then %d", asked, e.notify.asked)
+			}
+			m := e.mails(id)[0]
+			if d := m["delivery"].(map[string]any); left != nil && d["remaining"] != map[bool]any{true: 5.0, false: 4.0}[c.more] || m["code"] != nil {
+				t.Fatalf("%v", m)
+			}
+			e.mailPass(8 * day)
+			if m := e.mails(id)[0]; m["state"] != news.MailSent || m["code"] != c.code {
+				t.Fatalf("after a week: %v", m)
+			}
+			asked = e.notify.asked
+			e.mailPass(10 * day)
+			if e.notify.asked != asked {
+				t.Fatal("asked again")
 			}
 		})
 	}

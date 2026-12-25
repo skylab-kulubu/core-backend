@@ -969,8 +969,16 @@ go to), is not over though its `delivery.status` may be `failed`, and nobody is
 told that it failed. It is asked about hourly too, and once it is resumed it is
 asked about as if it had been handed over then. After 90 days of one pause core stops asking:
 nobody is coming back to an e-mail that old, and it is not asked about for ever
-(`result_unknown`, below). `stopped` and `remaining` are left out of a send
-nobody stopped, by an older SkyNotify, and for a word core does not know.
+(`result_unknown`, below).
+
+One lasting failure makes a send `failed` to SkyNotify while others still wait
+for theirs (`delivery.waiting`). It is asked about like one still `sending`, for
+as long, until nobody waits; so is a `cancelled_partway` one while mails of it
+are under way, whose `remaining` may grow until then. An older SkyNotify that
+gives no counts has nobody waiting: `failed` is its end.
+
+`stopped` and `remaining` are left out of a send nobody stopped, by an older
+SkyNotify, and for a word core does not know.
 
 One cancelled there before its time ends as `cancelled`, one that could
 not go at its time as `failed` (the approvers told), its code SkyNotify's reason
@@ -989,7 +997,7 @@ one above.)
 
 A `sent` one with `code: result_unknown` is one core stopped asking about before
 it had its outcome: SkyNotify does not know it, or does not show it to core
-(`404`), or a week went by without an answer, or with it still `sending`, or 90
+(`404`), or a week went by without an answer, or with it still going out, or 90
 days with it paused.
 `delivery` is then the last answer, if there was one. It is not `failed` and
 nobody is told, for it may well have gone; and it keeps its audience, for
