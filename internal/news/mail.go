@@ -47,6 +47,9 @@ type Mail struct {
 	// Summary: the sites have News pages, so a summary has somewhere to read
 	// on. Without them SkyNotify sends the whole text instead.
 	Summary bool
+	// Totals reads what came of a News's e-mails (measures_job.go); nil, nothing
+	// is read.
+	Totals MailTotals
 }
 
 // SendMailWith turns the e-mails on (NEWS_MAIL), before anything runs. Without

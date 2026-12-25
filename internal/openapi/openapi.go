@@ -228,6 +228,9 @@ var nullableProperties = map[string][]string{
 	"competition.Award": {"rankFrom", "rankTo"},
 	// A Stage's date is taken off with null.
 	"CompetitionStageRequest": {"startsAt", "endsAt"},
+	// Not known, not given or not read yet (docs/news-workflow.md "Measures").
+	"news.Measures":     {"email", "links", "views", "conversion"},
+	"news.EmailMeasure": {"undelivered", "tracked", "openers", "clickers"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

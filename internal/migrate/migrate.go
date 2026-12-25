@@ -3591,6 +3591,9 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
 		  )`,
+	// What came of a News's e-mails.
+	20261225300000: `
+		SELECT 1 WHERE to_regclass('public.news_mail_totals') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

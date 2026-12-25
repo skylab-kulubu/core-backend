@@ -1,0 +1,80 @@
+package handlers
+
+import (
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/news"
+)
+
+// Measures answers GET /v1/news/{id}/measures.
+//
+//	@Summary		Haberin ölçümü
+//	@Description	Haber yayından sonra ne oldu: e-postası kaç kişiye gitti, kaçı açtı, kaçı bağlantıya tıkladı. Yalnız sayı döner, kişi dönmez. Kaynağı olmayan ya da daha hiç okunmamış bölüm null'dır. Bölümün içinde: alan null ve smallGroup false ise bilinmiyor, null ve smallGroup true ise 10 kişiden az olduğu için verilmiyor, 0 ise gerçekten sıfır. undelivered null her zaman bilinmiyor demektir; kaç kişiye gittiği (recipients, sent) hep verilir. email bütün gönderimlerin toplamıdır (SkyNotify ekranından yapılanlar da), her adres bir kez sayılır; readAt sayının SkyNotify'dan okunduğu andır: yayından sonraki iki gün saatte bir, sonra 90 gün dolana kadar günde bir okunur, son sayı durur. links, views ve conversion bugün hep null. Haberi okuyabilen herkes okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				getNewsMeasures
+//	@Tags			Haberler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id	path		string	true	"Haber kimliği"	format(uuid)
+//	@Success		200	{object}	news.Measures
+//	@Failure		400	{object}	openapi.Problem	"Kimlik geçersiz (invalid_id)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable); Retry-After 30"
+//	@Router			/news/{id}/measures [get]
+func (h *NewsHandler) Measures(c fiber.Ctx) error {
+	p, ctx, err := newsCaller(c)
+	if err != nil {
+		return err
+	}
+	id, err := newsID(c)
+	if err != nil {
+		return newsError(c, err)
+	}
+	out, err := h.svc.MeasuresOf(ctx, p, id)
+	if err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(out)
+}
+
+// ListMeasures answers GET /v1/news/measures.
+//
+//	@Summary		Birden çok haberin ölçümü
+//	@Description	Haber listesinin yanına konacak sayılar: her haber için GET /v1/news/{id}/measures yanıtı, istenen sırada, tekrarlanan kimlik bir kez. Olmayan ya da okunamayan haber yanıtta yer almaz. Null, smallGroup ve 0'ın anlamı tek haberdekiyle aynıdır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				listNewsMeasures
+//	@Tags			Haberler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			ids	query		string	true	"Haber kimlikleri, virgülle ayrılmış, en çok 100"
+//	@Success		200	{object}	news.MeasuresPage
+//	@Failure		400	{object}	openapi.Problem	"ids boş, 100'den çok ya da kimlik değil (invalid_query, param: ids)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Token bir kişinin değil"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable); Retry-After 30"
+//	@Router			/news/measures [get]
+func (h *NewsHandler) ListMeasures(c fiber.Ctx) error {
+	p, ctx, err := newsCaller(c)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	if raw := c.Query("ids"); raw != "" {
+		for _, one := range strings.Split(raw, ",") {
+			id, err := uuid.Parse(strings.TrimSpace(one))
+			if err != nil {
+				return newsError(c, &news.ProblemError{Status: fiber.StatusBadRequest, Code: "invalid_query", Field: "ids",
+					Detail: "ids are News ids, separated by commas"})
+			}
+			ids = append(ids, id)
+		}
+	}
+	out, err := h.svc.Measures(ctx, p, ids)
+	if err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(out)
+}
