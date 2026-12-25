@@ -82,8 +82,8 @@ func (s *PostgresStore) claimMeasure(ctx context.Context, now time.Time) (dueMea
 }
 
 // keepEmailMeasure writes what SkyNotify answered. When it no longer knows
-// what the tracked recipients did (their mails are 90 days old), the last
-// counts of them stay.
+// what the tracked recipients did (their mails are 90 days old), or counts
+// none of them any more, the last counts of them stay.
 func (s *PostgresStore) keepEmailMeasure(ctx context.Context, id uuid.UUID, m EmailMeasure, next time.Time) error {
 	forgotten := m.Sends > 0 && m.Tracked == nil && !m.SmallGroup
 	_, err := s.pool.Exec(ctx, `UPDATE news_mail_totals SET sends = $2, recipients = $3, sent = $4, undelivered = $5,

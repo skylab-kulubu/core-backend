@@ -56,7 +56,9 @@ type EmailMeasure struct {
 func emailMeasure(t mail.NewsSendTotals, now time.Time) EmailMeasure {
 	m := EmailMeasure{Sends: t.Sends, Recipients: t.Recipients, Sent: t.Sent, Undelivered: t.Undelivered, ReadAt: now}
 	switch {
-	case t.Tracked == nil:
+	case t.Tracked == nil, *t.Tracked == 0:
+		// Nobody's opens and clicks are counted, or no longer: not known,
+		// rather than a small group.
 	case smallgroup.Few(*t.Tracked):
 		m.SmallGroup = true
 	default:

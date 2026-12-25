@@ -159,6 +159,8 @@ func TestNewsMeasuresKept(t *testing.T) {
 	}
 	want("never sent", next(mail.NewsSendTotals{Undelivered: count(0)}, nil), 0, 0, 0, 0.0, nil, nil, nil, false)
 	want("not tracked", next(mail.NewsSendTotals{Sends: 1, Recipients: 4, Sent: 4}, nil), 1, 4, 4, nil, nil, nil, nil, false)
+	want("nobody tracked", next(mail.NewsSendTotals{Sends: 1, Recipients: 4, Sent: 4, Tracked: count(0), Openers: count(0), Clickers: count(0)}, nil),
+		1, 4, 4, nil, nil, nil, nil, false)
 	want("nine tracked", next(mail.NewsSendTotals{Sends: 2, Recipients: 14, Sent: 13, Undelivered: count(1), Tracked: count(9), Openers: count(3), Clickers: count(2)}, nil),
 		2, 14, 13, 1.0, nil, nil, nil, true)
 	var small bool
@@ -170,8 +172,16 @@ func TestNewsMeasuresKept(t *testing.T) {
 	want("nine, no longer known", next(mail.NewsSendTotals{Sends: 2, Recipients: 14, Sent: 14}, nil), 2, 14, 14, nil, nil, nil, nil, true)
 	want("ten tracked, no click", next(mail.NewsSendTotals{Sends: 2, Recipients: 14, Sent: 14, Tracked: count(10), Openers: count(6), Clickers: count(0)}, nil),
 		2, 14, 14, nil, 10.0, 6.0, 0.0, false)
-	was := next(mail.NewsSendTotals{Sends: 2, Recipients: 60, Sent: 59, Undelivered: count(1), Tracked: count(41), Openers: count(20), Clickers: count(7)}, nil)
-	want("known", was, 2, 60, 59, 1.0, 41.0, 20.0, 7.0, false)
+	tracked := func(n, openers, clickers int64) mail.NewsSendTotals {
+		return mail.NewsSendTotals{Sends: 2, Recipients: 200, Sent: 199, Undelivered: count(1), Tracked: &n, Openers: &openers, Clickers: &clickers}
+	}
+	want("known", next(tracked(180, 96, 31), nil), 2, 200, 199, 1.0, 180.0, 96.0, 31.0, false)
+	want("180, then none", next(tracked(0, 0, 0), nil), 2, 200, 199, 1.0, 180.0, 96.0, 31.0, false)
+	want("180, then not known", next(mail.NewsSendTotals{Sends: 2, Recipients: 200, Sent: 199, Undelivered: count(1)}, nil), 2, 200, 199, 1.0, 180.0, 96.0, 31.0, false)
+	want("180, then four", next(tracked(4, 2, 1), nil), 2, 200, 199, 1.0, nil, nil, nil, true)
+	want("four, then none", next(tracked(0, 0, 0), nil), 2, 200, 199, 1.0, nil, nil, nil, true)
+	was := next(tracked(180, 96, 31), nil)
+	want("known again", was, 2, 200, 199, 1.0, 180.0, 96.0, 31.0, false)
 	for _, status := range []int{0, 403, 405, 500} {
 		if got := next(mail.NewsSendTotals{}, &mail.NewsSendError{SendError: mail.SendError{Status: status}}); !reflect.DeepEqual(got, was) {
 			t.Fatalf("status %d: %v, want %v", status, got, was)
@@ -179,7 +189,7 @@ func TestNewsMeasuresKept(t *testing.T) {
 	}
 	shift = 89 * day
 	got := next(mail.NewsSendTotals{Sends: 3, Recipients: 61, Sent: 60, Undelivered: count(1)}, nil)
-	want("no longer known", got, 3, 61, 60, 1.0, 41.0, 20.0, 7.0, false)
+	want("no longer known", got, 3, 61, 60, 1.0, 180.0, 96.0, 31.0, false)
 	if got["readAt"] == was["readAt"] {
 		t.Fatal("readAt stayed")
 	}

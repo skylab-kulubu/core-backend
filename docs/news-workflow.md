@@ -1064,7 +1064,12 @@ after a publication, then daily until 90 days, for every News inscribed has.
 A change that is published starts the days again.
 
 SkyNotify deletes the opens and clicks 90 days after a mail and then answers
-`null`; the last counts stay here. While it does not answer (down, or without
+`null`; the last counts stay here, and so they do when it counts nobody any
+more (`tracked` `0`). People who leave the tracking leave the counts with
+them: when fewer than ten are left, the last counts go too. The counts change
+over time, so after one more mail to a single person two readings may differ
+by that person's; who opened or clicked is only in SkyNotify, for those who
+may see it there. While it does not answer (down, or without
 the route) every count and `readAt` stay as they were, and a News it never
 answered about has `email: null`. `NEWS_MAIL=off` stops the reading, not the
 answer.
