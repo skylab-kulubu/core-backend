@@ -235,7 +235,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		t.Fatal(err)
 	}
 	store := news.NewPostgresStore(pool)
-	links := shorturl.NewService(shorturl.NewPostgresStore(pool), az, shorturl.WithNewsPages(news.Pages{Store: store, Surfaces: surfaces}))
+	links := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), az, shorturl.WithNewsPages(news.Pages{Store: store, Surfaces: surfaces}))
 	svc, err := news.NewService(news.Options{Mode: mode, ShortLinks: links, Store: store, Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},

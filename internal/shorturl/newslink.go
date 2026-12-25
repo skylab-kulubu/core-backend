@@ -11,9 +11,11 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 )
 
-// The short links of a News (docs/news-workflow.md "Short link"). Any link
-// whose target is a News's page is bound to it, whoever made it, and its
-// clicks are counted for the News, for as long as the News is kept.
+// The short links of a News (docs/news-workflow.md "Short link"). One is
+// shared by everyone and managed by the News (URL.NewsID), as a form's is by
+// its form. Any link whose target is the News's page is bound to it
+// (URL.PageNewsID), whoever made it, and its clicks are counted for the News,
+// for as long as the News is kept.
 
 // NewsPages says which News an address is the page of (news.Pages); nil,
 // none.
@@ -52,8 +54,8 @@ const newsLinkTries = 3
 
 // NewsLink is the News's shared link; ErrNotFound when it has none. The
 // caller may read the News: that is all it takes.
-func (s *service) NewsLink(ctx context.Context, newsID uuid.UUID, target string) (URL, error) {
-	return s.store.GetByNews(ctx, newsID, target)
+func (s *service) NewsLink(ctx context.Context, newsID uuid.UUID) (URL, error) {
+	return s.store.GetByNews(ctx, newsID)
 }
 
 // OpenNewsLink opens the News's shared link for p, who may open short links
@@ -69,7 +71,7 @@ func (s *service) OpenNewsLink(ctx context.Context, p authz.Principal, in NewsLi
 			return URL{}, false, err
 		}
 		news := in.NewsID
-		link, opened, err = s.store.OpenNewsLink(ctx, URL{Alias: alias, URL: in.Target, NewsID: &news, Label: cleanLabel(in.Label), CreatedBy: principalID(p)})
+		link, opened, err = s.store.OpenNewsLink(ctx, URL{Alias: alias, URL: in.Target, NewsID: &news, PageNewsID: &news, Label: cleanLabel(in.Label), CreatedBy: principalID(p)})
 		if !errors.Is(err, ErrConflict) {
 			break
 		}

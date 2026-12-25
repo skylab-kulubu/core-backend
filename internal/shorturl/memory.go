@@ -59,29 +59,30 @@ func (s *MemoryStore) GetByForm(_ context.Context, formID uuid.UUID) (URL, error
 	return URL{}, ErrNotFound
 }
 
-func (s *MemoryStore) GetByNews(_ context.Context, newsID uuid.UUID, target string) (URL, error) {
+func (s *MemoryStore) GetByNews(_ context.Context, newsID uuid.UUID) (URL, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.newsLinkLocked(newsID, target)
+	if u, ok := s.currentNewsLinkLocked(newsID); ok {
+		return u, nil
+	}
+	return URL{}, ErrNotFound
 }
 
-func (s *MemoryStore) newsLinkLocked(newsID uuid.UUID, target string) (URL, error) {
-	var found *URL
+// currentNewsLinkLocked is the News's active shared link: the row
+// urls_current_news_idx keeps unique. Callers hold s.mu.
+func (s *MemoryStore) currentNewsLinkLocked(newsID uuid.UUID) (URL, bool) {
 	for _, u := range s.byID {
-		if u.DisabledAt == nil && u.NewsID != nil && *u.NewsID == newsID && u.URL == target && (found == nil || u.CreatedAt.Before(found.CreatedAt)) {
-			found = &u
+		if u.DisabledAt == nil && u.NewsID != nil && *u.NewsID == newsID {
+			return u, true
 		}
 	}
-	if found == nil {
-		return URL{}, ErrNotFound
-	}
-	return *found, nil
+	return URL{}, false
 }
 
 func (s *MemoryStore) OpenNewsLink(_ context.Context, u URL) (URL, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if link, err := s.newsLinkLocked(*u.NewsID, u.URL); err == nil {
+	if link, ok := s.currentNewsLinkLocked(*u.NewsID); ok {
 		return link, false, nil
 	}
 	link, err := s.createLocked(u)
@@ -336,6 +337,11 @@ func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID) error {
 	}
 	if u.DisabledAt != nil && u.FormID != nil {
 		if _, taken := s.currentFormLinkLocked(*u.FormID, id); taken {
+			return ErrConflict
+		}
+	}
+	if u.DisabledAt != nil && u.NewsID != nil {
+		if _, taken := s.currentNewsLinkLocked(*u.NewsID); taken {
 			return ErrConflict
 		}
 	}

@@ -32,7 +32,7 @@ type Service interface {
 	RenameFormLink(ctx context.Context, p authz.Principal, formID uuid.UUID, alias, suggestion string) (URL, error)
 	FormStats(ctx context.Context, p authz.Principal, formID uuid.UUID) (Stats, error)
 	SyncEventForms(ctx context.Context, eventID uuid.UUID, forms []EventForm) error
-	NewsLink(ctx context.Context, newsID uuid.UUID, target string) (URL, error)
+	NewsLink(ctx context.Context, newsID uuid.UUID) (URL, error)
 	OpenNewsLink(ctx context.Context, p authz.Principal, in NewsLinkInput) (link URL, opened bool, err error)
 }
 
@@ -117,7 +117,7 @@ func (s *service) Create(ctx context.Context, p authz.Principal, target, alias s
 	if err != nil {
 		return URL{}, err
 	}
-	return s.store.Create(ctx, URL{Alias: alias, URL: target, CreatedBy: createdBy, NewsID: news})
+	return s.store.Create(ctx, URL{Alias: alias, URL: target, CreatedBy: createdBy, PageNewsID: news})
 }
 
 func (s *service) ListMine(ctx context.Context, p authz.Principal) ([]URL, error) {
@@ -159,7 +159,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, t
 		return URL{}, ErrForbidden
 	}
 	renamed := alias != "" && alias != existing.Alias
-	if existing.FormID != nil && (renamed || target != "") {
+	if existing.managed() && (renamed || target != "") {
 		return URL{}, ErrManaged
 	}
 	if target != "" {
@@ -168,7 +168,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, t
 			return URL{}, err
 		}
 		existing.URL = target
-		if existing.NewsID, err = s.newsAt(ctx, target); err != nil {
+		if existing.PageNewsID, err = s.newsAt(ctx, target); err != nil {
 			return URL{}, err
 		}
 	}
@@ -228,13 +228,14 @@ func (s *service) Restore(ctx context.Context, p authz.Principal, id uuid.UUID) 
 }
 
 // mayDisableOrRestore reports whether p may delete (disable) or restore the
-// link through the generic URL endpoints, past the owner check. A form's or
-// an event's link (an event's link carries its form) takes the decision on a
+// link through the generic URL endpoints, past the owner check. A form's, an
+// event's (it carries its form) or a News's link takes the decision on a
 // link one did not create: the url.moderateWrite decision, which a Privileged
 // reader (DK) never holds, though it reads every link. Its creator manages
-// it in Forms or on the Event. A personal link needs nothing more.
+// it in Forms or on the Event; a News's follows its page. A personal link
+// needs nothing more.
 func (s *service) mayDisableOrRestore(p authz.Principal, u URL) bool {
-	return u.FormID == nil || s.authz.Allow(p, authz.Resource{Type: authz.TypeURL}, authz.Delete)
+	return !u.managed() || s.authz.Allow(p, authz.Resource{Type: authz.TypeURL}, authz.Delete)
 }
 
 func (s *service) ensureAlias(ctx context.Context, alias string) (string, error) {

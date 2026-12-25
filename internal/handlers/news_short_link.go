@@ -7,7 +7,7 @@ import (
 // ShortLink answers GET /v1/news/{id}/short-link.
 //
 //	@Summary		Haberin ortak kısa bağlantısını getir
-//	@Description	Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + "/" + channels[].code (ig, wa, in, yt, ma); channels hep aynı sıradadır. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.
+//	@Description	Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + "/" + channels[].code (ig, wa, in, yt, ma); channels hep aynı sıradadır. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Bağlantıyı haber yönetir: /urls listelerinde newsId taşır, açan kişi onu değiştiremez ve kapatamaz (409 managed). Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.
 //	@ID				getNewsShortLink
 //	@Tags			Haberler
 //	@Security		keycloak

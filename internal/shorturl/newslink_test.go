@@ -2,6 +2,7 @@ package shorturl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -70,8 +71,11 @@ func TestLinkIsBoundToItsNews(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if (u.NewsID == nil) != (want == nil) || want != nil && *u.NewsID != *want {
-			t.Fatalf("%s is bound to %v, want %v", u.URL, u.NewsID, want)
+		if (u.PageNewsID == nil) != (want == nil) || want != nil && *u.PageNewsID != *want {
+			t.Fatalf("%s is bound to %v, want %v", u.URL, u.PageNewsID, want)
+		}
+		if u.NewsID != nil || u.Source() != SourcePersonal {
+			t.Fatalf("%s is the News's, not its creator's", u.URL)
 		}
 	}
 	link, err := svc.Create(ctx, owner, "site.example.test/bir?utm_source=instagram", "senlik")
@@ -90,7 +94,8 @@ func TestLinkIsBoundToItsNews(t *testing.T) {
 }
 
 // The News's shared link is opened once, by someone who may, under a name
-// that is free; a disabled one, or another link to the page, is not it.
+// that is free; a disabled one, or somebody's own link to the very same
+// address, is not it.
 func TestOpenNewsLink(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -100,31 +105,109 @@ func TestOpenNewsLink(t *testing.T) {
 	owner := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:access"}}
 	in := NewsLinkInput{NewsID: news, Target: target, Alias: "bir", Label: "Bir haber"}
 
-	if _, err := svc.Create(ctx, owner, target+"&utm_source=instagram", "bir"); err != nil {
-		t.Fatal(err)
+	own, err := svc.Create(ctx, owner, target, "bir")
+	if err != nil || own.PageNewsID == nil || *own.PageNewsID != news {
+		t.Fatalf("somebody's own: %+v %v", own, err)
 	}
-	if _, err := svc.NewsLink(ctx, news, target); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("Instagram's own link is the shared one: %v", err)
+	if _, err := svc.NewsLink(ctx, news); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("somebody's own link is the shared one: %v", err)
 	}
 	if _, _, err := svc.OpenNewsLink(ctx, authz.Principal{ID: uuid.NewString()}, in); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("anybody opened it: %v", err)
 	}
 	link, opened, err := svc.OpenNewsLink(ctx, owner, in)
 	if err != nil || !opened || link.Alias != "bir-2" || link.URL != target || link.Label != "Bir haber" ||
-		link.CreatedBy == nil || link.CreatedBy.String() != owner.ID || link.NewsID == nil || *link.NewsID != news {
+		link.CreatedBy == nil || link.CreatedBy.String() != owner.ID || link.NewsID == nil || *link.NewsID != news ||
+		link.PageNewsID == nil || *link.PageNewsID != news {
 		t.Fatalf("%+v %t %v", link, opened, err)
 	}
 	again, opened, err := svc.OpenNewsLink(ctx, authz.Principal{ID: uuid.NewString(), Roles: []string{"url:create"}}, in)
 	if err != nil || opened || again.ID != link.ID {
 		t.Fatalf("asked again: %+v %t %v", again, opened, err)
 	}
-	if err := svc.Delete(ctx, owner, link.ID); err != nil {
+	moderator := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:moderator"}}
+	if err := svc.Delete(ctx, moderator, link.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.NewsLink(ctx, news, target); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.NewsLink(ctx, news); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the disabled link: %v", err)
 	}
 	if next, opened, err := svc.OpenNewsLink(ctx, owner, in); err != nil || !opened || next.Alias != "bir-3" {
 		t.Fatalf("after it: %+v %t %v", next, opened, err)
+	}
+	if _, err := svc.Restore(ctx, moderator, link.ID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a second shared link: %v", err)
+	}
+}
+
+// The News manages its shared link as a form does its own: nobody renames or
+// retargets it, and only whoever may change other people's links disables or
+// restores it; it is among its opener's links and says whose it is.
+func TestNewsLinkIsManaged(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	news := uuid.New()
+	target := "https://site.example.test/bir?utm_campaign=bir"
+	for _, mode := range []authz.RoleMode{authz.RoleModeGroups, authz.RoleModeBoth, authz.RoleModeRoles} {
+		policy := authz.DefaultPolicy()
+		policy.RoleMode = mode
+		svc := NewService(NewMemoryStore(), authz.NewAuthorizer(policy), WithNewsPages(newsPages{"bir": news}))
+		owner := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:access"}}
+		moderator := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:moderator"}}
+		own, err := svc.Create(ctx, owner, target, "kendi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, _, err := svc.OpenNewsLink(ctx, owner, NewsLinkInput{NewsID: news, Target: target, Alias: "bir"})
+		if err != nil || link.Source() != SourceNews {
+			t.Fatalf("%s: %+v %v", mode, link, err)
+		}
+		for name, p := range map[string]authz.Principal{"its opener": owner, "a moderator": moderator, "DK": dkMember(mode)} {
+			for _, change := range [][2]string{{"", "baska"}, {"https://example.test/", ""}, {target, ""}} {
+				want := ErrManaged
+				if name == "DK" {
+					// Somebody else's link: refused before.
+					want = ErrForbidden
+				}
+				if _, err := svc.Update(ctx, p, link.ID, change[0], change[1]); !errors.Is(err, want) {
+					t.Errorf("%s: %s changes it to %v: %v", mode, name, change, err)
+				}
+			}
+		}
+		if err := svc.Delete(ctx, owner, link.ID); !errors.Is(err, ErrManaged) {
+			t.Errorf("%s: its opener disables it: %v", mode, err)
+		}
+		if to, err := svc.Redirect(ctx, "bir", Hit{}); err != nil || to.URL != target {
+			t.Errorf("%s: the hop: %+v %v", mode, to, err)
+		}
+		if err := svc.Delete(ctx, moderator, link.ID); err != nil {
+			t.Errorf("%s: a moderator disables it: %v", mode, err)
+		}
+		if _, err := svc.Restore(ctx, owner, link.ID); !errors.Is(err, ErrManaged) {
+			t.Errorf("%s: its opener restores it: %v", mode, err)
+		}
+		if _, err := svc.Restore(ctx, moderator, link.ID); err != nil {
+			t.Errorf("%s: a moderator restores it: %v", mode, err)
+		}
+
+		mine, err := svc.ListMine(ctx, owner)
+		if err != nil || len(mine) != 2 {
+			t.Fatalf("%s: the opener's links: %+v %v", mode, mine, err)
+		}
+		for _, u := range mine {
+			raw, err := json.Marshal(u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := u.ID == link.ID; strings.Contains(string(raw), `"newsId":"`+news.String()+`"`) != want || !want && strings.Contains(string(raw), "ewsId") {
+				t.Errorf("%s: %s", mode, raw)
+			}
+		}
+		if _, err := svc.Update(ctx, owner, own.ID, "", "kendi-2"); err != nil {
+			t.Errorf("%s: their own link: %v", mode, err)
+		}
+		if err := svc.Delete(ctx, owner, own.ID); err != nil {
+			t.Errorf("%s: their own link: %v", mode, err)
+		}
 	}
 }

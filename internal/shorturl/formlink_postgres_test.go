@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/db"
@@ -36,7 +37,7 @@ func TestFormLinksOnPostgres(t *testing.T) {
 	}
 	forms := authz.Principal{ID: serviceID.String(), Roles: []string{"url:forms"}}
 	owner := authz.Principal{ID: actorID.String(), Roles: []string{"url:access"}}
-	svc := shorturl.NewService(shorturl.NewPostgresStore(pool), authz.NewAuthorizer(authz.DefaultPolicy()))
+	svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), authz.NewAuthorizer(authz.DefaultPolicy()))
 
 	formID := uuid.New()
 	link, err := svc.EnsureFormLink(ctx, forms, formID, shorturl.FormLinkInput{URL: formsURL(formID), Label: "Yaz Kampı", Alias: "yaz-kampi-2026", ActorID: &actorID})
@@ -149,7 +150,7 @@ func TestRestoringAReplacedFormLinkConflictsOnPostgres(t *testing.T) {
 	}
 	forms := authz.Principal{ID: serviceID.String(), Roles: []string{"url:forms"}}
 	moderator := authz.Principal{ID: moderatorID.String(), Roles: []string{"url:moderator"}}
-	svc := shorturl.NewService(shorturl.NewPostgresStore(pool), authz.NewAuthorizer(authz.DefaultPolicy()))
+	svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), authz.NewAuthorizer(authz.DefaultPolicy()))
 
 	formID := uuid.New()
 	first, err := svc.EnsureFormLink(ctx, forms, formID, shorturl.FormLinkInput{URL: formsURL(formID), Alias: "yaz-kampi-2026"})

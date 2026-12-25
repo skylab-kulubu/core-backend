@@ -21,6 +21,7 @@ const (
 	SourcePersonal = "personal"
 	SourceForm     = "form"
 	SourceEvent    = "event"
+	SourceNews     = "news"
 )
 
 type URL struct {
@@ -31,9 +32,11 @@ type URL struct {
 	CreatedBy  *uuid.UUID `json:"createdBy,omitempty"`
 	FormID     *uuid.UUID `json:"formId,omitempty"`
 	EventID    *uuid.UUID `json:"eventId,omitempty"`
-	// NewsID is the News whose page the link opens; it does not manage the
-	// link.
-	NewsID     *uuid.UUID `json:"-"`
+	// NewsID is the News whose shared link this is, which manages it.
+	NewsID *uuid.UUID `json:"newsId,omitempty"`
+	// PageNewsID is the News whose page the link opens, whoever made it: the
+	// clicks are the News's.
+	PageNewsID *uuid.UUID `json:"-"`
 	Label      string     `json:"label,omitempty"`
 	DisabledAt *time.Time `json:"disabledAt,omitempty"`
 	DisabledBy *uuid.UUID `json:"disabledBy,omitempty"`
@@ -41,18 +44,24 @@ type URL struct {
 	UpdatedAt  time.Time  `json:"updatedAt"`
 }
 
-// Source names who manages the link: its event, its form, or the person who
-// created it.
+// Source names who manages the link: its event, its form, its News, or the
+// person who created it.
 func (u URL) Source() string {
 	switch {
 	case u.EventID != nil:
 		return SourceEvent
 	case u.FormID != nil:
 		return SourceForm
+	case u.NewsID != nil:
+		return SourceNews
 	default:
 		return SourcePersonal
 	}
 }
+
+// managed reports whether the link is not its creator's to change: an event,
+// a form or a News decides its name and target.
+func (u URL) managed() bool { return u.Source() != SourcePersonal }
 
 type Hit struct {
 	ID        uuid.UUID  `json:"id"`

@@ -19,7 +19,7 @@ import (
 
 // ShortLinks reads and opens the News's short links (shorturl.Service).
 type ShortLinks interface {
-	NewsLink(ctx context.Context, newsID uuid.UUID, target string) (shorturl.URL, error)
+	NewsLink(ctx context.Context, newsID uuid.UUID) (shorturl.URL, error)
 	OpenNewsLink(ctx context.Context, p authz.Principal, in shorturl.NewsLinkInput) (link shorturl.URL, opened bool, err error)
 }
 
@@ -41,11 +41,11 @@ func shortLinkOf(u shorturl.URL) ShortLink {
 // ShortLink answers GET /v1/news/{id}/short-link: whoever reads the News
 // sees its link, whoever opened it.
 func (s *Service) ShortLink(ctx context.Context, p authz.Principal, id uuid.UUID) (ShortLink, error) {
-	_, target, err := s.pageLink(ctx, p, id)
+	_, _, err := s.pageLink(ctx, p, id)
 	if err != nil {
 		return ShortLink{}, err
 	}
-	link, err := s.links.NewsLink(ctx, id, target)
+	link, err := s.links.NewsLink(ctx, id)
 	if errors.Is(err, shorturl.ErrNotFound) {
 		return ShortLink{}, problem(404, CodeNoShortLink, "the News has no short link yet")
 	}
@@ -60,7 +60,7 @@ func (s *Service) EnsureShortLink(ctx context.Context, p authz.Principal, id uui
 	if err != nil {
 		return ShortLink{}, false, err
 	}
-	u, err := s.links.NewsLink(ctx, id, target)
+	u, err := s.links.NewsLink(ctx, id)
 	if errors.Is(err, shorturl.ErrNotFound) {
 		if !published(n) {
 			return ShortLink{}, false, problem(409, CodeNotPublished, "the News is not published")
@@ -96,7 +96,18 @@ func (s *Service) pageLink(ctx context.Context, p authz.Principal, id uuid.UUID)
 	if page == "" || s.links == nil {
 		return News{}, "", problem(409, CodeNoPage, "no site shows a page of the News")
 	}
-	return n, page + "?utm_campaign=" + *n.Slug, nil
+	return n, sharedTarget(page, *n.Slug), nil
+}
+
+// sharedTarget is where the shared link of the News at page goes.
+func sharedTarget(page, slug string) string { return page + "?utm_campaign=" + slug }
+
+// followPage takes the News's shared links to where its page is now, once
+// inscribed has it there: a printed code stays good. A disabled one goes too,
+// as it may be restored.
+func followPage(ctx context.Context, tx pgx.Tx, newsID uuid.UUID, target string) error {
+	_, err := tx.Exec(ctx, `UPDATE urls SET url = $2, updated_at = now() WHERE news_id = $1 AND url <> $2`, newsID, target)
+	return err
 }
 
 // aliasOfSlug is the name the link would like: the slug, as much of it as a
