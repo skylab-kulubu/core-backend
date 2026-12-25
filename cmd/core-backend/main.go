@@ -989,9 +989,13 @@ func main() {
 	guestLinks := guestlink.NewPostgres(pool)
 	var guestOwners ticket.GuestOwners
 	var guestLinker *guestlink.Linker
+	memberships := membership.NewPostgresStore(pool, nil)
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
+		if authzPolicy.ClubMembership {
+			guestLinker.SetMemberships(memberships)
+		}
 		log.Print("guest account links: ready (the switch is in the database)")
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
@@ -1455,7 +1459,6 @@ func main() {
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
 	prepareCompetitionResultNotices(resultNotices, pool, competitions, sky, publicResultsSite(publicResults != nil, newsSurfaces), mailDeliverers, log.Printf)
-	memberships := membership.NewPostgresStore(pool, nil)
 	var membershipMailer handlers.ClubMembershipMails
 	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
 		membershipMailer = memberships

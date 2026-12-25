@@ -952,6 +952,9 @@ func New(deps Deps) *fiber.App {
 		if deps.Competitions != nil {
 			capabilities.WithCompetitionCopy()
 		}
+		if deps.ClubMembershipMails != nil {
+			capabilities.WithMembershipMails()
+		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
 			// Mounted with the workspace's routes below.
