@@ -1113,6 +1113,12 @@ func main() {
 		log.Print("account erasure worker disabled: ACCOUNT_ERASURE_WORKER_ENABLED is not true")
 	}
 
+	// The screen shows a News switch as SkyNotify applies it: off while the
+	// person closed their address from a mail's link and did not turn it on since.
+	if closures := newAddressClosures(os.Getenv, base, realm); closures != nil {
+		communicationPreferences.SetAddressClosures(accountDir, closures, ytuIdentityProvider, log.Printf)
+	}
+
 	var welcomeMailer usersync.Mailer
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {

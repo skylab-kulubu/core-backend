@@ -8185,7 +8185,7 @@
                         "type": "boolean"
                     },
                     "enabled": {
-                        "description": "Enabled is the switch's value, the master switch not applied.",
+                        "description": "Enabled is the switch's value, the master switch not applied. A News\nswitch is off while the person's address is closed at the sender and they\ndid not turn the category on since, whatever Explicit and Origin say.",
                         "type": "boolean"
                     },
                     "explicit": {
