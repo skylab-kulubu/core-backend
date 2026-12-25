@@ -992,6 +992,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/sites/:surface", nh.SiteNews)
 		// What came of the News, ahead of /:id.
 		app.Get("/v1/news/measures", nh.ListMeasures)
+		app.Get("/v1/news/measures/summary", nh.MeasuresSummary)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)

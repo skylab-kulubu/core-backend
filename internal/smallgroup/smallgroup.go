@@ -31,6 +31,36 @@ func Part(total, part int64) *int64 {
 	return &part
 }
 
+// Rate adds up groups and how many of each did something, for one rate of them
+// all. A group of fewer than Min is left out whole, never a part of a sum: a
+// sum less the others it is made of says nothing about it, not even when it is
+// the only one left out.
+type Rate struct {
+	// Of and Did are the sums, nil while no group is in them: Of is never 1 to
+	// Min-1.
+	Of, Did *int64
+	// Left are the groups left out for being few.
+	Left int64
+}
+
+// Add adds a group of of people, did of whom did it; few: it is known to be
+// one of fewer than Min, whatever is known of it. A group is out of the rate
+// while either figure is not known.
+func (r *Rate) Add(of, did *int64, few bool) {
+	if few || of != nil && Withheld(*of) {
+		r.Left++
+		return
+	}
+	if of == nil || did == nil || *of == 0 {
+		return
+	}
+	if r.Of == nil {
+		r.Of, r.Did = new(int64), new(int64)
+	}
+	*r.Of += *of
+	*r.Did += *did
+}
+
 // Row is one line of a breakdown whose rows add up to a total that is given.
 type Row struct {
 	Name  string

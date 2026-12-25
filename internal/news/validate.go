@@ -22,9 +22,11 @@ type Events interface {
 	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
 }
 
-// Seasons reads the Seasons a News links (season.Store).
+// Seasons reads the Seasons a News links, and those its measures are summed
+// up by (season.Store).
 type Seasons interface {
 	Get(ctx context.Context, id uuid.UUID) (season.Season, error)
+	List(ctx context.Context, activeOnly bool) ([]season.Season, error)
 }
 
 // MediaRef is a Media a version names, as the check answers it for the

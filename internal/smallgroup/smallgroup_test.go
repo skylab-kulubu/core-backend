@@ -161,3 +161,38 @@ func TestNothingIsFoundBySubtraction(t *testing.T) {
 		}
 	}
 }
+
+// A group of nine is out of the rate whole, one of ten in it whole, and what
+// is not known of a group keeps it out without counting as few.
+func TestRate(t *testing.T) {
+	t.Parallel()
+	n := func(v int64) *int64 { return &v }
+	type group struct {
+		of, did *int64
+		few     bool
+	}
+	for _, c := range []struct {
+		name    string
+		groups  []group
+		of, did *int64
+		left    int64
+	}{
+		{"none", nil, nil, nil, 0},
+		{"nine", []group{{n(9), n(3), false}}, nil, nil, 1},
+		{"ten", []group{{n(10), n(3), false}}, n(10), n(3), 0},
+		{"ten who did nothing", []group{{n(10), n(0), false}}, n(10), n(0), 0},
+		{"few, nothing known of it", []group{{nil, nil, true}, {n(40), n(9), false}}, n(40), n(9), 1},
+		{"few whatever is known", []group{{n(12), n(9), true}}, nil, nil, 1},
+		{"many small ones never add up to a large one", []group{{n(9), n(9), false}, {n(9), n(9), false}}, nil, nil, 2},
+		{"not known", []group{{nil, nil, false}, {n(40), nil, false}, {n(0), n(0), false}}, nil, nil, 0},
+		{"the sum", []group{{n(40), n(9), false}, {n(9), n(1), false}, {n(10), n(1), false}, {n(200), nil, false}}, n(50), n(10), 1},
+	} {
+		var r Rate
+		for _, g := range c.groups {
+			r.Add(g.of, g.did, g.few)
+		}
+		if !reflect.DeepEqual(r, Rate{Of: c.of, Did: c.did, Left: c.left}) {
+			t.Errorf("%s: %v %v %d", c.name, r.Of, r.Did, r.Left)
+		}
+	}
+}
