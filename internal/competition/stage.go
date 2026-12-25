@@ -130,6 +130,7 @@ type Item struct {
 // StageInput changes what is given. A new strategy starts without settings
 // unless Config comes with it.
 type StageInput struct {
+	Name     *string
 	Strategy *string
 	Config   json.RawMessage
 	// ClearItemConfigs takes the setting off every live Item, in the same
@@ -165,10 +166,10 @@ type ItemInput struct {
 }
 
 // StageChange is what a write makes of a Stage and its Items, in place. It is
-// decided on them, on the Competition's status and on its ledger as they are
-// while the store holds the Competition, and says what it changed, a row of
+// decided on them, on the Competition, its Stages included, and on its ledger
+// as they are while the store holds the Competition, and says what it changed, a row of
 // the lifecycle record each: none when nothing did.
-type StageChange func(status Status, stage *Stage, ledger []Entry) ([]audit.Data, error)
+type StageChange func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error)
 
 // VerdictInput is what became of an Entrant's submission to an Item.
 type VerdictInput struct {
@@ -396,7 +397,8 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 	if utf8.RuneCountInString(reason) > MaxReasonRunes {
 		return Competition{}, ErrReasonTooLong
 	}
-	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(status Status, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+		status := c.Status
 		rows, rescore, err := change(stage, ledger)
 		rows = slices.DeleteFunc(rows, func(d audit.Data) bool { return len(d.Fields) == 0 })
 		if err != nil || len(rows) == 0 {
@@ -405,6 +407,9 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		if reason == "" && (rescore && rescoreNeedsReason(status, *stage, ledger) ||
 			anyRow(rows, shows) && (status == StatusRunning || status == StatusClosed)) {
 			return nil, ErrReasonRequired
+		}
+		if err := c.fits(*stage, rows); err != nil {
+			return nil, err
 		}
 		scored := anyRow(rows, scores)
 		if scored {
@@ -418,6 +423,32 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 		}
 		return rows, nil
 	})
+}
+
+// fits is whether the Stage as it is changed still goes with the others: in
+// order when its dates changed, and into the Composite when how it is scored
+// did.
+func (c Competition) fits(changed Stage, rows []audit.Data) error {
+	of := func(names ...string) bool {
+		return anyRow(rows, func(fields []string) bool {
+			return slices.ContainsFunc(fields, func(f string) bool { return slices.Contains(names, f) })
+		})
+	}
+	at, err := c.stageAt(changed.ID)
+	if err != nil || len(c.Stages) < 2 {
+		return err
+	}
+	stages := slices.Clone(c.Stages)
+	stages[at] = changed
+	if of("startsAt", "endsAt") {
+		if err := inOrder(stages); err != nil {
+			return err
+		}
+	}
+	if of("strategy", "config") {
+		return c.composite().check(stages)
+	}
+	return nil
 }
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
@@ -435,6 +466,15 @@ func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageI
 				cleared := audit.Data{ItemID: new(item.ID)}
 				cleared.Changed("items.config", item.Config, emptyConfig)
 				item.Config, rows = emptyConfig, append(rows, cleared)
+			}
+		}
+		if in.Name != nil {
+			name, err := cleanName(*in.Name)
+			if err != nil {
+				return nil, false, err
+			}
+			if name != old.Name {
+				stage.Name, data.Fields = name, append(data.Fields, "name")
 			}
 		}
 		if in.Strategy != nil && *in.Strategy != old.Strategy {
@@ -592,6 +632,9 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 // check is whether the verdict may be written to the Stage, the
 // Competition's status being what it is.
 func (w VerdictWrite) check(status Status, stage Stage) error {
+	if !stage.has(w.EntrantID) {
+		return ErrNotInStage
+	}
 	strategy, ok := stage.itemStrategy()
 	if !ok {
 		return ErrStageTakesNoItems

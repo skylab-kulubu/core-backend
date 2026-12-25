@@ -57,6 +57,11 @@ ranks. `version` grows when a published result is corrected. While `result` is
 `null` say that there is no published result; the only other score to show is
 the table's, below.
 
+The first version may come with a notification, `competition.result-published`
+([competitions.md](competitions.md#telling-the-competitors)): it says that the
+result is out, not what it is. Read this list again when the person opens it.
+A guest, who has no account, gets an e-mail instead.
+
 ## The table
 
 `GET /v1/competitions/{id}/me/leaderboard`, `{id}` from `competition.id` above,
@@ -74,10 +79,12 @@ them. Same token, `Cache-Control: no-store`.
 }
 ```
 
-`state`, `freezeAt`, `publishedAt`, `version` and `rows` are as in
+`state`, `freezeAt`, `publishedAt`, `version`, `stage` and `rows` are as in
 [public-competitions.md](public-competitions.md)
 ("`GET /v1/public/competitions/{slug}/leaderboard`"): `score` is a JSON number
-here. Nothing marks the person's own row. While `state` is `live` read it again
+here. In a competition with several stages the person may be missing from the
+rows: they did not advance to the stage the table is of. Nothing marks the
+person's own row. While `state` is `live` read it again
 every ten seconds at most, and only while the screen is open.
 
 `404` means there is no table to show: hidden, not started, or the person is

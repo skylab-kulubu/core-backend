@@ -3,12 +3,14 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -184,6 +186,20 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.run(t, c)
+	c, err = f.svc.AddStage(ctx, organizer, c.ID, competition.AddStageInput{Name: "Final"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	passed, err := f.svc.Advance(ctx, organizer, c.ID, c.Stages[0].ID, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(1), Reason: "İlk 1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.RevokeAdvancement(ctx, organizer, c.ID, passed.ID, "Yanlış sayı"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.ArchiveStage(ctx, organizer, c.ID, c.Stages[1].ID, "Final olmayacak"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.svc.PublishResult(ctx, organizer, c.ID, competition.PublishInput{BasedOn: f.preview(t, c.ID).BasedOn}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +210,10 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		+ (SELECT count(*) FROM competition_entrants WHERE status_changed_by = $1)
 		+ (SELECT count(*) FROM competition_submissions WHERE recorded_by = $1 OR revoked_by = $1)
 		+ (SELECT count(*) FROM competition_adjustments WHERE recorded_by = $1 OR revoked_by = $1)
+		+ (SELECT count(*) FROM competition_advancements WHERE recorded_by = $1 AND revoked_by = $1)
 		+ (SELECT count(*) FROM competition_results WHERE published_by = $1)`
 	var before int
-	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 16 {
+	if err := pool.QueryRow(ctx, references, organizerID).Scan(&before); err != nil || before != 21 {
 		t.Fatalf("rows naming the organizer before = %d, %v", before, err)
 	}
 
@@ -220,15 +237,85 @@ func TestPostgresAnonymizationDetachesCompetitionActors(t *testing.T) {
 		}
 	}
 	history, err := f.svc.History(ctx, ykMember, c.ID)
-	if err != nil || len(history) != 7 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
+	if err != nil || len(history) != 11 || history[0].ActorID != nil || history[0].ActorName != user.DeletedDisplayName ||
 		history[0].Basis != "leader" {
 		t.Fatalf("history %+v %v", history, err)
+	}
+	advancements, err := f.svc.Advancements(ctx, ykMember, c.ID)
+	if err != nil || len(advancements) != 1 || advancements[0].RecordedBy != nil || advancements[0].RevokedBy != nil ||
+		advancements[0].Reason != "İlk 1" || advancements[0].Basis != "leader" || !slices.Equal(advancements[0].EntrantIDs, []uuid.UUID{entrant}) {
+		t.Fatalf("advancements %+v %v", advancements, err)
 	}
 	board, err := f.svc.Leaderboard(ctx, ykMember, c.ID)
 	if err != nil || len(board.Rows) != 1 || board.Rows[0].Score == nil || *board.Rows[0].Score != pts(70) {
 		t.Fatalf("board %+v %v", board, err)
 	}
 }
+
+// An erased account leaves the advancements it wrote or took back, one side of
+// a row alone too, and one it advanced in: that row names the Entrant, who is
+// "Silinmiş kullanıcı" from then on.
+func TestPostgresAnonymizationKeepsTheAdvancements(t *testing.T) {
+	f, pool := postgresFixture(t)
+	ctx := t.Context()
+	users := user.NewPostgresStore(pool)
+	organizer := agcLeader
+	organizer.ID = f.registered(t, "Org", "Kişi").OwnerID.String()
+	s := f.several(t, "Ada", "Bora")
+	s.score(t, s.first, "Ada 30, Bora 20")
+	advance := func(by authz.Principal) competition.Advancement {
+		t.Helper()
+		made, err := s.svc.Advance(ctx, by, s.id, s.first, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(2), Reason: "İlk 2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made
+	}
+	revoke := func(by authz.Principal, id uuid.UUID) {
+		t.Helper()
+		if _, err := s.svc.RevokeAdvancement(ctx, by, s.id, id, "Yanlış sayı"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wrote := advance(organizer)
+	revoke(agcLeader, wrote.ID)
+	took := advance(agcLeader)
+	revoke(organizer, took.ID)
+	stands := advance(organizer)
+	s.score(t, s.final, "Ada 9, Bora 5")
+
+	for _, id := range []uuid.UUID{uuid.MustParse(organizer.ID), uuid.MustParse(s.people["Ada"].ID)} {
+		if _, err := users.RequestDeletion(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := users.AnonymizeAccount(ctx, id, time.Now().UTC(), nil); err != nil {
+			t.Fatalf("anonymize: %v", err)
+		}
+	}
+	list, err := s.svc.Advancements(ctx, agcLeader, s.id)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("advancements %+v, %v", list, err)
+	}
+	other := uuid.MustParse(agcLeader.ID)
+	for i, want := range []struct {
+		id      uuid.UUID
+		by, off *uuid.UUID
+	}{{stands.ID, nil, nil}, {took.ID, &other, nil}, {wrote.ID, nil, &other}} {
+		got := list[i]
+		if got.ID != want.id || !sameID(got.RecordedBy, want.by) || !sameID(got.RevokedBy, want.off) || got.Basis != "leader" || s.named(got.EntrantIDs) != "Ada Bora" {
+			t.Errorf("advancement %d: %+v", i, got)
+		}
+	}
+	var names []string
+	for _, row := range s.board(t, s.final).Rows {
+		names = append(names, row.DisplayName)
+	}
+	if want := []string{user.DeletedDisplayName, "Bora Işık"}; !slices.Equal(names, want) {
+		t.Errorf("the final has %q", names)
+	}
+}
+
+func sameID(a, b *uuid.UUID) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
 
 // Two organizers writing the same cell: exactly one write lands, the others
 // learn the score changed under them; none asks for a reason and overwrites
