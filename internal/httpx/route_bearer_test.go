@@ -133,6 +133,15 @@ var routesBehindBearerSample = []string{
 	"GET /v1/users/me/invitations",
 	"POST /v1/users/me/access-requests",
 	"GET /v1/access-requests",
+	"GET /v1/memberships",
+	"GET /v1/memberships/years",
+	"GET /v1/memberships/people",
+	"POST /v1/memberships",
+	"POST /v1/memberships/:id/cancel",
+	"POST /v1/memberships/:id/resend-mail",
+	"PUT /v1/seasons/:id/membership",
+	"GET /v1/users/me/membership",
+	"GET /v1/users/:id/memberships",
 	"POST /v1/access-requests/:id/approve",
 	"POST /v1/users/me/invitations/:id/accept",
 	"POST /v1/users/me/invitations/:id/decline",
@@ -209,8 +218,10 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.ClubMembershipMails = unusedClubMembershipMails{}
 	deps.TeamInvitations = openAPIDeps(t).TeamInvitations
 	deps.AccessRequests = openAPIDeps(t).AccessRequests
+	deps.ClubMembership = openAPIDeps(t).ClubMembership
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

@@ -118,6 +118,11 @@ var appAbilities = []ability{
 	// are off (APP_ASSIGNMENTS).
 	{"apps.read", Resource{Type: TypeAppAssignment}, Read},
 	{"apps.assign", Resource{Type: TypeAppAssignment}, Update},
+	// The club memberships (docs/club-membership.md): false while the
+	// routes are off (CLUB_MEMBERSHIP).
+	{"membership.read", Resource{Type: TypeMembership}, Read},
+	{"membership.record", Resource{Type: TypeMembership}, Create},
+	{"membership.manage", Resource{Type: TypeMembership}, Update},
 }
 
 // TeamAbilities are the keys of every team scope's Can, in order.
