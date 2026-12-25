@@ -78,3 +78,45 @@ func (h *NewsHandler) ListMeasures(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(out)
 }
+
+// MeasuresSummary answers GET /v1/news/measures/summary.
+//
+//	@Summary		Bir yılın haberlerinin toplamı
+//	@Description	Bir yılda ilk kez yayımlanan haberlerin toplamı, ekiplere ve aylara göre kırılımı ve en çok tıklanan 10 haber. Yıl, haberin ilk yayımlandığı günün (İstanbul) hangi yılın başlangıcıyla bitişi arasına düştüğüdür; haberde seçilen ilgili yıl okunmaz, iki yıla düşen haber başlangıcı geç olandadır. Sonradan yeniden yayımlanan haber ilk yılında kalır, kaldırılmış haber sayılmayı sürdürür. season verilmezse içinde olunan yıl, yoksa en son biten; none hiçbir yıla düşmeyenler (yanıtta season null, byMonth boş). Sayılar haberlerin bugünkü sonucudur: sent giden e-posta (aynı kişi her haberde yeniden sayılır), clickers tracked içinden postadaki bağlantıya tıklayan, linkClicks kısa bağlantı tıklaması. Oran clickers / tracked'dır. Takip edilen alıcısı 10'dan az olan haber tracked ve clickers'a girmez, excluded'da sayılır. tracked ve clickers null: orana giren haber yok; sent null: hiçbirinin postası daha okunmadı. previous başlangıcı ondan önce olan en yakın yıldır: yıl sürerken onun aynı sayıda günü, değilse tamamı; through sayılan son gün. byTeam haberin sahip ekibidir, alt ekip üste toplanmaz; ownerTeamId null ekipsiz haberlerdir. byMonth haberin ilk yayımlandığı aydır. views ve applications bugün hep null. YK, ADMIN, DK bütün haberleri, Leader kendi ve alt ekiplerininkini görür. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.
+//	@ID				getNewsMeasuresSummary
+//	@Tags			Haberler
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			season	query		string	false	"Yılın kimliği ya da none; boşsa içinde olunan yıl"
+//	@Success		200	{object}	news.MeasuresSummary
+//	@Failure		400	{object}	openapi.Problem	"season kimlik değil (invalid_query, param: season)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Çağıran ne bütün haberleri okuyor ne de bir ekibin Leader'ı (news_view_not_allowed); token bir kişinin değil"
+//	@Failure		404	{object}	openapi.Problem	"Böyle bir yıl yok ya da arşivde (news_season_not_found)"
+//	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable); Retry-After 30"
+//	@Router			/news/measures/summary [get]
+func (h *NewsHandler) MeasuresSummary(c fiber.Ctx) error {
+	p, ctx, err := newsCaller(c)
+	if err != nil {
+		return err
+	}
+	var params news.SummaryParams
+	switch raw := c.Query("season"); raw {
+	case "":
+	case news.SeasonNone:
+		params.None = true
+	default:
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return newsError(c, &news.ProblemError{Status: fiber.StatusBadRequest, Code: "invalid_query", Field: "season",
+				Detail: "season is a Season's id, or none"})
+		}
+		params.SeasonID = &id
+	}
+	out, err := h.svc.MeasuresSummary(ctx, p, params)
+	if err != nil {
+		return newsError(c, err)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.JSON(out)
+}
