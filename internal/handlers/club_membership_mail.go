@@ -29,6 +29,17 @@ func NewClubMembershipMailHandler(mails ClubMembershipMails, az authz.Authorizer
 	return &ClubMembershipMailHandler{mails: mails, authz: az}
 }
 
+// mayResendMembershipMail is whether p may send a membership's mail again,
+// and their account: a person who may record a membership, never a service
+// account. The route and the membership.mail capability both ask it.
+func mayResendMembershipMail(az authz.Authorizer, p authz.Principal) (uuid.UUID, bool) {
+	by, err := uuid.Parse(p.ID)
+	if err != nil || p.ServiceAccount || !az.Allow(p, authz.Resource{Type: authz.TypeMembership}, authz.Create) {
+		return uuid.Nil, false
+	}
+	return by, true
+}
+
 type clubMembershipMailAnswer struct {
 	ID uuid.UUID `json:"id"`
 	// MailSends counts the first mail too: 3 at most.
@@ -59,8 +70,8 @@ func (h *ClubMembershipMailHandler) Resend(c fiber.Ctx) error {
 	if err != nil {
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	}
-	by, err := uuid.Parse(p.ID)
-	if err != nil || p.ServiceAccount || !h.authz.Allow(p, authz.Resource{Type: authz.TypeMembership}, authz.Create) {
+	by, ok := mayResendMembershipMail(h.authz, p)
+	if !ok {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	}
 	id, err := uuid.Parse(c.Params("id"))

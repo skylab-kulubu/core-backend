@@ -38,6 +38,7 @@ document](openapi.md).
 |---|---|---|
 | read | `membership.read` | who records, and Privileged readers (DK, `global:read`) |
 | record | `membership.record` | who manages, and `membership:record` |
+| send the mail again | `membership.mail` | who records, while the [mails](#mails) are on |
 | manage | `membership.manage` | ADMIN and YK, or `membership:manage` in the `both` and `roles` modes |
 
 `membership:record` is for whoever stands at the desk, and is read in every

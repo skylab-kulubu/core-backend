@@ -54,7 +54,10 @@ type CapabilitiesHandler struct {
 	competitionCopy bool
 	// clubOverview is whether core serves the club's Team overview.
 	clubOverview bool
-	logger       *log.Logger
+	// membershipMails is whether core serves the route that sends a club
+	// membership's mail again.
+	membershipMails bool
+	logger          *log.Logger
 }
 
 // AccessReviewSource answers the open access review as a reviewer's menu
@@ -118,6 +121,14 @@ func (h *CapabilitiesHandler) WithCompetitionCopy() *CapabilitiesHandler {
 // WithClubOverview answers that core serves GET /v1/club/workspaces.
 func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
 	h.clubOverview = true
+	return h
+}
+
+// WithMembershipMails answers that core serves
+// POST /v1/memberships/{id}/resend-mail; without it membership.mail is false
+// for everyone.
+func (h *CapabilitiesHandler) WithMembershipMails() *CapabilitiesHandler {
+	h.membershipMails = true
 	return h
 }
 
@@ -243,6 +254,7 @@ type capabilitiesAnswer struct {
 //	@Summary		Yeteneklerimi getir
 //	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
+//	@Description	membership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -260,16 +272,18 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	caps := h.az.Capabilities(p)
+	can := map[string]bool{}
+	maps.Copy(can, caps.Can)
+	caps.Can = can
+	_, mayMail := mayResendMembershipMail(h.az, p)
+	can["membership.mail"] = h.membershipMails && mayMail
 	if h.reports != nil {
 		access, err := h.reports.CapabilitiesFor(c.Context(), p)
 		if err != nil && !errors.Is(err, problemreport.ErrForbidden) {
 			h.logRead(c, "problem_report_teams", "teams", 0, problemreport.ErrUnavailable)
 		}
-		can := map[string]bool{}
-		maps.Copy(can, caps.Can)
 		can["problemReport.read"] = err == nil && access.Read
 		can["problemReport.manage"] = err == nil && access.Manage
-		caps.Can = can
 	}
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),

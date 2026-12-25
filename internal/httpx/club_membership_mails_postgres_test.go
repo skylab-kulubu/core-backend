@@ -18,16 +18,26 @@ import (
 // serveMails is serve with the mails on: one store records, cancels and sends
 // again, as in cmd/core-backend.
 func (e *membershipEnv) serveMails() *fiber.App {
+	return e.serveSwitched(true, true)
+}
+
+// serveSwitched is serveMails with the memberships and their mails on or off
+// (CLUB_MEMBERSHIP, CLUB_MEMBERSHIP_NOTIFICATION).
+func (e *membershipEnv) serveSwitched(memberships, mails bool) *fiber.App {
 	policy := authz.DefaultPolicy()
-	policy.RoleMode, policy.ClubMembership = authz.RoleModeGroups, true
+	policy.RoleMode, policy.ClubMembership = authz.RoleModeGroups, memberships
 	az := authz.NewAuthorizer(policy)
 	store := membership.NewPostgresStore(e.pool, func() time.Time { return e.now })
-	store.NotifyMembers(true)
+	store.NotifyMembers(mails)
 	deps := memoryDepsDecidedBy(e.dir, identity.Options{TeamAudit: e.audit}, az)
 	deps.ParseToken = e.keys.Parse()
-	deps.ClubMembership = &membership.Service{Store: store, Authz: az, Addresses: e.directory, Groups: e.groups, Audit: e.audit,
-		PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups}
-	deps.ClubMembershipMails = store
+	if memberships {
+		deps.ClubMembership = &membership.Service{Store: store, Authz: az, Addresses: e.directory, Groups: e.groups, Audit: e.audit,
+			PrivilegedRoots: policy.PrivilegedRoots, LeaderSubgroups: policy.LeaderSubgroups}
+	}
+	if mails {
+		deps.ClubMembershipMails = store
+	}
 	return httpx.New(deps)
 }
 
@@ -115,4 +125,28 @@ func TestARecordedMembershipIsMailed(t *testing.T) {
 	wantStatus(t, "cancelled", e.send(yk, fiber.MethodPost, "/v1/memberships/"+member.ID+"/cancel", ""), 200, "")
 	waits("cancelled", member.ID, cancelled)
 	pass(membershipPost{ayse: mail.ClubMembershipCancelledType})
+}
+
+// membership.mail is true only with both switches on and for whom the route
+// itself lets in, and there for everyone else, false.
+func TestWhoMaySendAMembershipMailAgain(t *testing.T) {
+	t.Parallel()
+	e := newMembershipEnv(t)
+	resend := "/v1/memberships/" + uuid.NewString() + "/resend-mail"
+	for _, memberships := range []bool{true, false} {
+		for _, mails := range []bool{true, false} {
+			app := e.serveSwitched(memberships, mails)
+			for name, may := range map[string]bool{"granted": true, "yk": true, "admin": true, "dk": false, "ayse": false} {
+				token := e.as(name, authz.RoleModeGroups)
+				can, there := e.capability(app, token)["membership.mail"]
+				if want := memberships && mails && may; !there || can != want {
+					t.Errorf("memberships %v, mails %v: %s: %v (there: %v), want %v", memberships, mails, name, can, there, want)
+				}
+				// No such record: 404 is past the route's own check.
+				if status := e.send(token, fiber.MethodPost, resend, "").status; mails && can != (status == fiber.StatusNotFound) {
+					t.Errorf("memberships %v, mails %v: %s: the capability is %v, the route answers %d", memberships, mails, name, can, status)
+				}
+			}
+		}
+	}
 }
