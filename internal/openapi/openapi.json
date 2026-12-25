@@ -13877,11 +13877,19 @@
                     "failed": {
                         "type": "integer"
                     },
+                    "remaining": {
+                        "description": "Remaining is how many a paused one has yet to go to, or how many a\ncancelled_partway one did not go to for that.",
+                        "type": "integer"
+                    },
                     "sent": {
                         "type": "integer"
                     },
                     "status": {
                         "description": "Status is SkyNotify's: sending, sent, scheduled, failed, fire_failed or\ncancelled.",
+                        "type": "string"
+                    },
+                    "stopped": {
+                        "description": "Stopped is paused (somebody resumes it in SkyNotify), cancelled_partway or\ncancelled_before_time; left out of a send nobody stopped. Read it before\nStatus, which may be failed for a paused one.",
                         "type": "string"
                     },
                     "undelivered": {

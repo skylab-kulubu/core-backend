@@ -73,7 +73,7 @@ func TestSkyNotifySendsApprovedNews(t *testing.T) {
 	status, answer = 200, `{"status":"sent","recipient_counts":{"pending":1,"processing":2,"sent":3,"failed":4,"undelivered":null}}`
 	how, err := sky.NewsSendStatus(context.Background(), task)
 	if err != nil || how.Status != "sent" || how.Recipients.Pending != 1 || how.Recipients.Processing != 2 || how.Recipients.Sent != 3 ||
-		how.Recipients.Failed != 4 || how.Recipients.Undelivered != nil || how.ScheduledAt != nil || how.FireError != nil || path != "GET /v1/news_sends/"+task.String() {
+		how.Recipients.Failed != 4 || how.Recipients.Undelivered != nil || how.ScheduledAt != nil || how.FireError != nil || how.Stopped != nil || how.Remaining != nil || path != "GET /v1/news_sends/"+task.String() {
 		t.Fatalf("%s %+v %v", path, how, err)
 	}
 
@@ -83,6 +83,10 @@ func TestSkyNotifySendsApprovedNews(t *testing.T) {
 	}
 	answer = `{"status":"fire_failed","scheduled_at":null,"fire_error":"audience_empty"}`
 	if how, err = sky.NewsSendStatus(context.Background(), task); err != nil || how.ScheduledAt != nil || how.FireError == nil || *how.FireError != "audience_empty" {
+		t.Fatalf("%+v %v", how, err)
+	}
+	answer = `{"status":"sent","stopped":"cancelled_partway","remaining":0}`
+	if how, err = sky.NewsSendStatus(context.Background(), task); err != nil || how.Stopped == nil || *how.Stopped != "cancelled_partway" || how.Remaining == nil || *how.Remaining != 0 {
 		t.Fatalf("%+v %v", how, err)
 	}
 

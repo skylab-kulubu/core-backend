@@ -71,8 +71,15 @@ type EmailDelivery struct {
 	Sent    int64  `json:"sent"`
 	Failed  int64  `json:"failed"`
 	// Undelivered came back; null while it is not known.
-	Undelivered *int64    `json:"undelivered"`
-	CheckedAt   time.Time `json:"checkedAt"`
+	Undelivered *int64 `json:"undelivered"`
+	// Stopped is paused (somebody resumes it in SkyNotify), cancelled_partway or
+	// cancelled_before_time; left out of a send nobody stopped. Read it before
+	// Status, which may be failed for a paused one.
+	Stopped string `json:"stopped,omitempty"`
+	// Remaining is how many a paused one has yet to go to, or how many a
+	// cancelled_partway one did not go to for that.
+	Remaining *int64    `json:"remaining,omitempty"`
+	CheckedAt time.Time `json:"checkedAt"`
 }
 
 // oweMails writes the e-mails of the approved versions inscribed has now (up
@@ -400,9 +407,12 @@ func (s *PostgresStore) finishMail(ctx context.Context, m newsMail, now time.Tim
 type mailCheck struct {
 	id, task uuid.UUID
 	// status is what SkyNotify last said; since is when the send was on its
-	// way: handed over or, had it waited for its time, first seen not to.
+	// way: handed over or, had it waited for its time or been paused, first
+	// seen not to be.
 	status string
 	since  time.Time
+	// pausedAt is when it was first seen paused; nil unless it is.
+	pausedAt *time.Time
 }
 
 // claimMailCheck takes the send to ask about next, no other core asking.
@@ -410,8 +420,9 @@ func (s *PostgresStore) claimMailCheck(ctx context.Context, now time.Time) (mail
 	var m mailCheck
 	err := s.pool.QueryRow(ctx, `UPDATE news_mail_outbox SET check_at = $2 WHERE id = (
 			SELECT id FROM news_mail_outbox WHERE check_at <= $1 ORDER BY check_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, task_id, COALESCE(delivery_status, ''), COALESCE((recipients ->> 'since')::timestamptz, done_at)`,
-		now, now.Add(mailCheckEarly)).Scan(&m.id, &m.task, &m.status, &m.since)
+		RETURNING id, task_id, COALESCE(delivery_status, ''), COALESCE((recipients ->> 'since')::timestamptz, done_at),
+			(recipients ->> 'pausedAt')::timestamptz`,
+		now, now.Add(mailCheckEarly)).Scan(&m.id, &m.task, &m.status, &m.since, &m.pausedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -419,9 +430,9 @@ func (s *PostgresStore) claimMailCheck(ctx context.Context, now time.Time) (mail
 }
 
 // unknownCode is mailUnknown for a send of status not asked about again
-// though it has no outcome yet, else nothing.
-func unknownCode(status string, next *time.Time) string {
-	if next == nil && !sendOver(status) {
+// though it has no outcome yet, else nothing. A paused one has none.
+func unknownCode(m mailCheck, status string, next *time.Time) string {
+	if next == nil && (m.pausedAt != nil || !sendOver(status)) {
 		return mailUnknown
 	}
 	return ""
@@ -431,7 +442,7 @@ func unknownCode(status string, next *time.Time) string {
 // more.
 func (s *PostgresStore) nextMailCheck(ctx context.Context, m mailCheck, at *time.Time) error {
 	_, err := s.pool.Exec(ctx, `UPDATE news_mail_outbox SET check_at = $2, last_code = COALESCE(NULLIF($3, ''), last_code) WHERE id = $1`,
-		m.id, at, unknownCode(m.status, at))
+		m.id, at, unknownCode(m, m.status, at))
 	return err
 }
 
@@ -442,8 +453,9 @@ func (s *PostgresStore) nextMailCheck(ctx context.Context, m mailCheck, at *time
 func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDelivery, reason string, next *time.Time) error {
 	raw, err := json.Marshal(struct {
 		EmailDelivery
-		Since time.Time `json:"since"`
-	}{d, m.since})
+		Since    time.Time  `json:"since"`
+		PausedAt *time.Time `json:"pausedAt,omitempty"`
+	}{d, m.since, m.pausedAt})
 	if err != nil {
 		return err
 	}
@@ -457,7 +469,7 @@ func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDe
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE news_mail_outbox SET delivery_status = $2, recipients = $3::jsonb, checked_at = $4, check_at = $5,
-			last_code = COALESCE(NULLIF($6, ''), last_code) WHERE id = $1`, m.id, d.Status, raw, d.CheckedAt, next, unknownCode(d.Status, next)); err != nil {
+			last_code = COALESCE(NULLIF($6, ''), last_code) WHERE id = $1`, m.id, d.Status, raw, d.CheckedAt, next, unknownCode(m, d.Status, next)); err != nil {
 			return err
 		}
 		state, kind, code := MailCancelled, EventEmailCancelled, ""

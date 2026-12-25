@@ -39,8 +39,25 @@ func TestNextMailCheckOfAScheduledSend(t *testing.T) {
 			when := now.Add(*c.at)
 			at = &when
 		}
-		if got := nextMailCheck(now.Add(-30*24*time.Hour), now, "scheduled", at); got == nil || got.Sub(now) != c.want {
+		if got := nextMailCheck(mailCheck{since: now.Add(-30 * 24 * time.Hour)}, now, "scheduled", at); got == nil || got.Sub(now) != c.want {
 			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// A paused send is asked about hourly for 90 days, whatever its status; then
+// its outcome is unknown.
+func TestNextMailCheckOfAPausedSend(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
+	for _, status := range []string{"sending", "failed"} {
+		m := mailCheck{since: now, pausedAt: new(now.Add(-89 * 24 * time.Hour))}
+		if got := nextMailCheck(m, now, status, nil); got == nil || got.Sub(now) != time.Hour || unknownCode(m, status, got) != "" {
+			t.Errorf("%s: %v", status, got)
+		}
+		m.pausedAt = new(now.Add(-90 * 24 * time.Hour))
+		if got := nextMailCheck(m, now, status, nil); got != nil || unknownCode(m, status, got) != "result_unknown" {
+			t.Errorf("%s, 90 days: %v", status, got)
 		}
 	}
 }

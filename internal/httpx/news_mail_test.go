@@ -38,9 +38,12 @@ type newsNotify struct {
 	status string
 	// silent: a status is asked for and not answered.
 	silent bool
-	// scheduledAt and fireError are what a newer SkyNotify says beside status.
+	// scheduledAt, fireError, stopped and remaining are what a newer SkyNotify
+	// says beside status.
 	scheduledAt *time.Time
 	fireError   *string
+	stopped     *string
+	remaining   *int64
 	asked       int
 	tests       []newsTestMail
 	// during runs inside a send, before it is answered.
@@ -96,7 +99,7 @@ func (f *newsNotify) NewsSendStatus(_ context.Context, id uuid.UUID) (mail.NewsS
 	if !slices.Contains(slices.Collect(maps.Values(f.ids)), id) {
 		return mail.NewsSendStatus{}, &mail.NewsSendError{SendError: mail.SendError{Status: 404}}
 	}
-	out := mail.NewsSendStatus{Status: f.status, ScheduledAt: f.scheduledAt, FireError: f.fireError}
+	out := mail.NewsSendStatus{Status: f.status, ScheduledAt: f.scheduledAt, FireError: f.fireError, Stopped: f.stopped, Remaining: f.remaining}
 	out.Recipients.Sent, out.Recipients.Pending = 10, 1
 	return out, nil
 }
@@ -1095,6 +1098,104 @@ func TestNewsEmailOutcomeUnknown(t *testing.T) {
 				t.Fatal("asked again")
 			}
 			wantStatus(t, "asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse, 409, "news_email_already_sent")
+		})
+	}
+}
+
+// stop is what SkyNotify says of a stopped send; "" one nobody stopped.
+func (f *newsNotify) stop(status, stopped string, remaining *int64) {
+	f.set(func() {
+		f.status, f.stopped, f.remaining = status, nil, remaining
+		if stopped != "" {
+			f.stopped = &stopped
+		}
+	})
+}
+
+// A send paused in SkyNotify is asked about hourly past the week, by a person
+// (sending) or by itself for its failures (failed): nobody is told that it
+// failed. Resumed, its week starts then.
+func TestNewsEmailPausedThere(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	for _, status := range []string{"sending", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			want := func(at time.Duration, asked int, stopped, remaining, code any) {
+				t.Helper()
+				e.mailPass(at)
+				m := e.mails(id)[0]
+				if d := m["delivery"].(map[string]any); e.notify.asked != asked || d["stopped"] != stopped || d["remaining"] != remaining ||
+					m["state"] != news.MailSent || m["code"] != code || d["pausedAt"] != nil {
+					t.Fatalf("after %v: asked %d times, %v", at, e.notify.asked, m)
+				}
+			}
+			e.notify.stop(status, "paused", new(int64(7)))
+			want(2*time.Minute, 1, "paused", 7.0, nil)
+			want(50*time.Minute, 1, "paused", 7.0, nil)
+			want(20*day, 2, "paused", 7.0, nil)
+			e.notify.stop("sending", "", nil)
+			want(21*day, 3, nil, nil, nil)
+			want(21*day+6*time.Minute, 4, nil, nil, nil)
+			want(25*day, 5, nil, nil, nil)
+			// Paused again and left there.
+			e.notify.stop(status, "paused", new(int64(3)))
+			want(26*day, 6, "paused", 3.0, nil)
+			want(115*day, 7, "paused", 3.0, nil)
+			want(116*day+time.Hour, 8, "paused", 3.0, "result_unknown")
+			want(120*day, 8, "paused", 3.0, "result_unknown")
+			var told int
+			if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'`, id).Scan(&told); err != nil {
+				t.Fatal(err)
+			}
+			if told != 0 || e.countKind(id, news.EventEmailFailed) != 0 {
+				t.Fatalf("%d notices, events %v", told, e.kinds(id))
+			}
+		})
+	}
+}
+
+// How a send was cancelled, as SkyNotify says it: only one that reached nobody
+// frees its audience. A word core does not know is none.
+func TestNewsEmailStoppedThere(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, status, stopped string
+		remaining             *int64
+		state                 string
+		wantStopped, wantLeft any
+		free                  bool
+	}{
+		{"cancelled partway", "sent", "cancelled_partway", new(int64(4)), news.MailSent, "cancelled_partway", 4.0, false},
+		{"cancelled partway, some failed", "failed", "cancelled_partway", new(int64(4)), news.MailSent, "cancelled_partway", 4.0, false},
+		{"cancelled partway, nobody left out", "sent", "cancelled_partway", new(int64(0)), news.MailSent, "cancelled_partway", 0.0, false},
+		{"cancelled before its time", "cancelled", "cancelled_before_time", nil, news.MailCancelled, "cancelled_before_time", nil, true},
+		{"unknown to core", "sending", "stalled", new(int64(4)), news.MailSent, nil, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.notify.stop(c.status, c.stopped, c.remaining)
+			e.mailPass(2 * time.Minute)
+			m := e.mails(id)[0]
+			if d := m["delivery"].(map[string]any); m["state"] != c.state || d["status"] != c.status || d["stopped"] != c.wantStopped || d["remaining"] != c.wantLeft {
+				t.Fatalf("%v", m)
+			}
+			again := e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse
+			if c.free {
+				wantStatus(t, "asked again", again, 200, "")
+			} else {
+				wantStatus(t, "asked again", again, 409, "news_email_already_sent")
+			}
 		})
 	}
 }
