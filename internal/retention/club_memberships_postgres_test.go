@@ -67,7 +67,7 @@ func TestClubMembershipRuleForgetsOnlyCancelledRecords(t *testing.T) {
 	applying.ClubMembershipApply = true
 	run(applying, rule, counts{1, 1, 0, 0, 0, retention.RuleOK})
 	run(applying, rule, counts{0, 0, 0, 0, 0, retention.RuleOK})
-	if _, err := sweeper(pool, applying, &now, nil).Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerCLI, AllowLarge: true}); err != nil {
+	if _, err := sweeper(pool, applying, &now, nil).Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule}); err != nil {
 		t.Fatal(err)
 	}
 	if !scalar[bool](t, pool, `SELECT num_nonnulls(person_name, person_email, user_id, duplicate_of) = 0 AND person_expired_at IS NOT NULL
