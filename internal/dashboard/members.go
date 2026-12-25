@@ -49,6 +49,10 @@ type Members struct {
 	// RecentJoiners are the active Members who registered last, newest
 	// first.
 	RecentJoiners []Joiner `json:"recentJoiners"`
+	// YearMembers are the numbers of the membership year today is in; nil
+	// without one, while the club memberships are off, for a caller who may
+	// not read them, and when they could not be read.
+	YearMembers *YearMembers `json:"yearMembers"`
 	// AsOf is when the Members tree was read: usually less than
 	// DefaultMembersTTL ago, older while Keycloak cannot be read.
 	AsOf time.Time `json:"asOf"`

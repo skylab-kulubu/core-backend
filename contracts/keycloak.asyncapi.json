@@ -3,7 +3,7 @@
   "id": "tag:yildizskylab.com,2026:asyncapi:keycloak-events",
   "info": {
     "title": "Keycloak olayları (keycloak-to-rabbitmq)",
-    "version": "3.7.0",
+    "version": "3.8.0",
     "description": "Keycloak'ın `keycloak-to-rabbitmq` sağlayıcısının `keycloak.events` exchange'ine yayımladığı olaylar (ADR-0071 karar 8; `docs/keycloak-events-to-rabbitmq.md`). Her mesaj bir CloudEvents 1.0 olayıdır, AMQP bağlamasının ikili kipinde: gövde olayın verisi (düz JSON), öznitelikler `cloudEvents_*` başlıklarıdır.\n\nOlay, onu doğuran Keycloak işleminde giden kutusuna (`SKY_EVENT_OUTBOX`) yazılır; arka plandaki aktarıcı publisher confirms ve `mandatory` ile yayımlar, broker onaylayınca siler (transactional outbox, ADR-0071 karar 6). Teslim en az bir kezdir: aynı olay yeniden gelebilir; `message-id` ve `cloudEvents_id` Keycloak'ın olay kimliğidir, yeniden yayımda değişmez, tüketici `(source, id)` ile eler. Sıra garanti değildir. Routing key Keycloak'ın kendi biçimidir (`KK.EVENT.…`), realm ve istemciyi bağ için taşır.\n\nBu belge üretici sözleşmesidir: sağlayıcının birim testi her örneği aynı Keycloak olayından birebir üretir (`AsyncApiContractTest`), CI örnekleri şemaya karşı doğrular (`tests/asyncapi`). Platform dizini: e-skylab `docs/events/README.md`.",
     "contact": {
       "name": "SKY LAB",
@@ -56,7 +56,9 @@
             "UPDATE_PROFILE",
             "DELETE_ACCOUNT",
             "UPDATE_CREDENTIAL",
-            "REMOVE_CREDENTIAL"
+            "REMOVE_CREDENTIAL",
+            "FEDERATED_IDENTITY_LINK",
+            "REMOVE_FEDERATED_IDENTITY"
           ]
         }
       },
@@ -64,7 +66,7 @@
         "userEvent": {
           "name": "keycloakUserEvent",
           "title": "Keycloak kullanıcı olayı",
-          "summary": "Kayıt, birincil e-posta ya da profil değişti, hesap silindi, giriş bilgisi eklendi, değişti ya da kaldırıldı.",
+          "summary": "Kayıt, birincil e-posta ya da profil değişti, hesap silindi, giriş bilgisi eklendi, değişti ya da kaldırıldı, giriş hesabı bağlandı ya da kaldırıldı.",
           "contentType": "application/json",
           "headers": {
             "type": "object",
@@ -106,7 +108,9 @@
                   "com.yildizskylab.keycloak.update_profile",
                   "com.yildizskylab.keycloak.delete_account",
                   "com.yildizskylab.keycloak.update_credential",
-                  "com.yildizskylab.keycloak.remove_credential"
+                  "com.yildizskylab.keycloak.remove_credential",
+                  "com.yildizskylab.keycloak.federated_identity_link",
+                  "com.yildizskylab.keycloak.remove_federated_identity"
                 ]
               },
               "cloudEvents_time": {
@@ -352,6 +356,48 @@
                 "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
                 "time": 1796385600000,
                 "credentialType": "webauthn-passwordless"
+              }
+            },
+            {
+              "name": "federated_identity_link",
+              "summary": "FEDERATED_IDENTITY_LINK: var olan hesaba giriş hesabı bağlandı (e-skylab realm'i, Account center istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "2f6b8d14-9c3e-4a57-b0d2-6e1f7c9a3b48",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.federated_identity_link",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "2f6b8d14-9c3e-4a57-b0d2-6e1f7c9a3b48",
+                "type": "FEDERATED_IDENTITY_LINK",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account-center",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
+              }
+            },
+            {
+              "name": "remove_federated_identity",
+              "summary": "REMOVE_FEDERATED_IDENTITY: kişi bağlı giriş hesabını kaldırdı (e-skylab realm'i, Keycloak'ın account istemcisi)",
+              "headers": {
+                "cloudEvents_specversion": "1.0",
+                "cloudEvents_id": "a83c5e90-1d4f-4b26-8e7a-0c5d9f2b6e13",
+                "cloudEvents_source": "https://e.yildizskylab.com/realms/e-skylab",
+                "cloudEvents_type": "com.yildizskylab.keycloak.remove_federated_identity",
+                "cloudEvents_time": "2026-12-04T12:00:00Z",
+                "cloudEvents_subject": "users/0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "cloudEvents_dataschema": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1"
+              },
+              "payload": {
+                "id": "a83c5e90-1d4f-4b26-8e7a-0c5d9f2b6e13",
+                "type": "REMOVE_FEDERATED_IDENTITY",
+                "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
+                "clientId": "account",
+                "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
+                "time": 1796385600000
               }
             }
           ]
@@ -914,7 +960,7 @@
         "$id": "tag:yildizskylab.com,2026:schema:keycloak.user-event:1",
         "type": "object",
         "title": "Keycloak kullanıcı olayı (veri)",
-        "description": "Kimlikler; giriş bilgisi olaylarında (`UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`) ayrıca yalnız türü (`credentialType`). IP, oturum, `details` (kayıtta kullanıcı adı ve e-posta, UPDATE_EMAIL'de eski ve yeni adres, giriş bilgisinin kimliği, etiketi ve cihaz modeli) gönderilmez (ADR-0071 karar 5 ve 8). Değeri olmayan alan yazılmaz.",
+        "description": "Kimlikler; giriş bilgisi olaylarında (`UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL`) ayrıca yalnız türü (`credentialType`). IP, oturum, `details` (kayıtta kullanıcı adı ve e-posta, UPDATE_EMAIL'de eski ve yeni adres, giriş bilgisinin kimliği, etiketi ve cihaz modeli, bağlanan ya da kaldırılan giriş hesabının sağlayıcısı ve kullanıcı adı) gönderilmez (ADR-0071 karar 5 ve 8). Değeri olmayan alan yazılmaz.",
         "additionalProperties": false,
         "required": [
           "id",
@@ -937,8 +983,11 @@
               "UPDATE_PROFILE",
               "DELETE_ACCOUNT",
               "UPDATE_CREDENTIAL",
-              "REMOVE_CREDENTIAL"
-            ]
+              "REMOVE_CREDENTIAL",
+              "FEDERATED_IDENTITY_LINK",
+              "REMOVE_FEDERATED_IDENTITY"
+            ],
+            "description": "`FEDERATED_IDENTITY_LINK`: var olan hesaba kimlik sağlayıcının bir giriş hesabı bağlandı (yeni hesap açan ilk giriş yalnız `REGISTER` üretir). `REMOVE_FEDERATED_IDENTITY`: kişi bağı kaldırdı. Yöneticinin Admin API'siyle bağlaması ya da kaldırması bu olayları üretmez."
           },
           "realmId": {
             "type": "string",

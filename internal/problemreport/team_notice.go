@@ -21,10 +21,11 @@ import (
 const TeamNoticeInterval = mailoutbox.ProblemReportedSpacing
 
 // TeamNoticePanelPath is the panel page a team notice opens, under
-// PANEL_URL. The panel has no route for problem reports yet: while this is
-// empty, team notices cannot be turned on. SkyNotify's inbox link for
+// PANEL_URL: the list of reports, the open ones shown first. A notice counts
+// reports and names none, so it opens no single one (the panel's own address
+// for one adds ?panel=<report ID>). SkyNotify's inbox link for
 // app.problem-reported names the same path.
-const TeamNoticePanelPath = ""
+const TeamNoticePanelPath = "/problem-reports"
 
 // TeamLeaders reads the current direct leaders of the Team that owns app
 // (identity.ProblemReportLeaderSource). The setting for reading reports
@@ -157,9 +158,6 @@ func TeamNoticePanelURL(origin string) (string, error) {
 }
 
 func teamNoticePanelURL(origin, path string) (string, error) {
-	if path == "" {
-		return "", errors.New("the panel has no problem report page yet (TeamNoticePanelPath)")
-	}
 	origin = strings.TrimRight(strings.TrimSpace(origin), "/")
 	u, err := url.Parse(origin)
 	local := u != nil && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")

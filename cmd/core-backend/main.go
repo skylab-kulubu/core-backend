@@ -177,6 +177,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == teamHistoryImportCommandName {
+		os.Exit(runTeamHistoryImport(os.Args[2:], os.Getenv, os.Stdin, os.Stdout))
+	}
 	// The observability contract (docs/observability.md): one JSON object
 	// per log line on stdout (slog, and the log package's lines through
 	// obslog's bridge), and OpenTelemetry tracing from the OTEL_*
@@ -981,6 +984,15 @@ func main() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	memberships := membership.NewPostgresStore(pool, nil)
+	if authzPolicy.ClubMembership {
+		newsAudience.SetYearMembership(memberships)
+		recipients.SetYearMembership(memberships)
+		newsAudience.SetRecipients(recipients)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One
@@ -989,7 +1001,6 @@ func main() {
 	guestLinks := guestlink.NewPostgres(pool)
 	var guestOwners ticket.GuestOwners
 	var guestLinker *guestlink.Linker
-	memberships := membership.NewPostgresStore(pool, nil)
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
@@ -1639,13 +1650,23 @@ func main() {
 		formsCounters.recorder = formsRecorder
 	}
 	worker("integration events", eventsStopped)
-	urlSvc := shorturl.NewService(urlStore, az)
+	// A link to a News's page is counted for the News, whoever made it.
+	urlSvc := shorturl.NewService(urlStore, az, shorturl.WithNewsPages(news.Pages{Store: news.NewPostgresStore(pool), Surfaces: newsSurfaces}))
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
-	dashboardSvc, err := dashboard.NewService(dashboard.Options{
+	dashboardOptions := dashboard.Options{
 		Events: events, Store: dashboardStore, Home: dashboardStore, Seasons: seasons, Authz: az, Directory: dir,
-	})
+	}
+	// Who is a member of the club's year, on the panel's home page and on a
+	// Team's list (docs/club-membership.md "Where it shows").
+	var yearMembers identity.YearMembers
+	if authzPolicy.ClubMembership {
+		members := membership.Members{Store: memberships, Addresses: verifiedAddresses{recipients}}
+		yearMembers = members
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = members, recipients
+	}
+	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1755,6 +1776,7 @@ func main() {
 			// The sites told about a change (docs/news-workflow.md "Site
 			// revalidation").
 			Revalidate: newsHooks,
+			ShortLinks: urlSvc,
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},
@@ -1769,8 +1791,9 @@ func main() {
 		// Before the workers and the routes, which read it.
 		newsSky := newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), newsMailTimeout)
 		prepareNewsMail(newsMail, newsSky.NewsSendConfigured(), newsSvc, news.Mail{Mailer: newsSky, Audiences: newsAudience,
-			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary}, log.Printf)
+			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary, Totals: newsSky}, log.Printf)
 		worker("news mail", newsSvc.RunMailer(workers))
+		worker("news measures", newsSvc.RunMeasures(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))
@@ -1803,6 +1826,7 @@ func main() {
 		ProblemReportApps:     reportApps,
 		TeamLogos: media.NewTeamLogos(mediaStore,
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
+		YearMembers: yearMembers,
 	})
 	if newsSvc != nil {
 		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
@@ -1880,7 +1904,7 @@ func main() {
 	if tellSecurity {
 		accountNotices, consoleAccountNotices = securityNotices, securityNotices
 		if !consoleAudit.On {
-			log.Print("account security notices: a password or credential an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
+			log.Print("account security notices: a password, credential or sign-in account an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
 		}
 	}
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
@@ -2252,8 +2276,8 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 // prepareProblemReportTeamNotices registers the team notice sender and lets
 // new reports queue notices. Off, or with anything it needs missing, a new
 // report queues nothing and nothing is sent: the reports work as without it.
-// The panel link waits for the panel's problem report page
-// (problemreport.TeamNoticePanelPath).
+// The link opens the panel's list of reports (problemreport.TeamNoticePanelPath):
+// turn notices on only where the panel serves it.
 func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
 	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	if store != nil {

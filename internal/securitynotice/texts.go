@@ -14,6 +14,8 @@ const (
 	securityKeyRemoved           change = "security_key_removed"
 	authenticatorAdded           change = "authenticator_added"
 	authenticatorRemoved         change = "authenticator_removed"
+	signInAccountLinked          change = "sign_in_account_linked"
+	signInAccountRemoved         change = "sign_in_account_removed"
 	personalEmailAdded           change = "personal_email_added"
 	personalEmailChanged         change = "personal_email_changed"
 	personalEmailRemoved         change = "personal_email_removed"
@@ -44,6 +46,9 @@ var texts = map[change]text{
 	securityKeyRemoved:   {passkeyRemovedTitle, "Hesabından bir güvenlik anahtarı kaldırıldı."},
 	authenticatorAdded:   {"Doğrulama uygulaması eklendi", "Hesabına bir doğrulama uygulaması eklendi."},
 	authenticatorRemoved: {"Doğrulama uygulaması kaldırıldı", "Hesabından bir doğrulama uygulaması kaldırıldı."},
+	// The event does not say which identity provider's account it is.
+	signInAccountLinked:  {"Giriş hesabı bağlandı", "Hesabına bir giriş hesabı (Microsoft gibi) bağlandı, artık onunla da giriş yapılabilir."},
+	signInAccountRemoved: {"Giriş hesabı kaldırıldı", "Hesabına bağlı giriş hesaplarından biri kaldırıldı, artık onunla giriş yapılamaz."},
 
 	personalEmailAdded:   {"Kişisel e-postan eklendi", "Hesabına kişisel e-posta adresi eklendi."},
 	personalEmailChanged: {"Kişisel e-postan değişti", "Hesabının kişisel e-posta adresi değişti."},
@@ -64,6 +69,7 @@ var texts = map[change]text{
 	change(identity.AccountChangePasskeyRemoved):       {administratorTitle, "Geçiş anahtarın (passkey) yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeSecurityKeyRemoved):   {administratorTitle, "Güvenlik anahtarın yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeCredentialRemoved):    {administratorTitle, "Giriş yöntemlerinden biri yönetici tarafından kaldırıldı."},
+	change(identity.AccountChangeIdentityLinked):       {administratorTitle, "Hesabına yönetici tarafından bir giriş hesabı (Microsoft gibi) bağlandı, artık onunla da giriş yapılabilir."},
 	change(identity.AccountChangeIdentityRemoved):      {administratorTitle, "Hesabına bağlı giriş hesaplarından biri yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeClosed):               {administratorTitle, "Hesabın yönetici tarafından kapatıldı."},
 	change(identity.AccountChangeOpened):               {administratorTitle, "Hesabın yönetici tarafından yeniden açıldı."},

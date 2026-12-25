@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -43,11 +45,13 @@ type NewsSend struct {
 	SelfApproved bool       `json:"self_approved"`
 }
 
-// NewsSendAudience is every member (type members), or some Teams by their
-// Group paths (type teams).
+// NewsSendAudience is everyone registered (type members), some Teams by their
+// Group paths (type teams), or a membership year's members (type
+// year_members).
 type NewsSendAudience struct {
-	Type  string   `json:"type"`
-	Teams []string `json:"teams,omitempty"`
+	Type     string     `json:"type"`
+	Teams    []string   `json:"teams,omitempty"`
+	SeasonID *uuid.UUID `json:"season_id,omitempty"`
 }
 
 // NewsSent is SkyNotify's answer to a NewsSend.
@@ -69,7 +73,17 @@ type NewsSent struct {
 // NewsSendStatus is how a News send stands (GET /v1/news_sends/{id}).
 type NewsSendStatus struct {
 	// Status is failed, sending, sent, scheduled, fire_failed or cancelled.
-	Status     string `json:"status"`
+	Status string `json:"status"`
+	// ScheduledAt is when a scheduled one goes out, FireError why a fire_failed
+	// one could not. Null at any other status, and an older SkyNotify says
+	// neither.
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	FireError   *string    `json:"fire_error"`
+	// Stopped is paused, cancelled_partway or cancelled_before_time, Remaining
+	// how many wait or were left without the mail by it. Null for a send nobody
+	// stopped, and an older SkyNotify says neither.
+	Stopped    *string `json:"stopped"`
+	Remaining  *int64  `json:"remaining"`
 	Recipients struct {
 		Pending    int64 `json:"pending"`
 		Processing int64 `json:"processing"`
@@ -130,6 +144,16 @@ func (s *SkyNotify) SendNewsTest(ctx context.Context, key, email, name string, v
 }
 
 func (s *SkyNotify) news(ctx context.Context, method, path, key string, in, out any) error {
+	err := s.askNews(ctx, method, path, key, in, out)
+	var refused *NewsSendError
+	if errors.As(err, &refused) && refused.Status != 0 {
+		warn(s.Logger, eventCallFailed, kindNewsSend, refused.Status, sendReason(refused.Status), refused.Code)
+	}
+	return err
+}
+
+// askNews is news without its log line, for a question asked over and over.
+func (s *SkyNotify) askNews(ctx context.Context, method, path, key string, in, out any) error {
 	if !s.NewsSendConfigured() {
 		return ErrTemplateUnconfigured
 	}
@@ -179,6 +203,5 @@ func (s *SkyNotify) news(ctx context.Context, method, path, key string, in, out 
 	if json.Unmarshal(raw, &params) == nil {
 		refused.TaskID = params.Params.TaskID
 	}
-	warn(s.Logger, eventCallFailed, kindNewsSend, resp.StatusCode, sendReason(resp.StatusCode), refused.Code)
 	return refused
 }

@@ -625,6 +625,9 @@ func New(deps Deps) *fiber.App {
 			if deps.News != nil {
 				text += deps.News.Prometheus()
 			}
+			if deps.URLs != nil {
+				text += deps.URLs.Prometheus()
+			}
 			if deps.TrackingWithdrawalMetrics != nil {
 				text += deps.TrackingWithdrawalMetrics.Prometheus()
 			}
@@ -987,10 +990,16 @@ func New(deps Deps) *fiber.App {
 		// Another Team's site: what it is asked and what it shows.
 		app.Get("/v1/news/surface-requests", nh.SiteRequests)
 		app.Get("/v1/news/sites/:surface", nh.SiteNews)
+		// What came of the News, ahead of /:id.
+		app.Get("/v1/news/measures", nh.ListMeasures)
+		app.Get("/v1/news/measures/summary", nh.MeasuresSummary)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
 		app.Get("/v1/news/:id/preview", nh.Preview)
+		app.Get("/v1/news/:id/measures", nh.Measures)
+		app.Get("/v1/news/:id/short-link", nh.ShortLink)
+		app.Put("/v1/news/:id/short-link", body16K, nh.EnsureShortLink)
 		// The workflow (ticket 09).
 		app.Post("/v1/news/:id/submit", body1M, nh.Submit)
 		app.Post("/v1/news/:id/withdraw", body1M, nh.Withdraw)

@@ -4,7 +4,8 @@ A person joins the club for a year by paying that year's fee. Core keeps the
 year's settings and one record for each payment, entered by hand by whoever
 runs the memberships. Code: `internal/membership`. The routes are served with
 `CLUB_MEMBERSHIP=on`; off, the default, they answer 404 and the capabilities
-below are `false`, and nothing is linked ([Linking](#linking)). On needs
+below are `false`, nothing is linked ([Linking](#linking)) and no News e-mail
+goes to the members ([Who reads it](#who-reads-it)). On needs
 Keycloak, whose verified addresses tell which account an address is.
 
 A **Year member** is a person with a record that stands in the year today is
@@ -61,7 +62,47 @@ money.
 year, one's own payment without who took it, and the names of the past years
 one was a member of. A year to come is not in it. `reminder` is `true` only
 for a member of a Team who is not a Year member. The Groups are the token's,
-or Keycloak's when the token has none; unread, it is `false`.
+or Keycloak's when the token has none; unread, it is `false`, and so it is
+while the verified addresses cannot be read. A person who has just verified
+the address of their payment is a `member` before the record is
+[linked](#linking), without `payment`: what was typed for that address, the
+amount and who took it come with the link.
+
+## Where it shows
+
+Two answers outside these routes carry the membership. Both are there only
+with `CLUB_MEMBERSHIP=on` and with a year today.
+
+**A Team's list.** `GET /v1/groups/{groupId}/members` has `yearMember` on each
+person, for
+
+- ADMIN, YK and DK, on every Group's list;
+- a Leader or coordinator of the Team, or of a Team above it (the rule of
+  [team-delegation.md](team-delegation.md)).
+
+For anyone else who reads the list the key is not in the answer at all, not
+even as `null`: `membership:record` does not give it, nor does managing Groups
+by a role. Without a year, or when the memberships cannot be read, the list
+comes without the key for everyone. No other list of people has it: not the
+people search, an Event's Tickets, the team workspace or its downloads.
+
+**The panel's home page.** `GET /v1/dashboard/summary` has the year's numbers
+for who may read the memberships, and tells who sets the years that the next
+one is not set ([dashboard-summary.md](dashboard-summary.md)).
+
+**Who counts.** The two, the people search, a person's own membership and
+their card (`GET /v1/users/me/membership`, `GET /v1/users/{id}/memberships`)
+ask one rule (`membership.Members`): an account with a record that stands on
+it, or with a verified address such a record waits for. So none of them waits
+for the [linking](#linking), but all do for the copy of the verified
+addresses: a person who has just verified the address is a member once it is
+read again, 5 minutes later at the most, and later while Keycloak does not
+answer. Without that copy the waiting records are left out, and one line is
+logged. The card lists the record itself once it is linked.
+
+The number of members on the home page is the one of the membership page
+([States and numbers](#states-and-numbers)): a person recorded twice is two in
+both until one of the records is cancelled.
 
 ## The year
 
@@ -374,6 +415,17 @@ long as the account.
 The rules only count until `CLUB_MEMBERSHIP_RETENTION=apply` (`dry-run` or
 unset by default). The periods are two constants in
 `internal/retention/rules.go`.
+
+## Who reads it
+
+Outside the routes above, two answers to SkyNotify name the Year members while
+`CLUB_MEMBERSHIP` is on ([news-audience.md](news-audience.md)): the audiences
+`year_members` and `members`, and `yearMember` of a recipient. Both read the
+records at the question. The audiences hold the current year's members who have
+no account by the name and address of their record
+([Members without an account](news-audience.md#members-without-an-account)):
+the News e-mail reaches them there. An account opened later and linked is mailed
+at its own address from then on.
 
 ## Going back a release
 

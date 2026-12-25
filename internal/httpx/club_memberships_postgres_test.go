@@ -647,6 +647,88 @@ func TestMyMembership(t *testing.T) {
 	}
 }
 
+// A person whose verified address a payment waits with is a member at once, on
+// their own page and on their card; what was typed for the address, and who
+// took the money, comes only with the link.
+func TestAVerifiedAddressMakesAMemberBeforeTheLink(t *testing.T) {
+	t.Parallel()
+	e := newMembershipEnv(t)
+	const address = "hesapsiz@posta.test"
+	ayse := e.people["ayse"]
+	// The token and core's row have the address, verified or not.
+	own := e.keys.Token(t, jwt.MapClaims{"sub": ayse.String(), "azp": "account-center", "email": address, "email_verified": true, "given_name": "ayse", "family_name": "K"})
+	if _, err := e.pool.Exec(t.Context(), `UPDATE users SET email = $2 WHERE id = $1`, ayse, address); err != nil {
+		t.Fatal(err)
+	}
+	e.groups.paths[ayse] = []string{"/UYELER", "/UYELER/ARGE/WEBLAB"}
+	desk, yk, dk := e.as("granted", authz.RoleModeGroups), e.as("yk", authz.RoleModeGroups), e.as("dk", authz.RoleModeGroups)
+	want := func(when, status string, reminder, linked bool, items int) {
+		t.Helper()
+		got := e.send(own, fiber.MethodGet, "/v1/users/me/membership", "")
+		wantStatus(t, when, got, 200, "")
+		var mine mineAnswer
+		got.decode(t, &mine)
+		if mine.Status != status || mine.Reminder != reminder || (mine.Payment != nil) != linked || mine.Year == nil || len(mine.Past) != 0 {
+			t.Errorf("%s: own %s", when, got.body)
+		}
+		read := e.send(dk, fiber.MethodGet, "/v1/users/"+ayse.String()+"/memberships", "")
+		wantStatus(t, when, read, 200, "")
+		var card struct {
+			Status string
+			Items  []struct{ State string }
+		}
+		read.decode(t, &card)
+		if card.Status != status || len(card.Items) != items {
+			t.Errorf("%s: card %s", when, read.body)
+		}
+		if linked {
+			return
+		}
+		for _, body := range [][]byte{got.body, read.body} {
+			for _, secret := range []string{"hesapsiz", "Kaya", "posta.test", "granted", `"payment":`, "receivedBy", "recordedBy"} {
+				if strings.Contains(string(body), secret) {
+					t.Errorf("%s: %q is told before the link: %s", when, secret, body)
+				}
+			}
+		}
+	}
+	want("nothing paid", "not_member", true, false, 0)
+	waiting := e.recorded(desk, "", e.payment(e.thisYear, "hesapsiz"), 201)
+	want("not verified", "not_member", true, false, 0)
+	e.directory.owners[address] = ayse
+	want("just verified", "member", false, false, 0)
+	// Not known to be no member: nobody who may have paid is reminded.
+	e.directory.err = errors.New("no directory")
+	want("the addresses cannot be read", "not_member", false, false, 0)
+	e.directory.err = nil
+	wantStatus(t, "cancel", e.send(yk, fiber.MethodPost, "/v1/memberships/"+waiting.Membership.ID+"/cancel", ""), 200, "")
+	want("cancelled", "not_member", true, false, 0)
+
+	// Paid again; the desk may write the address only while no account has it.
+	delete(e.directory.owners, address)
+	again := e.recorded(desk, "", e.payment(e.thisYear, "hesapsiz"), 201)
+	e.directory.owners[address] = ayse
+	want("paid again", "member", false, false, 0)
+	on := e.app
+	e.app = e.serve(authz.RoleModeGroups, false)
+	for token, path := range map[string]string{own: "/v1/users/me/membership", dk: "/v1/users/" + ayse.String() + "/memberships"} {
+		wantStatus(t, "off", e.send(token, fiber.MethodGet, path, ""), fiber.StatusNotFound, "route_not_found")
+	}
+	e.app = on
+	store := membership.NewPostgresStore(e.pool, func() time.Time { return e.now })
+	if outcome, err := store.Link(t.Context(), uuid.MustParse(again.Membership.ID), ayse, address); err != nil || outcome != membership.Linked {
+		t.Fatalf("link: %v %v", outcome, err)
+	}
+	want("linked", "member", false, true, 1)
+	// The year after, the record that waited is no membership of it.
+	e.at("2027-10-01T00:00:00+03:00")
+	var next mineAnswer
+	e.send(own, fiber.MethodGet, "/v1/users/me/membership", "").decode(t, &next)
+	if next.Status != "not_member" || !slices.Equal(next.Past, []string{"2026–2027"}) {
+		t.Errorf("the next year: %+v", next)
+	}
+}
+
 func TestTheMembershipListAndACard(t *testing.T) {
 	t.Parallel()
 	e := newMembershipEnv(t)

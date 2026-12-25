@@ -477,7 +477,7 @@ type personMemberships struct {
 // Of answers GET /v1/users/{id}/memberships.
 //
 //	@Summary		Kişinin üyelikleri
-//	@Description	Kişinin bugünün yılındaki durumu ve kayıtları, en yeni yıl önce, iptal edilenler dahil; tutar ve parayı alanla. status no_year ise bugün hiçbir yılın içinde değildir. Yetki: membership:record, membership:manage, ADMIN ya da YK; Privileged okuyucu (DK) okur.
+//	@Description	Kişinin bugünün yılındaki durumu ve kayıtları, en yeni yıl önce, iptal edilenler dahil; tutar ve parayı alanla. status no_year ise bugün hiçbir yılın içinde değildir. Ödemesi doğruladığı bir adrese yazılmış ve henüz hesabına bağlanmamış kişi de member'dır; o kayıt items'a bağlanınca girer. Yetki: membership:record, membership:manage, ADMIN ya da YK; Privileged okuyucu (DK) okur.
 //	@ID				listUserClubMemberships
 //	@Tags			Kulüp üyeliği
 //	@Security		keycloak
@@ -534,7 +534,8 @@ type myMembership struct {
 	Status membership.Status `json:"status" validate:"required" enums:"member,not_member,no_year"`
 	// Year is the current one; absent with no_year.
 	Year *myMembershipYear `json:"year,omitempty"`
-	// Payment is only a member's.
+	// Payment is only a member's; absent while it is not linked to their
+	// account yet.
 	Payment *myMembershipPayment `json:"payment,omitempty"`
 	// Reminder: tell the person to become a member. Only a team member who
 	// is not one is told.
@@ -546,7 +547,7 @@ type myMembership struct {
 // Mine answers GET /v1/users/me/membership.
 //
 //	@Summary		Kulüp üyeliğim
-//	@Description	Kişinin bugünün yılındaki üyeliği. status: member (payment ile), not_member ya da no_year (bugünü kapsayan yıl yok; year gelmez). reminder true ise kişi bir ekiptedir ve üye değildir; üye olması hatırlatılır. Ekipleri okunamazsa false. past üye olduğu geçmiş yılların adlarıdır. Gelecek yıl ve parayı alan gelmez.
+//	@Description	Kişinin bugünün yılındaki üyeliği. status: member (payment ile), not_member ya da no_year (bugünü kapsayan yıl yok; year gelmez). Ödemesi doğruladığı bir adrese yazılmış ve henüz hesabına bağlanmamış kişi de member'dır; payment bağlanınca, en çok birkaç dakika sonra gelir. reminder true ise kişi bir ekiptedir ve üye değildir; üye olması hatırlatılır. Ekipleri ya da doğrulanmış adresleri okunamazsa false. past üye olduğu geçmiş yılların adlarıdır. Gelecek yıl ve parayı alan gelmez.
 //	@ID				getMyClubMembership
 //	@Tags			Hesabım
 //	@Security		keycloak

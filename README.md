@@ -387,7 +387,8 @@ values ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/
 files at start-up, under a PostgreSQL advisory lock so replicas starting together migrate one after the other,
 before it listens. Each `up` file has a matching `down` file. Each file starts with `SET LOCAL lock_timeout = '5s';`
 so a migration that waits for a lock fails fast instead of holding the table's reads and writes behind it
-(`internal/migrate` tests every file newer than 20261206160000).
+(`internal/migrate` tests every file newer than 20261206160000). Such a file leaves nothing behind and the release
+before goes on serving: run the release again, it applies what is missing.
 
 **Migration job.** `core-backend migrate`, from the same image, applies the migrations and exits; the release runs it
 in a one-off container before the deploy ([ADR 0050](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0050-secrets-rotate-nightly-and-database-logins-alternate.md), [ADR 0105](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0105-production-changes-go-through-an-approved-github-pipeline-and-a-pull-agent-applies-them-on-the-server.md)). It opens no port, starts
@@ -405,7 +406,7 @@ start-up as before. With the job, the server runs with `off` and a role that onl
 
 The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`, `migrate`,
 `retention-sweep`, `replay-from-backup`, `erasure-manual-step`, `team-structure-report`, `map-check`,
-`media-scan-selftest`, `import-instagram`. Each is documented beside its feature.
+`media-scan-selftest`, `import-instagram`, `import-team-history`. Each is documented beside its feature.
 
 ## Tests
 
@@ -512,6 +513,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [team-audit](docs/team-audit.md) ·
 [team-codes](docs/team-codes.md) ·
 [team-delegation](docs/team-delegation.md) ·
+[team-history-import](docs/team-history-import.md) ·
 [team-invitations](docs/team-invitations.md) ·
 [team-membership-mail](docs/team-membership-mail.md) ·
 [team-page-consent](docs/team-page-consent.md) ·

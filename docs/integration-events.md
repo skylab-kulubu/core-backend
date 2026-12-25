@@ -286,8 +286,9 @@ reverse-DNS `type` (`com.yildizskylab.keycloak.register`,
 `dataschema`. Before 3.4.0 the body came alone (the legacy format below,
 still read until the migration's last step, "Names"). Ops binds
 `core.keycloak` to the `e-skylab` realm's successful `REGISTER`,
-`UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL` and
-`REMOVE_CREDENTIAL` user events (the last two from the provider's 3.7.0), to every
+`UPDATE_EMAIL`, `UPDATE_PROFILE`, `DELETE_ACCOUNT`, `UPDATE_CREDENTIAL`,
+`REMOVE_CREDENTIAL` (from the provider's 3.7.0), `FEDERATED_IDENTITY_LINK` and
+`REMOVE_FEDERATED_IDENTITY` (from its 3.8.0) user events, to every
 admin event on a `USER`, and to the admin `GROUP DELETE`
 (`KK.EVENT.ADMIN.e-skylab.SUCCESS.GROUP.DELETE`; the provider publishes no
 other `GROUP` event).
@@ -372,10 +373,11 @@ published there yet (`KK_TO_RMQ_ADMIN_RESOURCES=USER,GROUP`). The handler:
   `KK.EVENT.ADMIN.<realm>.SUCCESS.GROUP_MEMBERSHIP.*`), in the event's
   transaction; a `GROUP DELETE` brings the hourly pass forward.
 
-- **Tells the person of a credential change** with `SECURITY_NOTIFICATION=on`
+- **Tells the person of a credential or sign-in account change** with `SECURITY_NOTIFICATION=on`
   ([account-security-notices.md](account-security-notices.md)): an
-  `UPDATE_CREDENTIAL` or a `REMOVE_CREDENTIAL` queues a notice in the event's
-  transaction. Off, both are acked.
+  `UPDATE_CREDENTIAL`, a `REMOVE_CREDENTIAL`, a `FEDERATED_IDENTITY_LINK` or a
+  `REMOVE_FEDERATED_IDENTITY` queues a notice in the event's transaction. Off,
+  they are acked.
 
 A `DELETE_ACCOUNT` (deletion from Keycloak's account console, off in our
 realm) is also logged as a warning, `keycloak_account_deleted_by_user` with

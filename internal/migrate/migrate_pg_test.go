@@ -996,7 +996,7 @@ func TestHitRetentionPhysicallyDeletesExpiredPII(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := shorturl.NewPostgresStore(pool)
+	store := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	created, err := store.Create(ctx, shorturl.URL{ID: uuid.New(), Alias: "retention-test", URL: "https://example.com"})
 	if err != nil {
 		t.Fatal(err)

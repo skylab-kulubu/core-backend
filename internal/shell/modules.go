@@ -27,6 +27,9 @@ const (
 	// ModulesRereadAfter is how long the pins are kept before the file is
 	// opened again.
 	ModulesRereadAfter = 10 * time.Second
+	// ModulesDropAfter is how long answers go on with the pins read last
+	// while a read hangs; past it they carry no module until the read ends.
+	ModulesDropAfter = 5 * time.Minute
 	// modulesStartWait and modulesReadWait are how long startup and an
 	// answer wait for the file; a read takes microseconds unless the disk
 	// hangs.
@@ -75,8 +78,8 @@ var (
 var reservedPrefixes = []string{
 	"access-reviews", "admin", "announcements", "api", "apps", "certificates", "competitors", "dashboard", "events", "fonts",
 	"groups", "handoff-targets", "login", "logout", "management-memberships", "map", "map-regions", "media",
-	"memberships", "my-teams", "my-work", "news", "playground", "playground-assets", "qr", "sandbox-api", "seasons", "series",
-	"sessions", "subject-requests", "teams", "urls", "users",
+	"memberships", "my-teams", "my-work", "news", "playground", "playground-assets", "problem-reports", "qr", "sandbox-api",
+	"seasons", "series", "sessions", "subject-requests", "teams", "urls", "users",
 }
 
 // checkModule holds the catalogue's half of a module.
@@ -138,7 +141,8 @@ func isSHA384(value string) bool {
 //
 // The file is read on its own goroutine, one read at a time and outside the
 // lock. An answer waits for it at most modulesReadWait; while a read hangs,
-// answers go on with the pins read last and do not wait again.
+// answers go on with the pins read last and do not wait again, and after
+// ModulesDropAfter without modules, until it ends.
 type ModulePins struct {
 	path   string
 	specs  map[string]ModuleSpec
@@ -156,9 +160,11 @@ type ModulePins struct {
 	problem string
 	modules map[string]Module
 	// reading is closed when the read under way ends; nil without one.
-	// late says an answer has waited for it in vain.
+	// late says an answer has waited for it in vain, dropped that it has
+	// hung for ModulesDropAfter.
 	reading chan struct{}
 	late    bool
+	dropped bool
 }
 
 // NewModulePins reads the pins of the catalogue's modules on env from path
@@ -200,7 +206,7 @@ func (p *ModulePins) within(ctx context.Context, wait time.Duration) map[string]
 		p.readAt, p.reading = now, make(chan struct{})
 		go p.refresh()
 	}
-	reading, late, modules := p.reading, p.late, p.modules
+	reading, late, modules := p.reading, p.late, p.pinned()
 	p.mu.Unlock()
 	if reading == nil || late {
 		return modules
@@ -215,7 +221,20 @@ func (p *ModulePins) within(ctx context.Context, wait time.Duration) map[string]
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.modules
+	return p.pinned()
+}
+
+// pinned is the modules answers carry now: the ones read last, none while a
+// read hangs for longer than ModulesDropAfter. p.mu is held.
+func (p *ModulePins) pinned() map[string]Module {
+	if p.reading == nil || p.now().Sub(p.readAt) < ModulesDropAfter {
+		return p.modules
+	}
+	if !p.dropped {
+		p.dropped = true
+		p.logger.Printf("WARN: panel modules: the file has not been read for %s, the modules are left out until it is (%s)", ModulesDropAfter, ModulesFileEnv)
+	}
+	return nil
 }
 
 // overdue notes, once per read, that answers no longer wait for it.
@@ -235,7 +254,7 @@ func (p *ModulePins) refresh() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	close(p.reading)
-	p.reading, p.late = nil, false
+	p.reading, p.late, p.dropped = nil, false, false
 	if p.loaded && content == p.content && problem == p.problem {
 		return
 	}
