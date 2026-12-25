@@ -63,7 +63,7 @@ the News ones, with their own channels.
 
 | Category | Which notifications | `email` | `push` |
 |---|---|---|---|
-| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers | no switch: the mail always goes | yes |
+| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers, a published competition result | no switch: the mail always goes | yes |
 | `event:reminders` | the Event's reminder, the feedback request and its reminder | no switch: the mail always goes | yes |
 | `event:messages` | what the Event's organizers write to its Ticket holders | yes | yes |
 

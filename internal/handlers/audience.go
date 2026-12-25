@@ -41,6 +41,12 @@ func audienceError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "audience_team_unknown")
 	case errors.Is(err, commpref.ErrVisibilityNotEnabled):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "audience_visibility_not_enabled")
+	case errors.Is(err, commpref.ErrYearMembersOff):
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "audience_year_members_off")
+	case errors.Is(err, commpref.ErrYearNotSet):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "audience_year_not_set")
+	case errors.Is(err, commpref.ErrYearChanged):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "audience_year_changed")
 	case errors.Is(err, commpref.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "audience_invalid")
 	}
@@ -49,27 +55,30 @@ func audienceError(c fiber.Ctx, err error) error {
 }
 
 type audienceBody struct {
-	Type            string   `json:"type" validate:"required" enums:"members,teams" example:"teams"`
-	Teams           []string `json:"teams" example:"/UYELER/ARGE/WEBLAB"`
-	NewsKind        string   `json:"newsKind" validate:"required" enums:"duyuru,haber" example:"duyuru"`
-	Visibility      string   `json:"visibility" enums:"herkes,uyeler,ekipler" example:"herkes"`
-	VisibilityTeams []string `json:"visibilityTeams"`
+	Type  string   `json:"type" validate:"required" enums:"members,teams,year_members" example:"teams"`
+	Teams []string `json:"teams" example:"/UYELER/ARGE/WEBLAB"`
+	// SeasonID is a pointer so that "" is refused, not read as none.
+	SeasonID        *uuid.UUID `json:"seasonId" format:"uuid" swaggertype:"string"`
+	NewsKind        string     `json:"newsKind" validate:"required" enums:"duyuru,haber" example:"duyuru"`
+	Visibility      string     `json:"visibility" enums:"herkes,uyeler,ekipler" example:"herkes"`
+	VisibilityTeams []string   `json:"visibilityTeams"`
 } //	@name	AudienceResolveRequest
 
 // audienceAnswer is POST /v1/audiences/resolve's answer, for the document:
 // items and next are left out with countOnly; next is null on the last
-// page.
+// page; year is answered for year_members alone.
 type audienceAnswer struct {
 	Counts  commpref.AudienceCounts  `json:"counts"`
 	Skipped commpref.AudienceSkipped `json:"skipped"`
 	Items   []commpref.Recipient     `json:"items,omitempty"`
 	Next    *string                  `json:"next,omitempty" format:"uuid"`
+	Year    *commpref.AudienceYear   `json:"year,omitempty"`
 } //	@name	AudienceResolveAnswer
 
 // Resolve is POST /v1/audiences/resolve[?countOnly=true][&after=<userId>][&limit=1..500].
 //
 //	@Summary		Haber gönderiminin alıcılarını çöz
-//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members bütün Üyeler (teams boş), type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members kayıtlı herkes, aidat ödesin ödemesin (teams boş), type=year_members bugünün üyelik yılının hesabı olan üyeleri, type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). year_members yılını seasonId ile söyler; yalnız sayı sorulurken boş bırakılabilir ve cevap bugünün yılını year ile verir. O yıl artık bugünün yılı değilse 409 audience_year_changed, bugün hiçbir üyelik yılında değilse 409 audience_year_not_set: başka kitle dönmez. skipped.noAccount o yılın henüz hesabı olmayan üyeleridir. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveAudience
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -79,14 +88,15 @@ type audienceAnswer struct {
 //	@Param			countOnly	query		bool			false	"Yalnız sayılar"	default(false)
 //	@Param			after		query		string			false	"Önceki sayfanın next'i"	format(uuid)
 //	@Param			limit		query		int				false	"Sayfa boyu, 1–500"	minimum(1)	maximum(500)	default(500)
-//	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, haber türü, görünürlük"
+//	@Param			body		body		audienceBody	true	"Kitle: tür, ekipler, üyelik yılı, haber türü, görünürlük"
 //	@Success		200			{object}	audienceAnswer
 //	@Failure		400			{object}	openapi.Problem	"Gövde ya da sorgu geçersiz (audience_invalid), ekip bilinmiyor (audience_team_unknown), uyeler/ekipler görünürlüğü kapalı (audience_visibility_not_enabled)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Servis hesabı değil (audience_service_only) ya da audience:read yok (audience_role_missing)"
+//	@Failure		409			{object}	openapi.Problem	"Bugün hiçbir üyelik yılında değil (audience_year_not_set) ya da seasonId bugünün yılı değil (audience_year_changed)"
 //	@Failure		413			{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"İstemci başına bütçe aşıldı (audience_resolve_rate_limited; retryAfterSeconds)"
-//	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
+//	@Failure		503			{object}	openapi.Problem	"Duyuru tercihleri kapalı (audience_unavailable), üyelik yılı kapalı (audience_year_members_off) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
 //	@Router			/audiences/resolve [post]
 func (h *AudienceHandler) Resolve(c fiber.Ctx) error {
 	ident, ok := c.Locals(authn.LocalsIdentity).(authn.Identity)
@@ -141,18 +151,26 @@ func (h *AudienceHandler) Resolve(c fiber.Ctx) error {
 		Visibility:      commpref.Visibility(body.Visibility),
 		VisibilityTeams: body.VisibilityTeams,
 	}
+	if body.SeasonID != nil {
+		if req.SeasonID = *body.SeasonID; req.SeasonID == uuid.Nil {
+			return audienceError(c, commpref.ErrInvalid)
+		}
+	}
 	page, err := h.svc.Resolve(c.Context(), req, after, limit, countOnly)
 	if err != nil {
 		return audienceError(c, err)
 	}
 	// Counts only: the answer carries addresses and names, the log never.
 	s := page.Skipped
-	obslog.Printf(c.Context(), log.Default(), `{"event":"news_audience","client":%q,"type":%q,"teams":%d,"kind":%q,"visibility":%q,"count_only":%t,"page":%d,"total":%d,"members":%d,"followers":%d,"not_member":%d,"not_visible":%d,"disabled":%d,"no_email":%d,"unverified":%d,"opted_out":%d,"duplicate_email":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"news_audience","client":%q,"type":%q,"teams":%d,"kind":%q,"visibility":%q,"count_only":%t,"page":%d,"total":%d,"members":%d,"followers":%d,"not_member":%d,"not_visible":%d,"disabled":%d,"no_email":%d,"unverified":%d,"opted_out":%d,"duplicate_email":%d,"no_account":%d}`,
 		ident.Client, body.Type, len(body.Teams), body.NewsKind, body.Visibility, countOnly, len(page.Items),
 		page.Counts.Total, page.Counts.Members, page.Counts.Followers,
-		s.NotMember, s.NotVisible, s.Disabled, s.NoEmail, s.Unverified, s.OptedOut, s.DuplicateEmail)
+		s.NotMember, s.NotVisible, s.Disabled, s.NoEmail, s.Unverified, s.OptedOut, s.DuplicateEmail, s.NoAccount)
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	answer := fiber.Map{"counts": page.Counts, "skipped": page.Skipped}
+	if page.Year != nil {
+		answer["year"] = page.Year
+	}
 	if !countOnly {
 		items := page.Items
 		if items == nil {

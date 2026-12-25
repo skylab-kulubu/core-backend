@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 )
@@ -79,5 +81,35 @@ func TestSeasonUpdateRefusesClearingNameOrActive(t *testing.T) {
 	}
 	if status, out := sendEventJSON(t, scheduleApp(t, weblabLeader(), event.NewMemoryStore(), store), fiber.MethodPatch, path, `{"name":""}`); status != fiber.StatusForbidden {
 		t.Fatalf("leader: %d %v", status, out)
+	}
+}
+
+// refusingSeasons is a store whose archive and restore the club memberships
+// refuse.
+type refusingSeasons struct{ season.Store }
+
+func (refusingSeasons) Archive(context.Context, uuid.UUID, *uuid.UUID) error {
+	return season.ErrHasMemberships
+}
+func (refusingSeasons) Restore(context.Context, uuid.UUID) error {
+	return season.ErrMembershipOverlap
+}
+
+func TestSeasonArchiveAnswersWhatTheMembershipsRefuse(t *testing.T) {
+	t.Parallel()
+	store := season.NewMemoryStore()
+	created, err := store.Create(t.Context(), season.Season{Name: "2026-2027"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := scheduleApp(t, yk(), event.NewMemoryStore(), refusingSeasons{store})
+	path := "/v1/seasons/" + created.ID.String()
+	for _, c := range []struct{ method, path, code string }{
+		{fiber.MethodDelete, path, "season_has_memberships"},
+		{fiber.MethodPost, path + "/restore", "membership_year_overlap"},
+	} {
+		if status, out := sendEventJSON(t, app, c.method, c.path, ""); status != fiber.StatusConflict || out["code"] != c.code {
+			t.Errorf("%s %s: %d %v, want 409 %s", c.method, c.path, status, out, c.code)
+		}
 	}
 }

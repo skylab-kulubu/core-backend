@@ -148,6 +148,7 @@ type service struct {
 	newsWorkflow          bool
 	problemReportApps     *ProblemReportApps
 	logos                 *media.TeamLogos
+	yearMembers           YearMembers
 	clock                 func() time.Time
 }
 
@@ -264,6 +265,10 @@ type Options struct {
 	// TeamLogos links the logos of Teams (docs/team-delegation.md "Team
 	// profile"). Nil takes and shows none (memory setups).
 	TeamLogos *media.TeamLogos
+	// YearMembers marks who is a member of the club's year on the rosters of
+	// the callers who may see it. Nil, while CLUB_MEMBERSHIP is off, marks
+	// nobody.
+	YearMembers YearMembers
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -359,6 +364,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		newsWorkflow:          options.NewsWorkflow,
 		problemReportApps:     options.ProblemReportApps,
 		logos:                 options.TeamLogos,
+		yearMembers:           options.YearMembers,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {
@@ -663,7 +669,11 @@ func (s *service) Members(ctx context.Context, p authz.Principal, groupRef strin
 	if err != nil {
 		return nil, err
 	}
-	return rosterMembers(g, hits), nil
+	roster := rosterMembers(g, hits)
+	if s.seesYearMembers(ctx, p, groupRef) {
+		s.markYearMembers(ctx, roster)
+	}
+	return roster, nil
 }
 
 func (s *service) AddMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {

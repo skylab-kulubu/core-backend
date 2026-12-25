@@ -75,8 +75,8 @@ var (
 var reservedPrefixes = []string{
 	"access-reviews", "admin", "announcements", "api", "apps", "certificates", "competitors", "dashboard", "events", "fonts",
 	"groups", "handoff-targets", "login", "logout", "management-memberships", "map", "map-regions", "media",
-	"my-teams", "my-work", "news", "playground", "playground-assets", "qr", "sandbox-api", "seasons", "series",
-	"sessions", "subject-requests", "teams", "urls", "users",
+	"memberships", "my-teams", "my-work", "news", "playground", "playground-assets", "problem-reports", "qr", "sandbox-api",
+	"seasons", "series", "sessions", "subject-requests", "teams", "urls", "users",
 }
 
 // checkModule holds the catalogue's half of a module.

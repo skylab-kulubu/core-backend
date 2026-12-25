@@ -20,6 +20,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
@@ -51,6 +52,7 @@ var hiddenFromOpenAPI = map[string]bool{
 type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
 type unusedEventMessages struct{ handlers.EventMessages }
+type unusedClubMembershipMails struct{ handlers.ClubMembershipMails }
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -107,6 +109,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	if err != nil {
 		t.Fatal(err)
 	}
+	deps.ClubMembership = &membership.Service{}
 	deps.Raffles = unusedRaffles{}
 	deps.EventMessages = unusedEventMessages{}
 	deps.TicketImages = &ticketimage.Service{}
@@ -127,6 +130,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.ClubMembershipMails = unusedClubMembershipMails{}
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

@@ -208,13 +208,13 @@ func runChangedTie(t *testing.T, f fixture) {
 		t.Fatalf("the tie as seen, in another order: %+v %v", decision, err)
 	}
 
-	// Someone who reaches the score later is in no decision: it shares the
-	// first rank with the winner until another one is written.
+	// Someone who reaches the score later is in no decision: none counts
+	// until another one is written.
 	ten := pts(10)
 	if _, err := f.svc.Adjust(ctx, agcLeader, c.ID, competition.AdjustmentInput{EntrantID: e[3], Kind: competition.AdjustmentBonus, Points: &ten, Reason: "Ek görev"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.ranks(t, c, e); !slices.Equal(got, []int{3, 1, 3, 1}) {
+	if got := f.ranks(t, c, e); !slices.Equal(got, []int{1, 1, 1, 1}) {
 		t.Errorf("a later one in the tie: ranks %v", got)
 	}
 	if _, err := decide(e[1], nil); err != nil {
