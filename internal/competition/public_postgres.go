@@ -48,6 +48,16 @@ func (s *PostgresStore) PublicCompetitions(ctx context.Context, f PublicFilter) 
 	})
 }
 
+// PublicSlug is the slug of the Competition's public result page now, "" while
+// it has none.
+func (s *PostgresStore) PublicSlug(ctx context.Context, id uuid.UUID) (string, error) {
+	c, _, err := scanPublicCompetition(s.pool.QueryRow(ctx, publicCompetitionsSQL+` AND c.id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return c.Slug, err
+}
+
 func (s *PostgresStore) PublicResult(ctx context.Context, slug string) (PublicResult, error) {
 	c, result, err := scanPublicCompetition(s.pool.QueryRow(ctx, publicCompetitionsSQL+` AND c.slug = $1`, slug))
 	if errors.Is(err, pgx.ErrNoRows) {

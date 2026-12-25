@@ -90,14 +90,20 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 		if status != EntrantActive {
 			return ErrEntrantStatus
 		}
+		// The Stage of now, not of when stage was read: a tie is its setting's,
+		// and a later one's Entrants change. The first one has everybody.
+		if a.Kind == AdjustmentTiebreak || stage.Position > 1 {
+			if stage, err = queryStage(ctx, tx, a.CompetitionID, stage.ID); err != nil {
+				return err
+			}
+		}
+		if !stage.has(a.EntrantID) {
+			return ErrNotInStage
+		}
 		var value int64
 		if a.Kind == AdjustmentTiebreak {
 			l, err := queryLedger(ctx, tx, a.CompetitionID)
 			if err != nil {
-				return err
-			}
-			// The tie is the setting's of now, not of when stage was read.
-			if stage, err = queryStage(ctx, tx, a.CompetitionID, stage.ID); err != nil {
 				return err
 			}
 			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {

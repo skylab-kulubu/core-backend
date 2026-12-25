@@ -456,8 +456,17 @@ func email(e *Email) error {
 	if e.Format != "" && e.Format != EmailFormatFull && e.Format != EmailFormatSummary {
 		return fieldProblem(422, CodeFieldInvalid, "email", "format is full or summary")
 	}
-	if len(e.Audience.TeamIDs) > MaxEmailTeams || e.Audience.All && len(e.Audience.TeamIDs) > 0 {
-		return fieldProblem(422, CodeFieldInvalid, "email", "every member, or at most 20 Teams")
+	chosen := 0
+	for _, named := range []bool{e.Audience.All, len(e.Audience.TeamIDs) > 0, e.Audience.YearMembers} {
+		if named {
+			chosen++
+		}
+	}
+	if chosen > 1 || len(e.Audience.TeamIDs) > MaxEmailTeams {
+		return fieldProblem(422, CodeFieldInvalid, "email", "everyone registered, the year's members, or at most 20 Teams")
+	}
+	if e.Audience.SeasonID != nil && !e.Audience.YearMembers {
+		return fieldProblem(422, CodeFieldInvalid, "email", "only the year's members name a year")
 	}
 	return nil
 }

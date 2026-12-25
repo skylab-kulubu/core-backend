@@ -63,7 +63,7 @@ the News ones, with their own channels.
 
 | Category | Which notifications | `email` | `push` |
 |---|---|---|---|
-| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers | no switch: the mail always goes | yes |
+| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers, a published competition result | no switch: the mail always goes | yes |
 | `event:reminders` | the Event's reminder, the feedback request and its reminder | no switch: the mail always goes | yes |
 | `event:messages` | what the Event's organizers write to its Ticket holders | yes | yes |
 
@@ -82,12 +82,15 @@ the News ones, with their own channels.
 - A combination the table does not have (`event:updates` on `email`, a News
   category on `push`) is `400 communication_preference_invalid`; the database's
   checks refuse it too.
-- No unsubscribe link, News audience or recipient question takes these
-  categories or `push`.
+- No unsubscribe link or News audience takes these categories or `push`. The
+  recipient question takes the three categories for `push` alone.
 
 **On each send attempt** core reads the preferences for up to 1000 people in
 one query (`commpref.Service.EventChannels`). This works without
 `COMMUNICATION_PREFERENCE_KEY`. If the read fails, the queue tries again later.
+SkyNotify asks again before it sends a push that waited in its own queue
+([recipient question](news-audience.md#recipients), `channel: "push"`): the same
+switches decide, so the answer is the same.
 
 For the categories above, each recipient of `POST /v1/notifications` gets
 `allowed_channels`. The default is `["email", "push"]`. Required e-mail stays

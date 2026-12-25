@@ -111,9 +111,9 @@ func newBuilder(d *ticket.ExportData, standings *certificate.Standings) *builder
 	return b
 }
 
-// person columns open every report: who, and whether a member.
+// person columns open every report: who, and whether with an account.
 var personColumns = []Column{
-	{Header: "Ad", Width: 16}, {Header: "Soyad", Width: 16}, {Header: "E-posta", Width: 30}, {Header: "Üye/Misafir", Width: 12},
+	{Header: "Ad", Width: 16}, {Header: "Soyad", Width: 16}, {Header: "E-posta", Width: 30}, {Header: "Hesabıyla/Misafir", Width: 18},
 }
 
 func (b *builder) person(t ticket.Ticket) []any {
@@ -152,7 +152,7 @@ func personAndContact() []Column {
 
 func typeLabel(t ticket.Ticket) string {
 	if t.TicketType == ticket.Registered {
-		return "Üye"
+		return "Hesabıyla"
 	}
 	return "Misafir"
 }

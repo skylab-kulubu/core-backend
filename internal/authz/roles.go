@@ -58,6 +58,15 @@ const (
 	// the approval itself is the workflow's), and reading
 	// every News to do it. Keycloak maps it to ADMIN and YK.
 	RoleNewsApprove = "news:approve"
+	// RoleMembershipManage: the club memberships whole (TypeMembership,
+	// docs/club-membership.md): the year's settings and cancelling a record,
+	// and all RoleMembershipRecord does. Keycloak maps it to ADMIN and YK.
+	RoleMembershipManage = "membership:manage"
+	// RoleMembershipRecord: recording a membership payment and reading the
+	// records. YK gives it to a person through the role package
+	// /ROLLER/CORE-UYELIK-KAYIT, never to a Privileged Group; so it is read
+	// in every role mode (permissionRoles).
+	RoleMembershipRecord = "membership:record"
 	// RoleGlobalRead: every read a Privileged check stands for, and no
 	// write (as Entra's Global Reader). Keycloak maps it to
 	// DK. The Team audit record is audit:read's alone.
@@ -68,8 +77,9 @@ const (
 	RoleURLAccess = "url:access"
 )
 
-// permissionRoles is the contract table in order. preexisting roles were
-// granted to people outside the Privileged Groups before the table, so
+// permissionRoles is the contract table in order. preexisting roles are
+// people's outside the Privileged Groups: granted to them before the table,
+// or, as membership:record, made for them. They are read in every mode, and
 // holding one without such a Group is not a disagreement.
 var permissionRoles = []struct {
 	name        string
@@ -91,6 +101,8 @@ var permissionRoles = []struct {
 	{RoleWorkspaceManage, false},
 	{RoleNewsManage, false},
 	{RoleNewsApprove, false},
+	{RoleMembershipManage, false},
+	{RoleMembershipRecord, true},
 	{RoleGlobalRead, false},
 	{RoleURLModerator, true},
 	{RoleURLAccess, true},

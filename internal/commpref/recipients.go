@@ -126,12 +126,18 @@ type RecipientDecision struct {
 	// Member is whether Sub is a Member: directly in a Group that makes its
 	// people one (authz.MemberPath). It decides nothing here; false when Sub
 	// is uuid.Nil.
-	Member  bool
-	Allowed bool
+	Member bool
+	// YearMember is whether the recipient is a member of today's membership
+	// year (docs/club-membership.md): Sub has a record that stands, or the
+	// address asked is one of a member who has no account yet. True for an
+	// address nobody's account holds too (then not Matched), never for an
+	// ambiguous one. It decides nothing here.
+	YearMember bool
+	Allowed    bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
-	// Allowed.
+	// Allowed, and never for an Event notification's push.
 	UnsubscribeURL string
 }
 
@@ -144,6 +150,9 @@ type addressIndex struct {
 	// kinds is how the first account of each address holds it, the
 	// strongest when it holds it twice (AddressKind's order).
 	kinds map[string]AddressKind
+	// unproven are the addresses accounts have without having verified them:
+	// each is nobody's, and not free of an account either.
+	unproven map[string]bool
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
@@ -179,6 +188,13 @@ func (k AddressKind) rank() int {
 // as the login form compares it (LoginIdentifiers).
 func normalizeAddress(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
 
+// claim keeps an address an account has without having verified it.
+func (x *addressIndex) claim(raw string) {
+	if address := normalizeAddress(raw); address != "" {
+		x.unproven[address] = true
+	}
+}
+
 func (x *addressIndex) add(raw string, id uuid.UUID, kind AddressKind) {
 	address := normalizeAddress(raw)
 	if address == "" {
@@ -207,6 +223,7 @@ type Recipients struct {
 	dir      AddressDirectory
 	groups   AudienceDirectory
 	accounts AudienceAccounts
+	years    YearMembership
 	ytuAlias string
 	pageSize int
 	now      func() time.Time
@@ -426,7 +443,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 		}
 	}
 	counts.linked = len(linked)
-	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, enabled: map[uuid.UUID]bool{}}
+	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, enabled: map[uuid.UUID]bool{}}
 	for first := 0; ; first += pageSize {
 		if first > maxAddressDirectoryRows {
 			return nil, counts, errors.New("address directory read does not end")
@@ -452,14 +469,21 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			// YTÜ, the Personal e-mail with its proof stamp.
 			if h.EmailVerified {
 				index.add(h.Email, h.ID, AddressPrimary)
-			} else if normalizeAddress(h.Email) != "" {
-				counts.primaryUnverified++
+			} else {
+				index.claim(h.Email)
+				if normalizeAddress(h.Email) != "" {
+					counts.primaryUnverified++
+				}
 			}
 			if linked[h.ID] {
 				index.add(h.SchoolEmail, h.ID, AddressSchool)
+			} else {
+				index.claim(h.SchoolEmail)
 			}
 			if identity.PersonalEmailProven(h.PersonalEmailVerifiedAt) {
 				index.add(h.PersonalEmail, h.ID, AddressPersonal)
+			} else {
+				index.claim(h.PersonalEmail)
 			}
 		}
 		if page.Rows < pageSize {
@@ -468,12 +492,13 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 	}
 }
 
-// CheckRecipients checks a question before anything is read: channel email,
-// a club or team category (not the master switch), 1 to MaxRecipients
-// recipients, each an address or a subject, none twice (addresses compared
+// CheckRecipients checks a question before anything is read: channel email
+// with a club or team category (not the master switch), or channel push with
+// an Event notification's; 1 to MaxRecipients recipients, each an address or a subject, none twice (addresses compared
 // trimmed and lower case).
 func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
-	if ch != ChannelEmail || !cat.Valid() || (cat.Scope != ScopeClub && cat.Scope != ScopeTeam) {
+	news := ch == ChannelEmail && cat.Valid() && (cat.Scope == ScopeClub || cat.Scope == ScopeTeam)
+	if !news && !eventPush(ch, cat) {
 		return ErrInvalid
 	}
 	if len(queries) == 0 || len(queries) > MaxRecipients {
@@ -501,15 +526,22 @@ func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
 	return nil
 }
 
+// eventPush reports whether the question is about an Event notification's
+// push.
+func eventPush(ch Channel, cat Category) bool {
+	return ch == ChannelPush && cat.Scope == ScopeEvent && eventSwitch(ch, cat)
+}
+
 // Resolve answers each recipient of queries, in order, for category cat on
 // channel ch (ADR 0072). A recipient is matched by a verified
 // address in the directory or by a subject it holds; then the first of
 // these that holds is the answer: inactive (disabled in Keycloak, being
 // erased or erased in core), opted out (the master switch, or the
 // governing explicit choice, off), else allowed with the person's link for
-// cat. The preferences and core's account state are read now; the
-// directory may be up to AddressDirectoryFresh old (AddressDirectoryMaxAge
-// while Keycloak does not answer).
+// cat; an Event notification's push is decided as EventChannels decides it
+// and has no link. The preferences, the year's members and core's account
+// state are read now; the directory may be up to AddressDirectoryFresh old
+// (AddressDirectoryMaxAge while Keycloak does not answer).
 func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, queries []RecipientQuery) ([]RecipientDecision, error) {
 	if !r.Enabled() {
 		return nil, ErrDisabled
@@ -560,6 +592,9 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 			out[i] = RecipientDecision{Matched: true, Reason: RecipientAmbiguous}
 		}
 	}
+	if err := r.markYearMembers(ctx, index, queries, out, ids); err != nil {
+		return nil, err
+	}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -580,6 +615,11 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		switch {
 		case !index.enabled[d.Sub] || d.Sub == user.DeletedSubject || (stored && account.Blocked):
 			d.Reason = RecipientInactive
+			continue
+		case eventPush(ch, cat):
+			if d.Allowed = eventCell(settings[d.Sub], ch, cat.Kind).Effective; !d.Allowed {
+				d.Reason = RecipientOptedOut
+			}
 			continue
 		case !tree.ResolveChosen(ExplicitOf(settings[d.Sub], ch), cat).Effective:
 			d.Reason = RecipientOptedOut

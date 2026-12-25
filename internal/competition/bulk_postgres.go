@@ -28,7 +28,8 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		if out, err = w.prior(ledger); err != nil || out != nil {
 			return err
 		}
-		if err := takesScores(ctx, tx, w.StageID); err != nil {
+		stage, err := takesScores(ctx, tx, w.StageID)
+		if err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id FROM competition_entrants WHERE competition_id = $1 AND status = 'active'`, w.CompetitionID)
@@ -43,7 +44,7 @@ func (s *PostgresStore) SetManualScores(ctx context.Context, w ManualScores) ([]
 		for _, id := range ids {
 			active[id] = true
 		}
-		if err := w.checkAll(active, w.live(ledger)); err != nil {
+		if err := w.checkAll(stage, active, w.live(ledger)); err != nil {
 			return err
 		}
 		at, err := writtenAt(ctx, tx)

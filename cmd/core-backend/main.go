@@ -62,6 +62,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -167,11 +168,17 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == guestAccountLinkCommandName {
 		os.Exit(runGuestAccountLink(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == clubMembershipErasureCommandName {
+		os.Exit(runClubMembershipErasure(os.Args[2:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == retentionSweepCommandName {
 		os.Exit(runRetentionSweep(os.Args[2:], os.Getenv, os.Stdout))
 	}
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == teamHistoryImportCommandName {
+		os.Exit(runTeamHistoryImport(os.Args[2:], os.Getenv, os.Stdin, os.Stdout))
 	}
 	// The observability contract (docs/observability.md): one JSON object
 	// per log line on stdout (slog, and the log package's lines through
@@ -341,6 +348,19 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	resultNotices, err := competitionResultNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -377,6 +397,10 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	if authzPolicy.ClubMembership, err = membership.EnabledFromEnv(os.Getenv); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("club memberships: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	messagesOn, err := eventMessagesOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -960,6 +984,14 @@ func main() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	memberships := membership.NewPostgresStore(pool, nil)
+	if authzPolicy.ClubMembership {
+		newsAudience.SetYearMembership(memberships)
+		recipients.SetYearMembership(memberships)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One
@@ -971,6 +1003,9 @@ func main() {
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
+		if authzPolicy.ClubMembership {
+			guestLinker.SetMemberships(memberships)
+		}
 		log.Print("guest account links: ready (the switch is in the database)")
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
@@ -1433,6 +1468,11 @@ func main() {
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	prepareCompetitionResultNotices(resultNotices, pool, competitions, sky, publicResultsSite(publicResults != nil, newsSurfaces), mailDeliverers, log.Printf)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1614,9 +1654,18 @@ func main() {
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
-	dashboardSvc, err := dashboard.NewService(dashboard.Options{
+	dashboardOptions := dashboard.Options{
 		Events: events, Store: dashboardStore, Home: dashboardStore, Seasons: seasons, Authz: az, Directory: dir,
-	})
+	}
+	// Who is a member of the club's year, on the panel's home page and on a
+	// Team's list (docs/club-membership.md "Where it shows").
+	var yearMembers identity.YearMembers
+	if authzPolicy.ClubMembership {
+		members := membership.Members{Store: memberships, Addresses: verifiedAddresses{recipients}}
+		yearMembers = members
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = members, recipients
+	}
+	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1776,6 +1825,7 @@ func main() {
 		ProblemReportApps:     reportApps,
 		TeamLogos: media.NewTeamLogos(mediaStore,
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
+		YearMembers: yearMembers,
 	})
 	if newsSvc != nil {
 		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
@@ -1837,6 +1887,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	clubMembership, err := clubMemberships(authzPolicy, memberships, az, recipients, dir, teamAudit)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1849,7 +1903,7 @@ func main() {
 	if tellSecurity {
 		accountNotices, consoleAccountNotices = securityNotices, securityNotices
 		if !consoleAudit.On {
-			log.Print("account security notices: a password or credential an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
+			log.Print("account security notices: a password, credential or sign-in account an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
 		}
 	}
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
@@ -1960,7 +2014,9 @@ func main() {
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
 		AccessRequests:         accessRequests,
+		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},
@@ -2219,8 +2275,8 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 // prepareProblemReportTeamNotices registers the team notice sender and lets
 // new reports queue notices. Off, or with anything it needs missing, a new
 // report queues nothing and nothing is sent: the reports work as without it.
-// The panel link waits for the panel's problem report page
-// (problemreport.TeamNoticePanelPath).
+// The link opens the panel's list of reports (problemreport.TeamNoticePanelPath):
+// turn notices on only where the panel serves it.
 func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
 	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	if store != nil {

@@ -124,14 +124,7 @@ func (k oneNotifier) EffectiveClientRoles(_ context.Context, userID uuid.UUID, c
 func TestShellAnswerBytes(t *testing.T) {
 	t.Parallel()
 	keys := testauth.New(t)
-	builtIn, err := shell.LoadCatalogue()
-	if err != nil {
-		t.Fatal(err)
-	}
-	withModule, err := shell.ParseCatalogue([]byte(`{"apps":[
-		{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","urls":{"production":"https://notify.yildizskylab.com","sandbox":null},"access":{"client":"skynotify","roles":["skynotify:access"]},"module":{"prefix":"/notify","contract":1}},
-		{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","urls":{"production":"https://my.yildizskylab.com","sandbox":null},"access":{"everyone":true}}
-	]}`))
+	catalogue, err := shell.LoadCatalogue()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +132,10 @@ func TestShellAnswerBytes(t *testing.T) {
 	dir := t.TempDir()
 	pinned := filepath.Join(dir, "modules.json")
 	if err := os.WriteFile(pinned, []byte(`{"modules":[{"id":"notify","version":"sha-1b2c3d4","entry":"/_mf/notify/sha-1b2c3d4/remoteEntry.js","integrity":"`+integrity+`"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(empty, []byte(`{"modules":[]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	const (
@@ -150,22 +147,20 @@ func TestShellAnswerBytes(t *testing.T) {
 	)
 	notifier, other := uuid.New(), uuid.New()
 	for name, tc := range map[string]struct {
-		catalogue shell.Catalogue
-		file      string
-		person    uuid.UUID
-		want      string
+		file   string
+		person uuid.UUID
+		want   string
 	}{
-		"today's catalogue, no variable":   {builtIn, "", notifier, before},
-		"today's catalogue, a file":        {builtIn, pinned, notifier, before},
-		"a module, no variable":            {withModule, "", notifier, before},
-		"a module, no file":                {withModule, filepath.Join(dir, "none.json"), notifier, before},
-		"a module, pinned":                 {withModule, pinned, notifier, `{"apps":[` + notify + module + `},` + account + `],"profilePicture":null}`},
-		"a module, pinned, not the person": {withModule, pinned, other, nobody},
+		"no variable":            {"", notifier, before},
+		"no file":                {filepath.Join(dir, "none.json"), notifier, before},
+		"nothing pinned":         {empty, notifier, before},
+		"pinned":                 {pinned, notifier, `{"apps":[` + notify + module + `},` + account + `],"profilePicture":null}`},
+		"pinned, not the person": {pinned, other, nobody},
 	} {
 		deps := memoryDepsDecidedBy(identity.NewMemory(), identity.Options{}, authz.NewAuthorizer(authz.DefaultPolicy()))
 		deps.ParseToken = keys.Parse()
-		deps.Shell = shell.New(tc.catalogue, shell.Production, oneNotifier{notifier: notifier}, nil,
-			shell.Options{Modules: shell.NewModulePins(tc.file, tc.catalogue, shell.Production)})
+		deps.Shell = shell.New(catalogue, shell.Production, oneNotifier{notifier: notifier}, nil,
+			shell.Options{Modules: shell.NewModulePins(tc.file, catalogue, shell.Production)})
 		req := httptest.NewRequest(fiber.MethodGet, handlers.ShellPath, nil)
 		req.Header.Set("Authorization", "Bearer "+keys.Token(t, jwt.MapClaims{"sub": tc.person.String(), "azp": "admin", "aud": "core"}))
 		resp, err := httpx.New(deps).Test(req, fiber.TestConfig{Timeout: 0})

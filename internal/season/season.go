@@ -14,6 +14,12 @@ var (
 	ErrNotFound  = errors.New("season: not found")
 	ErrForbidden = errors.New("season: forbidden")
 	ErrInvalid   = errors.New("season: invalid")
+	// ErrHasMemberships: club memberships are recorded in the Season, so it
+	// is not archived (docs/club-membership.md).
+	ErrHasMemberships = errors.New("season: has club memberships")
+	// ErrMembershipOverlap: the Season's membership year shares a day with
+	// another's, so it does not come back from the archive.
+	ErrMembershipOverlap = errors.New("season: membership year overlaps")
 )
 
 // InvalidError is an ErrInvalid that says why.

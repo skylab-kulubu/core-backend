@@ -304,12 +304,14 @@ keep their meanings and status codes.
 ## Competitions
 
 The Competition routes use `invalid_id` with `param` set to `eventId`,
-`id`, `entrantId`, `entryId`, `adjustmentId`, `awardId`, `stageId`, `itemId`, `importId` or `version`. An invalid `lifecycle` on
+`id`, `entrantId`, `entryId`, `adjustmentId`, `advancementId`, `awardId`, `stageId`, `itemId`, `importId` or `version`. An invalid `lifecycle` on
 `GET /v1/events/{eventId}/competitions` and an invalid `checkedIn` on
 `GET /v1/competitions/{id}/entrant-candidates` return `invalid_query` with
 that parameter name, as does an invalid `withEmail` on
-`GET /v1/competitions/{id}/leaderboard.csv`. The routes that read a body return `invalid_body`
-when it cannot be decoded. `401` is `unauthorized`, `403` is `forbidden`
+`GET /v1/competitions/{id}/leaderboard.csv` and an invalid `stageId` there and
+on `GET /v1/competitions/{id}/leaderboard`. The routes that read a body return `invalid_body`
+when it cannot be decoded. A `stageId` that is not a Stage of the Competition
+is `unknown_stage` (400). `401` is `unauthorized`, `403` is `forbidden`
 (or `own_entrant`) and `404` is `not_found`. The Series routes do the same;
 `GET /v1/series/{id}/leaderboard` returns `invalid_query` with `season` for
 one that is not a UUID or comes with a `period`.
@@ -341,7 +343,14 @@ one that is not a UUID or comes with a `period`.
 | 409 | `series_changed` | | The Series changed after the `basedOn` of a list of periods. Nothing is written; reload the Series. |
 | 404 | `series_not_found` | | The Series named in the body does not exist or is archived. |
 | 409 | `stage_changed` | | The Stage or one of its questions changed after the `configVersion` or the `basedOn` of an edit. Nothing is written; reload the Competition and its questions. |
-| 404 | `stage_not_found` | | The Competition has no Stage with that id. |
+| 404 | `stage_not_found` | | The Competition has no Stage with that id, or it is archived. |
+| 409 | `stage_overlap` | | A Stage would start before the one ahead of it ends. |
+| 409 | `first_stage` | | The first Stage is not archived. |
+| 409 | `stage_advanced` | | The Stage has an advancement that is not taken back: a second one, archiving the Stage, or taking back the advancement to it is refused. Take that one back first. |
+| 409 | `stage_has_weight` | | The Stage counts in a weighted sum of more than two Stages, so it is not archived. Give it the weight 0 first. |
+| 409 | `no_next_stage` | | An advancement from the last Stage. Add a Stage first. |
+| 409 | `nobody_advances` | | Nobody in the Stage meets the rule. |
+| 409 | `advance_changed` | `entrantIds`: who meets the rule now | An advancement whose `entrantIds` is not who meets the rule now. Nothing is written; show the new list and ask again. |
 | 404 | `item_not_found` | | The Stage has no question with that id, or it is archived and the request changes something else of it. |
 | 404 | `period_not_found` | | The Series has no period with that `slug`. |
 | 404 | `award_not_found` | | The Competition has no such Award, or it is archived and the write needs a live one. |
@@ -349,6 +358,7 @@ one that is not a UUID or comes with a `period`.
 | 400 | `owner_team_invalid` | `reason` | A new Series' `ownerTeam` is no Team, as on an Event. |
 | 409 | `slug_fixed` | | The `slug` no longer changes: a result is published. |
 | 409 | `nothing_to_publish` | | The places, scores, awards and names are the last published version's (an erased or hidden name is no difference), or there is no scored Entrant for a first one. |
+| 409 | `last_stage_empty` | | A publication while nobody advanced to the last of several Stages. Advance Entrants to it or archive it. |
 | 409 | `idempotency_conflict` | | The person already used this `Idempotency-Key` for another adjustment, or on the bulk score write, a verdict or an import for something else, of the Competition. |
 | 409 | `staff_assigned` | | The person already is the Competition's staff. |
 | 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
@@ -360,18 +370,20 @@ one that is not a UUID or comes with a `period`.
 `POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
 items: `[{index, code, current?}]`, every refused item with its own code
 (`own_entrant`, `missing_field`, `invalid_points`, `duplicate_entrant`,
-`unknown_entrant`, `reason_required`, `score_changed`). The answer's `code`
+`unknown_entrant`, `entrant_not_in_stage`, `reason_required`,
+`score_changed`). The answer's `code`
 is one of them ([competitions.md](competitions.md) "Writing several scores").
-`duplicate_entrant` (400) is only this route's: an Entrant is named twice.
+`duplicate_entrant` (400) is this route's and an advancement by hand's: an
+Entrant is named twice.
 
 | `reason` | Routes | Meaning |
 |---|---|---|
-| `name_required` | create, copy, `PATCH` | The name is empty after trimming. |
-| `name_too_long` | create, copy, `PATCH` | The name is longer than 200 characters. |
+| `name_required` | create, copy, `PATCH`, add a Stage, Stage | The name is empty after trimming. |
+| `name_too_long` | create, copy, `PATCH`, add a Stage, Stage | The name is longer than 200 characters. |
 | `description_too_long` | create, `PATCH` | The description is longer than 5000 characters. |
 | `team_size_invalid` | create, `PATCH` | `teamMin` or `teamMax` is not 1–100, or the least is above the most. |
 | `entrant_mode_invalid` | create, `PATCH` | `entrantMode` is not a known mode. |
-| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, revert an import, restore, Entrant status, publication, name hiding, edit a team, Stage, question | The reason is longer than 1000 characters. |
+| `reason_too_long` | cancel, score write (single and bulk), adjustment, revoke, revert an import, restore, Entrant status, publication, name hiding, edit a team, Stage, question, archive a Stage, advancement, composite | The reason is longer than 1000 characters. |
 | `entrant_kind_invalid` | add Entrants | `kind` is not `individual` or `team`, or `teamName` comes without `kind: team`. |
 | `team_name_required` | add a team, edit a team | The team's name is empty after trimming. |
 | `team_name_too_long` | add a team, edit a team | The team's name is longer than 100 characters. |
@@ -406,6 +418,18 @@ is one of them ([competitions.md](competitions.md) "Writing several scores").
 | `stage_visibility_unknown` | Stage | `visibility` is not `hidden`, `live`, `frozen` or `participants`. |
 | `stage_freeze_required` | Stage | `visibility` is `frozen` and there is no `freezeAt`. |
 | `stage_freeze_invalid` | Stage | `freezeAt` is outside the Stage's dates, or the table does not freeze. |
+| `too_many_stages` | add a Stage | The Competition has ten Stages. |
+| `entrant_not_in_stage` | score write, verdict, adjustment, restore, advancement by hand | The Entrant did not advance to the Stage. In a bulk score write and an import it is the item's or the row's own `code`. |
+| `advance_rule_invalid` | advancement | `rule` is not `top_n`, `threshold` or `manual`. |
+| `advance_n_invalid` | advancement | `top_n` without an `n` of 1–10000, or `n` with another rule. |
+| `advance_threshold_invalid` | advancement | `threshold` without a score, or a score with another rule. |
+| `advance_entrants_required` | advancement | `manual` without `entrantIds`. |
+| `composite_kind_invalid` | composite | `kind` is not `last_stage`, `weighted_sum` or `rank_points`. |
+| `composite_needs_stages` | composite | Another kind than `last_stage` for a Competition with one Stage. |
+| `normalization_invalid` | composite | `weighted_sum` without `none`, `max` or `minmax`, or a normalization with another kind. |
+| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets of one, as they are. |
+| `stage_weights_invalid` | composite | The weights are not one for each Stage, 0–100, with a sum of 100, or they come with another kind. |
+| `rank_points_invalid` | composite | `rank_points` without 1–100 points, none below 0, or points with another kind. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
 | `item_key_invalid` | questions | `key` is not 1–32 letters (a–z), digits, `-` and `_`, or starts with one of the two. |
 | `item_key_taken` | questions | Another live question of the Stage has the `key`. |
@@ -582,6 +606,19 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## The year's members as an audience
+
+The rest of these routes' codes are in [news-audience.md](news-audience.md)
+and [news-workflow.md](news-workflow.md).
+
+| Status | `code` | Route | Meaning |
+|---|---|---|---|
+| 409 | `audience_year_not_set` | `POST /v1/audiences/resolve` | today is in no membership year |
+| 409 | `audience_year_changed` | the same | `seasonId` is not today's year |
+| 503 | `audience_year_members_off` | the same | `CLUB_MEMBERSHIP` is off |
+| 409 | `news_email_year_unavailable` (`field: email`) | a News's draft, submission, approval, count and test | there is no year to e-mail the members of |
+| 409 | `news_email_year_changed` (`field: email`) | the same | the audience's year is not today's: choose it again |
+
 ## Short links
 
 `/v1/urls` and `/v1/go`. `invalid_id`, `invalid_body` and
@@ -604,6 +641,8 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 400 | `field_required` | `field`: `eventId` of a day; `eventDayId`, `title`, `speakerName` or `sessionType` of a Session | the field is missing or empty |
 | 400 | `session_times_invalid` | | the Session ends before, or when, it starts |
 | 400 | `season_invalid` | `reason`: `name_required`, `active_null`; none when the Event refused | the Season cannot be written like this |
+| 409 | `season_has_memberships` | | club memberships are recorded in the Season, so it is not archived ([club-membership.md](club-membership.md)) |
+| 409 | `membership_year_overlap` | | the Season's membership year shares a day with another Season's, so it does not come back from the archive |
 
 `?at=` and `?lifecycle=` answer `invalid_query`.
 
@@ -636,6 +675,37 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 400 | `ends_at_invalid` | | `endsAt` is not a day, or not in the future |
 | 400 | `field_required` | `field`: `userId` | a handover to nobody |
 | 400 | `term_invalid` | | a handover to the person who holds the term, or in an unknown `mode` |
+
+## Club memberships
+
+`/v1/memberships…`, `/v1/seasons/{id}/membership`, `/v1/users/{id}/memberships`
+and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `membership_invalid` | `field`: `seasonId`, `person`, `userId`, `name`, `email`, `method`, `receivedBy`, `receivedOn`, `startsOn`, `endsOn`, `feeKurus` or `paymentNote`; `reason`: `required`, `format`, `ascii` (`email`: a letter outside ASCII), `too_long`, `range` or `account` (not an active one) | a field cannot be written |
+| 400 | `query_too_short` | `min` | the people search needs more letters |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is over 128 characters |
+| 409 | `membership_exists` | `membership`: `id`, `name`, `receivedOn`, `recordedAt`, `recordedBy` (`id`, `name`) | the person has a membership in this year, by account or by a verified address of it |
+| 409 | `membership_address_has_account` | `person`: `id`, `name` | the address is an account's: record the payment on it (`userId`) |
+| 409 | `membership_already_cancelled` | | the record is cancelled |
+| 409 | `membership_not_unlinked` | | the record is on an account, repeats another, or has no address any more: its mail is not sent again |
+| 409 | `membership_mail_limit` | | the record's three mails went |
+| 409 | `membership_year_closed` | | the year is over, or would be with this last day |
+| 409 | `membership_year_has_payments` | | the year has a record, so its first day does not move later |
+| 409 | `membership_year_overlap` | | another year has one of these days |
+| 409 | `idempotency_conflict` | | the key was used for another payment |
+| 422 | `membership_year_not_started` | | the year has not begun |
+| 422 | `membership_received_outside_year` | | the money was received outside the year, or after today |
+| 422 | `membership_year_not_set` | | the Season has no membership year |
+| 422 | `membership_address_refused` | | the address is on the club's own domain |
+| 429 | `membership_record_limit` | | the caller recorded 300 payments in 24 hours |
+| 429 | `membership_mail_too_soon` | | the record's last mail was asked for less than 24 hours ago, or still waits |
+| 503 | `membership_unavailable` | | the accounts' addresses cannot be read now (`Retry-After`) |
+| 503 | `audit_unavailable` | | the year's change could not be written to the audit record |
+
+A replay of an `Idempotency-Key` is no refusal: `200`, `replayed: true` and the
+record as it is now, `state: cancelled` when it was cancelled since.
 
 ## Team workspace
 
