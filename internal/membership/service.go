@@ -207,6 +207,10 @@ func (s *Service) List(ctx context.Context, p authz.Principal, q ListQuery) (Lis
 	return page, err
 }
 
+func (s *Service) members() Members {
+	return Members{Store: s.Store, Addresses: s.Addresses, Logf: s.Logf}
+}
+
 // People finds whom a payment is for.
 func (s *Service) People(ctx context.Context, p authz.Principal, query string) ([]Person, error) {
 	if _, err := s.may(p, authz.Create); err != nil {
@@ -231,7 +235,7 @@ func (s *Service) People(ctx context.Context, p authz.Principal, query string) (
 	// A record that waits for the account with an address of theirs counts
 	// too, as Record refuses a second one. An answer without the addresses is
 	// no harm: Record asks again.
-	members, err := Members{Store: s.Store, Addresses: s.Addresses, Logf: s.Logf}.YearMembers(ctx, year.SeasonID, ids)
+	members, err := s.members().YearMembers(ctx, year.SeasonID, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -341,12 +345,17 @@ type Standing struct {
 	Status Status
 	// Year is the current one; nil with StatusNoYear.
 	Year *Year
-	// Payment is their record in it; only with StatusMember.
+	// Payment is their record in it; only with StatusMember, and nil while it
+	// waits for the next pass to link it (Members): until then it is told to
+	// nobody whose it is.
 	Payment *Membership
+	// unsure: a record that waits could not be looked for.
+	unsure bool
 }
 
-// standing is the person's place in the current year, by their records.
-func (s *Service) standing(ctx context.Context, history []PersonMembership) (Standing, error) {
+// standing is the person's place in the current year, by their records and by
+// one that waits for them.
+func (s *Service) standing(ctx context.Context, person uuid.UUID, history []PersonMembership) (Standing, error) {
 	year, ok, err := s.Store.CurrentYear(ctx)
 	if err != nil {
 		return Standing{}, err
@@ -358,7 +367,15 @@ func (s *Service) standing(ctx context.Context, history []PersonMembership) (Sta
 	for _, m := range history {
 		if m.SeasonID == year.SeasonID && m.State == StateActive {
 			out.Status, out.Payment = StatusMember, &m.Membership
+			return out, nil
 		}
+	}
+	members, whole, err := s.members().yearMembers(ctx, year.SeasonID, []uuid.UUID{person})
+	if err != nil {
+		return Standing{}, err
+	}
+	if out.unsure = !whole; members[person] {
+		out.Status = StatusMember
 	}
 	return out, nil
 }
@@ -384,7 +401,7 @@ func (s *Service) Of(ctx context.Context, p authz.Principal, userID uuid.UUID) (
 	if err != nil {
 		return PersonRecords{}, err
 	}
-	standing, err := s.standing(ctx, history)
+	standing, err := s.standing(ctx, userID, history)
 	return PersonRecords{Standing: standing, Items: history, Today: DayOf(s.Store.now())}, err
 }
 
@@ -392,7 +409,8 @@ func (s *Service) Of(ctx context.Context, p authz.Principal, userID uuid.UUID) (
 type Mine struct {
 	Standing
 	// Reminder is whether to tell them to become a member: a team member
-	// who is not one this year.
+	// who is not one this year. It is false too while the verified addresses
+	// cannot be read: better none than one to somebody who paid.
 	Reminder bool
 	// Past are the labels of the years they were a member of, the newest
 	// first.
@@ -409,7 +427,7 @@ func (s *Service) Mine(ctx context.Context, p authz.Principal) (Mine, error) {
 	if err != nil {
 		return Mine{}, err
 	}
-	standing, err := s.standing(ctx, history)
+	standing, err := s.standing(ctx, id, history)
 	if err != nil {
 		return Mine{}, err
 	}
@@ -420,7 +438,7 @@ func (s *Service) Mine(ctx context.Context, p authz.Principal) (Mine, error) {
 			out.Past = append(out.Past, m.Year.Label())
 		}
 	}
-	out.Reminder = out.Status == StatusNotMember && s.inTeam(ctx, id, p.Groups)
+	out.Reminder = out.Status == StatusNotMember && !out.unsure && s.inTeam(ctx, id, p.Groups)
 	return out, nil
 }
 

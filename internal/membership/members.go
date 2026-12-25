@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// Members tells who is a member of a year, by one rule for the people search,
-// a Team's list and the dashboard (docs/club-membership.md, "Where it shows"):
-// an account with a record that stands on it, or with a verified address such
-// a record waits for, which the next pass links.
+// Members tells who is a member of a year, by one rule for every answer about
+// an account (docs/club-membership.md, "Who counts"): one with a record that
+// stands on it, or with a verified address such a record waits for, which the
+// next pass links.
 type Members struct {
 	Store     *PostgresStore
 	Addresses Addresses
@@ -26,13 +26,20 @@ func (m Members) Years(ctx context.Context) ([]YearSummary, error) { return m.St
 // whatever their number. When the addresses cannot be read, or not soon, the
 // answer goes without the records that wait.
 func (m Members) YearMembers(ctx context.Context, seasonID uuid.UUID, accounts []uuid.UUID) (map[uuid.UUID]bool, error) {
+	members, _, err := m.yearMembers(ctx, seasonID, accounts)
+	return members, err
+}
+
+// yearMembers is YearMembers; whole is false when the answer goes without the
+// records that wait.
+func (m Members) yearMembers(ctx context.Context, seasonID uuid.UUID, accounts []uuid.UUID) (members map[uuid.UUID]bool, whole bool, err error) {
 	if len(accounts) == 0 {
-		return map[uuid.UUID]bool{}, nil
+		return map[uuid.UUID]bool{}, true, nil
 	}
 	addressCtx, cancel := context.WithTimeout(ctx, searchAddressTimeout)
 	addresses, err := m.Addresses.Of(addressCtx, accounts...)
 	cancel()
-	if err != nil {
+	if whole = err == nil; !whole {
 		logf := m.Logf
 		if logf == nil {
 			logf = log.Printf
@@ -44,18 +51,17 @@ func (m Members) YearMembers(ctx context.Context, seasonID uuid.UUID, accounts [
 	// address to the account, and is seen there.
 	waiting, err := m.Store.YearAddresses(ctx, seasonID, slices.Concat(mapValues(addresses)...))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	members, err := m.Store.YearMembers(ctx, seasonID, accounts)
-	if err != nil {
-		return nil, err
+	if members, err = m.Store.YearMembers(ctx, seasonID, accounts); err != nil {
+		return nil, false, err
 	}
 	for account, theirs := range addresses {
 		if slices.ContainsFunc(theirs, func(address string) bool { return waiting[address] }) {
 			members[account] = true
 		}
 	}
-	return members, nil
+	return members, whole, nil
 }
 
 // MembersToday is YearMembers of the year today is in; ok is false when today

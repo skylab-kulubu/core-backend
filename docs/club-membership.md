@@ -62,7 +62,11 @@ money.
 year, one's own payment without who took it, and the names of the past years
 one was a member of. A year to come is not in it. `reminder` is `true` only
 for a member of a Team who is not a Year member. The Groups are the token's,
-or Keycloak's when the token has none; unread, it is `false`.
+or Keycloak's when the token has none; unread, it is `false`, and so it is
+while the verified addresses cannot be read. A person who has just verified
+the address of their payment is a `member` before the record is
+[linked](#linking), without `payment`: what was typed for that address, the
+amount and who took it come with the link.
 
 ## Where it shows
 
@@ -86,15 +90,15 @@ people search, an Event's Tickets, the team workspace or its downloads.
 for who may read the memberships, and tells who sets the years that the next
 one is not set ([dashboard-summary.md](dashboard-summary.md)).
 
-**Who counts.** The two, and the people search, ask one rule
-(`membership.Members`): an account with a record that stands on it, or with a
-verified address such a record waits for. So the list does not wait for the
-[linking](#linking), but it does for the copy of the verified addresses: a
-person who has just verified the address shows within 5 minutes, and later
-while Keycloak does not answer. Without that copy the waiting records are left
-out, and one line is logged. A person's own membership and their card
-(`GET /v1/users/me/membership`, `GET /v1/users/{id}/memberships`) go by the
-linked records alone, so they follow up to 5 minutes after the list.
+**Who counts.** The two, the people search, a person's own membership and
+their card (`GET /v1/users/me/membership`, `GET /v1/users/{id}/memberships`)
+ask one rule (`membership.Members`): an account with a record that stands on
+it, or with a verified address such a record waits for. So none of them waits
+for the [linking](#linking), but all do for the copy of the verified
+addresses: a person who has just verified the address is a member once it is
+read again, 5 minutes later at the most, and later while Keycloak does not
+answer. Without that copy the waiting records are left out, and one line is
+logged. The card lists the record itself once it is linked.
 
 The number of members on the home page is the one of the membership page
 ([States and numbers](#states-and-numbers)): a person recorded twice is two in
