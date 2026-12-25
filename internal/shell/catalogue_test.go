@@ -44,6 +44,14 @@ func TestCatalogueInTheBinaryIsTheContracts(t *testing.T) {
 	rules := map[string]Access{}
 	for _, app := range c.Apps() {
 		rules[app.ID] = app.Access
+		// Notify alone has pages in the admin panel, under /notify.
+		if app.ID == "notify" {
+			if app.Module == nil || *app.Module != (ModuleSpec{Prefix: "/notify", Contract: 1}) {
+				t.Errorf("notify's module %+v", app.Module)
+			}
+		} else if app.Module != nil {
+			t.Errorf("%s has a module: %+v", app.ID, *app.Module)
+		}
 	}
 	if !rules["admin"].Panel || !rules["account"].Everyone {
 		t.Errorf("admin %+v, account %+v", rules["admin"], rules["account"])
