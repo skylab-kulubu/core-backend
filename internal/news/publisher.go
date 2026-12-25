@@ -436,8 +436,12 @@ func (s *Service) publishOff(ctx context.Context, n News, slug string, j job) (j
 	out.Expected = version
 	switch n.Inscribed.State {
 	case InscribedArchived:
-		out.Outcome, out.Version = OutcomeUnchanged, version
-		return out, nil
+		// A re-apply does not trust what core last left: the record may have
+		// been brought back in inscribed since.
+		if !j.Force {
+			out.Outcome, out.Version = OutcomeUnchanged, version
+			return out, nil
+		}
 	case InscribedNone:
 		cur, err := s.inscribed.Get(ctx, slug)
 		if c, _ := classOf(err); err != nil && c == FailNotFound {
