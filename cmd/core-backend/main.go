@@ -1650,9 +1650,18 @@ func main() {
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
-	dashboardSvc, err := dashboard.NewService(dashboard.Options{
+	dashboardOptions := dashboard.Options{
 		Events: events, Store: dashboardStore, Home: dashboardStore, Seasons: seasons, Authz: az, Directory: dir,
-	})
+	}
+	// Who is a member of the club's year, on the panel's home page and on a
+	// Team's list (docs/club-membership.md "Where it shows").
+	var yearMembers identity.YearMembers
+	if authzPolicy.ClubMembership {
+		members := membership.Members{Store: memberships, Addresses: verifiedAddresses{recipients}}
+		yearMembers = members
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = members, recipients
+	}
+	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1810,6 +1819,7 @@ func main() {
 		ProblemReportApps:     reportApps,
 		TeamLogos: media.NewTeamLogos(mediaStore,
 			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
+		YearMembers: yearMembers,
 	})
 	if newsSvc != nil {
 		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{

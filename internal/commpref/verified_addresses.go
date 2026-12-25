@@ -82,10 +82,17 @@ func (r *Recipients) VerifiedAddressesOf(ctx context.Context, ids ...uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
+	asked := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		asked[id] = true
+	}
 	out := make(map[uuid.UUID][]string)
-	for address := range index.byAddress {
+	for address, holders := range index.byAddress {
+		if len(holders) == 0 || !asked[holders[0]] {
+			continue
+		}
 		v, _ := index.verified(address)
-		if owner, ok := v.Owner(); ok && slices.Contains(ids, owner) {
+		if owner, ok := v.Owner(); ok {
 			out[owner] = append(out[owner], address)
 		}
 	}

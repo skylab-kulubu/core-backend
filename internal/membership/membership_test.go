@@ -33,6 +33,28 @@ func TestADayIsIstanbuls(t *testing.T) {
 	}
 }
 
+// The year to set follows the last one, or is the one of today when nobody set
+// any for longer.
+func TestTheYearAfterIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		last, today Day
+		want        string
+	}{
+		{"2027-08-31", "2027-08-01", "2027–2028"},
+		{"2027-08-31", "2027-09-01", "2027–2028"},
+		{"2027-08-31", "2028-08-31", "2027–2028"},
+		{"2027-08-31", "2028-09-01", "2028–2029"},
+		{"2026-12-31", "2027-01-05", "2027"},
+		{"2028-02-28", "2028-02-29", "2028–2029"},
+		{"", "2027-09-01", ""},
+	} {
+		if got := LabelAfter(c.last, c.today); got != c.want {
+			t.Errorf("after %s, on %s: %q, want %q", c.last, c.today, got, c.want)
+		}
+	}
+}
+
 func TestAYearIsNamedByItsDays(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
