@@ -13,6 +13,9 @@ records:
 Unset or `off`: nobody is told and nothing is queued; any other value stops
 startup.
 
+A yearly club membership has mails and a setting of its own
+([club-membership.md](club-membership.md#mails)).
+
 ## Rules
 
 - **Queued with the change.** The write that makes the change queues the notice

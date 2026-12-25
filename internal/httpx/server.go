@@ -158,6 +158,10 @@ type Deps struct {
 	// TeamInvitations serves the team invitations while TEAM_INVITATIONS is
 	// on (docs/team-invitations.md).
 	TeamInvitations *teaminvite.Service
+	// ClubMembershipMails sends a club membership's mail again
+	// (docs/club-membership.md "Mails"); nil while the mails are off, and
+	// the route is not served.
+	ClubMembershipMails handlers.ClubMembershipMails
 	// AccessRequests serves the requests to join a Team, and the
 	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
 	// (docs/access-requests.md).
@@ -1406,6 +1410,10 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/events/:eventId/competitors", competitors.ListByEvent)
 	app.Get("/v1/events/:eventId/competitors/winner", competitors.Winner)
 	app.Delete("/v1/events/:eventId/season", body16K, seasons.UnassignEvent)
+
+	if deps.ClubMembershipMails != nil {
+		app.Post("/v1/memberships/:id/resend-mail", noStore, body16K, handlers.NewClubMembershipMailHandler(deps.ClubMembershipMails, deps.Authz).Resend)
+	}
 
 	app.Get("/v1/seasons", seasons.List)
 	app.Post("/v1/seasons", body16K, seasons.Create)

@@ -349,6 +349,15 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -1446,6 +1455,11 @@ func main() {
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
 	prepareCompetitionResultNotices(resultNotices, pool, competitions, sky, publicResultsSite(publicResults != nil, newsSurfaces), mailDeliverers, log.Printf)
+	memberships := membership.NewPostgresStore(pool, nil)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1847,7 +1861,7 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	memberships, err := clubMemberships(authzPolicy, pool, az, recipients, dir, teamAudit)
+	clubMembership, err := clubMemberships(authzPolicy, memberships, az, recipients, dir, teamAudit)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1974,8 +1988,9 @@ func main() {
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
 		AccessRequests:         accessRequests,
-		ClubMembership:         memberships,
+		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},

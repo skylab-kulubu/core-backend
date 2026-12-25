@@ -23,6 +23,9 @@ const yearOverlapConstraint = "seasons_membership_year_excl"
 type PostgresStore struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tellMembers: a record and its cancellation queue their mail
+	// (NotifyMembers).
+	tellMembers bool
 }
 
 // NewPostgresStore reads the time from now; nil is the system clock.
@@ -381,7 +384,10 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 		if entered >= RecordsPerDay {
 			return ErrRecordLimit
 		}
-		m, err = insertRecord(ctx, tx, in, year, now)
+		if m, err = insertRecord(ctx, tx, in, year, now); err != nil || !s.tellMembers {
+			return err
+		}
+		m, err = s.mailRecorded(ctx, tx, m.ID, now)
 		return err
 	})
 	if err != nil {
@@ -457,8 +463,14 @@ func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, year Year, now time.
 // stays one.
 func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {
 	err = s.write(ctx, []uuid.UUID{by}, func(tx pgx.Tx) error {
+		if s.tellMembers {
+			if err := lockPerson(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE club_memberships SET cancelled_at = $2, cancelled_by = $3 WHERE id = $1 AND cancelled_at IS NULL`,
-			id, s.now(), by)
+			id, now, by)
 		if subjectlock.IsInactiveAccountReference(err) {
 			return ErrForbidden
 		}
@@ -470,6 +482,9 @@ func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Members
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrAlreadyCancelled
+		}
+		if s.tellMembers {
+			return s.mailCancelled(ctx, tx, id, now)
 		}
 		return nil
 	})

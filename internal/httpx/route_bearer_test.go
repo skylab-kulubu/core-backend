@@ -138,6 +138,7 @@ var routesBehindBearerSample = []string{
 	"GET /v1/memberships/people",
 	"POST /v1/memberships",
 	"POST /v1/memberships/:id/cancel",
+	"POST /v1/memberships/:id/resend-mail",
 	"PUT /v1/seasons/:id/membership",
 	"GET /v1/users/me/membership",
 	"GET /v1/users/:id/memberships",
@@ -217,6 +218,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.ClubMembershipMails = unusedClubMembershipMails{}
 	deps.TeamInvitations = openAPIDeps(t).TeamInvitations
 	deps.AccessRequests = openAPIDeps(t).AccessRequests
 	deps.ClubMembership = openAPIDeps(t).ClubMembership

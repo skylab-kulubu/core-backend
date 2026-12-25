@@ -373,6 +373,7 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
 | `COMPETITION_RESULT_NOTIFICATION` | `off` | telling the people in a Competition that its result was published | [competitions](docs/competitions.md#telling-the-competitors) |
+| `CLUB_MEMBERSHIP_NOTIFICATION` | `off` | telling a person that their yearly club membership was recorded or cancelled, while `CLUB_MEMBERSHIP` is on | [club-membership](docs/club-membership.md#mails) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
 | `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |

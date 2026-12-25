@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
@@ -24,8 +23,9 @@ const membershipGroupsTimeout = 2 * time.Second
 // clubMemberships serves the club memberships while policy has them on
 // (docs/club-membership.md), nil otherwise. Without the accounts' verified
 // addresses (Keycloak) a payment could be recorded beside the account of the
-// person who paid, so on needs them.
-func clubMemberships(policy authz.Policy, pool *pgxpool.Pool, az authz.Authorizer, recipients *commpref.Recipients, dir identity.GroupReader, audit teamaudit.Writer) (handlers.Memberships, error) {
+// person who paid, so on needs them. store is the one that queues the mails
+// (prepareClubMembershipMails).
+func clubMemberships(policy authz.Policy, store *membership.PostgresStore, az authz.Authorizer, recipients *commpref.Recipients, dir identity.GroupReader, audit teamaudit.Writer) (handlers.Memberships, error) {
 	if !policy.ClubMembership {
 		return nil, nil
 	}
@@ -33,7 +33,7 @@ func clubMemberships(policy authz.Policy, pool *pgxpool.Pool, az authz.Authorize
 		return nil, fmt.Errorf("%s=on needs Keycloak", membership.ModeEnv)
 	}
 	return &membership.Service{
-		Store: membership.NewPostgresStore(pool, nil), Authz: az, Audit: audit, Logf: log.Printf,
+		Store: store, Authz: az, Audit: audit, Logf: log.Printf,
 		Addresses: verifiedAddresses{recipients},
 		Groups:    identity.NewOverageGroups(dir, identity.OverageOptions{Timeout: membershipGroupsTimeout}),
 
