@@ -618,6 +618,9 @@ func New(deps Deps) *fiber.App {
 			if deps.News != nil {
 				text += deps.News.Prometheus()
 			}
+			if deps.URLs != nil {
+				text += deps.URLs.Prometheus()
+			}
 			if deps.TrackingWithdrawalMetrics != nil {
 				text += deps.TrackingWithdrawalMetrics.Prometheus()
 			}

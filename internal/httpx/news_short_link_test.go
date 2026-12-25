@@ -184,7 +184,7 @@ func TestNewsShortLinkIsTheNewss(t *testing.T) {
 // written on the sites, and to the same address when it leaves them.
 func TestNewsShortLinkFollowsThePage(t *testing.T) {
 	t.Parallel()
-	e, _, _ := newsPublishingEnv(t)
+	e, sites, _ := newsPublishingEnv(t)
 	id := e.livePublished(newsAirlab, fullHaber)
 	e.publish(0)
 	slug := e.slugOf(id)
@@ -192,6 +192,9 @@ func TestNewsShortLinkFollowsThePage(t *testing.T) {
 		return "https://yildizskylab.com/haberler/" + slug + "?utm_campaign=" + slug
 	}
 	e.personalLink("yk", target(slug), "kendi")
+	// core fixes a slug at the first approval, and the record keeps the one
+	// it was first written under: the two are set apart by hand.
+	e.unguarded(`UPDATE news SET slug = 'yeni-adres' WHERE id = $1`, id)
 	if r := e.send("yk", fiber.MethodPut, "/v1/news/"+id+"/short-link", ""); r.status != 201 {
 		t.Fatalf("opened: %d %s", r.status, r.body)
 	}
@@ -210,26 +213,36 @@ func TestNewsShortLinkFollowsThePage(t *testing.T) {
 		}
 	}
 	goes("opened", target(slug))
+	edited := func(summary string) {
+		t.Helper()
+		if r := e.draftAsks("leader", id, `"summary":"`+summary+`","changeNote":"adres"`); r.status != 200 {
+			t.Fatalf("draft: %d %s", r.status, r.body)
+		}
+		e.mustAction("leader", id, "submit", "")
+		e.approved(id)
+	}
+	written := func(slug string) {
+		t.Helper()
+		if r := e.publish(0); r.Written != 1 || sites.record(slug) == nil {
+			t.Fatalf("published %+v, the record at %s: %v", r, slug, sites.record(slug))
+		}
+	}
+	edited("Yeni özet")
+	written(slug)
+	goes("written where it was", target(slug))
 
-	// core fixes a slug at the first approval; one is changed by hand.
-	e.unguarded(`UPDATE news SET slug = 'yeni-adres' WHERE id = $1`, id)
-	if r := e.draftAsks("leader", id, `"summary":"Yeni özet","changeNote":"adres"`); r.status != 200 {
-		t.Fatalf("draft: %d %s", r.status, r.body)
-	}
-	e.mustAction("leader", id, "submit", "")
-	e.approved(id)
-	goes("approved, not written yet", target(slug))
-	if r := e.publish(0); r.Written != 1 {
-		t.Fatalf("published %+v", r)
-	}
-	goes("written", target("yeni-adres"))
+	e.unguarded(`UPDATE news SET published_slug = 'tasindi' WHERE id = $1`, id)
+	edited("Taşınan özet")
+	goes("moved, not written yet", target(slug))
+	written("tasindi")
+	goes("written where it went", target("tasindi"))
 	if to := e.hop("kendi", aPhone); to != target(slug) {
 		t.Errorf("somebody's own link was moved to %s", to)
 	}
 
 	e.mustAction("yk", id, "unpublish", `{"note":"hata"}`)
 	e.publish(0)
-	goes("off the sites", target("yeni-adres"))
+	goes("off the sites", target("tasindi"))
 }
 
 // unguarded runs sql without the News's triggers and foreign keys.

@@ -323,9 +323,9 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
 
 // HitBudget is how long writing a click may take in all, whatever it waits
 // for: a connection, the clicker's account, the link, its News. The person
-// waits for the hop meanwhile; past it the hop goes on and the click is not
-// counted.
-const HitBudget = 250 * time.Millisecond
+// waits for the hop meanwhile; past it the hop goes on and the click is lost
+// (lostClicks). Those who open one link at once write one after the other.
+const HitBudget = time.Second
 
 func (s *PostgresStore) RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (URL, error) {
 	if hit.ID == uuid.Nil {

@@ -2,6 +2,8 @@ package shorturl_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -244,6 +246,13 @@ func TestHopDoesNotWaitForItsClick(t *testing.T) {
 		to, err := svc.Redirect(ctx, "bir", shorturl.Hit{UserID: by})
 		if err != nil || to.ID != link.ID || to.URL != link.URL {
 			t.Fatalf("the hop: %+v %v", to, err)
+		}
+		lost := 0
+		if budget < time.Minute {
+			lost = 1
+		}
+		if text := svc.Prometheus(); !strings.Contains(text, fmt.Sprintf("{reason=\"timed_out\"} %d\n", lost)) || !strings.Contains(text, "{reason=\"not_written\"} 0\n") {
+			t.Errorf("want %d lost to the budget of %s: %s", lost, budget, text)
 		}
 		return time.Since(began)
 	}

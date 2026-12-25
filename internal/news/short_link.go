@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/qr"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 )
@@ -65,7 +66,7 @@ func (s *Service) EnsureShortLink(ctx context.Context, p authz.Principal, id uui
 		if !published(n) {
 			return ShortLink{}, false, problem(409, CodeNotPublished, "the News is not published")
 		}
-		u, opened, err = s.links.OpenNewsLink(ctx, p, shorturl.NewsLinkInput{NewsID: id, Target: target, Alias: aliasOfSlug(*n.Slug), Label: n.Live.Title})
+		u, opened, err = s.links.OpenNewsLink(ctx, p, shorturl.NewsLinkInput{NewsID: id, Target: target, Alias: aliasOfSlug(n.recordSlug()), Label: n.Live.Title})
 	}
 	switch {
 	case errors.Is(err, shorturl.ErrForbidden):
@@ -85,22 +86,30 @@ func (s *Service) pageLink(ctx context.Context, p authz.Principal, id uuid.UUID)
 	if err != nil {
 		return News{}, "", err
 	}
-	if n.Live == nil || n.Slug == nil {
+	if n.Live == nil || n.recordSlug() == "" {
 		return News{}, "", problem(409, CodeNotPublished, "the News is not published")
 	}
 	owner, err := s.ownerOf(ctx, c, n)
 	if err != nil {
 		return News{}, "", err
 	}
-	page := s.canonical(owner, n.Kind, n.Live.Terms().Surfaces, *n.Slug)
-	if page == "" || s.links == nil {
+	target := s.sharedTarget(owner, n, *n.Live)
+	if target == "" || s.links == nil {
 		return News{}, "", problem(409, CodeNoPage, "no site shows a page of the News")
 	}
-	return n, sharedTarget(page, *n.Slug), nil
+	return n, target, nil
 }
 
-// sharedTarget is where the shared link of the News at page goes.
-func sharedTarget(page, slug string) string { return page + "?utm_campaign=" + slug }
+// sharedTarget is where the News's shared link goes once v is published: its
+// page, under the slug its record has; empty when no site shows one.
+func (s *Service) sharedTarget(owner *identity.WorkspaceGroup, n News, v Version) string {
+	slug := n.recordSlug()
+	page := s.canonical(owner, n.Kind, v.Terms().Surfaces, slug)
+	if page == "" || slug == "" {
+		return ""
+	}
+	return page + "?utm_campaign=" + slug
+}
 
 // followPage takes the News's shared links to where its page is now, once
 // inscribed has it there: a printed code stays good. A disabled one goes too,
