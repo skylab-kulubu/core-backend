@@ -133,12 +133,18 @@ type RecipientDecision struct {
 	// address nobody's account holds too (then not Matched), never for an
 	// ambiguous one. It decides nothing here.
 	YearMember bool
-	Allowed    bool
+	// Unproven is whether an account has the address asked without having
+	// verified it; only for one not Matched. It decides nothing here.
+	Unproven bool
+	Allowed  bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
 	// Allowed, and never for an Event notification's push.
 	UnsubscribeURL string
+	// TurnedOnAt is when Sub last turned the category on themselves
+	// (turnedOnAt); only when Allowed, zero when they never did.
+	TurnedOnAt time.Time
 }
 
 // addressIndex is one complete read of the verified-address directory.
@@ -581,6 +587,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		}
 		switch len(holders) {
 		case 0:
+			out[i].Unproven = index.unproven[normalizeAddress(q.Email)]
 			continue
 		case 1:
 			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}
@@ -629,7 +636,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		if err != nil {
 			return nil, err
 		}
-		d.Allowed, d.UnsubscribeURL = true, link
+		d.Allowed, d.UnsubscribeURL, d.TurnedOnAt = true, link, turnedOnAt(settings[d.Sub], []string{cat.String()})
 	}
 	return out, nil
 }

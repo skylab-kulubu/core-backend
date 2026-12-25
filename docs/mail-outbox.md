@@ -21,6 +21,7 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `competition_entry_added`, `competition_entry_removed` | somebody enters a person in a competition, moves an entry to them or brings it back; somebody takes it out, while record notices are on | the competitor, due two minutes later; undoing the other kind's untried row settles that one instead | the change's transaction | `recordnotice.Notices` |
 | `competition_result_published` | the first version of a Competition's result is published while its notices are on ([competitions.md](competitions.md#telling-the-competitors)) | the Entrant, one row for each in the result, due two minutes later; each of a team's members is told under the row's key and their Ticket | the publication's transaction | `recordnotice.Results` |
 | `club_membership_recorded`, `club_membership_cancelled` | a yearly club membership is recorded, or its mail asked for again; a record is cancelled as a mistake, while their mails are on ([club-membership.md](club-membership.md#mails)) | the `club_memberships` row | the transaction of the record, the request or the cancellation | `membership.Mails` |
+| `club_membership_renewal` | somebody sends the mail that asks last year's members to renew ([club-membership.md](club-membership.md#the-renewal-mail)) | last year's `club_memberships` row, one for each person, three seconds apart | the sending's transaction | `membership.Renewals` |
 | `team_minutes_published`, `team_poll_opened`, `team_notice_posted` | a meeting's minutes are published, a poll is opened, a Team's notice is written while the stream is on ([team-workspace.md](team-workspace.md#work-notifications)) | the `team_meetings`, `team_polls` or `team_notices` row, due two minutes later | the write's transaction | `workspace.WorkNotices` |
 | `team_task_changed` | the due of a person who still owes a team workspace's task moves | a `team_work_notices` row with the due before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
 | `team_meeting_changed` | a team workspace's meeting its people heard of, or that starts within 24 hours, is called off, on again, or at another time or place | a `team_work_notices` row with the start and place before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
@@ -94,6 +95,12 @@ that is cancelled meanwhile settles `skipped`: the cancellation is told alone,
 or not at all while the person has another record in the year.
 The down migration refuses pending rows of these kinds and removes the settled
 ones.
+
+Migration `20261226100000` adds `club_membership_renewal`. With
+`CLUB_MEMBERSHIP_RENEWAL_MAIL` off what still waits is settled `skipped`. Its
+deliverer writes `club_membership_renewal_mails` before the row settles, so
+nobody is mailed twice for a year once the row is purged; that table stays when
+the migration goes down.
 
 ## Team work notices
 

@@ -700,6 +700,10 @@ and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
 | 422 | `membership_received_outside_year` | | the money was received outside the year, or after today |
 | 422 | `membership_year_not_set` | | the Season has no membership year |
 | 422 | `membership_address_refused` | | the address is on the club's own domain |
+| 409 | `membership_renewal_already_sent` | `lastSent`: `sentAt`, `people` | the renewal mail was sent after the `lastSentAt` of the body |
+| 422 | `membership_renewal_no_year` | | today is in no membership year |
+| 422 | `membership_renewal_no_previous_year` | | no membership year ended before this one |
+| 422 | `membership_renewal_no_recipients` | | nobody is left to send the renewal mail to |
 | 429 | `membership_record_limit` | | the caller recorded 300 payments in 24 hours |
 | 429 | `membership_mail_too_soon` | | the record's last mail was asked for less than 24 hours ago, or still waits |
 | 503 | `membership_unavailable` | | the accounts' addresses cannot be read now (`Retry-After`) |

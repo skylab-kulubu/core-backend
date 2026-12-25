@@ -2,6 +2,8 @@ package httpx_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +26,12 @@ func (e *membershipEnv) serveMails() *fiber.App {
 // serveSwitched is serveMails with the memberships and their mails on or off
 // (CLUB_MEMBERSHIP, CLUB_MEMBERSHIP_NOTIFICATION).
 func (e *membershipEnv) serveSwitched(memberships, mails bool) *fiber.App {
+	return e.serveWith(memberships, mails, false)
+}
+
+// serveWith is serveSwitched with the renewal mail on or off too
+// (CLUB_MEMBERSHIP_RENEWAL_MAIL).
+func (e *membershipEnv) serveWith(memberships, mails, renewals bool) *fiber.App {
 	policy := authz.DefaultPolicy()
 	policy.RoleMode, policy.ClubMembership = authz.RoleModeGroups, memberships
 	az := authz.NewAuthorizer(policy)
@@ -37,6 +45,10 @@ func (e *membershipEnv) serveSwitched(memberships, mails bool) *fiber.App {
 	}
 	if mails {
 		deps.ClubMembershipMails = store
+	}
+	if renewals {
+		deps.ClubMembershipRenewals = &membership.Renewals{Store: store, Authz: az, Audit: e.audit, Readers: renewalReaders{e.directory},
+			Addresses: e.directory, Logf: e.t.Logf}
 	}
 	return httpx.New(deps)
 }
@@ -52,6 +64,102 @@ func (p membershipPost) RecordNotice(_ context.Context, typ, _ string, person uu
 func (p membershipPost) RecordMail(_ context.Context, typ, _, email, _ string, _ map[string]string) error {
 	p[email] = typ
 	return nil
+}
+
+// renewalReaders is the recipient question over the verified addresses, with
+// nobody who turned the announcements off.
+type renewalReaders struct{ *verifiedBook }
+
+func (r renewalReaders) Accounts(_ context.Context, accounts []uuid.UUID) (map[uuid.UUID]membership.Reader, error) {
+	out := map[uuid.UUID]membership.Reader{}
+	for _, id := range accounts {
+		out[id] = membership.Reader{Account: id, Allowed: true}
+	}
+	return out, r.err
+}
+
+func (r renewalReaders) Addresses(_ context.Context, addresses []string) (map[string]membership.Reader, error) {
+	out := map[string]membership.Reader{}
+	for _, address := range addresses {
+		if id, ok := r.owners[address]; ok {
+			out[address] = membership.Reader{Account: id, Allowed: true}
+		}
+	}
+	return out, r.err
+}
+
+// The renewal mail is looked at and sent by who manages the memberships, by
+// nobody else, and is not there while it is off. membership.renewalMail says
+// the same.
+func TestTheRenewalMailRoutes(t *testing.T) {
+	t.Parallel()
+	e := newMembershipEnv(t)
+	const path = "/v1/memberships/renewal-mail"
+	yk := e.as("yk", authz.RoleModeGroups)
+	e.recorded(yk, "", e.payment(e.thisYear, "ayse"), 201)
+	e.recorded(yk, "", e.payment(e.thisYear, "hesapsiz"), 201)
+	off := e.app
+	wantStatus(t, "off, looked at", e.send(yk, fiber.MethodGet, path, ""), 404, "")
+	wantStatus(t, "off, sent", e.send(yk, fiber.MethodPost, path, "{}"), 404, "")
+	on := e.serveWith(true, false, true)
+	for name, may := range map[string]bool{"yk": true, "admin": true, "dk": false, "granted": false, "ayse": false} {
+		token := e.as(name, authz.RoleModeGroups)
+		if can, there := e.capability(off, token)["membership.renewalMail"]; !there || can {
+			t.Errorf("%s, off: %v (there: %v)", name, can, there)
+		}
+		if can := e.capability(on, token)["membership.renewalMail"]; can != may {
+			t.Errorf("%s: %v, want %v", name, can, may)
+		}
+	}
+	e.app = on
+	for _, name := range []string{"dk", "granted", "ayse"} {
+		token := e.as(name, authz.RoleModeGroups)
+		wantStatus(t, name+" looks", e.send(token, fiber.MethodGet, path, ""), 403, "forbidden")
+		wantStatus(t, name+" sends", e.send(token, fiber.MethodPost, path, "{}"), 403, "forbidden")
+	}
+	wantStatus(t, "without a year before", e.send(yk, fiber.MethodGet, path, ""), 422, "membership_renewal_no_previous_year")
+
+	e.at("2027-10-01T00:00:00+03:00")
+	wantStatus(t, "no body", e.send(yk, fiber.MethodPost, path, ""), 400, "invalid_body")
+	type sent struct {
+		SentAt string
+		People int
+	}
+	type preview struct {
+		Year, PreviousYear         struct{ Label, PaymentNote string }
+		Type                       string
+		Recipients, WithoutAccount int
+		Skipped                    struct{ Renewed, OptedOut, AlreadySent, Unreachable int }
+		LastSent                   *sent
+	}
+	look := func() (out preview) {
+		t.Helper()
+		got := e.send(yk, fiber.MethodGet, path, "")
+		wantStatus(t, "looked at", got, 200, "")
+		if strings.Contains(string(got.body), "@") {
+			t.Errorf("an address in %s", got.body)
+		}
+		got.decode(t, &out)
+		return out
+	}
+	if got := look(); got.Recipients != 2 || got.WithoutAccount != 1 || got.LastSent != nil || got.Type != mail.ClubMembershipRenewalType ||
+		got.Year.Label != "2027–2028" || got.PreviousYear.Label != "2026–2027" {
+		t.Fatalf("preview %+v", got)
+	}
+	first := e.send(yk, fiber.MethodPost, path, `{"lastSentAt":null}`)
+	wantStatus(t, "sent", first, 202, "")
+	after := look()
+	if after.Recipients != 0 || after.Skipped.AlreadySent != 2 || after.LastSent == nil || after.LastSent.People != 2 {
+		t.Fatalf("after it %+v", after)
+	}
+	again := e.send(e.as("admin", authz.RoleModeGroups), fiber.MethodPost, path, `{}`)
+	wantStatus(t, "by another at once", again, 409, "membership_renewal_already_sent")
+	if last, _ := again.problem()["lastSent"].(map[string]any); last["sentAt"] != after.LastSent.SentAt || last["people"] != 2.0 {
+		t.Errorf("told %s", again.body)
+	}
+	wantStatus(t, "with nobody left", e.send(yk, fiber.MethodPost, path, `{"lastSentAt":"`+after.LastSent.SentAt+`"}`), 422, "membership_renewal_no_recipients")
+	e.directory.err = errors.New("Keycloak does not answer")
+	wantStatus(t, "without the addresses", e.send(yk, fiber.MethodGet, path, ""), 503, "membership_unavailable")
 }
 
 // queued are the kinds of the mails that wait for the record.

@@ -53,6 +53,9 @@ type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
 type unusedEventMessages struct{ handlers.EventMessages }
 type unusedClubMembershipMails struct{ handlers.ClubMembershipMails }
+type unusedClubMembershipRenewals struct {
+	handlers.ClubMembershipRenewals
+}
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -131,6 +134,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
 	deps.ClubMembershipMails = unusedClubMembershipMails{}
+	deps.ClubMembershipRenewals = unusedClubMembershipRenewals{}
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

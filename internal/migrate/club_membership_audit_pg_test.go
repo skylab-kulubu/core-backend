@@ -49,6 +49,10 @@ func TestClubMembershipAuditMigration(t *testing.T) {
 		FROM team_audit_records WHERE id = $1`, id).Scan(&fees[0], &fees[1], &bare); err != nil || fees != [2]int{2000, 2500} || !bare {
 		t.Fatalf("row: %v %v %v", fees, bare, err)
 	}
+	if _, err := audit.Begin(ctx, teamaudit.Record{Actor: actor, Action: teamaudit.ActionMembershipRenewalMail,
+		After: &teamaudit.State{RenewalMail: &teamaudit.RenewalMailInfo{SeasonID: season, People: 1}}}); err != nil {
+		t.Fatal(err)
+	}
 	// The table refuses a Group by itself, whoever writes; a person is the
 	// package's to refuse.
 	insert := `INSERT INTO team_audit_records (id, occurred_at, actor_id, actor_basis, action, outcome, group_id, group_path, target_user_id)

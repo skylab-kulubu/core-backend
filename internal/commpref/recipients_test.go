@@ -513,6 +513,22 @@ func TestRecipientsOptOuts(t *testing.T) {
 	f.wantRefused(f.one(Team("g-projex", KindAnnouncement), sub(f.p["ytu"])), "ytu", RecipientOptedOut)
 }
 
+// Who turned the category on themselves is answered with when; who never
+// chose is not.
+func TestRecipientsSayWhenItWasTurnedOn(t *testing.T) {
+	f := newRecipientsFixture(t)
+	club := Club(KindAnnouncement)
+	f.choose("member", club, false)
+	f.advance(time.Minute)
+	f.choose("member", club, true)
+	if got := f.one(club, email("member@example.test")); !got.Allowed || !got.TurnedOnAt.Equal(f.now()) {
+		t.Errorf("turned on again: %+v, want %v", got, f.now())
+	}
+	if got := f.one(club, email("guest@example.test")); !got.Allowed || !got.TurnedOnAt.IsZero() {
+		t.Errorf("never chose: %+v", got)
+	}
+}
+
 // An Event notification's push is answered as allowed_channels says it when
 // the notification is sent, whatever the person chose, without a link and
 // without the team tree. An account that is closed is inactive first.

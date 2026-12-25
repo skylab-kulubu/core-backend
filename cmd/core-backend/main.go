@@ -356,6 +356,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	membershipRenewals, err := clubMembershipRenewalsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Where a person opens an account: the Account center's sign-in does it.
 	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
 	if err != nil {
@@ -1474,6 +1478,7 @@ func main() {
 	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
 		membershipMailer = memberships
 	}
+	renewals := prepareClubMembershipRenewals(membershipRenewals, memberships, az, teamAudit, recipients, sky, mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -2016,6 +2021,7 @@ func main() {
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
 		ClubMembershipMails:    membershipMailer,
+		ClubMembershipRenewals: renewals,
 		AccessRequests:         accessRequests,
 		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
