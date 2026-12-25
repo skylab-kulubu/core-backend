@@ -24,7 +24,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membership"
+	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
+	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -86,10 +89,10 @@ func newYearEnv(t *testing.T, mode authz.RoleMode) *yearEnv {
 
 func (e *yearEnv) serve(on bool) *fiber.App {
 	policy := authz.DefaultPolicy()
-	policy.TeamDelegation, policy.ClubMembership, policy.RoleMode = true, on, e.mode
+	policy.TeamDelegation, policy.AppAssignments, policy.ClubMembership, policy.RoleMode = true, true, on, e.mode
 	az := authz.NewAuthorizer(policy)
 	delegation := identity.NewTeamDelegation(policy, e.dir, e.dir, identity.TeamDelegationOptions{})
-	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Delegation: delegation}
+	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, AppAudit: e.audit, AdminGroups: e.dir, AppAssignments: true, Delegation: delegation}
 	if on {
 		options.YearMembers = e.year
 	}
@@ -101,6 +104,18 @@ func (e *yearEnv) serve(on bool) *fiber.App {
 	members := identity.NewClubMembers(e.dir, e.users, authz.DefaultPrivilegedRoots())
 	events, tickets := event.NewMemoryStore(), ticket.NewMemoryStore()
 	deps.ClubMembers = members
+	deps.AppAssignments = true
+	ends := time.Now().AddDate(0, 6, 0)
+	term := membershipterm.Term{ID: uuid.New(), UserID: e.people["webLeader"], GroupID: uuid.MustParse(e.ids["/UYELER/ARGE/WEBLAB/LIDERLER"]),
+		GroupPath: "/UYELER/ARGE/WEBLAB/LIDERLER", EndsAt: &ends, Source: membershipterm.SourceRoute, StartedAt: time.Now()}
+	terms, err := membershipterm.NewService(membershipterm.Config{Mode: membershipterm.ModeApply,
+		Store: sampleTermStore{term: term}, Directory: e.dir, Seasons: season.NewMemoryStore(),
+		Rosters: teammail.DirectoryRosters{Directory: e.dir}, Audit: e.audit, Authz: az})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	terms.UseMemberships(unusedMemberships{})
+	deps.ManagementTerms = terms
 	deps.Users = user.NewService(e.users)
 	deps.Events = event.NewService(events, az)
 	deps.Tickets = ticket.NewService(tickets, events, az, e.users, e.dir)
@@ -408,9 +423,12 @@ func (s yearSweep) want(t *testing.T, routes ...string) {
 }
 
 // Every list of people but a Team's own, read as everyone, with everyone a
-// Year member: search, the directory, an Event's Tickets, door, check-ins and
-// organizers, a Competition, the dashboard. The team workspace's are in
-// TestWorkspaceAnswersNoYearMember.
+// Year member: search, the directory, an Event's Tickets, door and
+// check-ins, a Competition, an application's people, the terms, the dashboard.
+// The team workspace's are in TestWorkspaceAnswersNoYearMember, an Event's
+// download in TestEventDownloadHasNoYearMember. Invitations,
+// access requests and reviews, and a form's respondents are not mounted here:
+// TestOnlyTwoOperationsAnswerYearMember is what holds them.
 func TestNoOtherAnswerHasYearMember(t *testing.T) {
 	t.Parallel()
 	e := newYearEnv(t, authz.RoleModeBoth)
@@ -436,10 +454,11 @@ func TestNoOtherAnswerHasYearMember(t *testing.T) {
 	wantStatus(t, "entrant", e.send(yk, fiber.MethodPost, "/v1/competitions/"+competition+"/entrants", `{"ticketIds":["`+ticket+`"]}`), fiber.StatusCreated, "")
 
 	allowed := []string{"yk", "dk", "admin", "webLeader", "webCoord", "groupsLeader"}
-	s := yearSweep{app: e.app, callers: callers, people: []string{"Zeliha", "zeliha@", "webLeader"},
+	s := yearSweep{app: e.app, callers: callers, people: []string{"Zeliha", "zeliha@", "webLeader", `"userId":"` + e.people["webLeader"].String()},
 		ids: map[string]string{
 			"events": event, "event": event, "event-days": day, "sessions": session, "tickets": ticket, "competitions": competition,
 			"groups": e.ids["/UYELER/ARGE/WEBLAB"], "teams": "WEBLAB", "team": "WEBLAB", "users": zeliha, "user": zeliha, "member-check": zeliha,
+			"apps": "forms",
 		},
 		query: map[string]string{
 			"/v1/groups/:groupId/member-candidates": "?q=zeliha@example.test",
@@ -449,7 +468,7 @@ func TestNoOtherAnswerHasYearMember(t *testing.T) {
 			"/v1/competitions/:id/leaderboard.csv":  "?withEmail=true",
 			"/v1/members":                           "?q=zeliha",
 			"/v1/tickets":                           "?userId=" + zeliha,
-			"/v1/management-memberships":            "?role=leader",
+			"/v1/apps/:clientId/targets":            "?type=user&q=zeliha",
 		},
 		posts: map[string]string{
 			"/v1/tickets/search":  `{"userId":"` + zeliha + `"}`,
@@ -468,7 +487,7 @@ func TestNoOtherAnswerHasYearMember(t *testing.T) {
 		"/v1/events/:eventId/tickets", "/v1/events/:eventId/assignable-users", "/v1/events/:eventId/door-attendees",
 		"/v1/tickets", "/v1/tickets/me", "/v1/tickets/:id", "/v1/tickets/search", "/v1/sessions/:sessionId/check-ins",
 		"/v1/competitions/:id/entrants", "/v1/competitions/:id/entrant-candidates", "/v1/competitions/:id/staff-candidates", "/v1/competitions/:id/leaderboard",
-		"/v1/dashboard/summary",
+		"/v1/apps/:clientId/targets", "/v1/management-memberships", "/v1/dashboard/summary",
 	)
 }
 
@@ -531,6 +550,37 @@ func TestWorkspaceAnswersNoYearMember(t *testing.T) {
 	for _, who := range []string{"yk", "leader"} {
 		if got := e.send(who, fiber.MethodGet, ws+"/exports/tasks.csv", ""); got.status != fiber.StatusOK || hasYearMember(got.body) || !bytes.Contains(got.body, []byte(`"member";"K"`)) {
 			t.Errorf("%s: tasks.csv: %d %s", who, got.status, got.body)
+		}
+	}
+}
+
+// An Event's applicants and their download, from the database: the file needs
+// it.
+func TestEventDownloadHasNoYearMember(t *testing.T) {
+	t.Parallel()
+	e := newMembershipEnv(t)
+	policy := authz.DefaultPolicy()
+	policy.TeamDelegation, policy.ClubMembership = true, true
+	az := authz.NewAuthorizer(policy)
+	events := event.NewPostgresStore(e.pool)
+	deps := memoryDepsDecidedBy(e.dir, identity.Options{YearMembers: &markedYear{}}, az)
+	deps.ParseToken = e.keys.Parse()
+	deps.Events = event.NewService(events, az)
+	deps.Tickets = ticket.NewService(ticket.NewPostgresStore(e.pool), events, az, user.NewPostgresStore(e.pool), e.dir, e.audit)
+	e.app = httpx.New(deps)
+	created := e.send(e.as("yk", authz.RoleModeGroups), fiber.MethodPost, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"WEBLAB"}`)
+	wantStatus(t, "the Event", created, fiber.StatusCreated, "")
+	path := "/v1/events/" + decode[struct{ ID string }](t, created).ID
+	wantStatus(t, "applying", e.send(e.token("member"), fiber.MethodPost, path+"/applications/me", ""), fiber.StatusCreated, "")
+	for _, who := range []string{"yk", "dk", "webLeader"} {
+		token := e.as(who, authz.RoleModeGroups)
+		for what, got := range map[string]rawResponse{
+			"applicants": e.send(token, fiber.MethodGet, path+"/tickets", ""),
+			"download":   e.send(token, fiber.MethodPost, path+"/exports", `{"report":"attendees","format":"csv"}`),
+		} {
+			if got.status != fiber.StatusOK || hasYearMember(got.body) || !bytes.Contains(got.body, []byte("member@example.test")) {
+				t.Errorf("%s: %s: %d %s", who, what, got.status, got.body)
+			}
 		}
 	}
 }
