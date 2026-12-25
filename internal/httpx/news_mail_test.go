@@ -411,7 +411,7 @@ func TestNewsEmailYearMembersCount(t *testing.T) {
 		t.Fatalf("count %v", got)
 	}
 	last := e.notify.counted[len(e.notify.counted)-1]
-	if last.Type != commpref.AudienceYearMembers || last.SeasonID != newsYear.SeasonID || last.Teams != nil {
+	if last.Type != commpref.AudienceYearMembers || last.SeasonID != newsYear.SeasonID || last.Teams != nil || !last.WithoutAccount {
 		t.Fatalf("asked %+v", last)
 	}
 	if all := newsDoc(t, count("yk", "?all=true")); all["year"] != nil || all["audience"].(map[string]any)["seasonId"] != nil {

@@ -990,6 +990,7 @@ func main() {
 	if authzPolicy.ClubMembership {
 		newsAudience.SetYearMembership(memberships)
 		recipients.SetYearMembership(memberships)
+		newsAudience.SetRecipients(recipients)
 	}
 	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is

@@ -230,8 +230,12 @@ func (y *oneYear) CurrentYear(context.Context) (membership.Year, bool, error) {
 	return membership.Year{SeasonID: y.season, StartsOn: "2026-09-01", EndsOn: "2027-08-31"}, y.today, y.fail
 }
 
-func (y *oneYear) YearAccounts(context.Context, uuid.UUID) ([]uuid.UUID, int, error) {
-	return y.accounts, len(y.addresses), nil
+func (y *oneYear) YearAccounts(context.Context, uuid.UUID) ([]uuid.UUID, []membership.WithoutAccount, error) {
+	var others []membership.WithoutAccount
+	for _, a := range y.addresses {
+		others = append(others, membership.WithoutAccount{ID: uuid.NewSHA1(y.season, []byte(a)), Name: "Elif Hesapsız", Email: a})
+	}
+	return y.accounts, others, nil
 }
 
 func (y *oneYear) YearMembers(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {

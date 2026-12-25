@@ -900,7 +900,10 @@ skipped, superseded, retried, stopped, drift, recreated, missing),
 of what YK approves, and the e-mail goes once, after inscribed has the
 version. SkyNotify writes and sends it (`POST /v1/news_sends/approved`): it
 reads the record from inscribed and asks core who the audience is
-([news-audience.md](news-audience.md)). core never holds the recipients.
+([news-audience.md](news-audience.md)). core never holds the recipients. To
+everyone registered and to the year's members it goes to the current year's
+members who have no account too; the panel's count
+(`GET /v1/news/{id}/email/count`) says how many (`counts.withoutAccount`).
 
 **The request** (`email` of the version): `requested`, `audience` (one of
 `all`, everyone registered; `teamIds`; and `yearMembers` with `seasonId`, the
