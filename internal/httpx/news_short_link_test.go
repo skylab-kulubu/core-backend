@@ -156,7 +156,7 @@ func TestNewsShortLinkIsTheNewss(t *testing.T) {
 		}
 		return shared
 	}
-	link := list("the opener's", send(fiber.MethodGet, "/v1/urls", ""), slug+" "+id, "kendi ")
+	link := list("the opener's", send(fiber.MethodGet, "/v1/urls", ""), "kendi ", slug+" "+id)
 	list("the News's", send(fiber.MethodGet, "/v1/urls?source=news", ""), slug+" "+id)
 	list("personal", send(fiber.MethodGet, "/v1/urls?source=personal", ""), "kendi ")
 	list("everyone's", e.send("yk", fiber.MethodGet, "/v1/urls/all?source=news", ""), slug+" "+id)
