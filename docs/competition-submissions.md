@@ -40,7 +40,8 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 | `GET submission-settings` | whoever reads the Competition as an organizer | the settings, or `null` |
 | `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
 | `GET submissions/mine` | the Entrant's own people | the settings, whether they may hand in now and why not, and every version, the last one first |
-| `POST submissions` | the Entrant's own people | a new version |
+| `POST submissions` | the Entrant's own people | a new version of `links`, `files` or both |
+| `POST submissions/{submissionId}/files/{mediaId}/link` | who sees the version | a five-minute read link, once the scan found the file clean; recorded |
 
 An Entrant's own people are the person, or whoever is in the team now, by their
 own active Ticket. Everyone else gets the same 404 as for a Competition that does
@@ -60,11 +61,16 @@ guest hands nothing in.
   even late. An organizer may move `closesAt`; the history keeps from when to
   when.
 - **Again is a version.** While the Stage is open any of the team sends another,
-  up to 20. The same from the same person as the last version is that version
-  again (200, nothing written), also after the close: their first answer got
-  lost.
+  up to 20. The same links and files from the same person as the last version are
+  that version again (200, nothing written), also after the close: their first
+  answer got lost.
 - **Links** are text. `https` with a host, no user name, no space or invisible
   character, 500 characters, 5 of them. Core never opens, checks or previews one.
+- **Files** are uploaded first (`POST /v1/media`, `purpose=competition_submission`)
+  by the person who hands them in, and deleted after a day if they are not. Only
+  the caller's own, linked to nothing but this Entrant's versions for this Stage;
+  every other one is the same 422 `file_invalid`. A file may be sent again in the
+  next version.
 
 Copying a Competition leaves the settings out: a close is a moment of its own
 Event.

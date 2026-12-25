@@ -1730,7 +1730,7 @@ func main() {
 	if authzPolicy.CompetitionSubmissions {
 		purpose, _ := mediaPurposes.Lookup(media.PurposeCompetitionSubmission)
 		competitionSubmissions = competition.NewSubmissions(competitions, events, az, competition.NewPostgresSubmissions(pool),
-			competition.SubmissionMedia{Types: purpose.Types})
+			competition.SubmissionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc, Types: purpose.Types})
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service

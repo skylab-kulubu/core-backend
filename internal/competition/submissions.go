@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 // What an Entrant hands in for a Stage: links and private files
@@ -42,12 +44,28 @@ const (
 	SubmittedByOrganizer = "organizer"
 )
 
+// A file's malware scan: it opens only once it is clean.
 const (
-	ErrSubmissionEmpty InvalidReason = "submission_empty"
-	ErrTooManyLinks    InvalidReason = "submission_too_many_links"
-	ErrLinkInvalid     InvalidReason = "submission_link_invalid"
-	ErrLinksNotTaken   InvalidReason = "submission_links_not_taken"
+	ScanPending  = "pending"
+	ScanClean    = "clean"
+	ScanRejected = "rejected"
 )
+
+const (
+	ErrSubmissionEmpty  InvalidReason = "submission_empty"
+	ErrTooManyLinks     InvalidReason = "submission_too_many_links"
+	ErrLinkInvalid      InvalidReason = "submission_link_invalid"
+	ErrLinksNotTaken    InvalidReason = "submission_links_not_taken"
+	ErrTooManyFiles     InvalidReason = "submission_too_many_files"
+	ErrDuplicateFile    InvalidReason = "submission_duplicate_file"
+	ErrFilesNotTaken    InvalidReason = "submission_files_not_taken"
+	ErrFileTypeNotTaken InvalidReason = "submission_file_type_not_taken"
+	ErrFileTooBig       InvalidReason = "submission_file_too_big"
+)
+
+// ErrFileInvalid is the one answer for every file the caller may not hand in,
+// so that it tells nothing of another's.
+var ErrFileInvalid = errors.New("competition: a file is not one the caller uploaded for this")
 
 // SubmitRefusal is why an Entrant may not hand in now, as the API's code.
 type SubmitRefusal string
@@ -88,8 +106,21 @@ func (s *SubmissionSettings) refusal(status Status, last *StageSubmission, now t
 
 // take refuses what the Stage does not take of w.
 func (s *SubmissionSettings) take(w SubmissionWrite) error {
-	if len(w.Links) > 0 && !s.AcceptsLinks {
+	switch {
+	case len(w.Links) > 0 && !s.AcceptsLinks:
 		return ErrLinksNotTaken
+	case len(w.Files) > 0 && !s.AcceptsFiles:
+		return ErrFilesNotTaken
+	case len(w.Files) > s.MaxFiles && s.AcceptsFiles:
+		return ErrTooManyFiles
+	}
+	for _, f := range w.Files {
+		if !slices.Contains(s.FileTypes, f.Type) {
+			return ErrFileTypeNotTaken
+		}
+		if f.Size > int64(s.MaxFileMiB)<<20 {
+			return ErrFileTooBig
+		}
 	}
 	return nil
 }
@@ -97,10 +128,11 @@ func (s *SubmissionSettings) take(w SubmissionWrite) error {
 // StageSubmission is one version of what an Entrant handed in for a Stage;
 // the last one counts.
 type StageSubmission struct {
-	ID        uuid.UUID `json:"id"`
-	EntrantID uuid.UUID `json:"entrantId"`
-	Version   int       `json:"version" example:"1"`
-	Links     []string  `json:"links"`
+	ID        uuid.UUID        `json:"id"`
+	EntrantID uuid.UUID        `json:"entrantId"`
+	Version   int              `json:"version" example:"1"`
+	Links     []string         `json:"links"`
+	Files     []SubmissionFile `json:"files"`
 	// SubmittedAs is entrant, or organizer when one sent it for them; Late
 	// that it came after the close, as only an organizer's may.
 	SubmittedAs string    `json:"submittedAs" enums:"entrant,organizer"`
@@ -110,17 +142,27 @@ type StageSubmission struct {
 	// StatusReason and StatusAt are the last decision's; absent before one.
 	StatusReason string     `json:"statusReason,omitempty"`
 	StatusAt     *time.Time `json:"statusAt,omitempty"`
-	// ContentRemoved is a version whose content is gone, with the
+	// ContentRemoved is a version whose links and files are gone, with the
 	// account that sent them or with time.
 	ContentRemoved bool `json:"contentRemoved"`
 
 	submittedBy *uuid.UUID
 }
 
+// SubmissionFile is a file of a StageSubmission.
+type SubmissionFile struct {
+	MediaID uuid.UUID `json:"mediaId"`
+	Name    string    `json:"name" example:"oyun.zip"`
+	Type    string    `json:"type" example:"application/zip"`
+	Size    int64     `json:"size"`
+	Scan    string    `json:"scan" enums:"pending,clean,rejected"`
+}
+
 // same is whether w is what sub already is: sent again by whoever sent it,
 // their answer lost.
 func (sub StageSubmission) same(w SubmissionWrite) bool {
-	return sub.SubmittedAs == SubmittedByEntrant && sub.submittedBy != nil && *sub.submittedBy == w.Person && slices.Equal(sub.Links, w.Links)
+	return sub.SubmittedAs == SubmittedByEntrant && sub.submittedBy != nil && *sub.submittedBy == w.Person && slices.Equal(sub.Links, w.Links) &&
+		slices.EqualFunc(sub.Files, w.Files, func(a, b SubmissionFile) bool { return a.MediaID == b.MediaID })
 }
 
 // MySubmissions is a Stage as an Entrant's person sees it.
@@ -138,7 +180,8 @@ type MySubmissions struct {
 
 // SubmissionInput is what an Entrant hands in.
 type SubmissionInput struct {
-	Links []string `json:"links"`
+	Links []string    `json:"links"`
+	Files []uuid.UUID `json:"files"`
 }
 
 // SubmissionWrite is a checked SubmissionInput the store writes for the
@@ -148,6 +191,7 @@ type SubmissionWrite struct {
 	StageID       uuid.UUID
 	Person        uuid.UUID
 	Links         []string
+	Files         []SubmissionFile
 }
 
 func (in SubmissionInput) checkedLinks() ([]string, error) {
@@ -159,11 +203,19 @@ func (in SubmissionInput) checkedLinks() ([]string, error) {
 		}
 		links = append(links, link)
 	}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range in.Files {
+		seen[id] = true
+	}
 	switch {
-	case len(links) == 0:
+	case len(links) == 0 && len(in.Files) == 0:
 		return nil, ErrSubmissionEmpty
 	case len(links) > MaxSubmissionLinks:
 		return nil, ErrTooManyLinks
+	case len(in.Files) > MaxSubmissionFiles:
+		return nil, ErrTooManyFiles
+	case len(seen) != len(in.Files):
+		return nil, ErrDuplicateFile
 	}
 	return links, nil
 }
@@ -196,10 +248,20 @@ type SubmissionStore interface {
 	Submit(ctx context.Context, w SubmissionWrite) (StageSubmission, bool, error)
 }
 
-// SubmissionMedia is what submissions read of Media: the content types their
-// purpose takes.
+// SubmissionMedia is what submissions read of Media: core's Media, the check
+// before a link, the read links to them, and the content types their purpose
+// takes.
 type SubmissionMedia struct {
-	Types []string
+	Store  media.Store
+	Linker media.Linker
+	Links  CoreReadLinks
+	Types  []string
+}
+
+// CoreReadLinks gives a read link to a core Media once core itself decided
+// the person may open it (media.Service.IssueCoreReadLink).
+type CoreReadLinks interface {
+	IssueCoreReadLink(ctx context.Context, id uuid.UUID, purpose string, onBehalfOf uuid.UUID) (media.ReadLink, error)
 }
 
 // Submissions are what the Entrants hand in for the Stages.
@@ -234,5 +296,64 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
-	return s.store.Submit(ctx, SubmissionWrite{CompetitionID: id, StageID: stageID, Person: person, Links: links})
+	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Person: person, Links: links, Files: []SubmissionFile{}}
+	for _, fileID := range in.Files {
+		file, err := s.ownFile(ctx, person, fileID)
+		if err != nil {
+			return StageSubmission{}, false, err
+		}
+		w.Files = append(w.Files, file)
+	}
+	return s.store.Submit(ctx, w)
+}
+
+// ownFile is a file the person uploaded for a submission and that may be
+// linked; every other one is ErrFileInvalid. Whether it is in use elsewhere
+// the store reads as it writes.
+func (s *Submissions) ownFile(ctx context.Context, person, id uuid.UUID) (SubmissionFile, error) {
+	m, err := s.media.Store.Get(ctx, id)
+	if errors.Is(err, media.ErrNotFound) {
+		return SubmissionFile{}, ErrFileInvalid
+	}
+	if err != nil {
+		return SubmissionFile{}, err
+	}
+	if m.Purpose != media.PurposeCompetitionSubmission || m.UploadedBy != person {
+		return SubmissionFile{}, ErrFileInvalid
+	}
+	var refused *media.LinkRefusal
+	if err := s.media.Linker.CheckLink(ctx, id, media.RoleCompetitionSubmission); errors.As(err, &refused) {
+		return SubmissionFile{}, ErrFileInvalid
+	} else if err != nil {
+		return SubmissionFile{}, err
+	}
+	return SubmissionFile{MediaID: id, Type: m.Type, Size: m.Size}, nil
+}
+
+// FileLink is a read link to a file of the caller's own Entrant's submission.
+// Media gives it only for a file its malware scan found clean, and records it.
+func (s *Submissions) FileLink(ctx context.Context, p authz.Principal, id, stageID, submissionID, mediaID uuid.UUID) (media.ReadLink, error) {
+	mine, err := s.Mine(ctx, p, id, stageID)
+	if err != nil {
+		return media.ReadLink{}, err
+	}
+	return s.link(ctx, p, mine.Submissions, submissionID, mediaID)
+}
+
+// link is a read link to a file of one of the submissions the caller may see.
+func (s *Submissions) link(ctx context.Context, p authz.Principal, seen []StageSubmission, submissionID, mediaID uuid.UUID) (media.ReadLink, error) {
+	person, err := ownID(p)
+	if err != nil {
+		return media.ReadLink{}, err
+	}
+	if !slices.ContainsFunc(seen, func(sub StageSubmission) bool {
+		return sub.ID == submissionID && slices.ContainsFunc(sub.Files, func(f SubmissionFile) bool { return f.MediaID == mediaID })
+	}) {
+		return media.ReadLink{}, ErrNotFound
+	}
+	link, err := s.media.Links.IssueCoreReadLink(ctx, mediaID, media.PurposeCompetitionSubmission, person)
+	if errors.Is(err, media.ErrNotFound) {
+		return media.ReadLink{}, ErrNotFound
+	}
+	return link, err
 }

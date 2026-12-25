@@ -76,11 +76,40 @@ func querySubmissions(ctx context.Context, q querier, stageID, entrantID uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (sub StageSubmission, err error) {
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (sub StageSubmission, err error) {
+		sub.Files = []SubmissionFile{}
 		err = row.Scan(&sub.ID, &sub.EntrantID, &sub.Version, &sub.Links, &sub.Late, &sub.submittedBy, &sub.SubmittedAs, &sub.SubmittedAt,
 			&sub.Status, &sub.StatusReason, &sub.StatusAt, &sub.ContentRemoved)
 		return sub, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	return out, readSubmissionFiles(ctx, q, out)
+}
+
+// readSubmissionFiles gives each of list its files, in their order.
+func readSubmissionFiles(ctx context.Context, q querier, list []StageSubmission) error {
+	ids, index := make([]uuid.UUID, len(list)), make(map[uuid.UUID]int, len(list))
+	for i, sub := range list {
+		ids[i], index[sub.ID] = sub.ID, i
+	}
+	rows, err := q.Query(ctx, `
+		SELECT f.version_id, f.media_id, m.file_name, m.file_type, m.file_size,
+			CASE m.status WHEN 'scanning' THEN 'pending' WHEN 'rejected' THEN 'rejected' ELSE 'clean' END
+		FROM competition_submission_files f JOIN media m ON m.id = f.media_id
+		WHERE f.version_id = ANY($1) ORDER BY f.version_id, f.position`, ids)
+	if err != nil {
+		return err
+	}
+	var version uuid.UUID
+	var file SubmissionFile
+	_, err = pgx.ForEachRow(rows, []any{&version, &file.MediaID, &file.Name, &file.Type, &file.Size, &file.Scan}, func() error {
+		sub := &list[index[version]]
+		sub.Files = append(sub.Files, file)
+		return nil
+	})
+	return err
 }
 
 func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (out StageSubmission, created bool, err error) {
@@ -137,12 +166,34 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 }
 
 // writeSubmission writes the Entrant's version, whose row the caller holds.
+// ErrFileInvalid when a file is linked to anything but this Entrant's
+// submissions for this Stage.
 func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID, version int, as string, at time.Time, late bool) (StageSubmission, error) {
+	files := make([]uuid.UUID, len(w.Files))
+	for i, f := range w.Files {
+		files[i] = f.MediaID
+	}
+	var taken bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM media_attachments a
+			WHERE a.media_id = ANY($1) AND NOT (a.owner_service = 'core' AND a.owner_type = 'competition_submission'
+				AND a.owner_id IN (SELECT v.id::text FROM competition_submission_versions v WHERE v.stage_id = $2 AND v.entrant_id = $3)))`,
+		files, w.StageID, entrant).Scan(&taken); err != nil {
+		return StageSubmission{}, err
+	}
+	if taken {
+		return StageSubmission{}, ErrFileInvalid
+	}
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, links, late, submitted_by, submitted_as, submitted_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		id, w.CompetitionID, w.StageID, entrant, version, w.Links, late, w.Person, as, at); err != nil {
+		return StageSubmission{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO competition_submission_files (version_id, media_id, position)
+		SELECT $1, media_id, position FROM unnest($2::uuid[]) WITH ORDINALITY AS f (media_id, position)`, id, files); err != nil {
 		return StageSubmission{}, err
 	}
 	written, err := querySubmissions(ctx, tx, w.StageID, entrant, 1)

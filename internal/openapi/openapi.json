@@ -10533,11 +10533,18 @@
             "competition.StageSubmission": {
                 "properties": {
                     "contentRemoved": {
-                        "description": "ContentRemoved is a version whose content is gone, with the\naccount that sent them or with time.",
+                        "description": "ContentRemoved is a version whose links and files are gone, with the\naccount that sent them or with time.",
                         "type": "boolean"
                     },
                     "entrantId": {
                         "type": "string"
+                    },
+                    "files": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SubmissionFile"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
                     },
                     "id": {
                         "type": "string"
@@ -10587,8 +10594,42 @@
                 },
                 "type": "object"
             },
+            "competition.SubmissionFile": {
+                "properties": {
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "oyun.zip",
+                        "type": "string"
+                    },
+                    "scan": {
+                        "enum": [
+                            "pending",
+                            "clean",
+                            "rejected"
+                        ],
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "type": {
+                        "example": "application/zip",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.SubmissionInput": {
                 "properties": {
+                    "files": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
                     "links": {
                         "items": {
                             "type": "string"
@@ -35543,7 +35584,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions": {
             "post": {
-                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez). Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Dosyayı çağıran yüklemiş olmalı ve dosya bu yarışmacının bu aşamadaki teslimleri dışında hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
                 "operationId": "submitToCompetitionStage",
                 "parameters": [
                     {
@@ -35572,11 +35613,11 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/competition.SubmissionInput",
-                                "description": "Bağlantılar"
+                                "description": "Bağlantılar ve dosyalar"
                             }
                         }
                     },
-                    "description": "Bağlantılar",
+                    "description": "Bağlantılar ve dosyalar",
                     "required": true
                 },
                 "responses": {
@@ -35608,7 +35649,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big)"
                     },
                     "401": {
                         "content": {
@@ -35659,6 +35700,16 @@
                             }
                         },
                         "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya çağıranın bunun için yüklediği bir dosya değil, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid)"
                     }
                 },
                 "security": [
@@ -35674,7 +35725,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions/mine": {
             "get": {
-                "description": "Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) teslimleri, son sürüm önce, ve aşamanın ne aldığı. canSubmit şu an teslim edilip edilemeyeceği; edilemiyorsa submitRefusal nedenidir ve teslim aynı kodla 409 alır: competition_status (yarışma açık ya da sürüyor değil), submissions_not_taken (aşama teslim almıyor), submission_not_open, submission_closed (son teslim geçti), submission_disqualified, submission_limit (20 sürüm). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "description": "Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) teslimleri, son sürüm önce, ve aşamanın ne aldığı. canSubmit şu an teslim edilip edilemeyeceği; edilemiyorsa submitRefusal nedenidir ve teslim aynı kodla 409 alır: competition_status (yarışma açık ya da sürüyor değil), submissions_not_taken (aşama teslim almıyor), submission_not_open, submission_closed (son teslim geçti), submission_disqualified, submission_limit (20 sürüm). Dosyanın scan değeri pending iken dosya açılmaz. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
                 "operationId": "listMyCompetitionSubmissions",
                 "parameters": [
                     {
@@ -35756,6 +35807,165 @@
                     }
                 ],
                 "summary": "Kendi teslimlerimi al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/files/{mediaId}/link": {
+            "post": {
+                "description": "Dosyaya 5 dakika geçerli bir okuma bağlantısı verir. Yalnız virüs taraması temiz bulduğunda; verilen her bağlantı ve her açılış kayda geçer. Çağıranın göremediği teslim ya da dosya, yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "createCompetitionSubmissionFileLink",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "submissionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dosyanın Media kimliği",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.ReadLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimliklerden biri geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim ya da dosya yok ya da çağıran göremiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya taranıyor (media_scanning; retryAfterSeconds)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media kapalı (private_media_disabled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media deposuna ulaşılamıyor (private_media_unavailable; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Teslim edilen dosyayı aç",
                 "tags": [
                     "Yarışmalar"
                 ]

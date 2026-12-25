@@ -1637,6 +1637,7 @@ func New(deps Deps) *fiber.App {
 		app.Put("/v1/competitions/:id/stages/:stageId/submission-settings", body16K, submissions.SetSettings)
 		app.Get("/v1/competitions/:id/stages/:stageId/submissions/mine", submissions.Mine)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

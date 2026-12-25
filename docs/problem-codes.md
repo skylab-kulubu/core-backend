@@ -332,6 +332,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_closed` | | The Stage's close has passed, by core's clock. |
 | 409 | `submission_disqualified` | | The Entrant's last submission was disqualified; it sends no other. |
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most there is. |
+| 422 | `file_invalid` | | A file handed in is not one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
@@ -474,10 +475,15 @@ Entrant is named twice.
 | `award_position_invalid` | Awards | `position` is not a place in the list. |
 | `award_not_manual` | an Award's recipients | The Award goes by its range, not by hand. |
 | `too_many_awards` | create an Award | The Competition has 100 already, archived ones included. |
-| `submission_empty` | hand in | No `links`. |
+| `submission_empty` | hand in | Neither `links` nor `files`. |
 | `submission_too_many_links` | hand in | More than 5 `links`. |
 | `submission_link_invalid` | hand in | A link is not an `https` address with a host, names a user, has a space or an invisible character, or is longer than 500 characters. |
 | `submission_links_not_taken` | hand in | The Stage takes no links. |
+| `submission_too_many_files` | hand in | More `files` than the Stage takes, or than 10. |
+| `submission_duplicate_file` | hand in | A Media is named twice. |
+| `submission_files_not_taken` | hand in | The Stage takes no files. |
+| `submission_file_type_not_taken` | hand in | A file's type is not one the Stage takes. |
+| `submission_file_too_big` | hand in | A file is bigger than the Stage takes. |
 | `submission_window_invalid` | submission settings | No `closesAt`, or `opensAt` is not before it. |
 | `submission_takes_nothing` | submission settings | Neither `acceptsLinks` nor `acceptsFiles`. |
 | `submission_max_files_invalid` | submission settings | `maxFiles` is not 1–10. |
