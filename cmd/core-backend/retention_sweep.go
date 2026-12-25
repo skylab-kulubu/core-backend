@@ -59,12 +59,12 @@ func runRetentionSweep(args []string, getenv func(string) string, out io.Writer)
 	}
 	// The periods are the configured interval whatever the mode, so a run by
 	// hand with the schedule off still keeps the record's periods right; the
-	// News rules' switch holds for it too.
+	// rules' own switches hold for it too.
 	if config.Period, err = erasure.PeriodicDestructionIntervalFromEnv(getenv); err != nil {
 		fmt.Fprintln(out, err)
 		return 2
 	}
-	if config.NewsApply, err = retention.NewsApplyFromEnv(getenv); err != nil {
+	if err := config.ReadSwitches(getenv); err != nil {
 		fmt.Fprintln(out, err)
 		return 2
 	}

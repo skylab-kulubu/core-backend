@@ -21,7 +21,6 @@ func (noLeaders) ProblemReportLeaderIDs(context.Context, string, uuid.UUID) ([]u
 // No worker, connection or delivery is started here.
 func TestPrepareProblemReportTeamNotices(t *testing.T) {
 	sky := newSkyNotify("https://auth.example.test", "test", "core", "unused", "https://notify.example.test", time.Second)
-	ready := problemreport.TeamNoticePanelPath != ""
 	for _, tc := range []struct {
 		name, flag, panel string
 		store             bool
@@ -34,7 +33,7 @@ func TestPrepareProblemReportTeamNotices(t *testing.T) {
 		{"reports off", "on", "https://admin.example.test", false, noLeaders{}, false, "PROBLEM_REPORTS is not on"},
 		{"no panel origin", "on", "", true, noLeaders{}, false, "OFF"},
 		{"no directory", "on", "https://admin.example.test", true, nil, false, "OFF"},
-		{"ready", "on", "https://admin.example.test", true, noLeaders{}, ready, map[bool]string{true: "on (app.problem-reported", false: "no problem report page"}[ready]},
+		{"ready", "on", "https://admin.example.test", true, noLeaders{}, true, "on (app.problem-reported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			on, err := onOff(func(string) string { return tc.flag }, "PROBLEM_REPORT_TEAM_NOTICES")

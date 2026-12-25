@@ -247,6 +247,14 @@ type Store interface {
 	// lifecycle record: no score, verdict or publication comes in between.
 	// The Stage it changes how to score is kept for Past.
 	ChangeStage(ctx context.Context, competitionID, stageID uuid.UUID, by audit.Actor, change StageChange) error
+	// ChangeStages writes what change decides, in one transaction that holds
+	// the Competition alone, with its row in the lifecycle record: of two
+	// advancements at once the second sees the first, and no score or
+	// publication comes in between.
+	ChangeStages(ctx context.Context, competitionID uuid.UUID, by audit.Actor, change StagesChange) error
+	// Advancements are the Competition's, revoked ones included, the latest
+	// first.
+	Advancements(ctx context.Context, competitionID uuid.UUID) ([]Advancement, error)
 	// Past is what the Competition's Stages and Entrants were before.
 	Past(ctx context.Context, competitionID uuid.UUID) (Past, error)
 	// AddVerdict writes a live verdict, on SetManualScore's terms for the

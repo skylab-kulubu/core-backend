@@ -36,12 +36,28 @@ type newsNotify struct {
 	sends  map[string]mail.NewsSend
 	ids    map[string]uuid.UUID
 	status string
-	asked  int
-	tests  []newsTestMail
+	// silent: a status is asked for and not answered.
+	silent bool
+	// scheduledAt, fireError, stopped and remaining are what a newer SkyNotify
+	// says beside status.
+	scheduledAt *time.Time
+	fireError   *string
+	stopped     *string
+	remaining   *int64
+	// waiting is how many a send has yet to go to; none says no counts, as a
+	// SkyNotify without them.
+	waiting int64
+	none    bool
+	asked   int
+	tests   []newsTestMail
 	// during runs inside a send, before it is answered.
 	during func()
 	// counted are the audiences asked about.
 	counted []commpref.AudienceRequest
+	// year is today's membership year; none unless a test sets it. yearErr is
+	// the answer instead of it.
+	year    commpref.AudienceYear
+	yearErr error
 }
 
 type newsTestMail struct {
@@ -50,7 +66,7 @@ type newsTestMail struct {
 }
 
 func newNewsNotify() *newsNotify {
-	return &newsNotify{sends: map[string]mail.NewsSend{}, ids: map[string]uuid.UUID{}, status: "sending"}
+	return &newsNotify{sends: map[string]mail.NewsSend{}, ids: map[string]uuid.UUID{}, status: "sending", waiting: 1}
 }
 
 func (f *newsNotify) SendNews(_ context.Context, key string, send mail.NewsSend) (mail.NewsSent, error) {
@@ -85,11 +101,16 @@ func (f *newsNotify) NewsSendStatus(_ context.Context, id uuid.UUID) (mail.NewsS
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked++
+	if f.silent {
+		return mail.NewsSendStatus{}, &mail.NewsSendError{}
+	}
 	if !slices.Contains(slices.Collect(maps.Values(f.ids)), id) {
 		return mail.NewsSendStatus{}, &mail.NewsSendError{SendError: mail.SendError{Status: 404}}
 	}
-	out := mail.NewsSendStatus{Status: f.status}
-	out.Recipients.Sent, out.Recipients.Pending = 10, 1
+	out := mail.NewsSendStatus{Status: f.status, ScheduledAt: f.scheduledAt, FireError: f.fireError, Stopped: f.stopped, Remaining: f.remaining}
+	if !f.none {
+		out.Recipients.Sent, out.Recipients.Processing = 10, f.waiting
+	}
 	return out, nil
 }
 
@@ -105,10 +126,33 @@ func (f *newsNotify) SendNewsTest(_ context.Context, _, email, _ string, vars ma
 
 func (f *newsNotify) Enabled() bool { return true }
 
+func (f *newsNotify) CurrentYear(context.Context) (commpref.AudienceYear, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.currentYear()
+}
+
+func (f *newsNotify) currentYear() (commpref.AudienceYear, error) {
+	if f.yearErr == nil && f.year.SeasonID == uuid.Nil {
+		return commpref.AudienceYear{}, commpref.ErrYearNotSet
+	}
+	return f.year, f.yearErr
+}
+
 func (f *newsNotify) Resolve(_ context.Context, req commpref.AudienceRequest, _ uuid.UUID, _ int, _ bool) (commpref.AudiencePage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.counted = append(f.counted, req)
+	if req.Type == commpref.AudienceYearMembers {
+		year, err := f.currentYear()
+		if err == nil && year.SeasonID != req.SeasonID {
+			err = commpref.ErrYearChanged
+		}
+		if err != nil {
+			return commpref.AudiencePage{}, err
+		}
+		return commpref.AudiencePage{Counts: commpref.AudienceCounts{Members: 5, Total: 5}, Skipped: commpref.AudienceSkipped{NoAccount: 3}, Year: &year}, nil
+	}
 	return commpref.AudiencePage{Counts: commpref.AudienceCounts{Members: 14, Total: 14}, Skipped: commpref.AudienceSkipped{NoEmail: 1}}, nil
 }
 
@@ -142,6 +186,20 @@ func (e *newsEnv) mailPassOf(svc *news.Service) news.MailReport {
 		e.t.Fatal(err)
 	}
 	return report
+}
+
+// asksYear is the draft's e-mail request to a year's members.
+func (e *newsEnv) asksYear(season uuid.UUID) string {
+	return `"email":{"requested":true,"commercialContentAbsent":true,"audience":{"all":false,"teamIds":null,"yearMembers":true,"seasonId":"` + season.String() + `"}}`
+}
+
+// yearSubmitted is a News of the club's that asks to be e-mailed to today's
+// members, waiting for YK.
+func (e *newsEnv) yearSubmitted() string {
+	e.t.Helper()
+	id, _ := e.mustCreate("yk", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asksYear(e.notify.year.SeasonID)+`}`)
+	e.mustAction("yk", id, "submit", "")
+	return id
 }
 
 // asksMail is the draft's e-mail request, to the Teams of paths (none: every
@@ -249,6 +307,195 @@ func TestNewsEmailAudienceRule(t *testing.T) {
 
 	silent, _ := e.mustCreate("leader", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,"email":{"requested":true,"audience":{"teamIds":["`+e.ids[newsAirlab]+`"]}}}`)
 	wantStatus(t, "without the statement", e.actionIfMatch("leader", silent, "submit", "").rawResponse, 422, news.CodeIncomplete)
+}
+
+var (
+	newsYear     = commpref.AudienceYear{SeasonID: uuid.MustParse("20260000-0000-4000-8000-000000000001"), Label: "2026–2027"}
+	newsNextYear = commpref.AudienceYear{SeasonID: uuid.MustParse("20270000-0000-4000-8000-000000000001"), Label: "2027–2028"}
+)
+
+// The year's members are YK's to choose, by the year they were counted in,
+// and only while that is today's.
+func TestNewsEmailYearMembersRule(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.notify.year = newsYear
+	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
+	year := `"seasonId":"` + newsYear.SeasonID.String() + `"`
+	asks := func(audience string) string {
+		return `"email":{"requested":true,"commercialContentAbsent":true,"audience":{` + audience + `}}`
+	}
+	for _, c := range []struct {
+		name, as, body string
+		status         int
+		code           string
+	}{
+		{"a Leader", "leader", e.asksYear(newsYear.SeasonID), 422, news.CodeEmailAudienceNotAllowed},
+		{"no year named", "yk", asks(`"yearMembers":true`), 422, news.CodeFieldInvalid},
+		{"everyone too", "yk", asks(`"yearMembers":true,"all":true,` + year), 422, news.CodeFieldInvalid},
+		{"a Team too", "yk", asks(`"yearMembers":true,"teamIds":["` + e.ids[newsAirlab] + `"],` + year), 422, news.CodeFieldInvalid},
+		{"everyone of a year", "yk", asks(`"all":true,` + year), 422, news.CodeFieldInvalid},
+		{"another year's", "yk", e.asksYear(newsNextYear.SeasonID), 409, news.CodeEmailYearChanged},
+		{"today's", "yk", e.asksYear(newsYear.SeasonID), 200, ""},
+		{"the Leader's edit keeps it", "leader", `"title":"Yeni başlık"`, 200, ""},
+	} {
+		wantStatus(t, c.name, e.draftAsks(c.as, id, c.body).rawResponse, c.status, c.code)
+	}
+	wantStatus(t, "the Leader submits it", e.actionIfMatch("leader", id, "submit", "").rawResponse, 422, news.CodeEmailAudienceNotAllowed)
+	// The year ends while the draft waits: it is chosen again, not carried on.
+	for name, c := range map[string]struct {
+		change func()
+		status int
+		code   string
+	}{
+		"the next year": {func() { e.notify.year = newsNextYear }, 409, news.CodeEmailYearChanged},
+		"no year":       {func() { e.notify.year = commpref.AudienceYear{} }, 409, news.CodeEmailYearUnavailable},
+		"switched off":  {func() { e.notify.yearErr = commpref.ErrYearMembersOff }, 409, news.CodeEmailYearUnavailable},
+		"unread":        {func() { e.notify.yearErr = errors.New("postgres is down") }, 503, ""},
+	} {
+		e.notify.set(c.change)
+		wantStatus(t, name+": submitted", e.actionIfMatch("yk", id, "submit", "").rawResponse, c.status, c.code)
+		e.notify.set(func() { e.notify.year, e.notify.yearErr = newsYear, nil })
+	}
+	wantStatus(t, "YK submits it", e.actionIfMatch("yk", id, "submit", "").rawResponse, 200, "")
+}
+
+// The capabilities name the year to whoever may choose its members, and never
+// fail for it.
+func TestNewsEmailYearMembersAreOffered(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	offered := func(as string, groups ...string) *commpref.AudienceYear {
+		t.Helper()
+		caps, err := e.service(nil).CapabilitiesFor(context.Background(), authz.Principal{ID: e.people[as].String(), Groups: groups})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return caps.Email.YearMembers
+	}
+	if y := offered("yk", "/UYELER/YK"); y != nil {
+		t.Fatalf("no year: %+v", y)
+	}
+	e.notify.year = newsYear
+	if y := offered("yk", "/UYELER/YK"); y == nil || *y != newsYear {
+		t.Fatalf("YK: %+v", y)
+	}
+	if y := offered("leader", newsAirlab+"/LIDERLER"); y != nil {
+		t.Fatalf("a Leader: %+v", y)
+	}
+	for _, err := range []error{commpref.ErrYearMembersOff, errors.New("postgres is down")} {
+		e.notify.yearErr = err
+		if y := offered("yk", "/UYELER/YK"); y != nil {
+			t.Fatalf("%v: %+v", err, y)
+		}
+	}
+}
+
+// Asked about without a year, the count is of today's and names it; the
+// request then carries the year that was counted.
+func TestNewsEmailYearMembersCount(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.notify.year = newsYear
+	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
+	count := func(as, query string) newsResponse {
+		return e.send(as, fiber.MethodGet, "/v1/news/"+id+"/email/count"+query, "")
+	}
+	r := count("yk", "?yearMembers=true")
+	wantStatus(t, "YK", r.rawResponse, 200, "")
+	got := newsDoc(t, r)
+	audience, year := got["audience"].(map[string]any), got["year"].(map[string]any)
+	if audience["yearMembers"] != true || audience["seasonId"] != newsYear.SeasonID.String() || audience["all"] != false ||
+		year["seasonId"] != newsYear.SeasonID.String() || year["label"] != newsYear.Label ||
+		got["counts"].(map[string]any)["total"] != 5.0 || got["skipped"].(map[string]any)["noAccount"] != 3.0 {
+		t.Fatalf("count %v", got)
+	}
+	last := e.notify.counted[len(e.notify.counted)-1]
+	if last.Type != commpref.AudienceYearMembers || last.SeasonID != newsYear.SeasonID || last.Teams != nil {
+		t.Fatalf("asked %+v", last)
+	}
+	if all := newsDoc(t, count("yk", "?all=true")); all["year"] != nil || all["audience"].(map[string]any)["seasonId"] != nil {
+		t.Fatalf("everyone's count names a year: %v", all)
+	}
+	wantStatus(t, "of that year", count("yk", "?yearMembers=true&seasonId="+newsYear.SeasonID.String()).rawResponse, 200, "")
+	wantStatus(t, "of another", count("yk", "?yearMembers=true&seasonId="+newsNextYear.SeasonID.String()).rawResponse, 409, news.CodeEmailYearChanged)
+	wantStatus(t, "a Leader", count("leader", "?yearMembers=true").rawResponse, 422, news.CodeEmailAudienceNotAllowed)
+	wantStatus(t, "everyone too", count("yk", "?yearMembers=true&all=true").rawResponse, 422, news.CodeFieldInvalid)
+	wantStatus(t, "a year alone", count("yk", "?seasonId="+newsYear.SeasonID.String()).rawResponse, 422, news.CodeFieldInvalid)
+	wantStatus(t, "no id", count("yk", "?yearMembers=true&seasonId=2026").rawResponse, 400, "invalid_query")
+	wantStatus(t, "no boolean", count("yk", "?yearMembers=yes").rawResponse, 400, "invalid_query")
+	e.notify.year = commpref.AudienceYear{}
+	wantStatus(t, "no year", count("yk", "?yearMembers=true").rawResponse, 409, news.CodeEmailYearUnavailable)
+}
+
+// The year goes with the e-mail to SkyNotify, as an audience of its own: the
+// same News may go to everyone too. The approval is refused once the year is
+// over, but for the e-mail taken off.
+func TestNewsEmailYearMembersGo(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	e.notify.year = newsYear
+	id := e.yearSubmitted()
+	e.approved(id)
+	e.publish(0)
+	if r := e.mailPass(0); r.Sent != 1 {
+		t.Fatalf("%+v", r)
+	}
+	for _, s := range e.notify.sends {
+		if s.Audience.Type != "year_members" || s.Audience.Teams != nil || s.Audience.SeasonID == nil || *s.Audience.SeasonID != newsYear.SeasonID {
+			t.Fatalf("sent %+v", s.Audience)
+		}
+	}
+	wantStatus(t, "the same members again", e.draftAsks("yk", id, `"title":"Yine","changeNote":"yazım",`+e.asksYear(newsYear.SeasonID)).rawResponse, 409, news.CodeEmailAlreadySent)
+	wantStatus(t, "everyone", e.draftAsks("yk", id, `"title":"Yine","changeNote":"yazım","email":{"requested":true,"commercialContentAbsent":true,
+		"audience":{"all":true,"yearMembers":null,"seasonId":null}}`).rawResponse, 200, "")
+
+	late := e.yearSubmitted()
+	e.notify.set(func() { e.notify.year = newsNextYear })
+	wantStatus(t, "approved in the next year", e.approve("yk", late, `,"email":{"approved":true}`).rawResponse, 409, news.CodeEmailYearChanged)
+	wantStatus(t, "without the e-mail", e.approve("yk", late, `,"email":{"approved":false}`).rawResponse, 200, "")
+	e.publish(0)
+	e.mailPass(0)
+	if len(e.notify.sends) != 1 || e.mailRows(late) != 0 {
+		t.Fatalf("%d sends, %d rows of the late one", len(e.notify.sends), e.mailRows(late))
+	}
+}
+
+// What SkyNotify answers of the year's members: an older one does not know
+// them and the year may end before the hand-over, which end the e-mail; the
+// memberships switched off wait. None is tried as an e-mail to everyone.
+func TestNewsEmailYearMembersNeverWiden(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	e.notify.year = newsYear
+	for _, c := range []struct {
+		name   string
+		answer *mail.NewsSendError
+		state  string
+	}{
+		{"an older SkyNotify", refused(400, "validation_failed"), news.MailFailed},
+		{"the year ended", refused(409, "news_send.year_changed"), news.MailFailed},
+		{"no year", refused(409, "news_send.year_not_set"), news.MailFailed},
+		{"switched off", refused(503, "news_send.audience_unavailable"), news.MailPending},
+	} {
+		id := e.yearSubmitted()
+		e.approved(id)
+		e.publish(0)
+		e.notify.set(func() { e.notify.refuse = c.answer })
+		e.mailPass(0)
+		if m := e.mails(id)[0]; m["state"] != c.state || m["code"] != c.answer.Code {
+			t.Fatalf("%s: %v", c.name, m)
+		}
+	}
+	e.notify.set(func() { e.notify.refuse = nil })
+	if r := e.mailPass(time.Hour); r.Sent != 1 {
+		t.Fatalf("switched on again: %+v", r)
+	}
+	for _, s := range e.notify.sends {
+		if s.Audience.Type != "year_members" {
+			t.Fatalf("sent %+v", s.Audience)
+		}
+	}
 }
 
 // A member asks for an e-mail; the Leader says to whom as they pass it on.
@@ -955,5 +1202,347 @@ func TestNewsEmailDelivery(t *testing.T) {
 	e.mailPass(30 * time.Hour)
 	if e.notify.asked != asked {
 		t.Fatalf("asked after it was over")
+	}
+}
+
+// A send that waits for its time in SkyNotify is asked about hourly, however
+// far its time is, and as often as any other once it has come.
+func TestNewsEmailScheduledThere(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		name, status, reason, state, code, event string
+		// told is whether the approvers hear of it, free whether the audience
+		// may be asked for again.
+		told, free bool
+	}{
+		{"goes at its time", "sent", "", news.MailSent, "", "", false, false},
+		{"cancelled there", "cancelled", "", news.MailCancelled, "", news.EventEmailCancelled, false, true},
+		{"could not go", "fire_failed", "", news.MailFailed, "fire_failed", news.EventEmailFailed, true, true},
+		{"could not go, and why", "fire_failed", "membership_year_over", news.MailFailed, "membership_year_over", news.EventEmailFailed, true, true},
+		{"could not go, why unknown to core", "fire_failed", "new_reason", news.MailFailed, "fire_failed", news.EventEmailFailed, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			e.notify.set(func() { e.notify.status = "scheduled" })
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.mailPass(2 * time.Minute)
+			e.mailPass(50 * time.Minute)
+			if e.notify.asked != 1 {
+				t.Fatalf("asked %d times in the first hour", e.notify.asked)
+			}
+			for d := day; d <= 9*day; d += day {
+				e.mailPass(d)
+			}
+			if d := e.mails(id)[0]["delivery"].(map[string]any); e.notify.asked != 10 || d["status"] != "scheduled" || d["since"] != nil {
+				t.Fatalf("asked %d times, %v", e.notify.asked, d)
+			}
+			// Its time has come.
+			at := 10 * day
+			e.notify.set(func() { e.notify.status = "sending" })
+			e.mailPass(at)
+			e.notify.set(func() {
+				if e.notify.status = c.status; c.reason != "" {
+					e.notify.fireError = &c.reason
+				}
+			})
+			e.mailPass(at + 6*time.Minute)
+			e.mailPass(at + 12*time.Minute)
+			m := e.mails(id)[0]
+			if d := m["delivery"].(map[string]any); e.notify.asked != 13 || d["status"] != c.status || m["state"] != c.state || m["maybeSent"] != nil ||
+				c.code != "" && m["code"] != c.code || c.code == "" && m["code"] != nil {
+				t.Fatalf("asked %d times, %v", e.notify.asked, m)
+			}
+			var told int
+			if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'
+				AND audience = 'approvers' AND decision = $2`, id, c.code).Scan(&told); err != nil {
+				t.Fatal(err)
+			}
+			if (told == 1) != c.told || c.event != "" && e.countKind(id, c.event) != 1 {
+				t.Fatalf("%d notices, events %v", told, e.kinds(id))
+			}
+			// An hour after it is over it is asked about no more.
+			e.mailPass(at + 2*time.Hour)
+			asked := e.notify.asked
+			e.mailPass(at + day)
+			if e.notify.asked != asked {
+				t.Fatal("asked after it was over")
+			}
+			again := e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse
+			if !c.free {
+				wantStatus(t, "asked again", again, 409, "news_email_already_sent")
+				return
+			}
+			wantStatus(t, "asked again", again, 200, "")
+			e.mustAction("leader", id, "submit", "")
+			e.approved(id)
+			e.publish(at + day)
+			e.mailPass(at + day)
+			e.wantMails("sent again", id, news.MailSent, c.state)
+		})
+	}
+}
+
+// A send whose outcome cannot be learnt says so: it neither failed nor frees
+// its audience. One whose outcome is known keeps it.
+func TestNewsEmailOutcomeUnknown(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	gone := func(e *newsEnv) {
+		e.notify.set(func() { e.notify.ids = map[string]uuid.UUID{} })
+	}
+	for _, c := range []struct {
+		name, status string
+		// after changes SkyNotify once it was asked the first time.
+		after func(e *newsEnv)
+		until time.Duration
+		code  any
+	}{
+		{"not known there", "sending", gone, time.Hour, "result_unknown"},
+		{"no answer for a week", "sending", func(e *newsEnv) { e.notify.set(func() { e.notify.silent = true }) }, 8 * day, "result_unknown"},
+		{"sending for a week", "sending", func(*newsEnv) {}, 8 * day, "result_unknown"},
+		{"known, then not", "sent", gone, 30 * time.Minute, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			e.notify.set(func() { e.notify.status = c.status })
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.mailPass(2 * time.Minute)
+			if m := e.mails(id)[0]; m["code"] != nil {
+				t.Fatalf("at first: %v", m)
+			}
+			c.after(e)
+			e.mailPass(c.until)
+			m := e.mails(id)[0]
+			if m["state"] != news.MailSent || m["code"] != c.code || m["delivery"].(map[string]any)["status"] != c.status {
+				t.Fatalf("%v", m)
+			}
+			if slices.Contains(e.kinds(id), news.EventEmailFailed) {
+				t.Fatalf("events %v", e.kinds(id))
+			}
+			asked := e.notify.asked
+			e.mailPass(c.until + 2*day)
+			if e.notify.asked != asked {
+				t.Fatal("asked again")
+			}
+			wantStatus(t, "asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse, 409, "news_email_already_sent")
+		})
+	}
+}
+
+// stop is what SkyNotify says of a stopped send; "" one nobody stopped.
+func (f *newsNotify) stop(status, stopped string, remaining *int64) {
+	f.set(func() {
+		f.status, f.stopped, f.remaining = status, nil, remaining
+		if stopped != "" {
+			f.stopped = &stopped
+		}
+	})
+}
+
+// A send paused in SkyNotify is asked about hourly past the week, by a person
+// (sending) or by itself for its failures (failed): nobody is told that it
+// failed. Resumed, its week starts then.
+func TestNewsEmailPausedThere(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	for _, status := range []string{"sending", "failed"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			want := func(at time.Duration, asked int, stopped, remaining, code any) {
+				t.Helper()
+				e.mailPass(at)
+				m := e.mails(id)[0]
+				if d := m["delivery"].(map[string]any); e.notify.asked != asked || d["stopped"] != stopped || d["remaining"] != remaining ||
+					m["state"] != news.MailSent || m["code"] != code || d["pausedAt"] != nil {
+					t.Fatalf("after %v: asked %d times, %v", at, e.notify.asked, m)
+				}
+			}
+			e.notify.stop(status, "paused", new(int64(7)))
+			want(2*time.Minute, 1, "paused", 7.0, nil)
+			want(50*time.Minute, 1, "paused", 7.0, nil)
+			want(20*day, 2, "paused", 7.0, nil)
+			e.notify.stop("sending", "", nil)
+			want(21*day, 3, nil, nil, nil)
+			want(21*day+6*time.Minute, 4, nil, nil, nil)
+			want(25*day, 5, nil, nil, nil)
+			// Paused again and left there.
+			e.notify.stop(status, "paused", new(int64(3)))
+			want(26*day, 6, "paused", 3.0, nil)
+			want(115*day, 7, "paused", 3.0, nil)
+			want(116*day+time.Hour, 8, "paused", 3.0, "result_unknown")
+			want(120*day, 8, "paused", 3.0, "result_unknown")
+			var told int
+			if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'`, id).Scan(&told); err != nil {
+				t.Fatal(err)
+			}
+			if told != 0 || e.countKind(id, news.EventEmailFailed) != 0 {
+				t.Fatalf("%d notices, events %v", told, e.kinds(id))
+			}
+		})
+	}
+}
+
+// How a send was cancelled, as SkyNotify says it: only one that reached nobody
+// frees its audience. A word core does not know is none.
+func TestNewsEmailStoppedThere(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, status, stopped string
+		remaining             *int64
+		state                 string
+		wantStopped, wantLeft any
+		free                  bool
+	}{
+		{"cancelled partway", "sent", "cancelled_partway", new(int64(4)), news.MailSent, "cancelled_partway", 4.0, false},
+		{"cancelled partway, some failed", "failed", "cancelled_partway", new(int64(4)), news.MailSent, "cancelled_partway", 4.0, false},
+		{"cancelled partway, nobody left out", "sent", "cancelled_partway", new(int64(0)), news.MailSent, "cancelled_partway", 0.0, false},
+		{"cancelled before its time", "cancelled", "cancelled_before_time", nil, news.MailCancelled, "cancelled_before_time", nil, true},
+		{"unknown to core", "sending", "stalled", new(int64(4)), news.MailSent, nil, nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.notify.stop(c.status, c.stopped, c.remaining)
+			e.mailPass(2 * time.Minute)
+			m := e.mails(id)[0]
+			if d := m["delivery"].(map[string]any); m["state"] != c.state || d["status"] != c.status || d["stopped"] != c.wantStopped || d["remaining"] != c.wantLeft {
+				t.Fatalf("%v", m)
+			}
+			again := e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse
+			if c.free {
+				wantStatus(t, "asked again", again, 200, "")
+			} else {
+				wantStatus(t, "asked again", again, 409, "news_email_already_sent")
+			}
+		})
+	}
+}
+
+// One lasting failure makes a send read failed while most wait for theirs: it
+// is asked about until nobody does, so a pause late in it is seen, and so is
+// its end. Nobody is told that it failed.
+func TestNewsEmailFailedWhileSending(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	id := e.submitted("")
+	e.approved(id)
+	e.publish(0)
+	e.mailPass(0)
+	stands := func(at time.Duration, status string, waiting int64, stopped string, remaining *int64) {
+		t.Helper()
+		e.notify.set(func() { e.notify.waiting = waiting })
+		e.notify.stop(status, stopped, remaining)
+		e.mailPass(at)
+		m := e.mails(id)[0]
+		d := m["delivery"].(map[string]any)
+		wantStopped, wantLeft := any(nil), any(nil)
+		if stopped != "" {
+			wantStopped, wantLeft = stopped, float64(*remaining)
+		}
+		if d["status"] != status || d["waiting"] != float64(waiting) || d["stopped"] != wantStopped || d["remaining"] != wantLeft ||
+			m["state"] != news.MailSent || m["code"] != nil {
+			t.Fatalf("after %v: %v", at, m)
+		}
+	}
+	// 2,000 people at 25 a minute.
+	stands(2*time.Minute, "sending", 1950, "", nil)
+	stands(8*time.Minute, "failed", 1800, "", nil)
+	stands(62*time.Minute, "failed", 450, "", nil)
+	stands(71*time.Minute, "failed", 250, "paused", new(int64(250)))
+	stands(3*time.Hour, "failed", 250, "paused", new(int64(250)))
+	stands(5*time.Hour, "failed", 200, "", nil)
+	stands(7*time.Hour, "failed", 0, "", nil)
+	asked := e.notify.asked
+	e.mailPass(9 * time.Hour)
+	if e.notify.asked != asked {
+		t.Fatal("asked after it was over")
+	}
+	var told int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'`, id).Scan(&told); err != nil {
+		t.Fatal(err)
+	}
+	if told != 0 || e.countKind(id, news.EventEmailFailed) != 0 {
+		t.Fatalf("%d notices, events %v", told, e.kinds(id))
+	}
+}
+
+// How long a send that reads failed, or was cancelled partway, is asked about.
+func TestNewsEmailAskedUntilNobodyWaits(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	for _, c := range []struct {
+		name    string
+		stopped string
+		// waiting at two hours; none: SkyNotify says no counts.
+		waiting int64
+		none    bool
+		// silent: no answer from then on.
+		silent bool
+		more   bool
+		code   any
+	}{
+		{"failed, some wait", "", 3, false, false, true, "result_unknown"},
+		{"failed, some wait, then no answer", "", 3, false, true, true, "result_unknown"},
+		{"failed, nobody waits", "", 0, false, false, false, nil},
+		{"failed, no counts", "", 3, true, false, false, nil},
+		{"cancelled partway, some under way", "cancelled_partway", 1, false, false, true, "result_unknown"},
+		{"cancelled partway, none under way", "cancelled_partway", 0, false, false, false, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.notify.set(func() { e.notify.waiting, e.notify.none = c.waiting, c.none })
+			var left *int64
+			if c.stopped != "" {
+				left = new(int64(4))
+			}
+			e.notify.stop("failed", c.stopped, left)
+			e.mailPass(2 * time.Hour)
+			asked := e.notify.asked
+			e.notify.set(func() { e.notify.silent = c.silent })
+			if left != nil {
+				// One under way was skipped after all.
+				e.notify.stop("failed", c.stopped, new(int64(5)))
+			}
+			e.mailPass(3 * time.Hour)
+			if (e.notify.asked > asked) != c.more {
+				t.Fatalf("asked %d times, then %d", asked, e.notify.asked)
+			}
+			m := e.mails(id)[0]
+			if d := m["delivery"].(map[string]any); left != nil && d["remaining"] != map[bool]any{true: 5.0, false: 4.0}[c.more] || m["code"] != nil {
+				t.Fatalf("%v", m)
+			}
+			e.mailPass(8 * day)
+			if m := e.mails(id)[0]; m["state"] != news.MailSent || m["code"] != c.code {
+				t.Fatalf("after a week: %v", m)
+			}
+			asked = e.notify.asked
+			e.mailPass(10 * day)
+			if e.notify.asked != asked {
+				t.Fatal("asked again")
+			}
+		})
 	}
 }

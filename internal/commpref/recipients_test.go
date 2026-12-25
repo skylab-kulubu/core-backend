@@ -349,6 +349,44 @@ func TestRecipientsSayWhoIsAMember(t *testing.T) {
 	}
 }
 
+// TeamMembers counts who is a Member and not disabled. It waits for no read
+// once there was one, however old, and fails only when there was none.
+func TestRecipientsTeamMembers(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["service"])
+	f.kc.members["g-uyeler"] = append(f.kc.members["g-uyeler"], f.p["guest"])
+	want := func(what string, names ...string) {
+		t.Helper()
+		got, err := f.recipients.TeamMembers(context.Background())
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if len(got) != len(names) {
+			t.Errorf("%s: %v, want %v", what, got, names)
+		}
+		for _, name := range names {
+			if !slices.Contains(got, f.p[name]) {
+				t.Errorf("%s: without %s", what, name)
+			}
+		}
+	}
+	want("the first question", "member")
+
+	f.kc.mu.Lock()
+	f.kc.members["g-weblab"] = []uuid.UUID{f.p["member"], f.p["ytu"]}
+	f.kc.mu.Unlock()
+	f.advance(24 * time.Hour)
+	want("a day later, before the read", "member")
+	waitRead(f.recipients)
+	want("after the read", "member", "ytu")
+
+	never := newRecipientsFixture(t)
+	never.book.failLinks = true
+	if got, err := never.recipients.TeamMembers(context.Background()); err == nil {
+		t.Errorf("never read: %v", got)
+	}
+}
+
 // keycloakWithout is the test tree read badly: listErr is what its complete
 // Group list answers, membersErr what the members of a Group do.
 type keycloakWithout struct {
@@ -473,6 +511,58 @@ func TestRecipientsOptOuts(t *testing.T) {
 	// An explicit off above a hidden team holds for someone not in it.
 	f.choose("ytu", Team("g-weblab", KindAnnouncement), false)
 	f.wantRefused(f.one(Team("g-projex", KindAnnouncement), sub(f.p["ytu"])), "ytu", RecipientOptedOut)
+}
+
+// An Event notification's push is answered as allowed_channels says it when
+// the notification is sent, whatever the person chose, without a link and
+// without the team tree. An account that is closed is inactive first.
+func TestRecipientsEventPushIsAllowedChannels(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.one(Club(KindNews), sub(f.p["guest"])) // reads the directory
+	f.kc.mu.Lock()
+	f.kc.fail = errKeycloakDown
+	f.kc.mu.Unlock()
+	allowed := 0
+	for name, choices := range map[string][]Change{
+		"nothing chosen":       nil,
+		"master off":           {push(Master(), false)},
+		"master on, kind off":  {push(Master(), true), push(Event(KindReminders), false)},
+		"kind off":             {push(Event(KindMessages), false)},
+		"kind on, master off":  {push(Event(KindUpdates), true), push(Master(), false)},
+		"e-mail off, push on":  {set(Master(), false), set(Event(KindMessages), false)},
+		"both off for updates": {push(Event(KindUpdates), false), set(Master(), false)},
+	} {
+		f.store = NewMemoryStore()
+		f.prefs.store = f.store
+		if err := f.store.Apply(context.Background(), f.p["guest"], choices, SourceAccountCenter, f.now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range EventKinds {
+			channels, err := f.prefs.EventChannels(context.Background(), kind, []uuid.UUID{f.p["guest"]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Contains(channels[f.p["guest"]], ChannelPush)
+			out, err := f.recipients.Resolve(context.Background(), ChannelPush, Event(kind), []RecipientQuery{
+				sub(f.p["guest"]), sub(f.p["disabled"]), sub(f.p["erased"]), sub(uuid.New()),
+			})
+			if err != nil {
+				t.Fatalf("%s, %s: %v", name, kind, err)
+			}
+			if d := out[0]; d.Sub != f.p["guest"] || d.Allowed != want || (d.Reason == RecipientOptedOut) == want || d.UnsubscribeURL != "" {
+				t.Errorf("%s, %s: %+v, allowed_channels %v", name, kind, d, channels)
+			}
+			if want {
+				allowed++
+			}
+			f.wantRefused(out[1], "disabled", RecipientInactive)
+			f.wantRefused(out[2], "erased", RecipientInactive)
+			wantUnmatched(t, "a stranger", out[3])
+		}
+	}
+	if allowed != 12 {
+		t.Errorf("allowed %d times, want 12", allowed)
+	}
 }
 
 // The link answered turns exactly the category off: the next question for
@@ -681,6 +771,11 @@ func TestRecipientsRefusals(t *testing.T) {
 		"master switch": {ChannelEmail, Master(), one},
 		"no category":   {ChannelEmail, Category{}, one},
 		"other channel": {Channel("sms"), Club(KindAnnouncement), one},
+		"News by push":  {ChannelPush, Club(KindAnnouncement), one},
+		"push's master": {ChannelPush, Master(), one},
+		"event by mail": {ChannelEmail, Event(KindMessages), one},
+		"event no kind": {ChannelPush, Event(KindNews), one},
+		"event a team":  {ChannelPush, Category{Scope: ScopeEvent, GroupID: "g-weblab", Kind: KindUpdates}, one},
 		"none":          {ChannelEmail, Club(KindAnnouncement), nil},
 		"too many":      {ChannelEmail, Club(KindAnnouncement), many},
 		"both fields":   {ChannelEmail, Club(KindAnnouncement), []RecipientQuery{{Email: "a@example.com", Sub: uuid.New()}}},

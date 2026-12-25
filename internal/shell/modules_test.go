@@ -195,7 +195,7 @@ func TestNotifysModuleInTheBinary(t *testing.T) {
 	withRole := kc.person(map[string][]string{"skynotify": {"skynotify:access"}})
 	leader := kc.person(nil, "/UYELER/ARGE/EKIPLER/AIRLAB/LIDERLER")
 	otherRole := kc.person(map[string][]string{"skynotify": {"skynotify:templates:read"}})
-	const admin = `{"id":"admin","name":"Yönetim","description":"Üyeler ve etkinlikler","icon":"shield-check","url":"https://admin.yildizskylab.com"},`
+	const admin = `{"id":"admin","name":"Yönetim","description":"Kişiler ve etkinlikler","icon":"shield-check","url":"https://admin.yildizskylab.com"},`
 	const notify = `{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","url":"https://notify.yildizskylab.com"`
 	const module = `,"module":{"prefix":"/notify","contract":1,"version":"sha-1b2c3d4","entry":"/_mf/notify/sha-1b2c3d4/remoteEntry.js","integrity":"` + goodIntegrity + `"}`
 	const account = `{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","url":"https://my.yildizskylab.com"}]`
@@ -591,6 +591,7 @@ func TestParseCatalogueRefusesAModule(t *testing.T) {
 		"escape":          `{"prefix":"/%61","contract":1}`,
 		"line break":      `{"prefix":"/a\n","contract":1}`,
 		"the panel's":     `{"prefix":"/events","contract":1}`,
+		"its reports":     `{"prefix":"/problem-reports","contract":1}`,
 		"the API's":       `{"prefix":"/api","contract":1}`,
 		"a version":       `{"prefix":"/a","contract":1,"version":"1.0.0"}`,
 	} {

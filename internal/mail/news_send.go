@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -43,11 +44,13 @@ type NewsSend struct {
 	SelfApproved bool       `json:"self_approved"`
 }
 
-// NewsSendAudience is every member (type members), or some Teams by their
-// Group paths (type teams).
+// NewsSendAudience is everyone registered (type members), some Teams by their
+// Group paths (type teams), or a membership year's members (type
+// year_members).
 type NewsSendAudience struct {
-	Type  string   `json:"type"`
-	Teams []string `json:"teams,omitempty"`
+	Type     string     `json:"type"`
+	Teams    []string   `json:"teams,omitempty"`
+	SeasonID *uuid.UUID `json:"season_id,omitempty"`
 }
 
 // NewsSent is SkyNotify's answer to a NewsSend.
@@ -69,7 +72,17 @@ type NewsSent struct {
 // NewsSendStatus is how a News send stands (GET /v1/news_sends/{id}).
 type NewsSendStatus struct {
 	// Status is failed, sending, sent, scheduled, fire_failed or cancelled.
-	Status     string `json:"status"`
+	Status string `json:"status"`
+	// ScheduledAt is when a scheduled one goes out, FireError why a fire_failed
+	// one could not. Null at any other status, and an older SkyNotify says
+	// neither.
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	FireError   *string    `json:"fire_error"`
+	// Stopped is paused, cancelled_partway or cancelled_before_time, Remaining
+	// how many wait or were left without the mail by it. Null for a send nobody
+	// stopped, and an older SkyNotify says neither.
+	Stopped    *string `json:"stopped"`
+	Remaining  *int64  `json:"remaining"`
 	Recipients struct {
 		Pending    int64 `json:"pending"`
 		Processing int64 `json:"processing"`

@@ -44,11 +44,12 @@ type ScoreItem struct {
 	ReplacesID *uuid.UUID
 }
 
-// ScoresInput sets the manual scores of several Entrants in the first
-// Stage, all or none. Reason is the corrections'.
+// ScoresInput sets the manual scores of several Entrants in a Stage, the first
+// one on nil, all or none. Reason is the corrections'.
 type ScoresInput struct {
-	Items  []ScoreItem
-	Reason string
+	StageID *uuid.UUID
+	Items   []ScoreItem
+	Reason  string
 	// RequestKey is the request's Idempotency-Key: the same author's second
 	// write with it in the Competition returns the first one's rows.
 	RequestKey string
@@ -126,21 +127,24 @@ func (w ManualScores) live(ledger []Entry) map[uuid.UUID]Entry {
 	return out
 }
 
-// check is SetManualScore's decision for the item: its Entrant is active and
-// the live score is the one its caller saw.
-func (w ManualScores) check(item ScoreItem, active map[uuid.UUID]bool, live map[uuid.UUID]Entry) error {
-	if !active[item.EntrantID] {
+// check is SetManualScore's decision for the item: its Entrant is active and in
+// the Stage, and the live score is the one its caller saw.
+func (w ManualScores) check(item ScoreItem, stage Stage, active map[uuid.UUID]bool, live map[uuid.UUID]Entry) error {
+	switch {
+	case !active[item.EntrantID]:
 		return ErrUnknownEntrant
+	case !stage.has(item.EntrantID):
+		return ErrNotInStage
 	}
 	current, hasLive := live[item.EntrantID]
 	return checkLive(w.one(item), hasLive, func() *Entry { return &current })
 }
 
 // checkAll is check for every item (ScoresError).
-func (w ManualScores) checkAll(active map[uuid.UUID]bool, live map[uuid.UUID]Entry) error {
+func (w ManualScores) checkAll(stage Stage, active map[uuid.UUID]bool, live map[uuid.UUID]Entry) error {
 	errs := make([]error, len(w.Items))
 	for i, item := range w.Items {
-		errs[i] = w.check(item, active, live)
+		errs[i] = w.check(item, stage, active, live)
 	}
 	return scoresError(errs)
 }
@@ -195,7 +199,7 @@ func (s *service) SetScores(ctx context.Context, p authz.Principal, id uuid.UUID
 	case len(in.Items) > MaxScoresPerRequest:
 		return nil, ErrTooManyScores
 	}
-	stage, err := stageOf(c, nil)
+	stage, err := stageOf(c, in.StageID)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +249,7 @@ func (s *service) SetScores(ctx context.Context, p authz.Principal, id uuid.UUID
 		case own[item.EntrantID]:
 			errs[i] = ErrOwnEntrant
 		default:
-			errs[i] = w.check(item, active, live)
+			errs[i] = w.check(item, stage, active, live)
 		}
 		seen[item.EntrantID] = true
 	}

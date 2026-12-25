@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -68,6 +69,37 @@ func (r *Recipients) VerifiedAddressOf(ctx context.Context, address string) (Ver
 	}
 	v, ok := index.verified(normalizeAddress(address))
 	return v, ok, nil
+}
+
+// VerifiedAddressesOf are the addresses each of the accounts owns
+// (VerifiedAddress.Owner), in order, from the directory VerifiedAddressOf
+// reads. An account with none is not in the answer.
+func (r *Recipients) VerifiedAddressesOf(ctx context.Context, ids ...uuid.UUID) (map[uuid.UUID][]string, error) {
+	if r == nil || r.dir == nil {
+		return nil, errNoDirectory
+	}
+	index, err := r.index(ctx)
+	if err != nil {
+		return nil, err
+	}
+	asked := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		asked[id] = true
+	}
+	out := make(map[uuid.UUID][]string)
+	for address, holders := range index.byAddress {
+		if len(holders) == 0 || !asked[holders[0]] {
+			continue
+		}
+		v, _ := index.verified(address)
+		if owner, ok := v.Owner(); ok {
+			out[owner] = append(out[owner], address)
+		}
+	}
+	for _, addresses := range out {
+		slices.Sort(addresses)
+	}
+	return out, nil
 }
 
 // FreshVerifiedAddresses reads the directory anew (or waits for the read

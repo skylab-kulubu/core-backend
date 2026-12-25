@@ -22,9 +22,10 @@ import (
 )
 
 type audienceEnv struct {
-	app    *fiber.App
-	keys   *testauth.Bundle
-	person uuid.UUID
+	app      *fiber.App
+	keys     *testauth.Bundle
+	person   uuid.UUID
+	audience *commpref.Audience
 }
 
 // newAudienceEnv is the app with a WEBLAB member; enabled false leaves the
@@ -54,7 +55,7 @@ func newAudienceEnv(t *testing.T, enabled bool) audienceEnv {
 	prefs := commpref.NewService(config, commpref.NewMemoryStore(), dir, authz.DefaultPrivilegedRoots())
 	deps.CommunicationPreferences = prefs
 	deps.Audience = commpref.NewAudience(prefs, dir, user.NewMemoryStore(), false)
-	return audienceEnv{app: httpx.New(deps), keys: keys, person: person}
+	return audienceEnv{app: httpx.New(deps), keys: keys, person: person, audience: deps.Audience}
 }
 
 func (e audienceEnv) service(t *testing.T, roles ...string) string {
@@ -89,6 +90,59 @@ func audienceCall(t *testing.T, app *fiber.App, token, method, path, body string
 }
 
 const weblabDuyuru = `{"type":"teams","teams":["/UYELER/ARGE/WEBLAB"],"newsKind":"duyuru"}`
+
+// The year's members as SkyNotify asks for them, and every refusal it reads:
+// none answers with an audience.
+func TestAudienceRouteYearMembers(t *testing.T) {
+	env := newAudienceEnv(t, true)
+	season, other := uuid.New(), uuid.New()
+	ask := func(query, season string) audienceAnswer {
+		return audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/v1/audiences/resolve"+query,
+			`{"type":"year_members","newsKind":"duyuru"`+season+`}`)
+	}
+	of := func(id uuid.UUID) string { return `,"seasonId":"` + id.String() + `"` }
+	refused := func(name string, got audienceAnswer, status int, code string) {
+		t.Helper()
+		if got.status != status || !strings.Contains(string(got.raw), `"code":"`+code+`"`) || strings.Contains(string(got.raw), "counts") {
+			t.Errorf("%s: %d %s", name, got.status, got.raw)
+		}
+	}
+	refused("off", ask("", of(season)), 503, "audience_year_members_off")
+	year := &oneYear{season: season, today: true, accounts: []uuid.UUID{env.person}, addresses: []string{"elif@example.test"}}
+	env.audience.SetYearMembership(year)
+
+	got := ask("", of(season))
+	var answer struct {
+		Items   []commpref.Recipient     `json:"items"`
+		Skipped commpref.AudienceSkipped `json:"skipped"`
+		Year    map[string]string        `json:"year"`
+	}
+	if err := json.Unmarshal(got.raw, &answer); err != nil || got.status != fiber.StatusOK {
+		t.Fatalf("%d %v %s", got.status, err, got.raw)
+	}
+	if len(answer.Items) != 1 || answer.Items[0].UserID != env.person || answer.Items[0].Reason != "2026–2027 yılı üyesi olduğun için" ||
+		answer.Skipped.NoAccount != 1 || answer.Year["seasonId"] != season.String() || answer.Year["label"] != "2026–2027" {
+		t.Fatalf("answer %s", got.raw)
+	}
+	if count := ask("?countOnly=true", ""); count.status != fiber.StatusOK || !strings.Contains(string(count.raw), season.String()) || !strings.Contains(string(count.raw), `"noAccount":1`) {
+		t.Fatalf("count: %d %s", count.status, count.raw)
+	}
+
+	refused("no year named", ask("", ""), 400, "audience_invalid")
+	refused("an empty one", ask("?countOnly=true", `,"seasonId":""`), 400, "audience_invalid")
+	refused("the zero one", ask("?countOnly=true", of(uuid.Nil)), 400, "audience_invalid")
+	refused("no id", ask("", `,"seasonId":"2026"`), 400, "audience_invalid")
+	refused("teams too", ask("", of(season)+`,"teams":["/UYELER/ARGE/WEBLAB"]`), 400, "audience_invalid")
+	refused("another year", ask("", of(other)), 409, "audience_year_changed")
+	year.today = false
+	refused("no year today", ask("", of(season)), 409, "audience_year_not_set")
+	refused("no year today, a count", ask("?countOnly=true", ""), 409, "audience_year_not_set")
+
+	members := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/v1/audiences/resolve", `{"type":"members","newsKind":"duyuru"}`)
+	if members.status != fiber.StatusOK || strings.Contains(string(members.raw), `"year"`) || !strings.Contains(string(members.raw), "SKY LAB hesabın olduğu için") {
+		t.Fatalf("members: %d %s", members.status, members.raw)
+	}
+}
 
 // Only a service account holding audience:read may ask; a person's token is
 // refused even with the role in it.
