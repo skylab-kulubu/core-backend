@@ -8,9 +8,10 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. A person's password set or credential removed there is told
-// to them (Config.Accounts) and is no row. Nothing is undone: the console
-// stays the emergency door, and this is its detection.
+// panel does. A person's password set, credential removed or sign-in account
+// linked or removed there is told to them (Config.Accounts) and is no row.
+// Nothing is undone: the console stays the emergency door, and this is its
+// detection.
 package consoleaudit
 
 import (
@@ -155,8 +156,8 @@ type Config struct {
 	Membership identity.MembershipNotifier
 	Terms      identity.MembershipNotifier
 	Roles      identity.GroupRolesNotifier
-	// Accounts tells a person of their password set and of a credential of
-	// theirs removed; nil when that is off, and their events are not read.
+	// Accounts tells a person of their password set, of a credential of
+	// theirs removed and of a sign-in account linked or removed; nil when that is off, and their events are not read.
 	// Only what comes after it was turned on is told.
 	Accounts AccountNotices
 	// AutomationClients are the confidential clients of the club's realm
@@ -514,8 +515,8 @@ func (s *Service) notePassword(e identity.AdminEvent, own bool) {
 	s.passwords[person] = append(s.passwords[person], passwordEvent{id: e.ID, at: e.Time, reset: reset})
 }
 
-// tellAccounts tells the people whose password was set or whose credential
-// was removed. One who cannot be told keeps waiting, and nobody else does for
+// tellAccounts tells the people whose password was set, whose credential was
+// removed or whose sign-in account was linked or removed. One who cannot be told keeps waiting, and nobody else does for
 // them. A reconciler's change is told as anybody's: none touches a person's
 // credentials, so one that does is not its work.
 func (s *Service) tellAccounts(ctx context.Context) error {
@@ -685,7 +686,8 @@ func (s *Service) setPassword(w accountNotice, set int64) bool {
 }
 
 // accountChange is whose account e changed and how: users/{user}/reset-password
-// or users/{user}/credentials/{credential}, both of an ACTION, or an UPDATE of
+// or users/{user}/credentials/{credential}, both of an ACTION, a CREATE or
+// DELETE of users/{user}/federated-identity/{provider}, or an UPDATE of
 // users/{user}, which is a password's change if it set one (checkUpdate).
 // False: another event of an account.
 func accountChange(e identity.AdminEvent) (uuid.UUID, identity.AccountChange, bool) {
@@ -699,6 +701,10 @@ func accountChange(e identity.AdminEvent) (uuid.UUID, identity.AccountChange, bo
 		return uuid.Nil, "", false
 	case e.OperationType == "UPDATE" && len(parts) == 2:
 		return person, identity.AccountChangePassword, true
+	case e.OperationType == "CREATE" && len(parts) == 4 && parts[2] == "federated-identity":
+		return person, identity.AccountChangeIdentityLinked, true
+	case e.OperationType == "DELETE" && len(parts) == 4 && parts[2] == "federated-identity":
+		return person, identity.AccountChangeIdentityRemoved, true
 	case e.OperationType != "ACTION":
 		return uuid.Nil, "", false
 	case len(parts) == 3 && parts[2] == "reset-password":

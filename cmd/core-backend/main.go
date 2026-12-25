@@ -1846,7 +1846,7 @@ func main() {
 	if tellSecurity {
 		accountNotices, consoleAccountNotices = securityNotices, securityNotices
 		if !consoleAudit.On {
-			log.Print("account security notices: a password or credential an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
+			log.Print("account security notices: a password, credential or sign-in account an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
 		}
 	}
 	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,

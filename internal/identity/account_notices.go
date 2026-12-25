@@ -21,6 +21,7 @@ const (
 	AccountChangePasskeyRemoved       AccountChange = "admin_passkey_removed"
 	AccountChangeSecurityKeyRemoved   AccountChange = "admin_security_key_removed"
 	AccountChangeCredentialRemoved    AccountChange = "admin_credential_removed"
+	AccountChangeIdentityLinked       AccountChange = "admin_identity_linked"
 	AccountChangeIdentityRemoved      AccountChange = "admin_identity_removed"
 	AccountChangeClosed               AccountChange = "admin_account_closed"
 	AccountChangeOpened               AccountChange = "admin_account_opened"

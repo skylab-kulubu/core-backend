@@ -69,6 +69,7 @@ var texts = map[change]text{
 	change(identity.AccountChangePasskeyRemoved):       {administratorTitle, "Geçiş anahtarın (passkey) yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeSecurityKeyRemoved):   {administratorTitle, "Güvenlik anahtarın yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeCredentialRemoved):    {administratorTitle, "Giriş yöntemlerinden biri yönetici tarafından kaldırıldı."},
+	change(identity.AccountChangeIdentityLinked):       {administratorTitle, "Hesabına yönetici tarafından bir giriş hesabı (Microsoft gibi) bağlandı, artık onunla da giriş yapılabilir."},
 	change(identity.AccountChangeIdentityRemoved):      {administratorTitle, "Hesabına bağlı giriş hesaplarından biri yönetici tarafından kaldırıldı."},
 	change(identity.AccountChangeClosed):               {administratorTitle, "Hesabın yönetici tarafından kapatıldı."},
 	change(identity.AccountChangeOpened):               {administratorTitle, "Hesabın yönetici tarafından yeniden açıldı."},
