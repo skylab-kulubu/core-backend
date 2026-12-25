@@ -67,7 +67,7 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrTooManyAwards:         fmt.Sprintf("Bir yarışmada arşivdekiler dahil en fazla %d ödül olur.", competition.MaxAwards),
 	competition.ErrStaffQueryTooShort:    fmt.Sprintf("Aramak için adın en az %d harfini yazın.", competition.MinStaffQueryRunes),
 	competition.ErrStaffQueryTooLong:     fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxStaffQueryRunes),
-	competition.ErrStaffNotMember:        "Yalnız kulüp üyeleri görevli olabilir.",
+	competition.ErrStaffNotMember:        "Yalnız SKY LAB hesabı açık olanlar görevli olabilir.",
 	competition.ErrStaffNoAccount:        "Bu kişi henüz SKY LAB hesabıyla giriş yapmadı. Bir kez giriş yaptıktan sonra yeniden deneyin.",
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
