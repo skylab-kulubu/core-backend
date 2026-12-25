@@ -233,13 +233,7 @@ func (s *Service) failed(ctx context.Context, j job, lease time.Time, class stri
 // version written (published) or the record taken off (anything else).
 // The job says only that n changed; the record's state decides.
 func (s *Service) publish(ctx context.Context, j job, n News) (jobResult, error) {
-	slug := ""
-	switch {
-	case n.Inscribed.PublishedSlug != nil:
-		slug = *n.Inscribed.PublishedSlug
-	case n.Slug != nil:
-		slug = *n.Slug
-	}
+	slug := n.recordSlug()
 	if slug == "" {
 		// Never approved: inscribed has nothing of it.
 		return jobResult{Outcome: OutcomeSkipped}, nil
@@ -268,7 +262,7 @@ func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (
 	if err != nil {
 		return jobResult{}, err
 	}
-	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live}
+	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live, Shared: rec.Shared}
 	if rec.Waiting > 0 {
 		follow, err := s.mediaFollowUp(ctx, live.ID)
 		if err != nil {

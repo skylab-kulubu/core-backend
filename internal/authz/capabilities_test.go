@@ -2,6 +2,7 @@ package authz
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -69,9 +70,10 @@ func TestCapabilities_Privileged(t *testing.T) {
 		}
 		for _, key := range AppAbilities() {
 			// audit.read is the audit:read role alone, never Privileged's
-			// (TestCapabilities_AuditRead); the app assignment keys
-			// are false while their routes are off (TestAllowAppAssignment).
-			if !c.Can[key] && key != "audit.read" && key != "apps.read" && key != "apps.assign" {
+			// (TestCapabilities_AuditRead); the app assignment and club
+			// membership keys are false while their routes are off
+			// (TestAllowAppAssignment, TestAllowMembership).
+			if !c.Can[key] && key != "audit.read" && !strings.HasPrefix(key, "apps.") && !strings.HasPrefix(key, "membership.") {
 				t.Errorf("%s: can[%s] = false", tc.mode, key)
 			}
 		}

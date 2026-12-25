@@ -123,16 +123,13 @@ func (c *club) refused(what string, e membership.Entry, want error) {
 // member reports whether the person is a member of the year today is in.
 func (c *club) member(id uuid.UUID) bool {
 	c.t.Helper()
-	year, ok, err := c.store.CurrentYear(c.t.Context())
+	readers := membership.Members{Store: c.store, Addresses: &addressBook{owners: map[string]uuid.UUID{}}}
+	members, ok, err := readers.MembersToday(c.t.Context(), []uuid.UUID{id, uuid.New()})
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	if !ok {
-		return false
-	}
-	members, err := c.store.YearMembers(c.t.Context(), year.SeasonID, []uuid.UUID{id, uuid.New()})
-	if err != nil {
-		c.t.Fatal(err)
+	if _, year, err := c.store.CurrentYear(c.t.Context()); err != nil || ok != year || !ok && members != nil {
+		c.t.Fatalf("a year today: %v, %v; %v, %v", ok, year, members, err)
 	}
 	return members[id]
 }
@@ -628,16 +625,18 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 		q    membership.ListQuery
 		want []string
 	}{
-		"every record":        {membership.ListQuery{}, []string{"cancelled", "duplicate", "unlinked", "erased", "member"}},
-		"the members":         {membership.ListQuery{State: membership.StateActive}, []string{"duplicate", "unlinked", "member"}},
-		"without an account":  {membership.ListQuery{State: membership.StateUnlinked}, []string{"duplicate", "unlinked"}},
-		"repeating another":   {membership.ListQuery{State: membership.StateDuplicate}, []string{"duplicate"}},
-		"the cancelled":       {membership.ListQuery{State: membership.StateCancelled}, []string{"cancelled"}},
-		"a name, other case":  {membership.ListQuery{Query: " ISIL  yilmaz "}, []string{"duplicate", "member"}},
-		"a name, other marks": {membership.ListQuery{Query: "sule cagri"}, []string{"unlinked"}},
-		"an address":          {membership.ListQuery{Query: "KISISEL@"}, []string{"duplicate"}},
-		"no wildcard":         {membership.ListQuery{Query: "%"}, []string{}},
-		"another year":        {membership.ListQuery{SeasonID: other}, []string{}},
+		"every record":                            {membership.ListQuery{}, []string{"cancelled", "duplicate", "unlinked", "erased", "member"}},
+		"the members":                             {membership.ListQuery{State: membership.StateActive}, []string{"duplicate", "unlinked", "member"}},
+		"without an account":                      {membership.ListQuery{State: membership.StateUnlinked}, []string{"duplicate", "unlinked"}},
+		"repeating another":                       {membership.ListQuery{State: membership.StateDuplicate}, []string{"duplicate"}},
+		"the cancelled":                           {membership.ListQuery{State: membership.StateCancelled}, []string{"cancelled"}},
+		"a name, other case":                      {membership.ListQuery{Query: " ISIL  yilmaz "}, []string{"duplicate", "member"}},
+		"a name, other marks":                     {membership.ListQuery{Query: "sule cagri"}, []string{"unlinked"}},
+		"a part of an address without an account": {membership.ListQuery{Query: "KISISEL@"}, []string{"duplicate"}},
+		"an account's address, whole":             {membership.ListQuery{Query: "ISIL@example.test"}, []string{"member"}},
+		"a part of an account's address":          {membership.ListQuery{Query: "isil@"}, []string{}},
+		"no wildcard":                             {membership.ListQuery{Query: "%"}, []string{}},
+		"another year":                            {membership.ListQuery{SeasonID: other}, []string{}},
 	} {
 		if got, total := list(want.q); !slices.Equal(got, want.want) || total != len(want.want) {
 			t.Errorf("%s: %v of %d, want %v", name, got, total, want.want)
@@ -678,6 +677,24 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 	if err != nil || !maps.Equal(addresses, map[string]bool{"sule@example.test": true}) {
 		t.Errorf("of the addresses %v, %v", addresses, err)
 	}
+	c.exec(`UPDATE users SET school_email = ' Isil@STD.example.test' WHERE id = $1`, member)
+	held, err := c.store.AccountAddresses(ctx, []string{"ISIL@example.test", "isil@std.example.test", "sule@example.test", ""})
+	if err != nil || !maps.Equal(held, map[string]bool{"isil@example.test": true, "isil@std.example.test": true}) {
+		t.Errorf("the accounts' addresses %v, %v", held, err)
+	}
+
+	// Who can be written to: the duplicate, the cancelled and the erased are
+	// nobody, though the numbers count the erased one's payment.
+	accounts := func(when string, want []uuid.UUID, wantUnlinked int) {
+		t.Helper()
+		if ids, noAccount, err := c.store.YearAccounts(ctx, year); err != nil || !slices.Equal(ids, want) || noAccount != wantUnlinked {
+			t.Errorf("%s: the accounts %v and %d without one, %v", when, ids, noAccount, err)
+		}
+	}
+	accounts("the year", []uuid.UUID{member}, 1)
+	if ids, noAccount, err := c.store.YearAccounts(ctx, uuid.New()); err != nil || len(ids) != 0 || noAccount != 0 {
+		t.Errorf("of a year nobody set: %v, %d, %v", ids, noAccount, err)
+	}
 
 	// Its first record cancelled, the other repeats nothing any more.
 	if _, err := c.store.Cancel(ctx, records["member"], yk); err != nil {
@@ -686,6 +703,7 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 	if y := c.summary(year); y.Members != 2 || y.Duplicates != 0 || y.Unlinked != 2 {
 		t.Errorf("after the cancellation %+v", y)
 	}
+	accounts("after the cancellation", []uuid.UUID{}, 2)
 }
 
 // One person records so many payments a day, and no more.

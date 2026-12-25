@@ -33,6 +33,28 @@ func TestADayIsIstanbuls(t *testing.T) {
 	}
 }
 
+// The year to set follows the last one, or is the one of today when nobody set
+// any for longer.
+func TestTheYearAfterIsNamed(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		last, today Day
+		want        string
+	}{
+		{"2027-08-31", "2027-08-01", "2027–2028"},
+		{"2027-08-31", "2027-09-01", "2027–2028"},
+		{"2027-08-31", "2028-08-31", "2027–2028"},
+		{"2027-08-31", "2028-09-01", "2028–2029"},
+		{"2026-12-31", "2027-01-05", "2027"},
+		{"2028-02-28", "2028-02-29", "2028–2029"},
+		{"", "2027-09-01", ""},
+	} {
+		if got := LabelAfter(c.last, c.today); got != c.want {
+			t.Errorf("after %s, on %s: %q, want %q", c.last, c.today, got, c.want)
+		}
+	}
+}
+
 func TestAYearIsNamedByItsDays(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -129,6 +151,9 @@ func TestEntriesAreChecked(t *testing.T) {
 		"a name not of text":           {func(e *Entry) { e.Name = "Ay\x07şe" }, invalid(FieldName, ReasonFormat)},
 		"no address":                   {func(e *Entry) { e.Email = "" }, invalid(FieldEmail, ReasonRequired)},
 		"no address at all":            {func(e *Entry) { e.Email = "ayse" }, invalid(FieldEmail, ReasonFormat)},
+		"a letter mailboxes lack":      {func(e *Entry) { e.Email = "ayşe@example.test" }, invalid(FieldEmail, ReasonASCII)},
+		"a dotted capital":             {func(e *Entry) { e.Email = "İREM@example.test" }, invalid(FieldEmail, ReasonASCII)},
+		"such a letter in the domain":  {func(e *Entry) { e.Email = "ayse@örnek.test" }, invalid(FieldEmail, ReasonASCII)},
 		"two addresses":                {func(e *Entry) { e.Email = "a@example.test, b@example.test" }, invalid(FieldEmail, ReasonFormat)},
 		"the club's own":               {func(e *Entry) { e.Email = "ayse.yilmaz@YildizSkyLab.com" }, ErrAddressRefused},
 		"the club's own, a subdomain":  {func(e *Entry) { e.Email = "ayse@posta.yildizskylab.com" }, ErrAddressRefused},

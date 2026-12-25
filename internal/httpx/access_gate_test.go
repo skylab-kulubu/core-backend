@@ -91,6 +91,7 @@ func TestAccessGateMetricsExposeOnlyAggregateDecisionsAndReadinessFailures(t *te
 	for _, line := range []string{
 		"skylab_account_access_decisions_blocked_total 1\n",
 		"skylab_account_access_readiness_failure_total 1\n",
+		"skylab_short_link_clicks_lost_total{reason=\"timed_out\"} 0\n",
 	} {
 		if !strings.Contains(text, line) {
 			t.Fatalf("metrics missing %q:\n%s", line, text)

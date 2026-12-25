@@ -3644,6 +3644,38 @@ $guard$)
 			WHERE convalidated AND conrelid = to_regclass('public.seasons')
 			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey')
 		  ) = 2`,
+	// The Team audit record's club_membership.year (docs/club-membership.md),
+	// whose target is neither a Group nor a person.
+	20261225100000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
+	// The three checks 20261225100000 widened NOT VALID, validated.
+	20261225100100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
+	// The mail_outbox kinds of a club membership (docs/club-membership.md
+	// "Mails").
+	20261225110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''club_membership_cancelled''%'`,
+	// The kind check 20261225110000 widened NOT VALID, validated.
+	20261225110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''club_membership_cancelled''%'`,
 	// Several Stages in a Competition: the advancements with their Entrants and
 	// triggers, the Stages' weight and archiving, the composite rule and the
 	// lifecycle record's kinds.
@@ -3673,6 +3705,19 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''stage_advanced''%'`,
+	// What came of a News's e-mails.
+	20261225300000: `
+		SELECT 1 WHERE to_regclass('public.news_mail_totals') IS NOT NULL`,
+	// A News's short links and their clicks by day.
+	20261225310000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey'
+		  AND to_regclass('public.urls_page_news_idx') IS NOT NULL AND to_regclass('public.urls_current_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_click_days') IS NOT NULL`,
+	// The links made before, bound to their News, and their clicks.
+	20261225310100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

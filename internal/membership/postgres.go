@@ -23,6 +23,9 @@ const yearOverlapConstraint = "seasons_membership_year_excl"
 type PostgresStore struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tellMembers: a record and its cancellation queue their mail
+	// (NotifyMembers).
+	tellMembers bool
 }
 
 // NewPostgresStore reads the time from now; nil is the system clock.
@@ -112,6 +115,13 @@ func lockYear(ctx context.Context, tx pgx.Tx, seasonID uuid.UUID, strength strin
 // for a first one. A year that is over takes no change, and no year is set to
 // be over; one with records never begins later than it did.
 func (s *PostgresStore) SetYear(ctx context.Context, seasonID uuid.UUID, in YearSettings, by uuid.UUID) (before *Year, after Year, err error) {
+	return s.setYear(ctx, seasonID, in, by, func(*Year) error { return nil })
+}
+
+// setYear is SetYear that first tells changing the year before, read under
+// the Season's lock: nobody changes it between the two. Its error is the
+// answer, and nothing is written. A Season that is not there is not told of.
+func (s *PostgresStore) setYear(ctx context.Context, seasonID uuid.UUID, in YearSettings, by uuid.UUID, changing func(before *Year) error) (before *Year, after Year, err error) {
 	if in, err = in.checked(); err != nil {
 		return nil, Year{}, err
 	}
@@ -120,13 +130,18 @@ func (s *PostgresStore) SetYear(ctx context.Context, seasonID uuid.UUID, in Year
 		if err != nil {
 			return err
 		}
+		if set {
+			before = &old
+		}
+		if err := changing(before); err != nil {
+			return err
+		}
 		now := s.now()
 		today := DayOf(now)
 		if in.EndsOn < today || (set && old.EndsOn < today) {
 			return ErrYearClosed
 		}
 		if set {
-			before = &old
 			if in.StartsOn > old.StartsOn {
 				var recorded bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM club_memberships WHERE season_id = $1)`, seasonID).Scan(&recorded); err != nil {
@@ -165,6 +180,17 @@ func (s *PostgresStore) SetYear(ctx context.Context, seasonID uuid.UUID, in Year
 func isYearOverlap(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.ConstraintName == yearOverlapConstraint
+}
+
+// Year is a Season's membership year; ErrNotFound when it has none, or is
+// archived.
+func (s *PostgresStore) Year(ctx context.Context, seasonID uuid.UUID) (Year, error) {
+	y, set, err := scanYear(s.pool.QueryRow(ctx, `SELECT `+yearColumns+` FROM seasons s`+yearJoin+`
+		WHERE s.id = $1 AND s.archived_at IS NULL`, seasonID))
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !set) {
+		return Year{}, ErrNotFound
+	}
+	return y, err
 }
 
 // CurrentYear is the year today is in; ok is false when none is.
@@ -244,6 +270,79 @@ func findMembership(ctx context.Context, q querier, where string, args ...any) (
 	return m, err
 }
 
+// recorded is what the recorder's Idempotency-Key wrote before, cancelled or
+// not; found is false for a new key or none.
+func recorded(ctx context.Context, q querier, in Entry) (first Membership, found bool, err error) {
+	hash := in.requestHash()
+	if hash == "" {
+		return Membership{}, false, nil
+	}
+	first, err = findMembership(ctx, q, `m.recorded_by = $1 AND m.request_hash = $2`, in.RecordedBy, hash)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return Membership{}, false, nil
+	case err != nil:
+		return Membership{}, false, err
+	case !in.repeats(first):
+		return Membership{}, false, ErrKeyReused
+	}
+	return first, true, nil
+}
+
+// Standing is the year's record that stands of the account or, without one,
+// of any of the addresses; ErrNotFound for none.
+func (s *PostgresStore) Standing(ctx context.Context, seasonID, userID uuid.UUID, addresses []string) (Membership, error) {
+	return findMembership(ctx, s.pool, `m.season_id = $1 AND `+standing+` AND (m.user_id = $2 OR m.person_email = ANY($3::text[]))
+		ORDER BY m.user_id NULLS LAST, m.recorded_at, m.id LIMIT 1`, seasonID, userID, addresses)
+}
+
+// activeAccount is a condition on users u.
+const activeAccount = `u.account_state = 'active' AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id)`
+
+const accountName = `btrim(COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''))`
+
+// Account is the active account of the id; ErrNotFound for none.
+func (s *PostgresStore) Account(ctx context.Context, id uuid.UUID) (Actor, error) {
+	account := Actor{ID: id}
+	err := s.pool.QueryRow(ctx, `SELECT `+accountName+` FROM users u WHERE u.id = $1 AND `+activeAccount, id).Scan(&account.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Actor{}, ErrNotFound
+	}
+	return account, err
+}
+
+// Person is an account a payment can be recorded for.
+type Person struct {
+	ID    uuid.UUID
+	Name  string
+	Email string
+	// YearMember is whether they are a member of the current year.
+	YearMember bool
+}
+
+// People are the active accounts whose name has query in it, whatever
+// letters it was typed with, or whose address is query, whole: a part of an
+// address would tell a caller, letter by letter, what the answer masks.
+func (s *PostgresStore) People(ctx context.Context, query string, limit int) ([]Person, error) {
+	rows, err := s.pool.Query(ctx, `SELECT u.id, `+accountName+`, COALESCE(u.email, '') FROM users u
+		WHERE `+activeAccount+` AND (strpos(core_name_fold(`+accountName+`), core_name_fold($1)) > 0
+			OR lower(u.email) = lower($1) OR lower(u.school_email) = lower($1))
+		ORDER BY core_name_fold(u.last_name), core_name_fold(u.first_name), u.id LIMIT $2`, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Person, 0)
+	for rows.Next() {
+		var p Person
+		if err := rows.Scan(&p.ID, &p.Name, &p.Email); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // Record writes a payment. The same Idempotency-Key of the same recorder
 // answers with its first record, replayed true, or ErrKeyReused when that one
 // is of something else. A person who has a record that stands in the year is
@@ -253,19 +352,9 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 		return Membership{}, false, err
 	}
 	err = s.write(ctx, []uuid.UUID{in.UserID, in.ReceivedBy, in.RecordedBy}, func(tx pgx.Tx) error {
-		hash := in.requestHash()
-		if hash != "" {
-			// The recorder's lock has one request of a key here at a time.
-			first, err := findMembership(ctx, tx, `m.recorded_by = $1 AND m.request_hash = $2`, in.RecordedBy, hash)
-			switch {
-			case err == nil && !in.repeats(first):
-				return ErrKeyReused
-			case err == nil:
-				m, replayed = first, true
-				return nil
-			case !errors.Is(err, ErrNotFound):
-				return err
-			}
+		// The recorder's lock has one request of a key here at a time.
+		if m, replayed, err = recorded(ctx, tx, in); err != nil || replayed {
+			return err
 		}
 		if err := activeAccounts(ctx, tx, in); err != nil {
 			return err
@@ -287,15 +376,18 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 		if err := year.takes(in.ReceivedOn, today); err != nil {
 			return err
 		}
-		var recorded int
+		var entered int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM club_memberships WHERE recorded_by = $1 AND recorded_at > $2`,
-			in.RecordedBy, now.Add(-24*time.Hour)).Scan(&recorded); err != nil {
+			in.RecordedBy, now.Add(-24*time.Hour)).Scan(&entered); err != nil {
 			return err
 		}
-		if recorded >= RecordsPerDay {
+		if entered >= RecordsPerDay {
 			return ErrRecordLimit
 		}
-		m, err = insertRecord(ctx, tx, in, hash, year, now)
+		if m, err = insertRecord(ctx, tx, in, year, now); err != nil || !s.tellMembers {
+			return err
+		}
+		m, err = s.mailRecorded(ctx, tx, m.ID, now)
 		return err
 	})
 	if err != nil {
@@ -309,8 +401,7 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 func activeAccounts(ctx context.Context, tx pgx.Tx, in Entry) error {
 	var active []uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT ARRAY(
-		SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND u.account_state = 'active'
-			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`,
+		SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND `+activeAccount+`)`,
 		[]uuid.UUID{in.UserID, in.ReceivedBy, in.RecordedBy}).Scan(&active); err != nil {
 		return err
 	}
@@ -328,7 +419,7 @@ func activeAccounts(ctx context.Context, tx pgx.Tx, in Entry) error {
 // insertRecord writes the entry, or answers with the record its person
 // already has. The unique indexes decide between two at once: the later one
 // waits for the first and then finds it.
-func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, hash string, year Year, now time.Time) (Membership, error) {
+func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, year Year, now time.Time) (Membership, error) {
 	var userID *uuid.UUID
 	var linkedAt *time.Time
 	var source *string
@@ -345,7 +436,7 @@ func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, hash string, year Ye
 			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, $9::date, $10, $11, NULLIF($12, ''), $13, $14)
 			ON CONFLICT DO NOTHING`,
 			id, in.SeasonID, userID, in.Name, in.Email, year.FeeKurus, string(in.Method),
-			in.ReceivedBy, string(in.ReceivedOn), in.RecordedBy, now, hash, linkedAt, source)
+			in.ReceivedBy, string(in.ReceivedOn), in.RecordedBy, now, in.requestHash(), linkedAt, source)
 		if subjectlock.IsInactiveAccountReference(err) {
 			return Membership{}, ErrForbidden
 		}
@@ -372,8 +463,14 @@ func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, hash string, year Ye
 // stays one.
 func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {
 	err = s.write(ctx, []uuid.UUID{by}, func(tx pgx.Tx) error {
+		if s.tellMembers {
+			if err := lockPerson(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE club_memberships SET cancelled_at = $2, cancelled_by = $3 WHERE id = $1 AND cancelled_at IS NULL`,
-			id, s.now(), by)
+			id, now, by)
 		if subjectlock.IsInactiveAccountReference(err) {
 			return ErrForbidden
 		}
@@ -385,6 +482,9 @@ func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Members
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrAlreadyCancelled
+		}
+		if s.tellMembers {
+			return s.mailCancelled(ctx, tx, id, now)
 		}
 		return nil
 	})
@@ -488,9 +588,13 @@ func (s *PostgresStore) Years(ctx context.Context) ([]YearSummary, error) {
 // ListQuery is a page of a year's records.
 type ListQuery struct {
 	SeasonID uuid.UUID
-	// Query matches a part of the member's name or address, whatever letters
-	// it was typed with.
+	// Query matches a part of the member's name, whatever letters it was
+	// typed with, a part of the address of a record without an account, or
+	// an account's address, whole (People).
 	Query string
+	// WholeAddress matches the address of a record without an account only
+	// whole too.
+	WholeAddress bool
 	// State keeps the records of one view: StateActive all that stand (the
 	// year's members), StateUnlinked those of them without an account,
 	// StateDuplicate those that repeat another, StateCancelled the cancelled
@@ -507,8 +611,12 @@ type ListPage struct {
 
 // List is a year's records, the last recorded first.
 func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error) {
+	typed := `strpos(m.person_email, lower($2)) > 0`
+	if q.WholeAddress {
+		typed = `m.person_email = lower($2)`
+	}
 	where := `m.season_id = $1 AND ($2 = '' OR strpos(core_name_fold(` + memberName + `), core_name_fold($2)) > 0
-		OR strpos(lower(` + memberEmail + `), lower($2)) > 0)`
+		OR ` + typed + ` OR lower(u.email) = lower($2))`
 	switch q.State {
 	case "":
 	case StateActive:
@@ -540,6 +648,18 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error)
 	return page, nil
 }
 
+// YearAccounts is the accounts of the year's members, and how many of its
+// members have none: a record that repeats a standing one is nobody more.
+func (s *PostgresStore) YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, noAccount int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(m.user_id) FILTER (WHERE m.user_id IS NOT NULL), '{}'),
+			count(*) FILTER (WHERE m.user_id IS NULL AND d.id IS NULL)
+		FROM club_memberships m
+		LEFT JOIN club_memberships d ON d.id = m.duplicate_of AND d.cancelled_at IS NULL AND d.erased_at IS NULL
+		WHERE m.season_id = $1 AND `+standing, seasonID).Scan(&ids, &noAccount)
+	return ids, noAccount, err
+}
+
 // YearMembers is which of the accounts are members of the year, in one query.
 func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	out := make(map[uuid.UUID]bool)
@@ -562,34 +682,55 @@ func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids
 	return out, rows.Err()
 }
 
+// AccountAddresses is which of the addresses an account has in core's own
+// rows, as its Primary or School e-mail and verified or not, by the normalised
+// address. An erased account has none.
+func (s *PostgresStore) AccountAddresses(ctx context.Context, addresses []string) (map[string]bool, error) {
+	wanted := normalizedAddresses(addresses)
+	if len(wanted) == 0 {
+		return map[string]bool{}, nil
+	}
+	return s.addressSet(ctx, `SELECT a.address FROM users u
+		CROSS JOIN LATERAL (VALUES (lower(btrim(u.email))), (lower(btrim(u.school_email)))) a (address)
+		WHERE a.address = ANY($1::text[])`, wanted)
+}
+
+func normalizedAddresses(addresses []string) []string {
+	out := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		if address = identity.NormalizeAddress(address); address != "" {
+			out = append(out, address)
+		}
+	}
+	return out
+}
+
+func (s *PostgresStore) addressSet(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(found))
+	for _, address := range found {
+		out[address] = true
+	}
+	return out, nil
+}
+
 // YearAddresses is which of the addresses are those of the year's members
 // without an account, by the normalised address. An account's own addresses
 // are not among them.
 func (s *PostgresStore) YearAddresses(ctx context.Context, seasonID uuid.UUID, addresses []string) (map[string]bool, error) {
-	out := make(map[string]bool)
-	wanted := make([]string, 0, len(addresses))
-	for _, address := range addresses {
-		if address = identity.NormalizeAddress(address); address != "" {
-			wanted = append(wanted, address)
-		}
-	}
+	wanted := normalizedAddresses(addresses)
 	if len(wanted) == 0 {
-		return out, nil
+		return map[string]bool{}, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT m.person_email FROM club_memberships m
+	return s.addressSet(ctx, `SELECT m.person_email FROM club_memberships m
 		WHERE m.season_id = $1 AND m.person_email = ANY($2::text[]) AND `+standing, seasonID, wanted)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var address string
-		if err := rows.Scan(&address); err != nil {
-			return nil, err
-		}
-		out[address] = true
-	}
-	return out, rows.Err()
 }
 
 // PersonMembership is a record of a person with its year.

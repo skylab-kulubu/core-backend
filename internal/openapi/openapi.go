@@ -100,6 +100,9 @@ package openapi
 //	@tag.name			Dönemler
 //	@tag.description	Dönemler ve etkinliklerin döneme bağlanması.
 
+//	@tag.name			Kulüp üyeliği
+//	@tag.description	Yıllık kulüp üyeliği: yılın ayarı, ödeme işleme, liste, iptal ve kişinin üyelikleri. CLUB_MEMBERSHIP kapalıyken 404.
+
 //	@tag.name			Yarışmalar
 //	@tag.description	Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.
 
@@ -226,8 +229,28 @@ var nullableProperties = map[string][]string{
 	"CompetitionSeriesRequest":      {"seriesId"},
 	// A manual Award has no places.
 	"competition.Award": {"rankFrom", "rankTo"},
+	// No membership year today, or none to set (docs/dashboard-summary.md).
+	"dashboard.Members":        {"yearMembers"},
+	"dashboard.YearMembers":    {"teamNotMembers"},
+	"dashboard.Todo":           {"membershipYear"},
+	"dashboard.MembershipYear": {"endsOn"},
 	// A Stage's date is taken off with null.
 	"CompetitionStageRequest": {"startsAt", "endsAt"},
+	// No membership year whose members the caller may e-mail
+	// (docs/news-workflow.md "E-mail").
+	"news.MailCapabilities": {"yearMembers"},
+	// Not known, not given or not read yet (docs/news-workflow.md "Measures").
+	"news.Measures":        {"email", "links", "views", "conversion"},
+	"news.EmailMeasure":    {"undelivered", "tracked", "openers", "clickers"},
+	"news.ListedMeasures":  {"email", "links", "views", "conversion"},
+	"news.LinkMeasure":     {"scans", "daily", "sources"},
+	"news.MeasuresSummary": {"season", "previous"},
+	"news.MeasureRow":      {"sent", "tracked", "clickers", "views", "applications"},
+	"news.TeamMeasures":    {"ownerTeamId", "ownerTeam", "sent", "tracked", "clickers", "views", "applications"},
+	"news.MonthMeasures":   {"sent", "tracked", "clickers", "views", "applications"},
+	"news.TopNews":         {"ownerTeamId", "ownerTeam", "sent", "tracked", "clickers"},
+	"news.LinkTotals":      {"scans"},
+	"news.DayClicks":       {"count"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

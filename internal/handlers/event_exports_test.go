@@ -249,10 +249,10 @@ func TestAttendeeExportCSV(t *testing.T) {
 		t.Fatalf("head %.200q", got.body)
 	}
 	text := unquoted(got.body)
-	if !strings.HasPrefix(text, attendeeexport.BOM+"Ad;Soyad;E-posta;Üye/Misafir;Telefon;Üniversite;Bölüm;Sınıf;Bilet kodu;Bilet durumu;Kayıt kaynağı;Kayıt tarihi;") {
+	if !strings.HasPrefix(text, attendeeexport.BOM+"Ad;Soyad;E-posta;Hesabıyla/Misafir;Telefon;Üniversite;Bölüm;Sınıf;Bilet kodu;Bilet durumu;Kayıt kaynağı;Kayıt tarihi;") {
 		t.Fatalf("head %.200q", text)
 	}
-	for _, want := range []string{"İlke;Şahin;ilke@example.com;Üye", "Ada;Lovelace;ada@example.com;Misafir;'+905551112233;Yıldız Teknik Üniversitesi;Matematik;Yüksek lisans;",
+	for _, want := range []string{"İlke;Şahin;ilke@example.com;Hesabıyla", "Ada;Lovelace;ada@example.com;Misafir;'+905551112233;Yıldız Teknik Üniversitesi;Matematik;Yüksek lisans;",
 		`'=HYPERLINK`, "Can;İptal;can@example.com;Misafir;", ";İptal;Doğrudan;",
 		"Sertifika eşiğini geçiyor", "Sertifika durumu"} {
 		if !strings.Contains(text, want) {
@@ -368,7 +368,7 @@ func TestAttendeeExportReportsAndRefusals(t *testing.T) {
 		t.Fatalf("entries %d %s", got.status, got.body)
 	}
 	got = f.call(t, a, map[string]any{"report": "certificates", "format": "csv"})
-	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), "Seri no") || !strings.Contains(unquoted(got.body), "İlke;Şahin;ilke@example.com;Üye;2;2;Uygun, verilmedi;") {
+	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), "Seri no") || !strings.Contains(unquoted(got.body), "İlke;Şahin;ilke@example.com;Hesabıyla;2;2;Uygun, verilmedi;") {
 		t.Fatalf("certificates %d %s", got.status, got.body)
 	}
 	before := len(f.audit.Rows())

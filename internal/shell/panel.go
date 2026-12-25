@@ -56,13 +56,15 @@ const URLRolePrefix = "url:"
 // PageCapabilities are the keys of core's capabilities (`can`) the panel
 // draws a page from rather than from a Group (core-frontend
 // use-navigation-context.ts): KVKK başvuruları (the subject-request:manage
-// write) and Harita bölgeleri (the media:manage write). Core decides them
-// as the capabilities do, in the role mode: with AUTHZ_ROLE_MODE roles or
-// both their roles let in a person who is in no Privileged root. They are
+// write), Harita bölgeleri (the media:manage write) and Üyelik (the
+// membership:record or membership:manage read, false while CLUB_MEMBERSHIP is
+// off). Core decides them as the capabilities do, in the role mode: with
+// AUTHZ_ROLE_MODE roles or both their roles let in a person who is in no
+// Privileged root, membership:record in every mode. They are
 // read through Authorizer.Capabilities, which leaves the both mode's
 // disagreement count (/v1/metrics) alone, as GET /v1/users/me/capabilities
 // does.
-var PageCapabilities = []string{"subjectRequest.manage", "media.delete"}
+var PageCapabilities = []string{"subjectRequest.manage", "media.delete", "membership.read"}
 
 // NewPanel decides with policy (its Privileged roots, Leader groups and the
 // Teams whose members edit their Events) and az (PageCapabilities); a nil az,

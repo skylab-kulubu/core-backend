@@ -606,6 +606,19 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## The year's members as an audience
+
+The rest of these routes' codes are in [news-audience.md](news-audience.md)
+and [news-workflow.md](news-workflow.md).
+
+| Status | `code` | Route | Meaning |
+|---|---|---|---|
+| 409 | `audience_year_not_set` | `POST /v1/audiences/resolve` | today is in no membership year |
+| 409 | `audience_year_changed` | the same | `seasonId` is not today's year |
+| 503 | `audience_year_members_off` | the same | `CLUB_MEMBERSHIP` is off |
+| 409 | `news_email_year_unavailable` (`field: email`) | a News's draft, submission, approval, count and test | there is no year to e-mail the members of |
+| 409 | `news_email_year_changed` (`field: email`) | the same | the audience's year is not today's: choose it again |
+
 ## Short links
 
 `/v1/urls` and `/v1/go`. `invalid_id`, `invalid_body` and
@@ -662,6 +675,37 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 400 | `ends_at_invalid` | | `endsAt` is not a day, or not in the future |
 | 400 | `field_required` | `field`: `userId` | a handover to nobody |
 | 400 | `term_invalid` | | a handover to the person who holds the term, or in an unknown `mode` |
+
+## Club memberships
+
+`/v1/memberships…`, `/v1/seasons/{id}/membership`, `/v1/users/{id}/memberships`
+and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
+
+| Status | `code` | Extension | Meaning |
+|---|---|---|---|
+| 400 | `membership_invalid` | `field`: `seasonId`, `person`, `userId`, `name`, `email`, `method`, `receivedBy`, `receivedOn`, `startsOn`, `endsOn`, `feeKurus` or `paymentNote`; `reason`: `required`, `format`, `ascii` (`email`: a letter outside ASCII), `too_long`, `range` or `account` (not an active one) | a field cannot be written |
+| 400 | `query_too_short` | `min` | the people search needs more letters |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is over 128 characters |
+| 409 | `membership_exists` | `membership`: `id`, `name`, `receivedOn`, `recordedAt`, `recordedBy` (`id`, `name`) | the person has a membership in this year, by account or by a verified address of it |
+| 409 | `membership_address_has_account` | `person`: `id`, `name` | the address is an account's: record the payment on it (`userId`) |
+| 409 | `membership_already_cancelled` | | the record is cancelled |
+| 409 | `membership_not_unlinked` | | the record is on an account, repeats another, or has no address any more: its mail is not sent again |
+| 409 | `membership_mail_limit` | | the record's three mails went |
+| 409 | `membership_year_closed` | | the year is over, or would be with this last day |
+| 409 | `membership_year_has_payments` | | the year has a record, so its first day does not move later |
+| 409 | `membership_year_overlap` | | another year has one of these days |
+| 409 | `idempotency_conflict` | | the key was used for another payment |
+| 422 | `membership_year_not_started` | | the year has not begun |
+| 422 | `membership_received_outside_year` | | the money was received outside the year, or after today |
+| 422 | `membership_year_not_set` | | the Season has no membership year |
+| 422 | `membership_address_refused` | | the address is on the club's own domain |
+| 429 | `membership_record_limit` | | the caller recorded 300 payments in 24 hours |
+| 429 | `membership_mail_too_soon` | | the record's last mail was asked for less than 24 hours ago, or still waits |
+| 503 | `membership_unavailable` | | the accounts' addresses cannot be read now (`Retry-After`) |
+| 503 | `audit_unavailable` | | the year's change could not be written to the audit record |
+
+A replay of an `Idempotency-Key` is no refusal: `200`, `replayed: true` and the
+record as it is now, `state: cancelled` when it was cancelled since.
 
 ## Team workspace
 

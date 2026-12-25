@@ -98,6 +98,8 @@ services:
       RECORD_NOTIFICATION: ${RECORD_NOTIFICATION:-off}
       # Published competition results (docs/competitions.md "Telling the competitors").
       COMPETITION_RESULT_NOTIFICATION: ${COMPETITION_RESULT_NOTIFICATION:-off}
+      # Mails of a yearly club membership (docs/club-membership.md).
+      CLUB_MEMBERSHIP_NOTIFICATION: ${CLUB_MEMBERSHIP_NOTIFICATION:-off}
       # Privilege notice (docs/privilege-change-mail.md), the same way.
       SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY: ${SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY-club.privilege-change}
       # Event status mails (docs/event-cancel.md), the same way.

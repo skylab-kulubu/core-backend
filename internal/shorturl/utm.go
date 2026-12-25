@@ -31,17 +31,28 @@ func UTMFromQuery(query func(key string) string) UTM {
 	}
 }
 
-// channelSources maps the two-letter suffix of a shared link
-// (skyl.app/alias/ig) to the utm_source it stands for, so the short form and
+// Channel is a channel a link is shared on: the two-letter suffix of the link
+// (skyl.app/alias/ig) and the utm_source it stands for, so the short form and
 // the ?utm_source= form of the same channel land in the same bucket. The same
 // code is printed in the corner of that channel's QR code.
-var channelSources = map[string]string{
-	"ig": "instagram",
-	"wa": "whatsapp",
-	"in": "linkedin",
-	"yt": "youtube",
-	"ma": "email",
+type Channel struct {
+	Code   string `json:"code" example:"ig"`
+	Source string `json:"source" example:"instagram"`
 }
+
+// Channels are the channels with a suffix, in the order they are offered.
+func Channels() []Channel {
+	return []Channel{{"ig", "instagram"}, {"wa", "whatsapp"}, {"in", "linkedin"}, {"yt", "youtube"}, {"ma", "email"}}
+}
+
+// channelSources are Channels' sources by code.
+var channelSources = func() map[string]string {
+	out := map[string]string{}
+	for _, c := range Channels() {
+		out[c.Code] = c.Source
+	}
+	return out
+}()
 
 // ChannelUTM is the tag behind a channel suffix. An unknown suffix carries no
 // tag, so a mistyped printed link still reaches its target.
