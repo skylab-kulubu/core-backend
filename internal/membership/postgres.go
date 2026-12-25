@@ -115,6 +115,13 @@ func lockYear(ctx context.Context, tx pgx.Tx, seasonID uuid.UUID, strength strin
 // for a first one. A year that is over takes no change, and no year is set to
 // be over; one with records never begins later than it did.
 func (s *PostgresStore) SetYear(ctx context.Context, seasonID uuid.UUID, in YearSettings, by uuid.UUID) (before *Year, after Year, err error) {
+	return s.setYear(ctx, seasonID, in, by, func(*Year) error { return nil })
+}
+
+// setYear is SetYear that first tells changing the year before, read under
+// the Season's lock: nobody changes it between the two. Its error is the
+// answer, and nothing is written. A Season that is not there is not told of.
+func (s *PostgresStore) setYear(ctx context.Context, seasonID uuid.UUID, in YearSettings, by uuid.UUID, changing func(before *Year) error) (before *Year, after Year, err error) {
 	if in, err = in.checked(); err != nil {
 		return nil, Year{}, err
 	}
@@ -123,13 +130,18 @@ func (s *PostgresStore) SetYear(ctx context.Context, seasonID uuid.UUID, in Year
 		if err != nil {
 			return err
 		}
+		if set {
+			before = &old
+		}
+		if err := changing(before); err != nil {
+			return err
+		}
 		now := s.now()
 		today := DayOf(now)
 		if in.EndsOn < today || (set && old.EndsOn < today) {
 			return ErrYearClosed
 		}
 		if set {
-			before = &old
 			if in.StartsOn > old.StartsOn {
 				var recorded bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM club_memberships WHERE season_id = $1)`, seasonID).Scan(&recorded); err != nil {
