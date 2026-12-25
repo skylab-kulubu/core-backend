@@ -105,6 +105,7 @@ var eventNotificationKinds = map[string]string{
 	DoorStaffAddedType:                 "updates",
 	CoOrganizerAddedType:               "updates",
 	CoOrganizerRemovedType:             "updates",
+	CompetitionResultPublishedType:     "updates",
 	EventReminderType:                  "reminders",
 	DefaultFeedbackRequestTemplateKey:  "reminders",
 	DefaultFeedbackReminderTemplateKey: "reminders",
