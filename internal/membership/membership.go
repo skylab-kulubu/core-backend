@@ -44,6 +44,9 @@ const (
 	CodeAlreadyCancelled    = "membership_already_cancelled"
 	CodeAddressRefused      = "membership_address_refused"
 	CodeRecordLimit         = "membership_record_limit"
+	CodeNotUnlinked         = "membership_not_unlinked"
+	CodeMailLimit           = "membership_mail_limit"
+	CodeMailTooSoon         = "membership_mail_too_soon"
 	CodeKeyTooLong          = "request_key_too_long"
 	CodeKeyReused           = "idempotency_conflict"
 	CodeAddressHasAccount   = "membership_address_has_account"
@@ -84,6 +87,9 @@ var (
 	ErrAlreadyCancelled    = refusal(http.StatusConflict, CodeAlreadyCancelled)
 	ErrAddressRefused      = refusal(http.StatusUnprocessableEntity, CodeAddressRefused)
 	ErrRecordLimit         = refusal(http.StatusTooManyRequests, CodeRecordLimit)
+	ErrNotUnlinked         = refusal(http.StatusConflict, CodeNotUnlinked)
+	ErrMailLimit           = refusal(http.StatusConflict, CodeMailLimit)
+	ErrMailTooSoon         = refusal(http.StatusTooManyRequests, CodeMailTooSoon)
 	ErrKeyTooLong          = refusal(http.StatusBadRequest, CodeKeyTooLong)
 	ErrKeyReused           = refusal(http.StatusConflict, CodeKeyReused)
 	ErrAddressHasAccount   = refusal(http.StatusConflict, CodeAddressHasAccount)
@@ -287,9 +293,11 @@ type Membership struct {
 	LinkSource  LinkSource
 	// DuplicateOf is the standing record of StateDuplicate.
 	DuplicateOf *uuid.UUID
-	MailSends   int
-	MailLastAt  *time.Time
-	ErasedAt    *time.Time
+	// MailSends is how many mails that the record was made were asked for,
+	// MailLastAt when the last one was.
+	MailSends  int
+	MailLastAt *time.Time
+	ErasedAt   *time.Time
 }
 
 // Entry is a payment to record. The amount is not part of it: it is the

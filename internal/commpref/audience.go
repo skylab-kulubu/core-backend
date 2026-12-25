@@ -26,8 +26,13 @@ const AudienceRole = "audience:read"
 type AudienceType string
 
 const (
-	// AudienceMembers is every Member: everyone in the /UYELER tree.
+	// AudienceMembers is every Member: everyone in the /UYELER tree, whether
+	// they paid a year's fee or not.
 	AudienceMembers AudienceType = "members"
+	// AudienceYearMembers is the current membership year's members with an
+	// account (docs/club-membership.md); in the club's categories, as the
+	// Members.
+	AudienceYearMembers AudienceType = "year_members"
 	// AudienceTeams is the named teams: their members (with their
 	// sub-teams'), and the people who follow them or a team above them.
 	AudienceTeams AudienceType = "teams"
@@ -101,7 +106,11 @@ type AudienceRequest struct {
 	Type AudienceType
 	// Teams are the teams of an AudienceTeams send, by Group path or id.
 	Teams []string
-	Kind  Kind
+	// SeasonID is the year of an AudienceYearMembers send, refused once it is
+	// not today's (ErrYearChanged): the recipients are of the year the sender
+	// counted, never of the next one. Only a count may leave it out.
+	SeasonID uuid.UUID
+	Kind     Kind
 	// Visibility is the record's; empty is herkes (the field's absence
 	// means public, ADR 0067 karar 3).
 	Visibility Visibility
@@ -186,6 +195,10 @@ type AudienceSkipped struct {
 	// DuplicateEmail: another recipient (the lower user id) has the same
 	// address, lower-cased.
 	DuplicateEmail int `json:"duplicateEmail"`
+	// NoAccount: a Year member without an account yet, on
+	// AudienceYearMembers alone. A record that repeats another is not
+	// counted.
+	NoAccount int `json:"noAccount"`
 }
 
 // AudiencePage is one page of an audience.
@@ -197,6 +210,8 @@ type AudiencePage struct {
 	Items []Recipient `json:"items,omitempty"`
 	// Next is the cursor of the next page, uuid.Nil on the last.
 	Next uuid.UUID `json:"-"`
+	// Year is AudienceYearMembers' year, nil on the others.
+	Year *AudienceYear `json:"-"`
 }
 
 // Audience resolves the audience of a News send (bilet 03,
@@ -206,6 +221,7 @@ type Audience struct {
 	prefs    *Service
 	dir      AudienceDirectory
 	accounts AudienceAccounts
+	years    YearMembership
 	private  bool
 	now      func() time.Time
 
@@ -348,12 +364,12 @@ func (t *Tree) teamRefs(refs []string) ([]string, error) {
 	return out, nil
 }
 
-func (r AudienceRequest) check(private bool) (Visibility, error) {
+func (r AudienceRequest) check(private, countOnly bool) (Visibility, error) {
 	if !r.Kind.valid() {
 		return "", ErrInvalid
 	}
 	switch r.Type {
-	case AudienceMembers:
+	case AudienceMembers, AudienceYearMembers:
 		if len(r.Teams) != 0 {
 			return "", ErrInvalid
 		}
@@ -362,6 +378,9 @@ func (r AudienceRequest) check(private bool) (Visibility, error) {
 			return "", ErrInvalid
 		}
 	default:
+		return "", ErrInvalid
+	}
+	if ofYear := r.Type == AudienceYearMembers; !ofYear && r.SeasonID != uuid.Nil || ofYear && !countOnly && r.SeasonID == uuid.Nil {
 		return "", ErrInvalid
 	}
 	visibility := r.Visibility
@@ -407,9 +426,20 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 	if !a.Enabled() {
 		return AudiencePage{}, ErrDisabled
 	}
-	visibility, err := req.check(a.private)
+	visibility, err := req.check(a.private, countOnly)
 	if err != nil {
 		return AudiencePage{}, err
+	}
+	// The year is read on every page: a send that began in one never goes on
+	// into the next.
+	var page AudiencePage
+	var yearAccounts map[uuid.UUID]bool
+	if req.Type == AudienceYearMembers {
+		year, accounts, noAccount, err := a.yearAudience(ctx, req.SeasonID)
+		if err != nil {
+			return AudiencePage{}, err
+		}
+		page.Year, yearAccounts, page.Skipped.NoAccount = &year, accounts, noAccount
 	}
 	if limit <= 0 || limit > MaxAudiencePage {
 		limit = MaxAudiencePage
@@ -428,9 +458,9 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 		return AudiencePage{}, err
 	}
 
-	// The candidates: the Members, or everyone in a named team's chain
-	// (the team, a team below it, a team above it), and everyone with a
-	// choice on a team of a chain.
+	// The candidates: the Members, those of them who are the year's, or
+	// everyone in a named team's chain (the team, a team below it, a team
+	// above it), and everyone with a choice on a team of a chain.
 	candidates := map[uuid.UUID]*candidate{}
 	notMember := 0
 	for id, p := range snap.people {
@@ -439,6 +469,9 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 		switch req.Type {
 		case AudienceMembers:
 			in = m.Member
+		case AudienceYearMembers:
+			in = m.Member && yearAccounts[id]
+			delete(yearAccounts, id)
 		case AudienceTeams:
 			for _, target := range targets {
 				in = in || memberVia(tree, m, target) != ""
@@ -448,6 +481,8 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 			candidates[id] = &candidate{person: p, membership: m}
 		}
 	}
+	// A Year member whose account is in no /UYELER Group.
+	notMember += len(yearAccounts)
 	if req.Type == AudienceTeams {
 		var chains []string
 		for _, target := range targets {
@@ -502,14 +537,13 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 		return AudiencePage{}, err
 	}
 
-	var page AudiencePage
 	page.Skipped.NotMember = notMember
 	var recipients []Recipient
 	addresses := map[string]bool{}
 	for _, id := range ids {
 		c := candidates[id]
 		m := c.membership
-		member := req.Type == AudienceMembers
+		member := req.Type != AudienceTeams
 		for _, target := range targets {
 			member = member || memberVia(tree, m, target) != ""
 		}
@@ -532,7 +566,7 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 			page.Skipped.Unverified++
 			continue
 		}
-		r, ok := a.recipient(tree, req, targets, visibility, c, ExplicitOf(settings[id], ChannelEmail))
+		r, ok := a.recipient(tree, req, page.Year, targets, visibility, c, ExplicitOf(settings[id], ChannelEmail))
 		if !ok {
 			page.Skipped.OptedOut++
 			continue
@@ -629,16 +663,19 @@ func inAny(m Membership, teams []string) bool {
 // recipient is the person's categories, how they entered and why, or false
 // when every category they entered through is off. An ekipler record goes
 // through membership only: a follower never gets it (Karar D7).
-func (a *Audience) recipient(tree *Tree, req AudienceRequest, targets []string, visibility Visibility, c *candidate, e Explicit) (Recipient, bool) {
+func (a *Audience) recipient(tree *Tree, req AudienceRequest, year *AudienceYear, targets []string, visibility Visibility, c *candidate, e Explicit) (Recipient, bool) {
 	m := c.membership
 	var r Recipient
-	if req.Type == AudienceMembers {
+	if req.Type != AudienceTeams {
 		cat := Club(req.Kind)
 		if !tree.Resolve(e, m, cat).Effective {
 			return Recipient{}, false
 		}
 		r.Categories = []string{cat.String()}
-		r.Via, r.Reason = ViaMember, "SKY LAB üyesi olduğun için"
+		r.Via, r.Reason = ViaMember, MembersReason
+		if year != nil {
+			r.Reason = YearMembersReason(year.Label)
+		}
 		r.CategoryLabel = "Kulüp geneli · " + kindLabel(req.Kind)
 		return r, true
 	}
@@ -691,6 +728,13 @@ func (a *Audience) recipient(tree *Tree, req AudienceRequest, targets []string, 
 	r.CategoryLabel = strings.Join(sources, ", ") + " · " + kindLabel(req.Kind)
 	return r, true
 }
+
+// MembersReason is why an AudienceMembers mail came. It says the account, not
+// a membership: the send goes to those who did not pay the year's fee too.
+const MembersReason = "SKY LAB hesabın olduğu için"
+
+// YearMembersReason is why a mail to the members of the year label came.
+func YearMembersReason(label string) string { return label + " yılı üyesi olduğun için" }
 
 // label is how a News mail names the team: "KOD · display_name_tr", the
 // code alone without a Turkish name (the membership mail's GroupName,

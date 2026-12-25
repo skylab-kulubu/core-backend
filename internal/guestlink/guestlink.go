@@ -10,6 +10,9 @@
 // accounts' addresses now name (Linker), and the one-time command links
 // what was there before (Run). One switch, off until the command's -apply,
 // turns all three on.
+//
+// The Linker's pass also links the club memberships recorded for an address,
+// by the same rule but under their own switch (LinkMemberships).
 package guestlink
 
 import (
@@ -439,9 +442,10 @@ func (r *Resolver) GuestOwner(ctx context.Context, eventID uuid.UUID, email stri
 // Linker is the user sync's last step: while linking is on, it reads the
 // directory anew and links what the accounts' addresses now name.
 type Linker struct {
-	store Store
-	dir   Directory
-	logf  func(string, ...any)
+	store       Store
+	dir         Directory
+	logf        func(string, ...any)
+	memberships Memberships
 }
 
 // NewLinker builds the linker.
@@ -452,20 +456,36 @@ func NewLinker(store Store, dir Directory, logf func(string, ...any)) *Linker {
 	return &Linker{store: store, dir: dir, logf: logf}
 }
 
+// SetMemberships has the passes link the club memberships of m too, whatever
+// the guest Tickets' switch says. Set before the first pass.
+func (l *Linker) SetMemberships(m Memberships) { l.memberships = m }
+
 // LinkGuests runs one pass. A failure is logged (no person) and left to
 // the next pass.
 func (l *Linker) LinkGuests(ctx context.Context) {
 	on, err := l.store.Enabled(ctx)
 	if err != nil {
 		l.logf(`{"event":"guest_account_link_failed","level":"warn","stage":"switch","error":%q}`, err.Error())
-		return
+		on = false
 	}
-	if !on {
+	if !on && l.memberships == nil {
 		return
 	}
 	addrs, err := l.dir.FreshVerifiedAddresses(ctx)
 	if err != nil {
 		l.logf(`{"event":"guest_account_link_failed","level":"warn","stage":"directory","error":%q}`, err.Error())
+		return
+	}
+	if l.memberships != nil {
+		report, err := LinkMemberships(ctx, l.memberships, l.store, addrs)
+		if err != nil {
+			l.logf(`{"event":"club_membership_link_failed","level":"warn","failed":%d,"error":%q}`, report.Failed, err.Error())
+		}
+		if report.Total()+report.Marked+report.Cleared+report.Changed > 0 {
+			l.logf("%s", report.line())
+		}
+	}
+	if !on {
 		return
 	}
 	report, err := Run(ctx, l.store, addrs, ticket.LinkSync, true)

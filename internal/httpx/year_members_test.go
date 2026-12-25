@@ -285,6 +285,8 @@ var yearMemberOperations = []string{
 	"GET /groups/{groupId}/members",
 	// Who records the memberships looks the payer up here.
 	"GET /memberships/people",
+	// SkyNotify, a service, asks it of a mail's recipients.
+	"POST /audiences/recipients/resolve",
 }
 
 // Every other route's documented answer, however deep, is without the key;

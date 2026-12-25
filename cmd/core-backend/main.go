@@ -345,6 +345,15 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -968,6 +977,14 @@ func main() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	memberships := membership.NewPostgresStore(pool, nil)
+	if authzPolicy.ClubMembership {
+		newsAudience.SetYearMembership(memberships)
+		recipients.SetYearMembership(memberships)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One
@@ -979,6 +996,9 @@ func main() {
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
+		if authzPolicy.ClubMembership {
+			guestLinker.SetMemberships(memberships)
+		}
 		log.Print("guest account links: ready (the switch is in the database)")
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
@@ -1441,6 +1461,10 @@ func main() {
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1628,9 +1652,8 @@ func main() {
 	// Team's list (docs/club-membership.md "Where it shows").
 	var yearMembers identity.YearMembers
 	if authzPolicy.ClubMembership {
-		years := membership.NewPostgresStore(pool, nil)
-		yearMembers = years
-		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = years, recipients
+		yearMembers = memberships
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = memberships, recipients
 	}
 	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {
@@ -1852,7 +1875,7 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	memberships, err := clubMemberships(authzPolicy, pool, az, recipients, dir, teamAudit)
+	clubMembership, err := clubMemberships(authzPolicy, memberships, az, recipients, dir, teamAudit)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1979,8 +2002,9 @@ func main() {
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
 		AccessRequests:         accessRequests,
-		ClubMembership:         memberships,
+		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},

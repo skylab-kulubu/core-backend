@@ -42,6 +42,10 @@ type newsNotify struct {
 	during func()
 	// counted are the audiences asked about.
 	counted []commpref.AudienceRequest
+	// year is today's membership year; none unless a test sets it. yearErr is
+	// the answer instead of it.
+	year    commpref.AudienceYear
+	yearErr error
 }
 
 type newsTestMail struct {
@@ -105,10 +109,33 @@ func (f *newsNotify) SendNewsTest(_ context.Context, _, email, _ string, vars ma
 
 func (f *newsNotify) Enabled() bool { return true }
 
+func (f *newsNotify) CurrentYear(context.Context) (commpref.AudienceYear, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.currentYear()
+}
+
+func (f *newsNotify) currentYear() (commpref.AudienceYear, error) {
+	if f.yearErr == nil && f.year.SeasonID == uuid.Nil {
+		return commpref.AudienceYear{}, commpref.ErrYearNotSet
+	}
+	return f.year, f.yearErr
+}
+
 func (f *newsNotify) Resolve(_ context.Context, req commpref.AudienceRequest, _ uuid.UUID, _ int, _ bool) (commpref.AudiencePage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.counted = append(f.counted, req)
+	if req.Type == commpref.AudienceYearMembers {
+		year, err := f.currentYear()
+		if err == nil && year.SeasonID != req.SeasonID {
+			err = commpref.ErrYearChanged
+		}
+		if err != nil {
+			return commpref.AudiencePage{}, err
+		}
+		return commpref.AudiencePage{Counts: commpref.AudienceCounts{Members: 5, Total: 5}, Skipped: commpref.AudienceSkipped{NoAccount: 3}, Year: &year}, nil
+	}
 	return commpref.AudiencePage{Counts: commpref.AudienceCounts{Members: 14, Total: 14}, Skipped: commpref.AudienceSkipped{NoEmail: 1}}, nil
 }
 
@@ -142,6 +169,20 @@ func (e *newsEnv) mailPassOf(svc *news.Service) news.MailReport {
 		e.t.Fatal(err)
 	}
 	return report
+}
+
+// asksYear is the draft's e-mail request to a year's members.
+func (e *newsEnv) asksYear(season uuid.UUID) string {
+	return `"email":{"requested":true,"commercialContentAbsent":true,"audience":{"all":false,"teamIds":null,"yearMembers":true,"seasonId":"` + season.String() + `"}}`
+}
+
+// yearSubmitted is a News of the club's that asks to be e-mailed to today's
+// members, waiting for YK.
+func (e *newsEnv) yearSubmitted() string {
+	e.t.Helper()
+	id, _ := e.mustCreate("yk", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,`+e.asksYear(e.notify.year.SeasonID)+`}`)
+	e.mustAction("yk", id, "submit", "")
+	return id
 }
 
 // asksMail is the draft's e-mail request, to the Teams of paths (none: every
@@ -249,6 +290,195 @@ func TestNewsEmailAudienceRule(t *testing.T) {
 
 	silent, _ := e.mustCreate("leader", newsAirlab, strings.TrimSuffix(fullHaber, "}")+`,"email":{"requested":true,"audience":{"teamIds":["`+e.ids[newsAirlab]+`"]}}}`)
 	wantStatus(t, "without the statement", e.actionIfMatch("leader", silent, "submit", "").rawResponse, 422, news.CodeIncomplete)
+}
+
+var (
+	newsYear     = commpref.AudienceYear{SeasonID: uuid.MustParse("20260000-0000-4000-8000-000000000001"), Label: "2026–2027"}
+	newsNextYear = commpref.AudienceYear{SeasonID: uuid.MustParse("20270000-0000-4000-8000-000000000001"), Label: "2027–2028"}
+)
+
+// The year's members are YK's to choose, by the year they were counted in,
+// and only while that is today's.
+func TestNewsEmailYearMembersRule(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.notify.year = newsYear
+	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
+	year := `"seasonId":"` + newsYear.SeasonID.String() + `"`
+	asks := func(audience string) string {
+		return `"email":{"requested":true,"commercialContentAbsent":true,"audience":{` + audience + `}}`
+	}
+	for _, c := range []struct {
+		name, as, body string
+		status         int
+		code           string
+	}{
+		{"a Leader", "leader", e.asksYear(newsYear.SeasonID), 422, news.CodeEmailAudienceNotAllowed},
+		{"no year named", "yk", asks(`"yearMembers":true`), 422, news.CodeFieldInvalid},
+		{"everyone too", "yk", asks(`"yearMembers":true,"all":true,` + year), 422, news.CodeFieldInvalid},
+		{"a Team too", "yk", asks(`"yearMembers":true,"teamIds":["` + e.ids[newsAirlab] + `"],` + year), 422, news.CodeFieldInvalid},
+		{"everyone of a year", "yk", asks(`"all":true,` + year), 422, news.CodeFieldInvalid},
+		{"another year's", "yk", e.asksYear(newsNextYear.SeasonID), 409, news.CodeEmailYearChanged},
+		{"today's", "yk", e.asksYear(newsYear.SeasonID), 200, ""},
+		{"the Leader's edit keeps it", "leader", `"title":"Yeni başlık"`, 200, ""},
+	} {
+		wantStatus(t, c.name, e.draftAsks(c.as, id, c.body).rawResponse, c.status, c.code)
+	}
+	wantStatus(t, "the Leader submits it", e.actionIfMatch("leader", id, "submit", "").rawResponse, 422, news.CodeEmailAudienceNotAllowed)
+	// The year ends while the draft waits: it is chosen again, not carried on.
+	for name, c := range map[string]struct {
+		change func()
+		status int
+		code   string
+	}{
+		"the next year": {func() { e.notify.year = newsNextYear }, 409, news.CodeEmailYearChanged},
+		"no year":       {func() { e.notify.year = commpref.AudienceYear{} }, 409, news.CodeEmailYearUnavailable},
+		"switched off":  {func() { e.notify.yearErr = commpref.ErrYearMembersOff }, 409, news.CodeEmailYearUnavailable},
+		"unread":        {func() { e.notify.yearErr = errors.New("postgres is down") }, 503, ""},
+	} {
+		e.notify.set(c.change)
+		wantStatus(t, name+": submitted", e.actionIfMatch("yk", id, "submit", "").rawResponse, c.status, c.code)
+		e.notify.set(func() { e.notify.year, e.notify.yearErr = newsYear, nil })
+	}
+	wantStatus(t, "YK submits it", e.actionIfMatch("yk", id, "submit", "").rawResponse, 200, "")
+}
+
+// The capabilities name the year to whoever may choose its members, and never
+// fail for it.
+func TestNewsEmailYearMembersAreOffered(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	offered := func(as string, groups ...string) *commpref.AudienceYear {
+		t.Helper()
+		caps, err := e.service(nil).CapabilitiesFor(context.Background(), authz.Principal{ID: e.people[as].String(), Groups: groups})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return caps.Email.YearMembers
+	}
+	if y := offered("yk", "/UYELER/YK"); y != nil {
+		t.Fatalf("no year: %+v", y)
+	}
+	e.notify.year = newsYear
+	if y := offered("yk", "/UYELER/YK"); y == nil || *y != newsYear {
+		t.Fatalf("YK: %+v", y)
+	}
+	if y := offered("leader", newsAirlab+"/LIDERLER"); y != nil {
+		t.Fatalf("a Leader: %+v", y)
+	}
+	for _, err := range []error{commpref.ErrYearMembersOff, errors.New("postgres is down")} {
+		e.notify.yearErr = err
+		if y := offered("yk", "/UYELER/YK"); y != nil {
+			t.Fatalf("%v: %+v", err, y)
+		}
+	}
+}
+
+// Asked about without a year, the count is of today's and names it; the
+// request then carries the year that was counted.
+func TestNewsEmailYearMembersCount(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	e.notify.year = newsYear
+	id, _ := e.mustCreate("leader", newsAirlab, fullHaber)
+	count := func(as, query string) newsResponse {
+		return e.send(as, fiber.MethodGet, "/v1/news/"+id+"/email/count"+query, "")
+	}
+	r := count("yk", "?yearMembers=true")
+	wantStatus(t, "YK", r.rawResponse, 200, "")
+	got := newsDoc(t, r)
+	audience, year := got["audience"].(map[string]any), got["year"].(map[string]any)
+	if audience["yearMembers"] != true || audience["seasonId"] != newsYear.SeasonID.String() || audience["all"] != false ||
+		year["seasonId"] != newsYear.SeasonID.String() || year["label"] != newsYear.Label ||
+		got["counts"].(map[string]any)["total"] != 5.0 || got["skipped"].(map[string]any)["noAccount"] != 3.0 {
+		t.Fatalf("count %v", got)
+	}
+	last := e.notify.counted[len(e.notify.counted)-1]
+	if last.Type != commpref.AudienceYearMembers || last.SeasonID != newsYear.SeasonID || last.Teams != nil {
+		t.Fatalf("asked %+v", last)
+	}
+	if all := newsDoc(t, count("yk", "?all=true")); all["year"] != nil || all["audience"].(map[string]any)["seasonId"] != nil {
+		t.Fatalf("everyone's count names a year: %v", all)
+	}
+	wantStatus(t, "of that year", count("yk", "?yearMembers=true&seasonId="+newsYear.SeasonID.String()).rawResponse, 200, "")
+	wantStatus(t, "of another", count("yk", "?yearMembers=true&seasonId="+newsNextYear.SeasonID.String()).rawResponse, 409, news.CodeEmailYearChanged)
+	wantStatus(t, "a Leader", count("leader", "?yearMembers=true").rawResponse, 422, news.CodeEmailAudienceNotAllowed)
+	wantStatus(t, "everyone too", count("yk", "?yearMembers=true&all=true").rawResponse, 422, news.CodeFieldInvalid)
+	wantStatus(t, "a year alone", count("yk", "?seasonId="+newsYear.SeasonID.String()).rawResponse, 422, news.CodeFieldInvalid)
+	wantStatus(t, "no id", count("yk", "?yearMembers=true&seasonId=2026").rawResponse, 400, "invalid_query")
+	wantStatus(t, "no boolean", count("yk", "?yearMembers=yes").rawResponse, 400, "invalid_query")
+	e.notify.year = commpref.AudienceYear{}
+	wantStatus(t, "no year", count("yk", "?yearMembers=true").rawResponse, 409, news.CodeEmailYearUnavailable)
+}
+
+// The year goes with the e-mail to SkyNotify, as an audience of its own: the
+// same News may go to everyone too. The approval is refused once the year is
+// over, but for the e-mail taken off.
+func TestNewsEmailYearMembersGo(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	e.notify.year = newsYear
+	id := e.yearSubmitted()
+	e.approved(id)
+	e.publish(0)
+	if r := e.mailPass(0); r.Sent != 1 {
+		t.Fatalf("%+v", r)
+	}
+	for _, s := range e.notify.sends {
+		if s.Audience.Type != "year_members" || s.Audience.Teams != nil || s.Audience.SeasonID == nil || *s.Audience.SeasonID != newsYear.SeasonID {
+			t.Fatalf("sent %+v", s.Audience)
+		}
+	}
+	wantStatus(t, "the same members again", e.draftAsks("yk", id, `"title":"Yine","changeNote":"yazım",`+e.asksYear(newsYear.SeasonID)).rawResponse, 409, news.CodeEmailAlreadySent)
+	wantStatus(t, "everyone", e.draftAsks("yk", id, `"title":"Yine","changeNote":"yazım","email":{"requested":true,"commercialContentAbsent":true,
+		"audience":{"all":true,"yearMembers":null,"seasonId":null}}`).rawResponse, 200, "")
+
+	late := e.yearSubmitted()
+	e.notify.set(func() { e.notify.year = newsNextYear })
+	wantStatus(t, "approved in the next year", e.approve("yk", late, `,"email":{"approved":true}`).rawResponse, 409, news.CodeEmailYearChanged)
+	wantStatus(t, "without the e-mail", e.approve("yk", late, `,"email":{"approved":false}`).rawResponse, 200, "")
+	e.publish(0)
+	e.mailPass(0)
+	if len(e.notify.sends) != 1 || e.mailRows(late) != 0 {
+		t.Fatalf("%d sends, %d rows of the late one", len(e.notify.sends), e.mailRows(late))
+	}
+}
+
+// What SkyNotify answers of the year's members: an older one does not know
+// them and the year may end before the hand-over, which end the e-mail; the
+// memberships switched off wait. None is tried as an e-mail to everyone.
+func TestNewsEmailYearMembersNeverWiden(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	e.notify.year = newsYear
+	for _, c := range []struct {
+		name   string
+		answer *mail.NewsSendError
+		state  string
+	}{
+		{"an older SkyNotify", refused(400, "validation_failed"), news.MailFailed},
+		{"the year ended", refused(409, "news_send.year_changed"), news.MailFailed},
+		{"no year", refused(409, "news_send.year_not_set"), news.MailFailed},
+		{"switched off", refused(503, "news_send.audience_unavailable"), news.MailPending},
+	} {
+		id := e.yearSubmitted()
+		e.approved(id)
+		e.publish(0)
+		e.notify.set(func() { e.notify.refuse = c.answer })
+		e.mailPass(0)
+		if m := e.mails(id)[0]; m["state"] != c.state || m["code"] != c.answer.Code {
+			t.Fatalf("%s: %v", c.name, m)
+		}
+	}
+	e.notify.set(func() { e.notify.refuse = nil })
+	if r := e.mailPass(time.Hour); r.Sent != 1 {
+		t.Fatalf("switched on again: %+v", r)
+	}
+	for _, s := range e.notify.sends {
+		if s.Audience.Type != "year_members" {
+			t.Fatalf("sent %+v", s.Audience)
+		}
+	}
 }
 
 // A member asks for an e-mail; the Leader says to whom as they pass it on.

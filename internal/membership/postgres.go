@@ -23,6 +23,9 @@ const yearOverlapConstraint = "seasons_membership_year_excl"
 type PostgresStore struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tellMembers: a record and its cancellation queue their mail
+	// (NotifyMembers).
+	tellMembers bool
 }
 
 // NewPostgresStore reads the time from now; nil is the system clock.
@@ -381,7 +384,10 @@ func (s *PostgresStore) Record(ctx context.Context, in Entry) (m Membership, rep
 		if entered >= RecordsPerDay {
 			return ErrRecordLimit
 		}
-		m, err = insertRecord(ctx, tx, in, year, now)
+		if m, err = insertRecord(ctx, tx, in, year, now); err != nil || !s.tellMembers {
+			return err
+		}
+		m, err = s.mailRecorded(ctx, tx, m.ID, now)
 		return err
 	})
 	if err != nil {
@@ -457,8 +463,14 @@ func insertRecord(ctx context.Context, tx pgx.Tx, in Entry, year Year, now time.
 // stays one.
 func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Membership, err error) {
 	err = s.write(ctx, []uuid.UUID{by}, func(tx pgx.Tx) error {
+		if s.tellMembers {
+			if err := lockPerson(ctx, tx, id); err != nil {
+				return err
+			}
+		}
+		now := s.now()
 		tag, err := tx.Exec(ctx, `UPDATE club_memberships SET cancelled_at = $2, cancelled_by = $3 WHERE id = $1 AND cancelled_at IS NULL`,
-			id, s.now(), by)
+			id, now, by)
 		if subjectlock.IsInactiveAccountReference(err) {
 			return ErrForbidden
 		}
@@ -470,6 +482,9 @@ func (s *PostgresStore) Cancel(ctx context.Context, id, by uuid.UUID) (m Members
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrAlreadyCancelled
+		}
+		if s.tellMembers {
+			return s.mailCancelled(ctx, tx, id, now)
 		}
 		return nil
 	})
@@ -633,6 +648,18 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error)
 	return page, nil
 }
 
+// YearAccounts is the accounts of the year's members, and how many of its
+// members have none: a record that repeats a standing one is nobody more.
+func (s *PostgresStore) YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, noAccount int, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT COALESCE(array_agg(m.user_id) FILTER (WHERE m.user_id IS NOT NULL), '{}'),
+			count(*) FILTER (WHERE m.user_id IS NULL AND d.id IS NULL)
+		FROM club_memberships m
+		LEFT JOIN club_memberships d ON d.id = m.duplicate_of AND d.cancelled_at IS NULL AND d.erased_at IS NULL
+		WHERE m.season_id = $1 AND `+standing, seasonID).Scan(&ids, &noAccount)
+	return ids, noAccount, err
+}
+
 // YearMembers is which of the accounts are members of the year, in one query.
 func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	out := make(map[uuid.UUID]bool)
@@ -666,34 +693,55 @@ func (s *PostgresStore) MembersToday(ctx context.Context, ids []uuid.UUID) (memb
 	return members, err == nil, err
 }
 
+// AccountAddresses is which of the addresses an account has in core's own
+// rows, as its Primary or School e-mail and verified or not, by the normalised
+// address. An erased account has none.
+func (s *PostgresStore) AccountAddresses(ctx context.Context, addresses []string) (map[string]bool, error) {
+	wanted := normalizedAddresses(addresses)
+	if len(wanted) == 0 {
+		return map[string]bool{}, nil
+	}
+	return s.addressSet(ctx, `SELECT a.address FROM users u
+		CROSS JOIN LATERAL (VALUES (lower(btrim(u.email))), (lower(btrim(u.school_email)))) a (address)
+		WHERE a.address = ANY($1::text[])`, wanted)
+}
+
+func normalizedAddresses(addresses []string) []string {
+	out := make([]string, 0, len(addresses))
+	for _, address := range addresses {
+		if address = identity.NormalizeAddress(address); address != "" {
+			out = append(out, address)
+		}
+	}
+	return out
+}
+
+func (s *PostgresStore) addressSet(ctx context.Context, query string, args ...any) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	found, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(found))
+	for _, address := range found {
+		out[address] = true
+	}
+	return out, nil
+}
+
 // YearAddresses is which of the addresses are those of the year's members
 // without an account, by the normalised address. An account's own addresses
 // are not among them.
 func (s *PostgresStore) YearAddresses(ctx context.Context, seasonID uuid.UUID, addresses []string) (map[string]bool, error) {
-	out := make(map[string]bool)
-	wanted := make([]string, 0, len(addresses))
-	for _, address := range addresses {
-		if address = identity.NormalizeAddress(address); address != "" {
-			wanted = append(wanted, address)
-		}
-	}
+	wanted := normalizedAddresses(addresses)
 	if len(wanted) == 0 {
-		return out, nil
+		return map[string]bool{}, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT m.person_email FROM club_memberships m
+	return s.addressSet(ctx, `SELECT m.person_email FROM club_memberships m
 		WHERE m.season_id = $1 AND m.person_email = ANY($2::text[]) AND `+standing, seasonID, wanted)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var address string
-		if err := rows.Scan(&address); err != nil {
-			return nil, err
-		}
-		out[address] = true
-	}
-	return out, rows.Err()
 }
 
 // PersonMembership is a record of a person with its year.
