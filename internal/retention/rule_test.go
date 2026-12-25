@@ -65,7 +65,7 @@ func TestConfigReadsThePeriodOnlyWhenTheSweepIsOn(t *testing.T) {
 // only with the sweep on, and a typo in it stops core.
 func TestNewsRulesFollowTheirOwnSwitch(t *testing.T) {
 	t.Parallel()
-	for raw, apply := range map[string]bool{"": false, "dry-run": false, " apply ": true} {
+	for raw, apply := range map[string]bool{"": false, "off": false, "dry-run": false, " apply ": true} {
 		config, err := ConfigFromEnv(env(map[string]string{ModeEnv: "apply", NewsEnv: raw}), 0)
 		if err != nil || config.NewsApply != apply {
 			t.Fatalf("%q: %+v %v", raw, config, err)
