@@ -146,6 +146,40 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	}
 }
 
+// A push that waited in SkyNotify's queue is asked about by the Event
+// notification's own category: the answer has no unsubscribe link, and the
+// person's switch closes it.
+func TestRecipientsResolveEventPush(t *testing.T) {
+	env := newRecipientsEnv(t, true, false)
+	ask := func(category string) string {
+		t.Helper()
+		got := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
+			fmt.Sprintf(`{"channel":"push","category":%q,"recipients":[{"sub":%q}]}`, category, env.person))
+		if got.status != fiber.StatusOK {
+			t.Fatalf("%s: %d %s", category, got.status, got.raw)
+		}
+		return string(got.raw)
+	}
+	allowed := fmt.Sprintf(`{"results":[{"matched":true,"sub":%q,"member":true,"yearMember":false,"allowed":true,"reason":null}]}`, env.person)
+	for _, category := range []string{"event:updates", "event:reminders", "event:messages"} {
+		if got := ask(category); got != allowed {
+			t.Errorf("%s: %s", category, got)
+		}
+	}
+	off := false
+	if _, err := env.prefs.Update(context.Background(), env.person, []commpref.Change{
+		{Channel: commpref.ChannelPush, Category: commpref.Event(commpref.KindMessages), Enabled: &off},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ask("event:messages"); !strings.Contains(got, `"allowed":false,"reason":"opted_out"`) {
+		t.Errorf("turned off: %s", got)
+	}
+	if got := ask("event:updates"); got != allowed {
+		t.Errorf("another kind: %s", got)
+	}
+}
+
 // member is on every answer that names a person, false for an account that
 // signed itself up and is only in /UYELER, and on no other: not for an
 // address two accounts hold, not for a stranger's.
@@ -331,6 +365,11 @@ func TestRecipientsResolveRefusals(t *testing.T) {
 		{`{"channel":"sms","category":"club:duyuru","recipients":` + one + `}`, "recipients_resolve_invalid"},
 		{`{"category":"club:duyuru","recipients":` + one + `}`, "recipients_resolve_invalid"},
 		{`{"channel":"email","category":"all","recipients":` + one + `}`, "recipients_resolve_invalid"},
+		{`{"channel":"push","category":"all","recipients":` + one + `}`, "recipients_resolve_invalid"},
+		{`{"channel":"push","category":"club:duyuru","recipients":` + one + `}`, "recipients_resolve_invalid"},
+		{`{"channel":"push","category":"event:bulten","recipients":` + one + `}`, "recipients_resolve_invalid"},
+		{`{"channel":"email","category":"event:messages","recipients":` + one + `}`, "recipients_resolve_invalid"},
+		{`{"channel":"email","category":"team:g-weblab:calisma","recipients":` + one + `}`, "recipients_resolve_invalid"},
 		{`{"channel":"email","category":"tracking","recipients":` + one + `}`, "recipients_resolve_invalid"},
 		{`{"channel":"email","category":"club:bulten","recipients":` + one + `}`, "recipients_resolve_invalid"},
 		{`{"channel":"email","category":"club:duyuru","recipients":` + one + `,"x":1}`, "recipients_resolve_invalid"},

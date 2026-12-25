@@ -16,7 +16,8 @@ import (
 
 // ScopeEvent is a category of Event notifications, its Kind one of
 // EventKinds. Like ScopeTracking it is no News category: Category.Valid
-// refuses it, so no link, audience or recipient question takes one.
+// refuses it, so no link or audience takes one; the recipient question takes
+// one for push alone.
 const ScopeEvent Scope = "event"
 
 const (
