@@ -24,6 +24,8 @@ type fakeYears struct {
 	today     uuid.UUID
 	accounts  map[uuid.UUID][]uuid.UUID
 	addresses map[uuid.UUID][]string
+	// others are more of today's members without an account.
+	others []membership.WithoutAccount
 	// held are the addresses in core's rows of the accounts.
 	held  []string
 	fail  error
@@ -41,8 +43,12 @@ func (y *fakeYears) CurrentYear(context.Context) (membership.Year, bool, error) 
 	return year, y.today != uuid.Nil, nil
 }
 
-func (y *fakeYears) YearAccounts(_ context.Context, season uuid.UUID) ([]uuid.UUID, int, error) {
-	return slices.Clone(y.accounts[season]), len(y.addresses[season]), y.fail
+func (y *fakeYears) YearAccounts(_ context.Context, season uuid.UUID) ([]uuid.UUID, []membership.WithoutAccount, error) {
+	var others []membership.WithoutAccount
+	for _, a := range y.addresses[season] {
+		others = append(others, membership.WithoutAccount{ID: uuid.NewSHA1(season, []byte(a)), Name: "Hesapsız Üye", Email: a})
+	}
+	return slices.Clone(y.accounts[season]), append(others, y.others...), y.fail
 }
 
 func (y *fakeYears) YearMembers(_ context.Context, season uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
@@ -59,7 +65,7 @@ func (y *fakeYears) YearAddresses(_ context.Context, season uuid.UUID, addresses
 	y.asked = append(y.asked, addresses...)
 	out := map[string]bool{}
 	for _, a := range addresses {
-		if slices.Contains(y.addresses[season], a) {
+		if slices.Contains(y.addresses[season], a) || slices.ContainsFunc(y.others, func(m membership.WithoutAccount) bool { return normalizeAddress(m.Email) == normalizeAddress(a) }) {
 			out[a] = true
 		}
 	}

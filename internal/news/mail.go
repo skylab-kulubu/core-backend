@@ -539,7 +539,7 @@ func (s *Service) EmailCount(ctx context.Context, p authz.Principal, id uuid.UUI
 	if s.mail.Audiences == nil || !s.mail.Audiences.Enabled() {
 		return EmailCount{}, problem(503, CodeEmailUnavailable, "the audience cannot be read")
 	}
-	req := commpref.AudienceRequest{Type: commpref.AudienceMembers, Kind: commpref.Kind(n.Kind), Visibility: commpref.VisibilityPublic}
+	req := commpref.AudienceRequest{Type: commpref.AudienceMembers, Kind: commpref.Kind(n.Kind), Visibility: commpref.VisibilityPublic, WithoutAccount: true}
 	switch {
 	case audience.All:
 	case audience.YearMembers:

@@ -8120,6 +8120,10 @@
                     },
                     "total": {
                         "type": "integer"
+                    },
+                    "withoutAccount": {
+                        "description": "WithoutAccount are the current year's members who have no account yet.",
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -8135,7 +8139,7 @@
                         "type": "integer"
                     },
                     "noAccount": {
-                        "description": "NoAccount: a Year member without an account yet, on\nAudienceYearMembers alone. A record that repeats another is not\ncounted.",
+                        "description": "NoAccount: a Year member without an account yet whom the asker did not\nask for (AudienceRequest.WithoutAccount), on AudienceYearMembers alone.\nA record that repeats another is not counted.",
                         "type": "integer"
                     },
                     "noEmail": {
@@ -8155,7 +8159,7 @@
                         "type": "integer"
                     },
                     "unverified": {
-                        "description": "Unverified: Keycloak has not verified the Primary e-mail.",
+                        "description": "Unverified: Keycloak has not verified the Primary e-mail, or a Year\nmember's record has an address that an account has without having\nverified it.",
                         "type": "integer"
                     }
                 },
@@ -8280,7 +8284,7 @@
                         "type": "string"
                     },
                     "email": {
-                        "description": "Email is the Primary e-mail, as Keycloak has it.",
+                        "description": "Email is the Primary e-mail, as Keycloak has it; without an account the\naddress the membership was recorded with.",
                         "type": "string"
                     },
                     "name": {
@@ -8291,9 +8295,11 @@
                         "type": "string"
                     },
                     "unsubscribeUrl": {
+                        "description": "UnsubscribeURL is absent without an account: there is no preference to\nturn off, the sender's own link closes the address.",
                         "type": "string"
                     },
                     "userId": {
+                        "description": "UserID is absent for a Year member who has no account yet.",
                         "type": "string"
                     },
                     "via": {
@@ -25036,13 +25042,22 @@
         },
         "/audiences/resolve": {
             "post": {
-                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members kayıtlı herkes, aidat ödesin ödemesin (teams boş), type=year_members bugünün üyelik yılının hesabı olan üyeleri, type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). Alıcılar kullanıcı kimliğine göre sayfa sayfa: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). year_members yılını seasonId ile söyler; yalnız sayı sorulurken boş bırakılabilir ve cevap bugünün yılını year ile verir. O yıl artık bugünün yılı değilse 409 audience_year_changed, bugün hiçbir üyelik yılında değilse 409 audience_year_not_set: başka kitle dönmez. skipped.noAccount o yılın henüz hesabı olmayan üyeleridir. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members kayıtlı herkes, aidat ödesin ödemesin (teams boş), type=year_members bugünün üyelik yılının üyeleri, type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). withoutAccount=true, members ve year_members kitlesine bugünün üyelik yılının henüz hesabı olmayan üyelerini kayıtlarındaki adresle katar: bu alıcılarda userId ve unsubscribeUrl yoktur, kapatma bağlantısını soran verir; sayıları counts.withoutAccount. Adresi bir hesabın doğrulanmış adresi olan üye hesabıyla alır. Alan yoksa hesabı olmayan kimse dönmez. Alıcılar sayfa sayfa gelir: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). year_members yılını seasonId ile söyler; yalnız sayı sorulurken boş bırakılabilir ve cevap bugünün yılını year ile verir. O yıl artık bugünün yılı değilse 409 audience_year_changed, bugün hiçbir üyelik yılında değilse 409 audience_year_not_set: başka kitle dönmez. skipped.noAccount o yılın hesabı olmayan ve withoutAccount istenmediği için dönmeyen üyeleridir. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "resolveAudience",
                 "parameters": [
                     {
                         "description": "Yalnız sayılar",
                         "in": "query",
                         "name": "countOnly",
+                        "schema": {
+                            "default": false,
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Bugünün üyelik yılının hesabı olmayan üyeleri de",
+                        "in": "query",
+                        "name": "withoutAccount",
                         "schema": {
                             "default": false,
                             "type": "boolean"
@@ -55628,7 +55643,7 @@
         },
         "/news/{id}/email/count": {
             "get": {
-                "description": "Haberin e-postası bugün kaç kişiye gider: sürümün istediği kitleye, ya da all=true, yearMembers=true veya teams ile sorulan kitleye (onay vermeden önce seçerken). yearMembers bugünün üyelik yılının hesabı olan üyeleridir: yıl audience.seasonId ve year ile döner, istek de o seasonId'yi taşır; skipped.noAccount henüz hesabı olmayan üyelerdir. skipped, neden dışarıda kaldıklarıyla atlananlardır; kitle gönderim anında yeniden okunur. Bu haberi daha önce alanlar sayıda durur, gönderimde ikinci kez almaz. format istenen, sentFormat gidecek biçimdir: sitelerin haber sayfaları açılana kadar (capabilities news.email.summary false) özet isteği tam metin gider. alreadySent: haber bu kitleye gitti ya da gitmek üzere, ikinci istek 409 news_email_already_sent alır. Kitle kuralı: Lider yalnız yönettiği ekipleri (altındakilerle) sorar, news:manage ve news:approve (ADMIN, YK) herkesi; ekibin üye yazarı yalnız seçilmiş kitleyi görür. Haberi yazabilen, ön onaylayan ya da onaylayan sorar. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haberin e-postası bugün kaç kişiye gider: sürümün istediği kitleye, ya da all=true, yearMembers=true veya teams ile sorulan kitleye (onay vermeden önce seçerken). yearMembers bugünün üyelik yılının üyeleridir: yıl audience.seasonId ve year ile döner, istek de o seasonId'yi taşır; counts.withoutAccount bugünün üyelik yılının henüz hesabı olmayan üyeleridir (all ve yearMembers ile; total içinde): e-posta kayıtlarındaki adrese gider, postadaki bağlantıdan kapatmış olan sayıda durur, gönderimde almaz. skipped, neden dışarıda kaldıklarıyla atlananlardır; kitle gönderim anında yeniden okunur. Bu haberi daha önce alanlar sayıda durur, gönderimde ikinci kez almaz. format istenen, sentFormat gidecek biçimdir: sitelerin haber sayfaları açılana kadar (capabilities news.email.summary false) özet isteği tam metin gider. alreadySent: haber bu kitleye gitti ya da gitmek üzere, ikinci istek 409 news_email_already_sent alır. Kitle kuralı: Lider yalnız yönettiği ekipleri (altındakilerle) sorar, news:manage ve news:approve (ADMIN, YK) herkesi; ekibin üye yazarı yalnız seçilmiş kitleyi görür. Haberi yazabilen, ön onaylayan ya da onaylayan sorar. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "countNewsEmail",
                 "parameters": [
                     {

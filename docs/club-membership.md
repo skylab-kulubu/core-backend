@@ -419,9 +419,13 @@ unset by default). The periods are two constants in
 ## Who reads it
 
 Outside the routes above, two answers to SkyNotify name the Year members while
-`CLUB_MEMBERSHIP` is on ([news-audience.md](news-audience.md)): the audience
-`year_members`, and `yearMember` of a recipient. Both read the records at the
-question.
+`CLUB_MEMBERSHIP` is on ([news-audience.md](news-audience.md)): the audiences
+`year_members` and `members`, and `yearMember` of a recipient. Both read the
+records at the question. The audiences hold the current year's members who have
+no account by the name and address of their record
+([Members without an account](news-audience.md#members-without-an-account)):
+the News e-mail reaches them there. An account opened later and linked is mailed
+at its own address from then on.
 
 ## Going back a release
 
