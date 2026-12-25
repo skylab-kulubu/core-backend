@@ -21,8 +21,10 @@ type AssignmentLine struct {
 	Assignment
 	FirstName string `json:"firstName"`
 	LastName  string `json:"lastName"`
-	// Erased: the person's account is erased; the line stays as a count.
+	// Erased: the person's account is erased. Removed: the line is past
+	// the time it names a person. Either way it stays as a count.
 	Erased    bool `json:"erased"`
+	Removed   bool `json:"removed"`
 	CanReview bool `json:"canReview"`
 }
 
@@ -50,7 +52,7 @@ func (s *Service) names(ctx context.Context, lines []AssignmentLine) error {
 	for i := range lines {
 		l := &lines[i]
 		if l.UserID == nil {
-			l.Erased = true
+			l.Erased, l.Removed = !l.removed, l.removed
 			continue
 		}
 		if person, ok := people[*l.UserID]; ok {
@@ -161,8 +163,9 @@ func submittable(t Task, a Assignment, now time.Time) error {
 // submitRefusal is why person may not send a version of a now, nil when
 // they may: the task not published or archived, excused, accepted, past
 // their close, or no longer in the task's scope (ADR 0096: one's
-// own work only inside the scope). err is Keycloak that cannot be read.
-func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGroup, t Task, a Assignment, person uuid.UUID, now time.Time) (*ProblemError, error) {
+// own work only inside the scope). fresh reads that scope as taskExpected
+// does. err is Keycloak that cannot be read.
+func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGroup, t Task, a Assignment, person uuid.UUID, now time.Time, fresh bool) (*ProblemError, error) {
 	if !t.open() {
 		return &ProblemError{Status: http.StatusConflict, Code: CodeTaskNotOpen, Detail: "the task is not published or is archived"}, nil
 	}
@@ -171,7 +174,7 @@ func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGrou
 		errors.As(err, &refused)
 		return refused, nil
 	}
-	expected, err := s.taskExpected(ctx, team, t, false)
+	expected, err := s.taskExpected(ctx, team, t, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +187,7 @@ func (s *Service) submitRefusal(ctx context.Context, team identity.WorkspaceGrou
 // markSubmit fills the caller's own assignment's canSubmit and
 // submitRefusal.
 func (s *Service) markSubmit(ctx context.Context, team identity.WorkspaceGroup, t Task, a *Assignment, person uuid.UUID) error {
-	refused, err := s.submitRefusal(ctx, team, t, *a, person, s.now().UTC())
+	refused, err := s.submitRefusal(ctx, team, t, *a, person, s.now().UTC(), false)
 	if err != nil {
 		return err
 	}
@@ -217,7 +220,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 		return AssignmentDetail{}, err
 	}
 	now := s.now().UTC()
-	if refused, err := s.submitRefusal(ctx, team, t, a, c.id, now); err != nil {
+	if refused, err := s.submitRefusal(ctx, team, t, a, c.id, now, false); err != nil {
 		return AssignmentDetail{}, err
 	} else if refused != nil {
 		return AssignmentDetail{}, refused
@@ -227,7 +230,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 		return AssignmentDetail{}, err
 	}
 	for _, file := range checked.Files {
-		if err := s.checkFile(ctx, c, file); err != nil {
+		if err := s.checkFile(ctx, c, file, media.PurposeTeamSubmission, media.RoleTeamSubmission); err != nil {
 			return AssignmentDetail{}, err
 		}
 	}
@@ -238,7 +241,7 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 	case errors.As(err, &state):
 		return AssignmentDetail{}, submittable(t, Assignment{Status: state.status}, now)
 	case errors.Is(err, errFileTaken):
-		return AssignmentDetail{}, problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this task")
+		return AssignmentDetail{}, fileInvalid()
 	case err != nil:
 		return AssignmentDetail{}, err
 	}
@@ -249,11 +252,16 @@ func (s *Service) Submit(ctx context.Context, p authz.Principal, groupID string,
 	return s.detail(ctx, c, team, t, ta, a)
 }
 
-// checkFile refuses a file the caller may not send: no such Media, not a
-// team_submission, not theirs, or one that cannot be linked. Each is the
+// fileInvalid is the one answer for every file the caller may not use.
+func fileInvalid() error {
+	return problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this")
+}
+
+// checkFile refuses a file the caller may not send: no such Media, not of
+// purpose, not theirs, or one that cannot be linked in role. Each is the
 // same 422 file_invalid, so the answer tells nothing of another's Media.
-func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error {
-	refused := problem(http.StatusUnprocessableEntity, CodeFileInvalid, "a file is not one you uploaded for this task")
+func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID, purpose string, role media.Role) error {
+	refused := fileInvalid()
 	if s.files == nil {
 		return refused
 	}
@@ -264,10 +272,10 @@ func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error 
 	if err != nil {
 		return err
 	}
-	if m.Purpose != media.PurposeTeamSubmission || m.UploadedBy != c.id {
+	if m.Purpose != purpose || m.UploadedBy != c.id {
 		return refused
 	}
-	if err := s.files.Linker.CheckLink(ctx, id, media.RoleTeamSubmission); err != nil {
+	if err := s.files.Linker.CheckLink(ctx, id, role); err != nil {
 		var link *media.LinkRefusal
 		if errors.As(err, &link) {
 			return refused
@@ -282,7 +290,7 @@ func (s *Service) checkFile(ctx context.Context, c *caller, id uuid.UUID) error 
 func extensionDue(t Task, due time.Time, now time.Time) (time.Time, error) {
 	due = due.UTC().Truncate(time.Minute)
 	if !due.After(now) || due.Before(t.DueAt) {
-		return time.Time{}, ErrInvalid
+		return time.Time{}, invalid("dueAt")
 	}
 	return due, nil
 }
@@ -307,10 +315,16 @@ func (s *Service) Review(ctx context.Context, p authz.Principal, groupID string,
 	comment := cleanText(in.Comment, true)
 	now := s.now().UTC()
 	switch {
-	case in.Version < 1, in.Decision != DecisionAccept && in.Decision != DecisionReturn, utf8.RuneCountInString(comment) > MaxComment,
-		in.Score != nil && (t.MaxScore == nil || *in.Score < 0 || *in.Score > *t.MaxScore),
-		in.DueAt != nil && in.Decision != DecisionReturn:
-		return AssignmentDetail{}, ErrInvalid
+	case in.Version < 1:
+		return AssignmentDetail{}, invalid("version")
+	case in.Decision != DecisionAccept && in.Decision != DecisionReturn:
+		return AssignmentDetail{}, invalid("decision")
+	case utf8.RuneCountInString(comment) > MaxComment:
+		return AssignmentDetail{}, invalid("comment")
+	case in.Score != nil && (t.MaxScore == nil || *in.Score < 0 || *in.Score > *t.MaxScore):
+		return AssignmentDetail{}, invalid("score")
+	case in.DueAt != nil && in.Decision != DecisionReturn:
+		return AssignmentDetail{}, invalid("dueAt")
 	}
 	var extension *time.Time
 	if in.DueAt != nil {
@@ -349,7 +363,7 @@ func (s *Service) UpdateAssignment(ctx context.Context, p authz.Principal, group
 		return AssignmentDetail{}, problem(http.StatusConflict, CodeTaskNotOpen, "the task is not published or is archived")
 	}
 	if !in.DueAt.Set && in.Excused == nil {
-		return AssignmentDetail{}, ErrInvalid
+		return AssignmentDetail{}, invalid("")
 	}
 	now := s.now().UTC()
 	if in.DueAt.Value != nil {
@@ -389,7 +403,7 @@ func (s *Service) Extend(ctx context.Context, p authz.Principal, groupID string,
 	}
 	now := s.now().UTC()
 	if in.DueAt == nil || !in.DueAt.After(now) || !in.DueAt.After(t.DueAt) {
-		return Extensions{}, ErrInvalid
+		return Extensions{}, invalid("dueAt")
 	}
 	due := in.DueAt.UTC().Truncate(time.Minute)
 	n, err := s.store.ExtendMissing(ctx, t.ID, due, c.id, now)
@@ -452,7 +466,7 @@ func (s *Service) AddComment(ctx context.Context, p authz.Principal, groupID str
 	}
 	body = cleanText(body, true)
 	if body == "" || utf8.RuneCountInString(body) > MaxComment {
-		return Comment{}, ErrInvalid
+		return Comment{}, invalid("body")
 	}
 	comment, err := s.store.AddComment(ctx, a.ID, c.id, body, s.now().UTC())
 	if err != nil {

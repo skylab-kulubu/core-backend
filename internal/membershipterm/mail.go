@@ -116,6 +116,10 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 		}
 		return "failed"
 	}
+	if skip == teammail.SkipNoEmail && s.config.Notification && !recipient.ServiceAccount {
+		// The inbox needs no address.
+		skip = ""
+	}
 	if skip != "" {
 		return "skipped_" + string(skip)
 	}
@@ -129,10 +133,17 @@ func (s *Service) deliver(parent context.Context, m Mail) string {
 	if m.Notice == NoticeExpiredList && vars["Count"] == "0" {
 		return skippedErased
 	}
-	err = s.config.Mail.ManagementTerm(ctx, recipient.Email, recipient.FullName, vars)
+	if s.config.Notification {
+		err = s.config.Mail.ManagementTermNotification(ctx, m.ID, mail.MembershipRecipient{
+			Sub: m.RecipientID, Email: recipient.Email, FullName: recipient.FullName,
+		}, vars)
+	} else {
+		err = s.config.Mail.ManagementTerm(ctx, recipient.Email, recipient.FullName, vars)
+	}
 	var refused *mail.SendError
 	switch {
-	case err == nil:
+	case err == nil, errors.As(err, &refused) && refused.KeyReused():
+		// A key reused: an earlier try went and its answer was lost.
 		return "sent"
 	case errors.Is(err, mail.ErrTemplateUnconfigured):
 		return "skipped_" + string(teammail.SkipKindOff)
@@ -156,7 +167,7 @@ var noticeNames = map[Notice]string{
 // always sent, empty when it does not apply. No e-mail address.
 func (s *Service) vars(ctx context.Context, m Mail, recipient teammail.Recipient) (map[string]string, error) {
 	vars := map[string]string{
-		"Notice": noticeNames[m.Notice], "DaysLeft": "", "Self": "no", "SubjectName": "", "GroupName": "", "GroupId": "",
+		"Notice": noticeNames[m.Notice], "DaysLeft": "", "Self": "no", "SubjectName": "", "GroupName": "", "GroupId": "", "TeamName": "",
 		"Role": "", "EndsAt": "", "Count": "", "Items": "",
 	}
 	switch m.Notice {
@@ -179,6 +190,7 @@ func (s *Service) vars(ctx context.Context, m Mail, recipient teammail.Recipient
 		}
 		group := s.group(ctx, ref, m.GroupPath)
 		vars["GroupName"], vars["GroupId"] = s.groupName(ctx, group), group.ID
+		vars["TeamName"], _ = s.leadersTeam(ctx, group)
 		vars["Role"] = s.config.Rules.Role(m.GroupPath)
 		if m.EndsAt != nil {
 			vars["EndsAt"] = m.EndsAt.In(istanbul).Format(dateLayout)
@@ -226,20 +238,32 @@ func (s *Service) group(ctx context.Context, ref, path string) identity.Group {
 	return g
 }
 
-// groupName is how the mails name g: a Team's Leader group by its Team,
-// "WEBLAB/LIDERLER · Web Geliştirme" (its own name alone says no more than
-// LIDERLER), any other Group as groupName does.
-func (s *Service) groupName(ctx context.Context, g identity.Group) string {
+// leaderNames name what a Leader group's members are in their Team.
+var leaderNames = map[string]string{"LIDERLER": "lider", "KOORDINATORLER": "koordinatör"}
+
+// leadersTeam is the name of the Team whose Leader group g is, as the team
+// membership mail names it ("WEBLAB · Web Geliştirme"), and the Leader
+// group's role (LIDERLER, KOORDINATORLER); both empty for any other Group.
+func (s *Service) leadersTeam(ctx context.Context, g identity.Group) (name, role string) {
 	team, role, ok := authz.TeamOf(g.Path, s.config.Rules.PrivilegedRoots, s.config.Rules.LeaderSubgroups)
 	if !ok || role == "" {
+		return "", ""
+	}
+	return groupName(s.group(ctx, team, team)), role
+}
+
+// groupName is how the mails name g: a Team's Leader group by its Team and
+// what its members are there, "WEBLAB · Web Geliştirme (lider)", never by its
+// path; any other Group as the function groupName does.
+func (s *Service) groupName(ctx context.Context, g identity.Group) string {
+	team, role := s.leadersTeam(ctx, g)
+	if team == "" {
 		return groupName(g)
 	}
-	teamGroup := s.group(ctx, team, team)
-	code := groupCode(teamGroup) + "/" + groupCode(g)
-	if turkish := strings.TrimSpace(teamGroup.Attributes["display_name_tr"]); turkish != "" && turkish != groupCode(teamGroup) {
-		return code + " · " + turkish
+	if name := leaderNames[role]; name != "" {
+		return team + " (" + name + ")"
 	}
-	return code
+	return team
 }
 
 // groupCode is a Group's code: its name, or its path's last segment.

@@ -95,6 +95,19 @@ func unverifiedAckFrom(ctx context.Context) bool {
 	return ack
 }
 
+type auditActionKey struct{}
+
+// withAuditAction gives the audited directory the action of the attribute
+// write that ctx makes, when it is not a plain group.attributes.
+func withAuditAction(ctx context.Context, action teamaudit.Action) context.Context {
+	return context.WithValue(ctx, auditActionKey{}, action)
+}
+
+func auditActionFrom(ctx context.Context) (teamaudit.Action, bool) {
+	action, ok := ctx.Value(auditActionKey{}).(teamaudit.Action)
+	return action, ok
+}
+
 type auditAfterKey struct{}
 
 // withAuditAfter gives the audited directory the after of the member add

@@ -48,6 +48,9 @@ type AttendanceRow struct {
 	Source   string           `json:"source"`
 	MarkedBy *uuid.UUID       `json:"markedBy,omitempty"`
 	MarkedAt time.Time        `json:"markedAt"`
+	// removed: the retention sweep took the person off; false without a
+	// person is an erased account.
+	removed bool
 }
 
 // Notice is a member's absence notice.
@@ -153,11 +156,11 @@ func (s *PostgresStore) CheckInCandidates(ctx context.Context, teams []uuid.UUID
 	return collect(rows, scanMeeting)
 }
 
-const rowColumns = `user_id, status, source, marked_by, marked_at`
+const rowColumns = `user_id, status, source, marked_by, marked_at, person_removed_at IS NOT NULL`
 
 func scanRow(row pgx.Row) (AttendanceRow, error) {
 	var r AttendanceRow
-	err := row.Scan(&r.UserID, &r.Status, &r.Source, &r.MarkedBy, &r.MarkedAt)
+	err := row.Scan(&r.UserID, &r.Status, &r.Source, &r.MarkedBy, &r.MarkedAt, &r.removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AttendanceRow{}, ErrNotFound
 	}
@@ -362,7 +365,7 @@ func (s *PostgresStore) Mine(ctx context.Context, userID uuid.UUID, meetings []u
 	for rows.Next() {
 		var id uuid.UUID
 		var r AttendanceRow
-		if err := rows.Scan(&id, &r.UserID, &r.Status, &r.Source, &r.MarkedBy, &r.MarkedAt); err != nil {
+		if err := rows.Scan(&id, &r.UserID, &r.Status, &r.Source, &r.MarkedBy, &r.MarkedAt, &r.removed); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}

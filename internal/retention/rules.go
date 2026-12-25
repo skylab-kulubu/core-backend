@@ -50,6 +50,11 @@ const (
 	// (docs/subject-requests.md), three years after it was answered or
 	// rejected; the row goes with its trail. An open request stays.
 	SubjectRequestPeriod = 3 * 365 * day
+	// AccessReviewItemPeriod: an access review's items (who was reviewed,
+	// the answer and the reviewer), 30 days after it closed: long enough to
+	// see a wrong answer and put it right. The review's row and its counts,
+	// which name nobody, stay.
+	AccessReviewItemPeriod = 30 * day
 	// ManagementTermPeriod: a management membership term (YK, DK, a Team's
 	// Leaders; docs/management-membership-terms.md), three years after the
 	// membership ended (ended_at). An open term, expired
@@ -66,6 +71,11 @@ const (
 	// (event.CoOrganizerPersonGrace), before the row goes; a team row lives
 	// with the Event.
 	CoOrganizerPeoplePeriod = 90 * day
+	// CompetitionStaffPeriod: a Competition's staff, taken back or not
+	// (competition_staff, docs/competitions.md "Staff"), its Event's end +
+	// 90 days, as the Event's Co-organizer people, whose rights end with
+	// theirs.
+	CompetitionStaffPeriod = CoOrganizerPeoplePeriod
 	// FormRespondentPeriod: an Unticketed respondent (event_form_respondents,
 	// docs/form-respondents.md), the Event's end + 2 years, as a guest's
 	// identity (an Event without a date: the row's created_at).
@@ -92,6 +102,10 @@ const (
 	// ten minutes; the workspace job deletes the rows an hour old while the
 	// workspace is open, this rule whatever TEAM_WORKSPACE says.
 	TeamCheckinFailurePeriod = day
+	// TeamActionItemRequestPeriod: the record of a request that made an
+	// action item (team_action_item_requests: digests of its Idempotency-Key
+	// and body), 30 days after it; a key sent again later makes a new item.
+	TeamActionItemRequestPeriod = 30 * day
 	// TeamTaskFilePeriod: a team task submission's files, links and text
 	// (team_task_submission_files, team_task_submissions), a year after
 	// the task's Season ended (ADR 0096; a task without a Season,
@@ -102,10 +116,60 @@ const (
 	// Seasons after the task's have ended (ADR 0096); the cutoff
 	// is a day past that Season's last day, as for the attendance.
 	TeamTaskPeopleSlack = day
+	// TeamPollVotePeriod: a vote in a Team's poll (team_poll_votes), 30 days
+	// after the poll closed; the counts were written at the close
+	// and stay.
+	TeamPollVotePeriod = 30 * day
+	// TeamResourceFilePeriod: a file in a Team's resource library
+	// (team_resources), a year after the Season it was added in ended (one
+	// added outside a Season, a year after it was added); the resource stays.
+	TeamResourceFilePeriod = 365 * day
+	// TeamModuleProgressSlack: a completed course module
+	// (team_module_progress) loses the person once two Seasons that began
+	// after it have ended; the cutoff is a day past the second's last day,
+	// as for the attendance.
+	TeamModuleProgressSlack = day
+	// TeamStatusUpdatePeriod: how a Team stood, as its Leader wrote it
+	// (team_status_updates), three years after it.
+	TeamStatusUpdatePeriod = 3 * 365 * day
+	// TeamNoticePeriod: a Team's archived notice (team_notices), a year
+	// after it was archived.
+	TeamNoticePeriod = 365 * day
+	// NewsMailPeriod: a News e-mail's record, who asked for it and who approved
+	// it included, as the News's audit events (docs/news-workflow.md "E-mail").
+	NewsMailPeriod = 3 * 365 * day
+	// NewsTrashPeriod: a News in the trash, never published.
+	NewsTrashPeriod = 30 * day
+	// NewsUnpublishedPeriod: a version sent for a decision and never
+	// published, from its last change.
+	NewsUnpublishedPeriod = 365 * day
+	// NewsAuditPeriod: a News's audit events, the publisher's included.
+	NewsAuditPeriod = 3 * 365 * day
+	// NewsPinPeriod: a pin on a Team's site, from its end.
+	NewsPinPeriod = 30 * day
 	// ProblemReportPeriod runs from submission, even for open reports.
 	ProblemReportPeriod = 365 * day
 	// EventMessagePeriod runs from submission, including withdrawn messages.
 	EventMessagePeriod = 365 * day
+	// TeamInvitationPeriod: a team invitation (team_invitations,
+	// docs/team-invitations.md), 90 days after it was accepted, declined,
+	// revoked, voided or its last day passed. Its address went with that
+	// ending; a waiting one stays until its last day.
+	TeamInvitationPeriod = 90 * day
+	// TeamInvitationCountPeriod: how many invitations an address got on a
+	// day (team_invitation_address_counts, its SHA-256), 30 days after it:
+	// the limit looks no further back.
+	TeamInvitationCountPeriod = 30 * day
+	// AccessRequestPeriod: a request to join a Team (access_requests,
+	// docs/access-requests.md), a year after it was approved, denied,
+	// cancelled, voided or its last day passed. Its justification went with
+	// that ending.
+	AccessRequestPeriod = 365 * day
+	// CompetitionResultNamePeriod: a guest's name in a published competition
+	// result (competition_result_rows, competition_result_members), once their Ticket has lost its
+	// identity (GuestIdentityPeriod): the same run, for a result published
+	// at least a day before.
+	CompetitionResultNamePeriod = day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -137,8 +201,19 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, doorUndoRules()...)
 	rules = append(rules, teamWorkspaceRules()...)
 	rules = append(rules, teamTaskRules()...)
+	rules = append(rules, teamPollRules()...)
+	rules = append(rules, teamLearningRules()...)
+	rules = append(rules, teamStatusRules()...)
 	rules = append(rules, problemReportRules()...)
 	rules = append(rules, eventMessageRules()...)
+	rules = append(rules, teamInvitationRules()...)
+	rules = append(rules, accessReviewRules()...)
+	rules = append(rules, accessRequestRules()...)
+	rules = append(rules, newsMailRules()...)
+	rules = append(rules, competitionResultRules()...)
+	rules = append(rules, teamNoticeRules()...)
+	rules = append(rules, competitionStaffRules()...)
+	rules = append(rules, newsRules(c)...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -363,6 +438,16 @@ func subjectRequestRules() []Rule {
 	}}
 }
 
+// accessReviewRules: a review that waits in closing counts from its last
+// moment, so waiting never keeps the items longer.
+func accessReviewRules() []Rule {
+	return []Rule{{
+		Name: "access_review_items_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "access_review_items", alias: "ri", key: "id", Period: AccessReviewItemPeriod,
+		where: `(SELECT LEAST(ar.closed_at, ar.closes_at) FROM access_reviews ar WHERE ar.id = ri.review_id) < $1`,
+	}}
+}
+
 // managementTermRules delete a management membership term three years after
 // its membership ended. The anchor is
 // ended_at, when the person left the Group (removed through core, or found
@@ -401,6 +486,20 @@ func coOrganizerPeopleRules() []Rule {
 	}}
 }
 
+// competitionStaffRules delete a Competition's staff 90 days after its
+// Event, as co_organizer_people the Event's people: counted and left while
+// the Event has no date. What the staff wrote stays in the ledger with its
+// basis, and the lifecycle record keeps when each was assigned, unnamed.
+func competitionStaffRules() []Rule {
+	ended := `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = st.competition_id)`
+	return []Rule{{
+		Name: "competition_staff", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "competition_staff", alias: "st", key: "id", Period: CompetitionStaffPeriod,
+		where:      ended + ` < $1`,
+		anchorless: ended + ` IS NULL`,
+	}}
+}
+
 // linkedGuestRules: a guest Ticket linked to an account
 // (docs/guest-account-links.md) keeps its name and e-mail as the account's,
 // but the university, department and grade a Walk-in or a form's mapping
@@ -416,6 +515,39 @@ func linkedGuestRules() []Rule {
 			AND (t.guest_university <> '' OR t.guest_department <> '' OR t.guest_grade <> '')
 			AND COALESCE(` + ticketEventEndSQL + `, t.created_at) < $1`,
 		set: `guest_university = '', guest_department = '', guest_grade = '', updated_at = now()`,
+	}}
+}
+
+// competitionResultRules take the name of a person nobody is left behind off
+// the published competition results (docs/competitions.md "Result
+// publication"): a guest whose identity guest_identity emptied, earlier in
+// the same run, or a member's Ticket without its owner. The place and score
+// stay, and so does a team's name; its members' names go as a person's
+// (competition_result_member_names). Account erasure clears a person's own rows
+// itself; this rule also finds what a publication wrote while a sweep's
+// statement was emptying the Ticket.
+func competitionResultRules() []Rule {
+	return []Rule{{
+		Name: "competition_result_names", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_result_rows", alias: "rr", key: "ctid", Period: CompetitionResultNamePeriod,
+		where: `rr.name_state = 'shown'
+			AND (SELECT cr.published_at FROM competition_results cr WHERE cr.id = rr.result_id) < $1
+			AND EXISTS (SELECT 1 FROM competition_entrants ce
+				JOIN competition_entrant_members cm ON cm.entrant_id = ce.id
+				JOIN tickets ct ON ct.id = cm.ticket_id
+				WHERE ce.id = rr.entrant_id AND ce.kind = 'individual' AND CASE ct.ticket_type
+					WHEN 'GUEST' THEN btrim(ct.guest_first_name || ct.guest_last_name) = ''
+					ELSE ct.owner_id IS NULL END)`,
+		set: `display_name = NULL, name_state = 'erased'`,
+	}, {
+		Name: "competition_result_member_names", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_result_members", alias: "rm", key: "ctid", Period: CompetitionResultNamePeriod,
+		where: `rm.name_state = 'shown'
+			AND (SELECT cr.published_at FROM competition_results cr WHERE cr.id = rm.result_id) < $1
+			AND EXISTS (SELECT 1 FROM tickets ct WHERE ct.id = rm.ticket_id AND CASE ct.ticket_type
+				WHEN 'GUEST' THEN btrim(ct.guest_first_name || ct.guest_last_name) = ''
+				ELSE ct.owner_id IS NULL END)`,
+		set: `display_name = NULL, name_state = 'erased'`,
 	}}
 }
 
@@ -444,6 +576,8 @@ func doorUndoRules() []Rule {
 //     a Season without an end or a start, or archived, counts for nothing.
 //   - team_checkin_failures_age: a wrong code a person entered goes a day
 //     after it, whether the workspace is open or not.
+//   - team_action_item_requests_age: what tells a repeated action item
+//     request goes 30 days after it; the task it made stays.
 func teamWorkspaceRules() []Rule {
 	return []Rule{{
 		Name: "team_absence_notes", Version: 1, Kind: KindSweep, Action: ActionDelete,
@@ -454,7 +588,7 @@ func teamWorkspaceRules() []Rule {
 		Table: "team_meeting_attendance_changes", alias: "tc", key: "id", Period: TeamAttendanceChangePeriod,
 		where: `tc.changed_at < $1`,
 	}, {
-		Name: "team_attendance_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_attendance_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_meeting_attendance", alias: "ta", key: "id", Period: TeamAttendancePeopleSlack,
 		where: `ta.user_id IS NOT NULL AND (
 			SELECT count(*) FROM seasons ls
@@ -462,11 +596,15 @@ func teamWorkspaceRules() []Rule {
 			  AND ls.start_date > (SELECT COALESCE(ms.end_date, tm.starts_at) FROM team_meetings tm
 				LEFT JOIN seasons ms ON ms.id = tm.season_id WHERE tm.id = ta.meeting_id)
 		) >= 2`,
-		set: `user_id = NULL, marked_by = NULL`,
+		set: `user_id = NULL, marked_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_checkin_failures_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_checkin_failures", alias: "tf", key: "ctid", Period: TeamCheckinFailurePeriod,
 		where: `tf.failed_at < $1`,
+	}, {
+		Name: "team_action_item_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_action_item_requests", alias: "tr", key: "ctid", Period: TeamActionItemRequestPeriod,
+		where: `tr.created_at < $1`,
 	}}
 }
 
@@ -483,11 +621,21 @@ func teamTaskSeasonsEnded(task string) string {
 		) >= 2`
 }
 
-// teamTaskContentEnd is when a task's Season ended (the day after its last
-// day; a task without a Season, its due), for the assignment the column
-// names: its submissions' content goes a year on.
+// teamSeasonOver is when the content of a Team's record of the Season se
+// (left joined on season) starts to age: the day after the Season's last
+// day; for a Season without one, once it is archived, but not before without
+// (the task's due may come later), and never (NULL) while it runs. A record
+// without a Season ages from without.
+func teamSeasonOver(season, without string) string {
+	return `CASE WHEN ` + season + ` IS NULL THEN ` + without + ` ELSE COALESCE(se.end_date + interval '1 day',
+			CASE WHEN se.archived_at IS NOT NULL THEN GREATEST(se.archived_at, ` + without + `) END) END`
+}
+
+// teamTaskContentEnd is when a task's Season was over (teamSeasonOver; a
+// task without a Season, its due), for the assignment the column names: its
+// submissions' content goes a year on.
 func teamTaskContentEnd(assignment string) string {
-	return `(SELECT COALESCE(se.end_date + interval '1 day', tt.due_at) FROM team_task_assignments ta
+	return `(SELECT ` + teamSeasonOver("tt.season_id", "tt.due_at") + ` FROM team_task_assignments ta
 			JOIN team_tasks tt ON tt.id = ta.task_id LEFT JOIN seasons se ON se.id = tt.season_id
 			WHERE ta.id = ` + assignment + `)`
 }
@@ -508,19 +656,19 @@ func teamTaskContentEnd(assignment string) string {
 //   - team_task_named_people: the people a task named go then too.
 func teamTaskRules() []Rule {
 	return []Rule{{
-		Name: "team_task_files", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Name: "team_task_files", Version: 2, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_submission_files", alias: "tf", key: "ctid", Period: TeamTaskFilePeriod,
 		where: teamTaskContentEnd(`(SELECT ts.assignment_id FROM team_task_submissions ts WHERE ts.id = tf.submission_id)`) + ` < $1`,
 	}, {
-		Name: "team_task_submission_content", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_task_submission_content", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_task_submissions", alias: "ts", key: "id", Period: TeamTaskFilePeriod,
 		where: `ts.content_removed_at IS NULL AND ` + teamTaskContentEnd("ts.assignment_id") + ` < $1`,
 		set:   `links = '{}', body = '', content_removed_at = now()`,
 	}, {
-		Name: "team_task_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Name: "team_task_people", Version: 2, Kind: KindSweep, Action: ActionScrub,
 		Table: "team_task_assignments", alias: "ta", key: "id", Period: TeamTaskPeopleSlack,
 		where: `ta.user_id IS NOT NULL AND ` + teamTaskSeasonsEnded("ta.task_id"),
-		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL`,
+		set:   `user_id = NULL, reviewed_by = NULL, updated_by = NULL, person_removed_at = now()`,
 	}, {
 		Name: "team_task_comments", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_comments", alias: "tc", key: "id", Period: TeamTaskPeopleSlack,
@@ -529,6 +677,68 @@ func teamTaskRules() []Rule {
 		Name: "team_task_named_people", Version: 1, Kind: KindSweep, Action: ActionDelete,
 		Table: "team_task_people", alias: "tp", key: "ctid", Period: TeamTaskPeopleSlack,
 		where: teamTaskSeasonsEnded("tp.task_id"),
+	}}
+}
+
+// teamPollRules are the team polls' (docs/team-workspace.md "Polls"):
+// who gave which vote goes 30 days after the poll closed. closed_at is
+// written in the transaction that writes the options' totals, so no count is
+// lost; a poll the workspace job has not closed yet keeps its votes.
+func teamPollRules() []Rule {
+	return []Rule{{
+		Name: "team_poll_votes", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_poll_votes", alias: "pv", key: "ctid", Period: TeamPollVotePeriod,
+		where: `(SELECT tp.closed_at FROM team_poll_options po JOIN team_polls tp ON tp.id = po.poll_id WHERE po.id = pv.option_id) < $1`,
+	}}
+}
+
+// teamLearningRules are the learning path's and the resource library's
+// (docs/team-workspace.md "Learning", "Resources"):
+//   - team_resource_files: a resource's file goes a year after the Season it
+//     was added in ended; the resource, its title and tags stay
+//     (file_removed_at says so) and the Media is detached and purged as any
+//     detached Media.
+//   - team_module_progress_people: a completed module loses the person once
+//     two Seasons that began after it have both ended; the row stays, as a
+//     count.
+func teamLearningRules() []Rule {
+	return []Rule{{
+		Name: "team_resource_files", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_resources", alias: "tr", key: "id", Period: TeamResourceFilePeriod,
+		where: `tr.media_id IS NOT NULL AND (SELECT ` + teamSeasonOver("tr.season_id", "tr.created_at") + `
+			FROM (SELECT 1) one LEFT JOIN seasons se ON se.id = tr.season_id) < $1`,
+		set: `media_id = NULL, file_removed_at = now()`,
+	}, {
+		Name: "team_module_progress_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "team_module_progress", alias: "mp", key: "id", Period: TeamModuleProgressSlack,
+		where: `mp.user_id IS NOT NULL AND (
+			SELECT count(*) FROM seasons ls
+			WHERE ls.archived_at IS NULL AND ls.end_date IS NOT NULL AND ls.end_date + interval '1 day' <= $1
+			  AND ls.start_date > mp.completed_at
+		) >= 2`,
+		set: `user_id = NULL`,
+	}}
+}
+
+// teamStatusRules are the team status updates'
+// (docs/team-workspace.md "Team status"): an update goes three years after
+// it was written, note and writer with it.
+func teamStatusRules() []Rule {
+	return []Rule{{
+		Name: "team_status_updates_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_status_updates", alias: "su", key: "id", Period: TeamStatusUpdatePeriod,
+		where: `su.written_at < $1`,
+	}}
+}
+
+// teamNoticeRules are the Teams' notices'
+// (docs/team-workspace.md "Notices"): an archived one goes a year after its
+// archive, text, writer and scope with it. One nobody archives stays.
+func teamNoticeRules() []Rule {
+	return []Rule{{
+		Name: "team_notices_archived", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_notices", alias: "nt", key: "id", Period: TeamNoticePeriod,
+		where: `nt.archived_at < $1`,
 	}}
 }
 
@@ -578,6 +788,91 @@ func eventMessageRules() []Rule {
 		Table: "event_messages", alias: "em", key: "id", Period: EventMessagePeriod,
 		where: `em.created_at < $1`,
 	}}
+}
+
+// Finished team invitations and the counts of the addresses they went to,
+// whatever TEAM_INVITATIONS says.
+func teamInvitationRules() []Rule {
+	return []Rule{{
+		Name: "team_invitations_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_invitations", alias: "ti", key: "id", Period: TeamInvitationPeriod,
+		where: `ti.finished_at < $1`,
+	}, {
+		Name: "team_invitation_address_counts_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "team_invitation_address_counts", alias: "tc", key: "ctid", Period: TeamInvitationCountPeriod,
+		where: `tc.day < ($1::timestamptz AT TIME ZONE 'Europe/Istanbul')::date`,
+	}}
+}
+
+// Finished access requests, whatever ACCESS_REQUESTS says.
+func accessRequestRules() []Rule {
+	return []Rule{{
+		Name: "access_requests_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "access_requests", alias: "ar", key: "id", Period: AccessRequestPeriod,
+		where: `ar.finished_at < $1`,
+	}}
+}
+
+// newsMailRules delete the News e-mails that ended, whatever NEWS_MAIL says;
+// one still waiting is never selected.
+func newsMailRules() []Rule {
+	return []Rule{{
+		Name: "news_mail_outbox_age", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "news_mail_outbox", alias: "nm", key: "id", Period: NewsMailPeriod,
+		where: `nm.done_at < $1`,
+	}}
+}
+
+// newsNeverPublishedSQL: the News n never reached a reader and nothing of it
+// is on its way: inscribed never had it, and no version of it was approved.
+const newsNeverPublishedSQL = `n.live_version_id IS NULL AND n.pending_version_id IS NULL
+	AND n.published_slug IS NULL AND n.inscribed_state = 'none'
+	AND NOT EXISTS (SELECT 1 FROM news_versions p WHERE p.news_id = n.id
+		AND (p.published_at IS NOT NULL OR p.state IN ('approved', 'live', 'superseded')))`
+
+// newsRules delete what News keeps past its period (docs/news-workflow.md
+// "Retention"). A version that was ever published, its Media and inscribed's
+// record are never selected; a version that goes unlinks its Media, and one
+// no other version links is purged 7 days later. Until NEWS_RETENTION=apply
+// the rules only count.
+//
+// The versions go before the News they leave empty.
+func newsRules(c Config) []Rule {
+	rules := []Rule{
+		{
+			// Its versions, notices and links go with it; its audit events stay.
+			Name: "news_trash", Table: "news", alias: "n", key: "id", Period: NewsTrashPeriod,
+			where: `n.trashed_at < $1 AND ` + newsNeverPublishedSQL,
+		},
+		{
+			// A draft has no end and stays; a version a restrictive one
+			// narrowed was published.
+			Name: "news_unpublished_versions", Table: "news_versions", alias: "v", key: "id", Period: NewsUnpublishedPeriod,
+			where: `v.state IN ('returned', 'rejected', 'withdrawn', 'dropped') AND v.updated_at < $1 AND v.published_at IS NULL
+				AND NOT EXISTS (SELECT 1 FROM news_versions r WHERE r.news_id = v.news_id AND r.restricted_from_version_id = v.id)`,
+		},
+		{
+			// Left without a version by the rule above or by account erasure.
+			Name: "news_without_versions", Table: "news", alias: "n", key: "id", Period: NewsTrashPeriod,
+			where: `n.updated_at < $1 AND NOT EXISTS (SELECT 1 FROM news_versions e WHERE e.news_id = n.id) AND ` + newsNeverPublishedSQL,
+		},
+		{
+			Name: "news_events_age", Table: "news_events", alias: "ne", key: "id", Period: NewsAuditPeriod,
+			where: `ne.occurred_at < $1`,
+		},
+		{
+			// Who pinned it is in the audit events.
+			Name: "news_surface_pins_ended", Table: "news_surface_pins", alias: "np", key: "ctid", Period: NewsPinPeriod,
+			where: `np.pinned_until < $1`,
+		},
+	}
+	for i := range rules {
+		rules[i].Version, rules[i].Kind, rules[i].Action = 1, KindSweep, ActionDelete
+		if !c.NewsApply {
+			rules[i].CountOnly = NewsEnv + " is not " + string(ModeApply)
+		}
+	}
+	return rules
 }
 
 // auditRules count what core's hourly cleanups should already have removed,

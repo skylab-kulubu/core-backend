@@ -74,8 +74,11 @@ func TestTeamWorkspaceMeetingsMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DELETE FROM team_meetings; DELETE FROM team_meeting_series`); err != nil {
 		t.Fatal(err)
 	}
-	// The attendance (20261201130000) refers to the meetings: its down
-	// goes first, as a rollback runs them.
+	// The minutes (20261222180000) and the attendance (20261201130000)
+	// refer to the meetings: their downs go first, as a rollback runs them.
+	if _, err := pool.Exec(ctx, readDown(t, teamMeetingMinutesDown)); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, readDown(t, teamMeetingAttendanceDown)); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +88,7 @@ func TestTeamWorkspaceMeetingsMigration(t *testing.T) {
 	if n := tables(); n != 0 {
 		t.Fatalf("after down: %d tables", n)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+teamWorkspaceMeetingsVersion+`, `+teamMeetingAttendanceVersion+`)`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM schema_migrations WHERE version IN (`+teamWorkspaceMeetingsVersion+`, `+teamMeetingAttendanceVersion+`, `+teamMeetingMinutesVersion+`, `+teamPersonRemovedVersion+`)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
@@ -56,8 +57,19 @@ var routesAheadOfBearer = []string{
 	"GET /v1/public/tickets/:key/pdf",
 	"GET /v1/public/tickets/:key/check-ins",
 	"POST /v1/public/tickets/:key/cancel",
+	// An attendance display's screen: the key is the right (docs/attendance-display.md).
+	"GET /v1/attendance-displays/:displayKey/current",
 	// The calendar feed: the same to anyone (docs/public-events.md).
 	"GET /v1/public/events.ics",
+	// The published competition results (docs/public-competitions.md).
+	"GET /v1/public/competitions",
+	"GET /v1/public/competitions/:slug",
+	"GET /v1/public/competitions/:slug/leaderboard",
+	"GET /v1/public/series/:slug",
+	"GET /v1/public/series/:slug/leaderboard",
+	"GET /v1/public/series/:slug/competitions",
+	// What a Team pinned on its own site (docs/news-workflow.md).
+	"GET /v1/news/pinned",
 	"GET /v1/skypass/jwks",
 	"GET /v1/door/jwks",
 	"POST /v1/account-deletion-requests/self",
@@ -69,6 +81,8 @@ var routesAheadOfBearer = []string{
 	"POST " + consent.ConfirmPath,
 	"GET " + commpref.UnsubscribePath,
 	"POST " + commpref.UnsubscribePath,
+	// The decline link of a team invitation's mail (docs/team-invitations.md).
+	"POST " + handlers.TeamInvitationDeclinePath,
 	"POST /v1/events/:eventId/applications/guest",
 	"GET /v1/media/:id/content",
 }
@@ -116,8 +130,17 @@ var routesBehindBearerSample = []string{
 	"GET /v1/subject-requests",
 	"POST /v1/tickets/search",
 	"GET /v1/users/me/capabilities",
+	"GET /v1/users/me/invitations",
+	"POST /v1/users/me/access-requests",
+	"GET /v1/access-requests",
+	"POST /v1/access-requests/:id/approve",
+	"POST /v1/users/me/invitations/:id/accept",
+	"POST /v1/users/me/invitations/:id/decline",
 	"GET /v1/users/directory",
 	"GET /v1/certificates/me",
+	"GET /v1/competitions/:id/certificates",
+	"POST /v1/competitions/:id/results/:version/certificates",
+	"GET /v1/competitions/:id/awards/:awardId/certificate-preview",
 	"POST /v1/tickets/:id/notification",
 	"POST /v1/tickets/:id/cancel",
 	"POST /v1/tickets/:id/restore",
@@ -174,6 +197,8 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	}
 	deps.MapRegions = &mapregion.Service{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
+	deps.AttendanceDisplays = &attendancedisplay.Service{}
+	deps.News = openAPIDeps(t).News
 	deps.SelfDeletion = unusedSelfDeletion{}
 	deps.GithubActivity = unusedGithubActivity{}
 	deps.FeedbackInvites = unusedFeedbackCounter{}
@@ -184,6 +209,8 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FormBackfills = unusedFormBackfills{}
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
+	deps.TeamInvitations = openAPIDeps(t).TeamInvitations
+	deps.AccessRequests = openAPIDeps(t).AccessRequests
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {

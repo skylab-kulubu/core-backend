@@ -233,7 +233,7 @@ func TestDraftCertificatesAndMailList(t *testing.T) {
 				w = want{status: fiber.StatusNotFound}
 			}
 			got := draftCall(t, e.followupApp(t, c.ident, comps), tc.method, tc.path, tc.body)
-			if code, _ := problemCodeOf(got); got.status != w.status || code != w.code {
+			if code, _ := problemCodeOf(got); got.status != w.status || code != codeOf(w.status, w.code) {
 				t.Errorf("%s by %s: %d %q, want %d %q %s", tc.name, c.name, got.status, code, w.status, w.code, got.raw)
 			}
 		}

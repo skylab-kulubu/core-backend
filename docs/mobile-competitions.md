@@ -33,7 +33,7 @@ what and why: [competitions.md](competitions.md) "A person's own list".
 | `competition.status` | `open` (not started), `running`, `closed` (over) or `cancelled`. Show an unknown value as neutral |
 | `event.startDate`, `event.endDate` | ISO 8601 with an offset, or `null` |
 | `entrant.kind` | `individual` or `team`; `teamName` is `null` for an individual one |
-| `result` | `null` until the result is published |
+| `result` | the person's place in the last published result, or `null`. See **The result** below |
 
 Every key is always there. New keys may be added; ignore the ones you do not
 know.
@@ -44,16 +44,45 @@ first, one without a date last.
 
 ## The result
 
-Core does not publish competition results yet: `result` is always `null`
-today. Once it does, the field carries the last published result:
+`result` is `null` until the organizers publish the result, when the person
+is not in it (no score, withdrawn or disqualified) and once the competition is
+cancelled. Otherwise it is their place in the last published version:
 
 ```json
 {"rank": 3, "score": "50.5", "entrants": 24, "version": 1, "publishedAt": "2026-12-11T09:00:00Z"}
 ```
 
 `score` is a decimal as text. `entrants` is how many entrants the result
-ranks. `version` grows when a published result is corrected. Until then say
-that the result is not published; never show a score from another endpoint.
+ranks. `version` grows when a published result is corrected. While `result` is
+`null` say that there is no published result; the only other score to show is
+the table's, below.
+
+## The table
+
+`GET /v1/competitions/{id}/me/leaderboard`, `{id}` from `competition.id` above,
+is the table of a competition the person is in, while the organizers show it to
+them. Same token, `Cache-Control: no-store`.
+
+```json
+{
+  "slug": "agc-hafta-7-1f9c2e",
+  "name": "AGC 7. Hafta",
+  "event": {"name": "AGC Buluşması", "startsAt": "2026-12-10T15:00:00Z"},
+  "ownerTeam": {"code": "AGC", "displayName": "AGC"},
+  "state": "live",
+  "rows": [{"rank": 1, "displayName": "Ayşe Işık", "score": 50.5, "awards": []}]
+}
+```
+
+`state`, `freezeAt`, `publishedAt`, `version` and `rows` are as in
+[public-competitions.md](public-competitions.md)
+("`GET /v1/public/competitions/{slug}/leaderboard`"): `score` is a JSON number
+here. Nothing marks the person's own row. While `state` is `live` read it again
+every ten seconds at most, and only while the screen is open.
+
+`404` means there is no table to show: hidden, not started, or the person is
+not in the competition (any more). It is no error; ask for it when the person
+opens the competition, not for the whole list.
 
 ## Errors
 
@@ -64,5 +93,26 @@ that the result is not published; never show a score from another endpoint.
 
 ## The old endpoint
 
-`GET /v1/competitors/me` stays as it is. The two endpoints read different
-records: a competition made in the admin panel today is only in the new list.
+`GET /v1/competitors/me` keeps its keys, types and order (the first entry
+first) for the published versions of the app. It answers the person's entries
+in the old record and, as entries of the same shape, their places in the last
+published results:
+
+| Key | From a published result |
+|---|---|
+| `id` | the entrant's id (`entrant.id` above) |
+| `userId`, `eventId`, `event` | the person and the competition's Event, as before |
+| `score` | the published score, a JSON number |
+| `isWinner` | whether the place is 1; everyone who shares it is a winner |
+| `createdAt`, `updatedAt` | when the person was entered, and when the version was published |
+
+- An Event with two published competitions gives two entries.
+- A competition without a published result, a cancelled or archived one, and a
+  person who is not in the result, was withdrawn or disqualified give none. So
+  `withdrawnAt` and `withdrawnBy` are never in this list, as before.
+- Once an Event has a competition that left its draft and is not cancelled, its
+  old entries are not shown, a result published or not. If every such
+  competition is cancelled, the old entries are shown again.
+
+A new version of the app reads `GET /v1/competitions/me` instead: the place,
+the team and the competitions without a result are only there.

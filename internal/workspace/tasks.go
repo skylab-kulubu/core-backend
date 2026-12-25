@@ -347,8 +347,13 @@ func (s *Service) CreateTask(ctx context.Context, p authz.Principal, groupID str
 	if !a.Manage {
 		return TaskView{}, ErrForbidden
 	}
-	if in.Title == nil || in.DueAt == nil || in.SubmissionType == nil {
-		return TaskView{}, ErrInvalid
+	switch {
+	case in.Title == nil:
+		return TaskView{}, invalid("title")
+	case in.DueAt == nil:
+		return TaskView{}, invalid("dueAt")
+	case in.SubmissionType == nil:
+		return TaskView{}, invalid("submissionType")
 	}
 	now := s.now().UTC()
 	t, err := in.applyTo(Task{ID: uuid.New(), TeamGroupID: uuid.MustParse(team.ID), Status: TaskDraft, CreatedBy: &c.id, CreatedAt: now})
@@ -360,6 +365,12 @@ func (s *Service) CreateTask(ctx context.Context, p authz.Principal, groupID str
 		if t.People, err = s.checkPeople(ctx, team, t, *in.People); err != nil {
 			return TaskView{}, err
 		}
+	}
+	if in.ModuleID.Value != nil {
+		if err := s.checkModule(ctx, c, team, *in.ModuleID.Value); err != nil {
+			return TaskView{}, err
+		}
+		t.ModuleID = in.ModuleID.Value
 	}
 	seasons, err := s.seasons.List(ctx, false)
 	if err != nil {
@@ -446,7 +457,7 @@ func (s *Service) GetTask(ctx context.Context, p authz.Principal, groupID string
 }
 
 // UpdateTask changes a task not archived: a draft any field; a published
-// one its title, description, due and close (its type, score, Leaders,
+// one its title, description, due, close and module (its type, score, Leaders,
 // scope and people are a draft's: 409 task_not_editable).
 func (s *Service) UpdateTask(ctx context.Context, p authz.Principal, groupID string, id uuid.UUID, in TaskInput) (TaskView, error) {
 	c, team, t, ta, err := s.task(ctx, p, groupID, id)
@@ -457,7 +468,7 @@ func (s *Service) UpdateTask(ctx context.Context, p authz.Principal, groupID str
 		return TaskView{}, ErrForbidden
 	}
 	if t.ArchivedAt != nil || t.Status != TaskDraft && in.draftOnly() {
-		return TaskView{}, problem(http.StatusConflict, CodeTaskNotEditable, "an archived task does not change; a published one changes its title, description, due and close only")
+		return TaskView{}, problem(http.StatusConflict, CodeTaskNotEditable, "an archived task does not change; a published one changes its title, description, due, close and module only")
 	}
 	next, err := in.applyTo(t)
 	if err != nil {
@@ -485,6 +496,14 @@ func (s *Service) UpdateTask(ctx context.Context, p authz.Principal, groupID str
 		if next.People, err = s.checkPeople(ctx, team, next, people); err != nil {
 			return TaskView{}, err
 		}
+	}
+	if in.ModuleID.Set {
+		if in.ModuleID.Value != nil && (t.ModuleID == nil || *t.ModuleID != *in.ModuleID.Value) {
+			if err := s.checkModule(ctx, c, team, *in.ModuleID.Value); err != nil {
+				return TaskView{}, err
+			}
+		}
+		next.ModuleID = in.ModuleID.Value
 	}
 	if in.DueAt != nil {
 		seasons, err := s.seasons.List(ctx, false)

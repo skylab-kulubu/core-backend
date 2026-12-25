@@ -45,7 +45,7 @@ func communicationPreferenceError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusForbidden, "Forbidden", "communication_preference_subject_inactive")
 	}
 	obslog.Printf(c.Context(), log.Default(), "communication preferences: %v", err)
-	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+	return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 }
 
 // communicationPreferencePerson is the signed-in person (never a service account).

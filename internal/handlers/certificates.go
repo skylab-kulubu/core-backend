@@ -34,6 +34,7 @@ func certError(c fiber.Ctx, err error) error {
 	// Caller-correctable issuance and template problems.
 	var refused *certificate.InvalidError
 	var unavailable *certificate.UnavailableError
+	var conflicts *certificate.ConflictError
 	var eventTemplateExists *certificate.EventTemplateExistsError
 	var fontExists *certificate.FontExistsError
 	var owner *ownerteam.Error
@@ -59,6 +60,8 @@ func certError(c fiber.Ctx, err error) error {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, certificate.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.As(err, &conflicts):
+		return problemCode(c, fiber.StatusConflict, "Conflict", conflicts.Code)
 	case errors.Is(err, certificate.ErrConflict):
 		return problemCode(c, fiber.StatusConflict, "Conflict", eventStatusCode(err))
 	case errors.Is(err, certificate.ErrResendTooSoon):
@@ -73,7 +76,7 @@ func certError(c fiber.Ctx, err error) error {
 	case errors.As(err, &refused):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", refused.Code)
 	case errors.Is(err, certificate.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "certificate_invalid")
 	default:
 		return err
 	}
@@ -83,7 +86,7 @@ func certError(c fiber.Ctx, err error) error {
 // verification.
 //
 //	@Summary		Sertifikayı doğrula
-//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.
+//	@Description	Sertifikanın herkese açık doğrulaması (eski adres; aynı yanıt GET /public/certificates/{serial}'da): türü (kind: participation katılım, award derece; derecede award: ödülün ve yarışmanın adı, varsa takım adı), seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After). Site ve panel GET /public/certificates/{serial} kullanır; bu adres eski bağlantılar için tutulur.
 //	@ID				verifyCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -105,7 +108,7 @@ func (h *CertificateHandler) Verify(c fiber.Ctx) error {
 // /v1/public/certificates/{serial}, the address verifyUrl's page reads.
 //
 //	@Summary		Sertifikanın herkese açık doğrulamasını al
-//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
+//	@Description	Sertifikanın herkese açık doğrulaması; kulüp sitesinin doğrulama sayfası bunu okur (aynı yanıt GET /certificates/verify/{serial}'da): türü (kind: participation katılım, award derece; derecede award: ödülün ve yarışmanın adı, varsa takım adı), seri numarası, alanın adı, etkinlik, düzenleyen ekip ve adı (organizerName), varsa sertifika verildiğindeki Ortak düzenleyen ekiplerin adları (coOrganizerNames), durum (status: valid ya da revoked), doğrulama ve PDF adresleri, veriliş ve varsa iptal anı; varsa verildiği yoklama (attendance: attended, total, programMinutes; oturum adı, yoklama anı ya da elle verilişi söylemez). İptal edilmiş sertifikada pdfUrl gelmez. Kişinin e-postası gelmez. Giriş yok: seri numarası okuma hakkıdır. Bilinmeyen seri 404. Bütçe sertifikanın herkese açık rotalarıyla ortak, istemci adresi başına dakikada 120 istek (aşılınca 429 rate_limited, Retry-After).
 //	@ID				getPublicCertificate
 //	@Tags			Sertifikalar
 //	@Security
@@ -172,7 +175,7 @@ func (h *CertificateHandler) QR(c fiber.Ctx) error {
 // Mine is GET /v1/certificates/me: the caller's own certificates.
 //
 //	@Summary		Kendi sertifikalarımı listele
-//	@Description	Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.
+//	@Description	Girişli kişinin kendi sertifikaları, iptal edilmişler dahil: türü (kind: participation ya da award; award'da ödülün ve yarışmanın adı, varsa takım adı), seri numarası, etkinlik (kimlik, ad, düzenleyen ekip ve adı), durum (status: valid ya da revoked), veriliş ve varsa iptal anı, PDF ve doğrulama adresleri ile paylaşım metni (share). İptal edilmiş sertifikada pdfUrl gelmez. Sayfalama yok. Yetki: girişli her kişi, yalnız kendi sertifikaları.
 //	@ID				listMyCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -196,7 +199,7 @@ func (h *CertificateHandler) Mine(c fiber.Ctx) error {
 // certificates.
 //
 //	@Summary		Etkinliğin sertifikalarını listele
-//	@Description	Etkinliğin bütün sertifikaları, iptal edilmişler dahil: alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.
+//	@Description	Etkinliğin bütün katılım sertifikaları, iptal edilmişler dahil (derece sertifikaları: GET /competitions/{id}/certificates): alanın adı ve e-postası, bilet, şablon sürümü ve kaynağı, toplu iş, veriliş ve varsa iptal anı; varsa son postasının durumu (mail). Sayfalama yok. Yetki: certificate:manage (ya da ADMIN, YK grubu) ya da Privileged okuyucu (DK, global:read), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue ya da certificate:revoke taşıyan üyesi. Taslağı göremeyen kişiye taslak etkinlik 404.
 //	@ID				listEventCertificates
 //	@Tags			Sertifikalar
 //	@Security		keycloak
@@ -313,7 +316,7 @@ func (h *CertificateHandler) Recompute(c fiber.Ctx) error {
 // revoked.
 //
 //	@Summary		Sertifikayı iptal et
-//	@Description	Sertifikayı iptal eder; gövde yok. Doğrulama iptali gösterir (status revoked), PDF 404 olur. Zaten iptal edilmiş sertifika da 204 alır. Yetki: certificate:manage (ya da ADMIN, YK grubu), sertifikanın etkinliğinin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:revoke taşıyan üyesi; etkinlik okunamıyorsa sertifikanın verildiği Owner team'e göre. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Sertifikayı iptal eder; gövde yok. Doğrulama iptali gösterir (status revoked), PDF 404 olur. Yerine geçecek sertifika kuyrukta bekliyorsa (yeniden verme, düzeltilen sonuç) o iş de iptal edilir. Zaten iptal edilmiş sertifika da 204 alır. Yetki: certificate:manage (ya da ADMIN, YK grubu), sertifikanın etkinliğinin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:revoke taşıyan üyesi; etkinlik okunamıyorsa sertifikanın verildiği Owner team'e göre. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				revokeCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak

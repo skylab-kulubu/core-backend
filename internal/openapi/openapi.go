@@ -70,6 +70,9 @@ package openapi
 //	@tag.name			Yönetim üyelikleri
 //	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
 
+//	@tag.name			Erişim gözden geçirme
+//	@tag.description	Ekip üyeliklerinin ve kişiye verilen yetkilerin sezonluk gözden geçirilmesi: dönemler, kalemler, kararlar.
+
 //	@tag.name			Genel bakış
 //	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
 
@@ -180,12 +183,14 @@ type Problem struct {
 	Detail   string `json:"detail" example:"Not Found"`
 	Instance string `json:"instance" example:"/v1/events/0b6f…"`
 	Code     string `json:"code,omitempty" example:"event_not_published"`
+	// The request's X-Request-Id, on a 5xx only.
+	CorrelationID string `json:"correlationId,omitempty" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	Problem
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 // nullableProperties are the schema properties an answer always carries
-// that may be null, by schema name. swag drops x-nullable beside a $ref, so
+// that may be null, and a body's that null clears, by schema name. swag drops x-nullable beside a $ref, so
 // Build writes them the way OpenAPI 3.1 does: anyOf the schema and null.
 var nullableProperties = map[string][]string{
 	// GET /v1/users/me/shell: no picture is null (docs/shell.md).
@@ -196,8 +201,33 @@ var nullableProperties = map[string][]string{
 	"ProblemReportReceipt":     {"answer"},
 	"problemreport.TeamDetail": {"answer"},
 	"problemreport.Report":     {"answer"},
+	// A public Series none of whose periods has begun, a table of all its
+	// results, and an Event without a date (docs/public-competitions.md
+	// "Series").
+	"competition.PublicSeries":             {"currentPeriod"},
+	"competition.PublicSeriesLeaderboard":  {"period", "seasonId"},
+	"competition.PublicSeriesCompetitions": {"period"},
+	"competition.PublicSeriesEvent":        {"startsAt"},
 	// An erased Event message author has no subject id.
 	"eventmessage.Creator": {"id"},
+	// null clears a field of a Team's profile (docs/team-delegation.md).
+	"TeamProfileChange": {"displayNameTr", "displayNameEn", "descriptionTr", "descriptionEn", "logoMediaId"},
+	// A Series without best_n, a table of all its rounds, an Event without a
+	// date or Season, and a Competition taken out of its Series
+	// (docs/competitions.md "Series").
+	"competition.Series": {"bestN"},
+	// Why the public pages do not show it, null when they do.
+	"competition.SeriesPage": {"reason"},
+	// A Competition without a limit on its teams (docs/competitions.md
+	// "Teams").
+	"Competition":                   {"teamMin", "teamMax"},
+	"competition.SeriesLeaderboard": {"period", "seasonId"},
+	"competition.Round":             {"startsAt", "seasonId"},
+	"CompetitionSeriesRequest":      {"seriesId"},
+	// A manual Award has no places.
+	"competition.Award": {"rankFrom", "rankTo"},
+	// A Stage's date is taken off with null.
+	"CompetitionStageRequest": {"startsAt", "endsAt"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,
@@ -286,6 +316,11 @@ func Build(swag []byte) ([]byte, error) {
 		if patch, ok := schemas["ProblemReportPatch"].(map[string]any); ok {
 			patch["minProperties"] = 2
 			patch["additionalProperties"] = false
+		}
+		// Points are thousandths in Go and a number in JSON; a field of its
+		// own says so with swaggertype, a list of them cannot.
+		if _, ok := schemas["scoring.Points"]; ok {
+			schemas["scoring.Points"] = map[string]any{"type": "number", "description": "At most three decimals.", "example": 50.5}
 		}
 		nullable(schemas)
 	}

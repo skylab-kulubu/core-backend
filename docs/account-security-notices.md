@@ -32,6 +32,7 @@ name or an administrator's.
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
+| a password reset or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
 
 The administrator's title is one constant, checked by a test: the template
 words its advice by this title.
@@ -66,9 +67,40 @@ before the comparison, and the old address would then never be told.
 **An administrator's write** queues its notice after Keycloak took it. The
 database failing there does not undo the change: it is counted (`not_queued`)
 and logged. A write of the addresses first holds the person's row for two
-minutes, and records the new addresses with the notice, so the comparison does
-not tell the same change again. If core stops in between, the hold runs out and
-the comparison tells it as the person's own.
+minutes, and records the addresses it changed with the notice, so the comparison
+does not tell the same change again. If core stops in between, the hold runs out
+and the comparison tells it as the person's own.
+
+The person may have changed an address themselves just before, unseen by the
+comparison yet. If the administrator changed the Primary e-mail, both old
+addresses are told: the one Keycloak held and the one core had recorded. An
+address the administrator left alone stays as recorded, and the comparison tells
+the person's change of it.
+
+**A change in Keycloak's console** is an admin event, which Keycloak does not
+publish. The console audit ([console-audit.md](console-audit.md)) reads it back
+within its interval (a minute): a `USER` `ACTION` on
+`users/{id}/reset-password`, or on `users/{id}/credentials/{credential}` for one
+removed. It also finds what a script or another service did through Keycloak's
+Admin REST API. core's own writes are left out there, by their author.
+
+- The event names the type of the removed credential since Keycloak 26.7. Without
+  it, or for one core has no word for (recovery codes), the person is told that one
+  of their ways to sign in was removed, and not which.
+- An event is told once: its id goes into `consumed_events` with the notice, so a
+  restart or a second core that reads it again tells nothing.
+- Nothing from before the notices were turned on is told, nor from while they were
+  off, however long the console audit has been on
+  (`console_audit_cursor.accounts_since`). It is the console audit that notes that
+  they are off: with `KEYCLOAK_CONSOLE_AUDIT` turned off alone, or both at once,
+  what the last 24 hours brought is told once they are on again. For it not to be,
+  turn `SECURITY_NOTIFICATION` off first and leave `KEYCLOAK_CONSOLE_AUDIT` on for
+  at least one more pass.
+- core reads the event's path, author and that type. The new password is not in
+  the event; neither the key's name nor the person's data in it is read, and no log
+  line or record names the person.
+
+Only these two changes are told from there.
 
 ## What is not told
 
@@ -77,17 +109,28 @@ Counted in `skylab_security_notices_not_told_total`:
 | `reason` | |
 | --- | --- |
 | `other_credential` | recovery codes, or a type core does not know |
-| `too_old` | an event more than 24 hours old, or an address found after a day without a whole comparison (`SECURITY_NOTIFICATION` was off, core or the sync was down) |
+| `too_old` | an event of either kind more than 24 hours old, or an address found after a day without a whole comparison (`SECURITY_NOTIFICATION` was off, core or the sync was down) |
 | `sign_up` | within 15 minutes of the account's opening: the sign-up sets its own password and address |
-| `disabled` | an address of a disabled account, not changed through core |
+| `disabled` | the Primary e-mail of a disabled account, not changed through core: the person is not told, the address it was still is. Its Personal e-mail is not recorded while it is disabled, so the person is told of that change once the account is open again |
 | `no_account` | nobody in Keycloak, a service account, or an account being erased |
-| `mass_change` | more than 50 people's addresses at once: a change of the realm, not of their accounts. Core records them, tells nobody and logs a warning |
+| `mass_change` | more than 50 people's addresses at once: a change of the realm, not of their accounts. Core records them, does not tell the people and logs a warning. Their old addresses are still told (below) |
 | `previous_address_unknown`, `previous_address_shared` | the person is told, the old address is not: core has none, or it is on the club's domain, whose mailbox is shared |
 | `not_queued` | an administrator's change the database did not take the notice of |
 
 A person whose addresses core has not recorded yet is recorded and not told, so
-the first comparison is silent. Keycloak raises no event for a password or
-credential an administrator changes in its console: those are not told.
+the first comparison is silent.
+
+**Many changes at once** would otherwise be a way to hide one: whoever takes an
+account over changes fifty of their own in the same minute. So the old addresses
+are told past the limit too, at most 200 in one comparison, those of the accounts
+opened first: accounts made to hide a change are newer than the one it hides.
+The limit keeps a change of the realm from mailing everybody. Before a planned
+one turn the setting off, and empty the table before turning it on again
+([below](#turning-it-on)).
+
+A script that removes the credentials of many people is told to each of them.
+Turn the setting off before a planned one and on again after the console audit's
+next pass; what it did in between is not told.
 
 ## Sending
 
@@ -103,22 +146,57 @@ account erased, being erased or gone from Keycloak has nothing sent.
   address on the notice that goes to it. A row goes, address and all, once it is
   settled, at the next hourly purge.
 - `account_security_addresses`: the Primary e-mail, a SHA-256 digest of the
-  Personal one, and when. One row per active account.
+  account ID and the Personal one, and when. One row per active account. The
+  digest has no secret in it, so a guessed address can be checked against it: it
+  is personal data like the address itself.
 - `account_security_comparison`: when a comparison last ended.
+- `consumed_events`, consumer `core.console-audit`: the ids of the admin events
+  told, for 30 days. No personal data.
 
 Account erasure deletes the person's rows of the first two in its own
-transaction, and no write puts one back.
+transaction, and no write puts one back. A core older than these tables erases
+without them: the hourly purge of the next one deletes the addresses of every
+account that is no longer active, also when the setting is off.
 
 ## Metrics
 
 On `/v1/metrics`, every series from the start and no label naming a person:
 
 - `skylab_security_notices_total{type,result}`: `type` is one of the two types,
-  `result` is `queued`, `sent`, `skipped` (nobody to send to) or `failed` (one
-  try, which is made again).
+  `result` is `queued`, `sent` (SkyNotify accepted it, not that the mail
+  arrived), `skipped` (nobody to send to) or `failed` (one try, which is made
+  again).
 - `skylab_security_notices_not_told_total{reason}`: the table above.
+- `skylab_security_notices_enabled`: whether changes are told.
+- `skylab_security_notices_last_comparison_timestamp_seconds`: when the last
+  whole comparison of the addresses ended, also one of an earlier core. 0 from a
+  start until the first comparison begins, and while the setting is off.
+- `skylab_security_notices_comparison_failures_total`: comparisons that Keycloak
+  or the database stopped; the log has a warning for each.
 - `skylab_outbox_*{outbox="mail_outbox"}`: the backlog and what was given up
   ([outbox-metrics.md](outbox-metrics.md)).
+
+### Alarms
+
+Each core has its own series, and one core at a time compares: take the largest
+value of the two gauges, and the sum of a counter's increases. While
+`skylab_security_notices_enabled` is 1:
+
+- any `increase(skylab_security_notices_not_told_total{reason="mass_change"}[1h]) > 0`:
+  the addresses of more than 50 people changed at once and they were not told,
+  only up to 200 old addresses. Find who changed them.
+- any `increase(skylab_security_notices_not_told_total{reason="not_queued"}[1h]) > 0`:
+  an administrator changed an account and the person was not told, because the
+  database did not take the notice. The log has an error for each.
+- `time() - skylab_security_notices_last_comparison_timestamp_seconds > 3600` for
+  ten minutes (the 0 after a start passes in less): changed addresses are not
+  being found, and what is found after 24 hours is not told. The comparison runs
+  every `USER_SYNC_INTERVAL` (5 minutes). With `comparison_failures_total` rising
+  it is the comparison that fails, else the user sync does not get to it
+  ([user-sync.md](user-sync.md)).
+
+`skylab_security_notices_enabled` 0 or missing with `SECURITY_NOTIFICATION=on`
+means Keycloak or SkyNotify is not configured; the startup log says which.
 
 ## Turning it on
 
@@ -128,11 +206,26 @@ On `/v1/metrics`, every series from the start and no label naming a person:
    and `KK.EVENT.CLIENT.<realm>.SUCCESS.*.REMOVE_CREDENTIAL`, before the Keycloak
    whose provider publishes them (3.7.0) is released. While the setting is off
    core acks them.
-4. `SECURITY_NOTIFICATION=on`, with `EVENTS_ENABLED=true` and the user sync on.
-   The startup log says when either is missing. The first pass records the
-   addresses and tells nobody.
+4. `KEYCLOAK_CONSOLE_AUDIT=on` for the changes in Keycloak's console, and the
+   club's realm keeping its admin events (`adminEventsEnabled`; Realm settings >
+   Events > Admin events settings). Check both before turning this on.
+5. `SECURITY_NOTIFICATION=on`, with `EVENTS_ENABLED=true` and the user sync on.
+   The startup log says when one of these or the console audit is missing. The
+   first pass records the addresses and tells nobody.
 
 Turning it off stops new notices; the queued ones still go. Before an older
 image, wait for `skylab_outbox_pending{outbox="mail_outbox"}` to reach 0: an
 older core leaves the rows waiting, and the down migration refuses while one
 does.
+
+Off, `account_security_addresses` keeps its rows and nothing updates them: back
+on within a day, the first comparison still tells what changed in between. To
+leave it off, empty the table once core runs with the setting off:
+
+```sql
+DELETE FROM account_security_addresses;
+```
+
+Turned on again, core records everybody anew and tells nobody of the first
+comparison. What happened in Keycloak's console while it was off is not told
+either way.

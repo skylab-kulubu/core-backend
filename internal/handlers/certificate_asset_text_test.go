@@ -47,7 +47,7 @@ func TestCertificateAssetTextHTTP(t *testing.T) {
 			return c.Next()
 		})
 		app.Get("/v1/certificate-assets/:id/text", ch.AssetText)
-		app.Post("/v1/certificate-assets/:id/text-conversion", ch.ConvertAssetText)
+		app.Post("/v1/certificate-assets/:id/text-conversion", BodyLimit(MediumBody), ch.ConvertAssetText)
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req)
@@ -67,10 +67,11 @@ func TestCertificateAssetTextHTTP(t *testing.T) {
 	if status, problem := call(fiber.MethodGet, base+"/text", ""); status != fiber.StatusServiceUnavailable || problem["code"] != certificate.CodePDFToolsUnavailable {
 		t.Fatalf("text without pdf-tools: %d %v", status, problem)
 	}
-	if status, _ := call(fiber.MethodPost, base+"/text-conversion", `{"spanIds":["3"],"pad":"`+strings.Repeat("x", 256<<10)+`"}`); status != fiber.StatusRequestEntityTooLarge {
-		t.Fatalf("body over 256 KiB: %d", status)
+	if status, problem := call(fiber.MethodPost, base+"/text-conversion", `{"spanIds":["3"],"pad":"`+strings.Repeat("x", 256<<10)+`"}`); status != fiber.StatusRequestEntityTooLarge ||
+		problem["code"] != "body_too_large" || problem["max"] != float64(256<<10) {
+		t.Fatalf("body over 256 KiB: %d %v", status, problem)
 	}
-	if status, problem := call(fiber.MethodPost, base+"/text-conversion", "{"); status != fiber.StatusBadRequest || problem["code"] != nil {
+	if status, problem := call(fiber.MethodPost, base+"/text-conversion", "{"); status != fiber.StatusBadRequest || problem["code"] != "invalid_body" {
 		t.Fatalf("malformed body: %d %v", status, problem)
 	}
 	if status, problem := call(fiber.MethodPost, base+"/text-conversion", `{"spanIds":[],"page":{"width":1123,"height":794}}`); status != fiber.StatusBadRequest ||

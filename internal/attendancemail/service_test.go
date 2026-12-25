@@ -24,6 +24,7 @@ type fakeQueue struct {
 	present   map[uuid.UUID]bool
 	progress  attendancemail.Progress
 	attempted []uuid.UUID
+	closed    bool
 }
 
 type row struct {
@@ -31,6 +32,8 @@ type row struct {
 	held    bool
 	done    attendancemail.Outcome
 	retried bool
+	// released: given back untried (a receipt whose summary did not go).
+	released bool
 }
 
 func (q *fakeQueue) add(m attendancemail.Mail) attendancemail.Mail {
@@ -140,6 +143,7 @@ type sent struct {
 	typ, key string
 	holder   mail.TicketHolder
 	vars     map[string]any
+	expires  *time.Time
 }
 
 type fakeMail struct {
@@ -147,8 +151,8 @@ type fakeMail struct {
 	err  error
 }
 
-func (f *fakeMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, _ *time.Time) error {
-	f.sent = append(f.sent, sent{typ, key, holder, vars})
+func (f *fakeMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, expires *time.Time) error {
+	f.sent = append(f.sent, sent{typ, key, holder, vars, expires})
 	return f.err
 }
 
@@ -192,6 +196,7 @@ func newEnv(t *testing.T, rule string) *env {
 	e.svc, err = attendancemail.NewService(attendancemail.Config{
 		Queue: e.q, Tickets: e.tickets, Events: e.events, Users: e.users, Mail: e.mail,
 		WelcomeType: mail.AttendanceWelcomeType, RecordedType: mail.AttendanceRecordedType, PerMinute: 20,
+		SummaryType: mail.AttendanceSummaryType, SummaryDelay: attendancemail.DefaultSummaryDelay,
 		Now: func() time.Time { return e.now }, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {

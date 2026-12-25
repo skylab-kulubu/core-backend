@@ -12,6 +12,8 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -42,6 +44,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
 	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
@@ -144,11 +147,21 @@ type Deps struct {
 	// (docs/team-membership-mail.md). Nil publishes none.
 	TeamMailMetrics interface{ Prometheus() string }
 
+	// AccessReviews keeps the access reviews (docs/access-reviews.md,
+	// ACCESS_REVIEWS_MODE); off, its routes are not served.
+	AccessReviews *accessreview.Service
 	// ManagementTerms keeps the management membership terms
 	// (docs/management-membership-terms.md): its metrics on /v1/metrics,
 	// the capabilities' expiredManagementMemberships and, in apply mode,
 	// the /v1/management-memberships routes. Nil serves none of them.
 	ManagementTerms *membershipterm.Service
+	// TeamInvitations serves the team invitations while TEAM_INVITATIONS is
+	// on (docs/team-invitations.md).
+	TeamInvitations *teaminvite.Service
+	// AccessRequests serves the requests to join a Team, and the
+	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
+	// (docs/access-requests.md).
+	AccessRequests *accessrequest.Service
 
 	// TeamDelegationMetrics count the client roles nobody has classified
 	// that team delegation's protection reads found
@@ -197,6 +210,12 @@ type Deps struct {
 	// (docs/guest-self-check-in.md). Nil leaves them out.
 	GuestCheckInMetrics interface{ Prometheus() string }
 
+	// AttendanceDisplays are the Events' attendance display links and their
+	// screens (docs/attendance-display.md), their metrics
+	// AttendanceDisplayMetrics; nil (ATTENDANCE_DISPLAY_URL unset) leaves
+	// the routes out.
+	AttendanceDisplays       handlers.AttendanceDisplays
+	AttendanceDisplayMetrics interface{ Prometheus() string }
 	// DoorQRLimits are the door QR routes' budgets. Nil uses
 	// handlers.DefaultDoorQRLimits.
 	DoorQRLimits *handlers.DoorQRLimits
@@ -261,6 +280,11 @@ type Deps struct {
 	// (docs/subject-requests.md). Nil leaves /v1/subject-requests unserved.
 	SubjectRequests subjectrequest.Service
 
+	// PublicCompetitions serves the published competition results to anyone
+	// (docs/public-competitions.md). Nil (PUBLIC_COMPETITIONS off) answers
+	// its routes 404.
+	PublicCompetitions *competition.Public
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -321,6 +345,10 @@ type Deps struct {
 	// the memory the Go runtime holds (docs/memory-limit.md), served on
 	// /v1/metrics. Nil leaves them out.
 	MemoryMetrics interface{ Prometheus() string }
+
+	// AttendanceMailMetrics is the day's summary's counter
+	// (docs/attendance-mail.md), served on /v1/metrics. Nil leaves it out.
+	AttendanceMailMetrics interface{ Prometheus() string }
 
 	// EventMapMetrics are the Event map worker's counters
 	// (docs/event-map.md), served on /v1/metrics. Nil leaves them out.
@@ -462,6 +490,7 @@ func New(deps Deps) *fiber.App {
 	body256K := handlers.BodyLimit(handlers.MediumBody)
 	body1M := handlers.BodyLimit(handlers.LargeBody)
 	body4M := handlers.BodyLimit(handlers.ListBody)
+	body6M := handlers.BodyLimit(handlers.ImportBody)
 	bodyUpload := handlers.BodyLimit(handlers.UploadBody)
 
 	me := handlers.NewMeHandler(deps.Users, deps.Media)
@@ -518,11 +547,11 @@ func New(deps Deps) *fiber.App {
 		app.Get(handlers.ClientConfigPath, perClientLimit(trustedProxies), etag.New(), handlers.NewClientConfigHandler(clientConfig).Get)
 	}
 	if deps.AccountAccessMetrics != nil || deps.AccountErasureMetrics != nil || deps.GroupOverage != nil || deps.GuestApplyMetrics != nil ||
-		deps.GuestCheckInMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil ||
+		deps.GuestCheckInMetrics != nil || deps.AttendanceDisplayMetrics != nil || deps.MediaCDNPurgeMetrics != nil || deps.AuthzRoleMetrics != nil || deps.RetentionMetrics != nil || deps.AccessReviews != nil ||
 		deps.SkyPassWalletMetrics != nil || deps.MediaDecodeMetrics != nil || deps.MemoryMetrics != nil || deps.TeamMailMetrics != nil ||
 		deps.TeamDelegationMetrics != nil || deps.TrackingWithdrawalMetrics != nil || deps.UserSync != nil || deps.Readiness != nil ||
-		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
-		deps.EventMapMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
+		deps.EventsMetrics != nil || deps.ManagementTerms != nil || deps.TeamInvitations.Enabled() || deps.AccessRequests.Enabled() || deps.AppPreferences.Enabled() || deps.DoorScanMetrics != nil ||
+		deps.EventMapMetrics != nil || deps.AttendanceMailMetrics != nil || deps.CertificateMetrics != nil || deps.OutboxMetrics != nil || deps.News != nil && deps.News.Enabled() {
 		// Internal only: the edge answers it 404, and so does core to a request
 		// that came through it or from another host (middlewares.InternalOnly).
 		app.Get("/v1/metrics", middlewares.InternalOnly(), func(c fiber.Ctx) error {
@@ -537,6 +566,9 @@ func New(deps Deps) *fiber.App {
 			text += deps.GuestApplyMetrics.Prometheus()
 			if deps.GuestCheckInMetrics != nil {
 				text += deps.GuestCheckInMetrics.Prometheus()
+			}
+			if deps.AttendanceDisplayMetrics != nil {
+				text += deps.AttendanceDisplayMetrics.Prometheus()
 			}
 			if deps.DoorScanMetrics != nil {
 				text += deps.DoorScanMetrics.Prometheus()
@@ -560,11 +592,17 @@ func New(deps Deps) *fiber.App {
 			if deps.EventMapMetrics != nil {
 				text += deps.EventMapMetrics.Prometheus()
 			}
+			if deps.AttendanceMailMetrics != nil {
+				text += deps.AttendanceMailMetrics.Prometheus()
+			}
 			if deps.CertificateMetrics != nil {
 				text += deps.CertificateMetrics.Prometheus()
 			}
 			if !deps.TrustedProxies.Empty() {
 				text += deps.TrustedProxies.Prometheus()
+			}
+			if deps.AccessReviews != nil {
+				text += deps.AccessReviews.Prometheus()
 			}
 			if deps.TeamMailMetrics != nil {
 				text += deps.TeamMailMetrics.Prometheus()
@@ -572,6 +610,8 @@ func New(deps Deps) *fiber.App {
 			if deps.ManagementTerms != nil {
 				text += deps.ManagementTerms.Prometheus()
 			}
+			text += deps.TeamInvitations.Prometheus()
+			text += deps.AccessRequests.Prometheus()
 			if deps.TeamDelegationMetrics != nil {
 				text += deps.TeamDelegationMetrics.Prometheus()
 			}
@@ -636,10 +676,35 @@ func New(deps Deps) *fiber.App {
 		// the key is the right, a small budget per client.
 		app.Post("/v1/public/tickets/:key/cancel", body16K, perClientLimitOf(trustedProxies, handlers.TicketCancelsPerClientMinute, nil), page.Cancel)
 	}
+	if deps.AttendanceDisplays != nil {
+		// An attendance display's screen takes no sign-in: the key in the
+		// path is the right to read. A budget per client address, and one
+		// per link (docs/attendance-display.md).
+		app.Get("/v1/attendance-displays/:displayKey/current", perClientLimit(trustedProxies), handlers.AttendanceDisplayLimit(),
+			handlers.NewAttendanceDisplayHandler(deps.AttendanceDisplays).Current)
+	}
 	// The calendar feed (docs/public-events.md): no sign-in, the same to
 	// anyone. A budget per client address, and an ETag a subscriber's
 	// client revalidates with.
 	app.Get("/v1/public/events.ics", perClientLimit(trustedProxies), etag.New(), events.Calendar)
+	// The published competition results (docs/public-competitions.md), the
+	// same to anyone too: one budget per client address for all.
+	publicResults := handlers.NewPublicCompetitionHandler(deps.PublicCompetitions)
+	publicResultsLimit, publicResultsETag := perClientLimit(trustedProxies), etag.New(etag.Config{Weak: true})
+	app.Get("/v1/public/competitions", publicResultsLimit, publicResultsETag, publicResults.List)
+	app.Get("/v1/public/competitions/:slug", publicResultsLimit, publicResultsETag, publicResults.Get)
+	// The table is read again and again while a contest runs: a budget of its
+	// own, larger.
+	app.Get("/v1/public/competitions/:slug/leaderboard", perClientLimitOf(trustedProxies, handlers.PublicTablesPerClientMinute, nil),
+		publicResultsETag, publicResults.Leaderboard)
+	if deps.News != nil && deps.News.Enabled() {
+		// What a Team pinned on its own site (docs/news-workflow.md): the
+		// site reads it, the same to anyone.
+		app.Get("/v1/news/pinned", perClientLimit(trustedProxies), etag.New(), handlers.NewNewsHandler(deps.News).Pinned)
+	}
+	app.Get("/v1/public/series/:slug", publicResultsLimit, publicResultsETag, publicResults.Series)
+	app.Get("/v1/public/series/:slug/leaderboard", publicResultsLimit, publicResultsETag, publicResults.SeriesLeaderboard)
+	app.Get("/v1/public/series/:slug/competitions", publicResultsLimit, publicResultsETag, publicResults.SeriesCompetitions)
 	if pass != nil {
 		app.Get("/v1/skypass/jwks", pass.JWKS)
 		// The same keys under the door's name: SkyPass's and the Ticket
@@ -692,6 +757,13 @@ func New(deps Deps) *fiber.App {
 	communicationPreferences := handlers.NewCommunicationPreferenceHandler(deps.CommunicationPreferences)
 	app.Get(commpref.UnsubscribePath, perClientLimit(trustedProxies), communicationPreferences.UnsubscribePage)
 	app.Post(commpref.UnsubscribePath, body16K, perClientLimitOf(trustedProxies, consentWithdrawLimit, nil), communicationPreferences.Unsubscribe)
+	if deps.TeamInvitations.Enabled() {
+		// The decline link of a team invitation's mail
+		// (docs/team-invitations.md): no sign-in, the key in it is the
+		// permission, and it only declines.
+		app.Post(handlers.TeamInvitationDeclinePath, body16K, perClientLimitOf(trustedProxies, handlers.TeamInvitationDeclinesPerClientMinute, nil),
+			handlers.NewTeamInvitationsHandler(deps.TeamInvitations).DeclineByLink)
+	}
 	app.Post("/v1/events/:eventId/applications/guest", guestApply.Observe, append(guestApplyRoute, tickets.ApplyGuest)...)
 	// A read link opens a private Media without a sign-in: the token in it is
 	// the permission (docs/media-lifecycle.md). The budget follows the
@@ -861,11 +933,24 @@ func New(deps Deps) *fiber.App {
 		if deps.ManagementTerms != nil {
 			capabilities.WithExpiredMemberships(deps.ManagementTerms)
 		}
+		if deps.AccessReviews.On() {
+			capabilities.WithAccessReviews(deps.AccessReviews)
+		}
+		if deps.AccessRequests.Enabled() {
+			capabilities.WithAccessRequests(deps.AccessRequests)
+		}
 		if deps.AttendanceMail != nil {
 			capabilities.WithAttendanceMail(deps.AttendanceMail)
 		}
+		if deps.Competitions != nil {
+			capabilities.WithCompetitionCopy()
+		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
+			// Mounted with the workspace's routes below.
+			if deps.Workspace.Config().Enabled() {
+				capabilities.WithClubOverview()
+			}
 		}
 		if deps.News != nil {
 			capabilities.WithNews(deps.News)
@@ -889,6 +974,9 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/news/featured", perClientLimitOf(trustedProxies, perClientMinute, notPublicFeatured),
 			etag.New(etag.Config{Next: notPublicFeatured}), nh.Featured)
 		app.Get("/v1/news/surfaces", nh.Surfaces)
+		// Another Team's site: what it is asked and what it shows.
+		app.Get("/v1/news/surface-requests", nh.SiteRequests)
+		app.Get("/v1/news/sites/:surface", nh.SiteNews)
 		app.Get("/v1/news/:id", nh.Get)
 		app.Patch("/v1/news/:id/draft", body1M, nh.PatchDraft)
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
@@ -911,8 +999,16 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/versions/:n/restore", body1M, nh.RestoreVersion)
 		app.Get("/v1/news/:id/diff", nh.Diff)
 		app.Get("/v1/news/:id/events", nh.Events)
+		app.Get("/v1/news/:id/email/count", nh.EmailCount)
+		app.Post("/v1/news/:id/email/test", body16K, nh.EmailTest)
 		// "Görseli kaldır" (ticket 11).
 		app.Post("/v1/news/:id/media/:mediaId/remove", body1M, nh.RemoveMedia)
+		app.Get("/v1/news/:id/surface-requests/:surface/preview", nh.SiteRequestPreview)
+		app.Post("/v1/news/:id/surface-requests/:surface/accept", body16K, nh.AcceptSurface)
+		app.Post("/v1/news/:id/surface-requests/:surface/decline", body16K, nh.DeclineSurface)
+		app.Post("/v1/news/:id/surfaces/:surface/remove", body16K, nh.RemoveFromSite)
+		app.Put("/v1/news/:id/surfaces/:surface/pin", body16K, nh.PinOnSite)
+		app.Delete("/v1/news/:id/surfaces/:surface/pin", body16K, nh.UnpinOnSite)
 	}
 	// The team workspace (docs/team-workspace.md): mounted only while
 	// TEAM_WORKSPACE is pilot or on, so off answers every route 404.
@@ -921,6 +1017,13 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/users/me/work", ws.MyWork)
 		app.Post("/v1/workspaces/check-in", body16K, ws.CheckIn)
 		app.Get("/v1/workspaces/:groupId", ws.Get)
+		app.Get("/v1/workspaces/:groupId/report", ws.Report)
+		app.Get("/v1/workspaces/:groupId/members/:userId/progress", ws.Progress)
+		app.Get("/v1/workspaces/:groupId/status-updates", ws.StatusUpdates)
+		app.Post("/v1/workspaces/:groupId/status-updates", body16K, ws.WriteStatus)
+		app.Get("/v1/club/workspaces", ws.ClubOverview)
+		app.Get("/v1/club/workspaces.csv", ws.ClubOverviewCSV)
+		app.Get("/v1/workspaces/:groupId/exports/:file", ws.Export)
 		app.Get("/v1/workspaces/:groupId/meeting-series", ws.ListSeries)
 		app.Post("/v1/workspaces/:groupId/meeting-series", body16K, ws.CreateSeries)
 		app.Patch("/v1/workspaces/:groupId/meeting-series/:seriesId", body16K, ws.UpdateSeries)
@@ -939,6 +1042,40 @@ func New(deps Deps) *fiber.App {
 		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/attendance/:userId", body16K, ws.Mark)
 		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", body16K, ws.PutNotice)
 		app.Delete("/v1/workspaces/:groupId/meetings/:meetingId/absence-notice", body16K, ws.DeleteNotice)
+		app.Get("/v1/workspaces/:groupId/minutes", ws.SearchMinutes)
+		app.Get("/v1/workspaces/:groupId/meetings/:meetingId/minutes", ws.GetMinutes)
+		app.Put("/v1/workspaces/:groupId/meetings/:meetingId/minutes", body256K, ws.WriteMinutes)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/minutes/publish", body16K, ws.PublishMinutes)
+		app.Post("/v1/workspaces/:groupId/meetings/:meetingId/minutes/action-items", body256K, ws.CreateActionItem)
+		app.Get("/v1/workspaces/:groupId/polls", ws.ListPolls)
+		app.Post("/v1/workspaces/:groupId/polls", body256K, ws.CreatePoll)
+		app.Get("/v1/workspaces/:groupId/polls/:pollId", ws.GetPoll)
+		app.Patch("/v1/workspaces/:groupId/polls/:pollId", body256K, ws.UpdatePoll)
+		app.Put("/v1/workspaces/:groupId/polls/:pollId/vote", body16K, ws.Vote)
+		app.Post("/v1/workspaces/:groupId/polls/:pollId/close", body256K, ws.ClosePoll)
+		app.Post("/v1/workspaces/:groupId/polls/:pollId/archive", body16K, ws.ArchivePoll)
+		app.Post("/v1/workspaces/:groupId/polls/:pollId/restore", body16K, ws.RestorePoll)
+		app.Post("/v1/workspaces/:groupId/polls/:pollId/options", body16K, ws.AddPollOption)
+		app.Delete("/v1/workspaces/:groupId/polls/:pollId/options/:optionId", body16K, ws.RemovePollOption)
+		app.Post("/v1/workspaces/:groupId/polls/:pollId/options/:optionId/to-task", body16K, ws.PollOptionToTask)
+		app.Get("/v1/workspaces/:groupId/courses", ws.ListCourses)
+		app.Post("/v1/workspaces/:groupId/courses", body256K, ws.CreateCourse)
+		app.Patch("/v1/workspaces/:groupId/courses/:courseId", body256K, ws.UpdateCourse)
+		app.Get("/v1/workspaces/:groupId/courses/:courseId/progress", ws.CourseProgress)
+		app.Post("/v1/workspaces/:groupId/courses/:courseId/modules", body256K, ws.CreateModule)
+		app.Patch("/v1/workspaces/:groupId/modules/:moduleId", body256K, ws.UpdateModule)
+		app.Put("/v1/workspaces/:groupId/modules/:moduleId/progress", body16K, ws.CompleteModule)
+		app.Delete("/v1/workspaces/:groupId/modules/:moduleId/progress", body16K, ws.ReopenModule)
+		app.Get("/v1/workspaces/:groupId/resources", ws.ListResources)
+		app.Post("/v1/workspaces/:groupId/resources", body256K, ws.CreateResource)
+		app.Get("/v1/workspaces/:groupId/resources/:resourceId", ws.GetResource)
+		app.Patch("/v1/workspaces/:groupId/resources/:resourceId", body256K, ws.UpdateResource)
+		app.Delete("/v1/workspaces/:groupId/resources/:resourceId", body16K, ws.ArchiveResource)
+		app.Post("/v1/workspaces/:groupId/resources/:resourceId/link", body16K, ws.ResourceFileLink)
+		app.Get("/v1/workspaces/:groupId/notices", ws.ListNotices)
+		app.Post("/v1/workspaces/:groupId/notices", body16K, ws.CreateNotice)
+		app.Patch("/v1/workspaces/:groupId/notices/:noticeId", body16K, ws.UpdateNotice)
+		app.Delete("/v1/workspaces/:groupId/notices/:noticeId", body16K, ws.ArchiveNotice)
 		app.Get("/v1/workspaces/:groupId/tasks", ws.ListTasks)
 		app.Post("/v1/workspaces/:groupId/tasks", body256K, ws.CreateTask)
 		app.Get("/v1/workspaces/:groupId/tasks/:taskId", ws.GetTask)
@@ -998,6 +1135,7 @@ func New(deps Deps) *fiber.App {
 	app.Patch("/v1/groups/:groupId", body256K, ident.UpdateGroup)
 	app.Delete("/v1/groups/:groupId", body16K, ident.DeleteGroup)
 	app.Put("/v1/groups/:groupId/settings", body16K, ident.SetTeamSettings)
+	app.Patch("/v1/groups/:groupId/profile", body16K, ident.SetTeamProfile)
 	app.Post("/v1/groups/:groupId/children", body16K, ident.CreateSubTeam)
 	app.Put("/v1/groups/:groupId/code", body16K, ident.ChangeTeamCode)
 	app.Get("/v1/groups/:groupId/leaders", ident.TeamLeaders)
@@ -1013,6 +1151,36 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/groups/:groupId/client-roles", ident.GroupClientRoles)
 	app.Put("/v1/groups/:groupId/client-roles", body16K, ident.SetGroupClientRoles)
 
+	noStore := func(c fiber.Ctx) error {
+		c.Set(fiber.HeaderCacheControl, "no-store")
+		return c.Next()
+	}
+	// Team invitations (docs/team-invitations.md): served only while they
+	// are on (TEAM_INVITATIONS).
+	if deps.TeamInvitations.Enabled() {
+		invitations := handlers.NewTeamInvitationsHandler(deps.TeamInvitations)
+		app.Post("/v1/groups/:groupId/invitations", noStore, body16K, invitations.Create)
+		app.Get("/v1/groups/:groupId/invitations", noStore, invitations.List)
+		app.Post("/v1/invitations/:id/resend", noStore, body16K, invitations.Resend)
+		app.Delete("/v1/invitations/:id", noStore, body16K, invitations.Revoke)
+		app.Get("/v1/users/me/invitations", noStore, invitations.Mine)
+		app.Post("/v1/users/me/invitations/:id/accept", noStore, body16K, invitations.Accept)
+		app.Post("/v1/users/me/invitations/:id/decline", noStore, body16K, invitations.Decline)
+	}
+
+	// Access requests (docs/access-requests.md): served only while they are
+	// on (ACCESS_REQUESTS).
+	if deps.AccessRequests.Enabled() {
+		requests := handlers.NewAccessRequestsHandler(deps.AccessRequests)
+		app.Get("/v1/access-requests/targets", noStore, requests.Targets)
+		app.Post("/v1/users/me/access-requests", noStore, body16K, requests.Create)
+		app.Get("/v1/users/me/access-requests", noStore, requests.Mine)
+		app.Delete("/v1/users/me/access-requests/:id", noStore, body16K, requests.Cancel)
+		app.Get("/v1/access-requests", noStore, requests.List)
+		app.Post("/v1/access-requests/:id/approve", noStore, body16K, requests.Approve)
+		app.Post("/v1/access-requests/:id/deny", noStore, body16K, requests.Deny)
+	}
+
 	// Management membership terms (docs/management-membership-terms.md):
 	// served only while they are kept (MANAGEMENT_TERMS_MODE=apply).
 	if deps.ManagementTerms != nil && deps.ManagementTerms.Mode() == membershipterm.ModeApply {
@@ -1021,6 +1189,18 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/management-memberships/:termId/extend", body16K, terms.Extend)
 		app.Post("/v1/management-memberships/:termId/handover", body16K, terms.Handover)
 		app.Delete("/v1/management-memberships/:termId", body16K, terms.Remove)
+	}
+
+	// Access reviews (docs/access-reviews.md): served only while they run
+	// (ACCESS_REVIEWS_MODE is dry-run or apply).
+	if deps.AccessReviews.On() {
+		reviews := handlers.NewAccessReviewsHandler(deps.AccessReviews)
+		app.Get("/v1/access-reviews", reviews.List)
+		app.Post("/v1/access-reviews", body16K, reviews.Start)
+		app.Get("/v1/access-reviews/:reviewId/items", reviews.Items)
+		app.Put("/v1/access-reviews/:reviewId/decisions", body256K, reviews.Decide)
+		app.Post("/v1/access-reviews/:reviewId/close", body16K, reviews.Close)
+		app.Post("/v1/access-reviews/:reviewId/apply", body16K, reviews.Apply)
 	}
 
 	if deps.AppAssignments {
@@ -1150,6 +1330,10 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/events/:id/ticket-image", ticketImages.Get)
 		app.Put("/v1/events/:id/ticket-image", body16K, ticketImages.Put)
 	}
+	if deps.TicketPage != nil {
+		// The Event's PDF ticket with a sample holder (docs/ticket-page.md).
+		app.Post("/v1/events/:id/ticket-preview", body16K, handlers.TicketPreviewLimit(), handlers.NewTicketPageHandler(deps.TicketPage).Preview)
+	}
 	app.Get("/v1/events/:eventId/days", schedule.ListDays)
 	app.Post("/v1/events/:eventId/applications/me", body16K, tickets.Apply)
 	app.Post("/v1/events/:eventId/applications/users/:userId", body16K, tickets.ApplyForOther)
@@ -1185,7 +1369,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/certificate-assets/:id/info", certs.AssetInfo)
 		app.Get("/v1/certificate-assets/:id/preview", certs.AssetPreview)
 		app.Get("/v1/certificate-assets/:id/text", certs.AssetText)
-		app.Post("/v1/certificate-assets/:id/text-conversion", body1M, certs.ConvertAssetText)
+		app.Post("/v1/certificate-assets/:id/text-conversion", body256K, certs.ConvertAssetText)
 		app.Get("/v1/certificate-fonts", certs.ListFonts)
 		app.Post("/v1/certificate-fonts", body16K, certs.CreateFont)
 		app.Get("/v1/certificate-fonts/:id/file", certs.FontFile)
@@ -1195,6 +1379,9 @@ func New(deps Deps) *fiber.App {
 		app.Delete("/v1/certificate-template-bindings/:scope/:scopeKey", body16K, certs.ClearBinding)
 		app.Get("/v1/certificate-batches/:id", certs.GetBatch)
 		app.Post("/v1/certificate-batches/:id/retry", body16K, certs.RetryBatch)
+		app.Get("/v1/competitions/:id/certificates", certs.AwardCertificates)
+		app.Post("/v1/competitions/:id/results/:version/certificates", body16K, certs.IssueAwards)
+		app.Get("/v1/competitions/:id/awards/:awardId/certificate-preview", certs.PreviewAward)
 		app.Post("/v1/certificates/:serial/revoke", body16K, certs.Revoke)
 		app.Post("/v1/certificates/:serial/reissue", body16K, certs.Reissue)
 		app.Post("/v1/certificates/:serial/mail/resend", body16K, certs.ResendMail)
@@ -1273,6 +1460,12 @@ func New(deps Deps) *fiber.App {
 		doorQRLimits.GuestCheckInEmailLimit(trustedProxies),
 		doorQRLimits.GuestCheckInLimit(trustedProxies), tickets.CheckInGuest)
 	app.Post("/v1/sessions/:sessionId/door-qr", body16K, doorQRLimits.MintLimit(), tickets.MintDoorQR)
+	if deps.AttendanceDisplays != nil {
+		displays := handlers.NewAttendanceDisplayHandler(deps.AttendanceDisplays)
+		app.Post("/v1/events/:id/attendance-displays", body16K, displays.Create)
+		app.Get("/v1/events/:id/attendance-displays", displays.List)
+		app.Delete("/v1/events/:id/attendance-displays/:displayId", body16K, displays.Revoke)
+	}
 	app.Post("/v1/sessions/:sessionId/check-in/resolve", body16K, tickets.ResolveAndCheckIn)
 	app.Get("/v1/sessions/:sessionId/check-ins", tickets.DoorActivity)
 	app.Delete("/v1/sessions/:sessionId/check-ins/:checkInId", body16K, tickets.UndoCheckInByID)
@@ -1315,8 +1508,10 @@ func New(deps Deps) *fiber.App {
 		comps := handlers.NewCompetitionHandler(deps.Competitions)
 		app.Get("/v1/events/:eventId/competitions", comps.ListByEvent)
 		app.Post("/v1/events/:eventId/competitions", body256K, comps.Create)
-		// Ahead of /:id, which would read "me" as an id.
+		app.Post("/v1/events/:eventId/competitions/copy", body16K, comps.Copy)
+		// Both ahead of /:id, which would read "me" as an id.
 		app.Get("/v1/competitions/me", comps.Mine)
+		app.Get("/v1/competitions/mine-staff", comps.MyStaffCompetitions)
 		app.Get("/v1/competitions/:id", comps.Get)
 		app.Patch("/v1/competitions/:id", body256K, comps.Update)
 		app.Post("/v1/competitions/:id/open", body16K, comps.OpenCompetition)
@@ -1326,13 +1521,67 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/cancel", body16K, comps.CancelCompetition)
 		app.Post("/v1/competitions/:id/archive", body16K, comps.Archive)
 		app.Post("/v1/competitions/:id/restore", body16K, comps.Restore)
+		app.Get("/v1/competitions/:id/history", comps.History)
 		app.Get("/v1/competitions/:id/entrants", comps.Entrants)
 		app.Post("/v1/competitions/:id/entrants", body256K, comps.AddEntrants)
+		app.Patch("/v1/competitions/:id/entrants/:entrantId", body256K, comps.ChangeEntrant)
+		app.Post("/v1/competitions/:id/entrants/import", body4M, comps.ImportEntrants)
+		app.Post("/v1/competitions/:id/entrants/from-attendance", body16K, comps.AddEntrantsFromAttendance)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/withdraw", body16K, comps.WithdrawEntrant)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/disqualify", body16K, comps.DisqualifyEntrant)
+		app.Post("/v1/competitions/:id/entrants/:entrantId/reinstate", body16K, comps.ReinstateEntrant)
 		app.Get("/v1/competitions/:id/entrant-candidates", comps.EntrantCandidates)
+		app.Get("/v1/competitions/:id/staff", comps.Staff)
+		app.Post("/v1/competitions/:id/staff", body16K, comps.GrantStaff)
+		app.Delete("/v1/competitions/:id/staff/:userId", body16K, comps.RevokeStaff)
+		app.Get("/v1/competitions/:id/staff-candidates", handlers.LimitStaffCandidates(), comps.StaffCandidates)
 		app.Post("/v1/competitions/:id/scores", body16K, comps.SetScore)
+		app.Post("/v1/competitions/:id/scores/bulk", body256K, comps.SetScores)
 		app.Get("/v1/competitions/:id/entries", comps.Entries)
 		app.Post("/v1/competitions/:id/entries/:entryId/revoke", body16K, comps.RevokeEntry)
+		app.Get("/v1/competition-strategies", comps.Strategies)
+		app.Patch("/v1/competitions/:id/stages/:stageId", body16K, comps.UpdateStage)
+		app.Get("/v1/competitions/:id/stages/:stageId/items", comps.Items)
+		app.Post("/v1/competitions/:id/stages/:stageId/items", body16K, comps.CreateItem)
+		app.Patch("/v1/competitions/:id/stages/:stageId/items/:itemId", body16K, comps.UpdateItem)
+		app.Post("/v1/competitions/:id/stages/:stageId/verdicts", body16K, comps.AddVerdict)
+		app.Get("/v1/competitions/:id/adjustments", comps.Adjustments)
+		app.Post("/v1/competitions/:id/adjustments", body16K, comps.Adjust)
+		app.Post("/v1/competitions/:id/adjustments/:adjustmentId/revoke", body16K, comps.RevokeAdjustment)
+		app.Post("/v1/competitions/:id/entries/:entryId/restore", body16K, comps.RestoreEntry)
+		app.Get("/v1/competitions/:id/imports", comps.Imports)
+		app.Post("/v1/competitions/:id/imports", body6M, comps.ImportResults)
+		app.Post("/v1/competitions/:id/imports/preview", body6M, comps.PreviewImport)
+		app.Post("/v1/competitions/:id/imports/:importId/revert", body16K, comps.RevertImport)
 		app.Get("/v1/competitions/:id/leaderboard", comps.Leaderboard)
+		app.Get("/v1/competitions/:id/leaderboard.csv", comps.ExportLeaderboard)
+		app.Get("/v1/competitions/:id/me/leaderboard", publicResults.MyLeaderboard)
+		app.Get("/v1/competitions/:id/awards", comps.Awards)
+		app.Post("/v1/competitions/:id/awards", body16K, comps.CreateAward)
+		app.Patch("/v1/competitions/:id/awards/:awardId", body16K, comps.UpdateAward)
+		app.Delete("/v1/competitions/:id/awards/:awardId", body16K, comps.DeleteAward)
+		app.Post("/v1/competitions/:id/awards/:awardId/archive", body16K, comps.ArchiveAward)
+		app.Post("/v1/competitions/:id/awards/:awardId/restore", body16K, comps.RestoreAward)
+		app.Post("/v1/competitions/:id/awards/:awardId/recipients", body16K, comps.GiveAward)
+		app.Delete("/v1/competitions/:id/awards/:awardId/recipients/:entrantId", body16K, comps.TakeAward)
+		app.Get("/v1/competitions/:id/results/preview", comps.PreviewResult)
+		app.Get("/v1/competitions/:id/results", comps.Results)
+		app.Post("/v1/competitions/:id/results", body16K, comps.PublishResult)
+		app.Get("/v1/competitions/:id/results/:version", comps.Result)
+		app.Put("/v1/competitions/:id/series", body16K, comps.SetSeries)
+		app.Get("/v1/series", comps.ListSeries)
+		app.Post("/v1/series", body16K, comps.CreateSeries)
+		app.Get("/v1/series/:id", comps.GetSeries)
+		app.Patch("/v1/series/:id", body16K, comps.UpdateSeries)
+		app.Put("/v1/series/:id/periods", body256K, comps.SetSeriesPeriods)
+		app.Post("/v1/series/:id/archive", body16K, comps.ArchiveSeries)
+		app.Post("/v1/series/:id/restore", body16K, comps.RestoreSeries)
+		app.Post("/v1/series/:id/names/:entrantId/hide", body16K, comps.HideSeriesName)
+		app.Post("/v1/series/:id/names/:entrantId/show", body16K, comps.ShowSeriesName)
+		app.Get("/v1/series/:id/history", comps.SeriesHistory)
+		app.Post("/v1/series/:id/competitions", body16K, comps.CreateInSeries)
+		app.Get("/v1/series/:id/leaderboard", comps.SeriesLeaderboard)
+		app.Post("/v1/competitions/:id/results/names/:entrantId/hide", body16K, comps.HideResultName)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

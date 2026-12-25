@@ -227,7 +227,10 @@ func TestAttendeeExportAudit(t *testing.T) {
 	}
 }
 
-// The CSV: BOM, semicolons, Turkish headers, Istanbul's clock, the
+// unquoted is a CSV without its cells' quotes, to look for rows in.
+func unquoted(body []byte) string { return strings.ReplaceAll(string(body), `"`, "") }
+
+// The CSV: BOM, semicolons, quoted cells, Turkish headers, Istanbul's clock, the
 // formula-looking name and the phone as text, the grade in Turkish; the
 // answer is an attachment kept by no cache.
 func TestAttendeeExportCSV(t *testing.T) {
@@ -242,7 +245,10 @@ func TestAttendeeExportCSV(t *testing.T) {
 		got.header["Content-Disposition"] != `attachment; filename=artlab-gunu-2026-katilimcilar-20261127-0005.csv` {
 		t.Fatalf("headers %v", got.header)
 	}
-	text := string(got.body)
+	if !strings.HasPrefix(string(got.body), attendeeexport.BOM+`"Ad";"Soyad";"E-posta";`) {
+		t.Fatalf("head %.200q", got.body)
+	}
+	text := unquoted(got.body)
 	if !strings.HasPrefix(text, attendeeexport.BOM+"Ad;Soyad;E-posta;Üye/Misafir;Telefon;Üniversite;Bölüm;Sınıf;Bilet kodu;Bilet durumu;Kayıt kaynağı;Kayıt tarihi;") {
 		t.Fatalf("head %.200q", text)
 	}
@@ -357,12 +363,12 @@ func TestAttendeeExportReportsAndRefusals(t *testing.T) {
 	f := newExportFixture(t)
 	a := f.app(f.leader())
 	got := f.call(t, a, map[string]any{"report": "entries", "format": "csv"})
-	if got.status != fiber.StatusOK || !strings.Contains(string(got.body), "27.11.2026;Ada;Lovelace;ada@example.com;Misafir;'+905551112233;Yıldız Teknik Üniversitesi;Matematik;Yüksek lisans;") ||
-		!strings.Contains(string(got.body), ";27.11.2026 09:58;QR okutma") {
+	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), "27.11.2026;Ada;Lovelace;ada@example.com;Misafir;'+905551112233;Yıldız Teknik Üniversitesi;Matematik;Yüksek lisans;") ||
+		!strings.Contains(unquoted(got.body), ";27.11.2026 09:58;QR okutma") {
 		t.Fatalf("entries %d %s", got.status, got.body)
 	}
 	got = f.call(t, a, map[string]any{"report": "certificates", "format": "csv"})
-	if got.status != fiber.StatusOK || !strings.Contains(string(got.body), "Seri no") || !strings.Contains(string(got.body), "İlke;Şahin;ilke@example.com;Üye;2;2;Uygun, verilmedi;") {
+	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), "Seri no") || !strings.Contains(unquoted(got.body), "İlke;Şahin;ilke@example.com;Üye;2;2;Uygun, verilmedi;") {
 		t.Fatalf("certificates %d %s", got.status, got.body)
 	}
 	before := len(f.audit.Rows())
@@ -392,7 +398,7 @@ func TestAttendeeExportNeedsTheAuditRow(t *testing.T) {
 	f := newExportFixture(t)
 	f.audit.SetUnavailable(true)
 	got := f.call(t, f.app(f.leader()), map[string]any{"report": "attendees"})
-	if got.status != fiber.StatusServiceUnavailable || !strings.Contains(string(got.body), "audit_unavailable") || bytes.Contains(got.body, []byte("Ada")) {
+	if got.status != fiber.StatusServiceUnavailable || !strings.Contains(unquoted(got.body), "audit_unavailable") || bytes.Contains(got.body, []byte("Ada")) {
 		t.Fatalf("%d %s", got.status, got.body)
 	}
 }
@@ -471,12 +477,12 @@ func TestAttendeeExportWalkIn(t *testing.T) {
 	}
 	a := f.app(f.leader())
 	got := f.call(t, a, map[string]any{"report": "attendees", "format": "csv"})
-	if got.status != fiber.StatusOK || !strings.Contains(string(got.body), "Deniz;Kapı;deniz@example.com;Misafir;;;;Hazırlık;") ||
-		!strings.Contains(string(got.body), ";Aktif;Kapıda kayıt;") {
+	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), "Deniz;Kapı;deniz@example.com;Misafir;;;;Hazırlık;") ||
+		!strings.Contains(unquoted(got.body), ";Aktif;Kapıda kayıt;") {
 		t.Fatalf("attendees %d %s", got.status, got.body)
 	}
 	got = f.call(t, a, map[string]any{"report": "entries", "format": "csv"})
-	if got.status != fiber.StatusOK || !strings.Contains(string(got.body), ";Kapıda kayıt\r\n") {
+	if got.status != fiber.StatusOK || !strings.Contains(unquoted(got.body), ";Kapıda kayıt\r\n") {
 		t.Fatalf("entries %d %s", got.status, got.body)
 	}
 }
@@ -498,7 +504,7 @@ func TestAttendeeExportDoorStaff(t *testing.T) {
 	}
 	a := f.app(f.leader())
 	got := f.call(t, a, map[string]any{"report": "door_staff", "format": "csv"})
-	body := string(got.body)
+	body := unquoted(got.body)
 	if got.status != fiber.StatusOK || !strings.Contains(got.header["Content-Disposition"], "kapi-gorevlileri") ||
 		!strings.Contains(body, "Görevli;Kişi;Alana giriş;Giriş: tarama;Giriş: masa") ||
 		!strings.Contains(body, "Silinmiş kullanıcı;1;1;0;1;0;0;0;0;0;0;0;") ||

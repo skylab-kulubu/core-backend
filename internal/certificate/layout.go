@@ -61,7 +61,8 @@ func ValidateLayout(layout Layout) error {
 		}
 		ids[el.ID] = struct{}{}
 		switch el.Kind {
-		case "staticText", "recipientName", "eventName", "eventDates", "issueDate", "ownerTeam", "serial", "verificationQr", "image", "shape":
+		case "staticText", "recipientName", "eventName", "eventDates", "issueDate", "ownerTeam", "serial", "verificationQr", "image", "shape",
+			"awardTitle", "competitionName", "rank", "teamName":
 		default:
 			return invalid(CodeLayoutElementKind)
 		}
@@ -232,6 +233,18 @@ func elementContent(ctx context.Context, el Element, data PreviewData, verifyURL
 		return data.EventDates, false, nil
 	case "issueDate":
 		return data.IssueDate, false, nil
+	case "awardTitle":
+		return data.AwardTitle, false, nil
+	case "competitionName":
+		return data.CompetitionName, false, nil
+	case "rank":
+		// The place as Turkish writes it: "1.".
+		if data.Rank == 0 {
+			return "", false, nil
+		}
+		return strconv.Itoa(data.Rank) + ".", false, nil
+	case "teamName":
+		return data.TeamName, false, nil
 	case "ownerTeam":
 		// The organizer as the club shows it (organizer.Name): the club's
 		// name for YK, DK, ADMIN or no Owner team.

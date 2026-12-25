@@ -41,6 +41,8 @@ lines' `correlation_id` is this id. Fiber's `requestid` middleware is gone.
   introspection, JWKS, tokens), SkyNotify, Forms, inscribed, the erasure targets, Gotenberg, pdf-tools and
   media-frame. Calls to third parties
   (Cloudflare, Google Wallet, GitHub, map and transit sources) are not wrapped: no request id leaves for them.
+  The exception: team delegation's read of the realm's Groups is shared by the requests that wait for it, so it
+  carries none's `traceparent` or `X-Request-Id`; its failure is one log line of its own.
 - An event written to `core_event_outbox` keeps the writer's `traceparent` in its CloudEvents body; the relay
   publishes the body as it is.
 - Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set (OTLP/HTTP; `OTEL_TRACES_EXPORTER=none`

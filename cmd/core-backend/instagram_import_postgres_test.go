@@ -280,7 +280,7 @@ func TestInstagramImportCommand(t *testing.T) {
 	// by the actor, no form, capacity or mail.
 	rows, err := f.pool.Query(ctx, `
 		SELECT e.id, e.status, e.owner_team, e.published_by, e.feedback_auto_send, e.attendance_welcome_mail,
-		       e.attendance_recorded_mail, e.capacity, e.form_url, e.cover_image_id IS NOT NULL,
+		       e.attendance_recorded_mail OR e.attendance_summary_mail, e.capacity, e.form_url, e.cover_image_id IS NOT NULL,
 		       (SELECT count(*) FROM event_images i WHERE i.event_id = e.id), e.start_date < now()
 		FROM events e ORDER BY e.start_date`)
 	if err != nil {

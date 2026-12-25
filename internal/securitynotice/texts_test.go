@@ -29,7 +29,7 @@ var administratorChanges = []identity.AccountChange{
 	identity.AccountChangePassword, identity.AccountChangePersonalEmail, identity.AccountChangePrimaryEmail,
 	identity.AccountChangeBothEmails, identity.AccountChangeEmailVerified, identity.AccountChangePasswordRemoved,
 	identity.AccountChangeAuthenticatorRemoved, identity.AccountChangePasskeyRemoved, identity.AccountChangeSecurityKeyRemoved,
-	identity.AccountChangeIdentityRemoved, identity.AccountChangeClosed, identity.AccountChangeOpened,
+	identity.AccountChangeCredentialRemoved, identity.AccountChangeIdentityRemoved, identity.AccountChangeClosed, identity.AccountChangeOpened,
 }
 
 func TestTitlesAreTheTemplates(t *testing.T) {

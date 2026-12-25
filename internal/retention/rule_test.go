@@ -61,6 +61,35 @@ func TestConfigReadsThePeriodOnlyWhenTheSweepIsOn(t *testing.T) {
 	}
 }
 
+// The News rules count until their own switch says apply; the switch is read
+// only with the sweep on, and a typo in it stops core.
+func TestNewsRulesFollowTheirOwnSwitch(t *testing.T) {
+	t.Parallel()
+	for raw, apply := range map[string]bool{"": false, "dry-run": false, " apply ": true} {
+		config, err := ConfigFromEnv(env(map[string]string{ModeEnv: "apply", NewsEnv: raw}), 0)
+		if err != nil || config.NewsApply != apply {
+			t.Fatalf("%q: %+v %v", raw, config, err)
+		}
+		held := 0
+		for _, rule := range Rules(config, Schema{}) {
+			if rule.CountOnly != "" {
+				held++
+			}
+		}
+		if want := map[bool]int{true: 0, false: 5}[apply]; held != want {
+			t.Fatalf("%q: %d rules only count, want %d", raw, held, want)
+		}
+	}
+	for _, bad := range []string{"off", "on", "true"} {
+		if _, err := ConfigFromEnv(env(map[string]string{ModeEnv: "dry-run", NewsEnv: bad}), 0); err == nil || err.Error() != "NEWS_RETENTION must be dry-run or apply" {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	if _, err := ConfigFromEnv(env(map[string]string{NewsEnv: "on"}), 0); err != nil {
+		t.Fatalf("sweep off: %v", err)
+	}
+}
+
 // The hourly cleanups keep today's windows until apply: only then does
 // something empty a click's or an open's address after a year (ADR-0062).
 func TestHourlyCleanupWindowsChangeOnlyInApply(t *testing.T) {
@@ -161,33 +190,52 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 		related string
 		version int
 	}{
-		"guest_phone":                  {90 * day, ActionScrub, "tickets", "", 2},
-		"guest_identity":               {730 * day, ActionScrub, "tickets", "certificates", 5},
-		"door_staff":                   {90 * day, ActionDelete, "event_door_staff", "", 1},
-		"url_hits_scrub":               {365 * day, ActionScrub, "url_hits", "", 3},
-		"read_link_ip":                 {365 * day, ActionScrub, "media_read_link_opens", "", 1},
-		"team_audit_age":               {3 * 365 * day, ActionDelete, "team_audit_records", "", 1},
-		"feedback_invites_age":         {90 * day, ActionDelete, "feedback_invites", "", 1},
-		"feedback_mails_age":           {90 * day, ActionDelete, "feedback_mails", "", 1},
-		"tracking_changes_age":         {3 * 365 * day, ActionDelete, "communication_tracking_changes", "", 1},
-		"subject_requests_age":         {3 * 365 * day, ActionDelete, "subject_requests", "", 1},
-		"management_terms_age":         {3 * 365 * day, ActionDelete, "management_membership_terms", "", 1},
-		"event_change_notices_age":     {3 * 365 * day, ActionDelete, "event_change_notice_choices", "", 1},
-		"co_organizer_people":          {90 * day, ActionDelete, "event_co_organizers", "", 1},
-		"form_respondents":             {2 * 365 * day, ActionDelete, "event_form_respondents", "", 1},
-		"linked_guest_details":         {2 * 365 * day, ActionScrub, "tickets", "", 1},
-		"door_undos_age":               {3 * 365 * day, ActionDelete, "door_undos", "", 1},
-		"team_absence_notes":           {30 * day, ActionDelete, "team_absence_notices", "", 1},
-		"team_attendance_changes_age":  {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
-		"team_attendance_people":       {day, ActionScrub, "team_meeting_attendance", "", 1},
-		"team_checkin_failures_age":    {day, ActionDelete, "team_checkin_failures", "", 1},
-		"team_task_files":              {365 * day, ActionDelete, "team_task_submission_files", "", 1},
-		"team_task_submission_content": {365 * day, ActionScrub, "team_task_submissions", "", 1},
-		"team_task_people":             {day, ActionScrub, "team_task_assignments", "", 1},
-		"team_task_comments":           {day, ActionDelete, "team_task_comments", "", 1},
-		"team_task_named_people":       {day, ActionDelete, "team_task_people", "", 1},
-		"problem_reports_age":          {365 * day, ActionDelete, "problem_reports", "", 2},
-		"event_messages_age":           {365 * day, ActionDelete, "event_messages", "", 1},
+		"guest_phone":                        {90 * day, ActionScrub, "tickets", "", 2},
+		"guest_identity":                     {730 * day, ActionScrub, "tickets", "certificates", 5},
+		"door_staff":                         {90 * day, ActionDelete, "event_door_staff", "", 1},
+		"url_hits_scrub":                     {365 * day, ActionScrub, "url_hits", "", 3},
+		"read_link_ip":                       {365 * day, ActionScrub, "media_read_link_opens", "", 1},
+		"team_audit_age":                     {3 * 365 * day, ActionDelete, "team_audit_records", "", 1},
+		"feedback_invites_age":               {90 * day, ActionDelete, "feedback_invites", "", 1},
+		"feedback_mails_age":                 {90 * day, ActionDelete, "feedback_mails", "", 1},
+		"tracking_changes_age":               {3 * 365 * day, ActionDelete, "communication_tracking_changes", "", 1},
+		"subject_requests_age":               {3 * 365 * day, ActionDelete, "subject_requests", "", 1},
+		"management_terms_age":               {3 * 365 * day, ActionDelete, "management_membership_terms", "", 1},
+		"event_change_notices_age":           {3 * 365 * day, ActionDelete, "event_change_notice_choices", "", 1},
+		"co_organizer_people":                {90 * day, ActionDelete, "event_co_organizers", "", 1},
+		"form_respondents":                   {2 * 365 * day, ActionDelete, "event_form_respondents", "", 1},
+		"linked_guest_details":               {2 * 365 * day, ActionScrub, "tickets", "", 1},
+		"door_undos_age":                     {3 * 365 * day, ActionDelete, "door_undos", "", 1},
+		"team_absence_notes":                 {30 * day, ActionDelete, "team_absence_notices", "", 1},
+		"team_attendance_changes_age":        {365 * day, ActionDelete, "team_meeting_attendance_changes", "", 1},
+		"team_attendance_people":             {day, ActionScrub, "team_meeting_attendance", "", 2},
+		"team_checkin_failures_age":          {day, ActionDelete, "team_checkin_failures", "", 1},
+		"team_action_item_requests_age":      {30 * day, ActionDelete, "team_action_item_requests", "", 1},
+		"team_task_files":                    {365 * day, ActionDelete, "team_task_submission_files", "", 2},
+		"team_task_submission_content":       {365 * day, ActionScrub, "team_task_submissions", "", 2},
+		"team_task_people":                   {day, ActionScrub, "team_task_assignments", "", 2},
+		"team_task_comments":                 {day, ActionDelete, "team_task_comments", "", 1},
+		"team_task_named_people":             {day, ActionDelete, "team_task_people", "", 1},
+		"team_status_updates_age":            {3 * 365 * day, ActionDelete, "team_status_updates", "", 1},
+		"team_notices_archived":              {365 * day, ActionDelete, "team_notices", "", 1},
+		"team_poll_votes":                    {30 * day, ActionDelete, "team_poll_votes", "", 1},
+		"team_resource_files":                {365 * day, ActionScrub, "team_resources", "", 1},
+		"team_module_progress_people":        {day, ActionScrub, "team_module_progress", "", 1},
+		"problem_reports_age":                {365 * day, ActionDelete, "problem_reports", "", 2},
+		"event_messages_age":                 {365 * day, ActionDelete, "event_messages", "", 1},
+		"competition_result_names":           {day, ActionScrub, "competition_result_rows", "", 1},
+		"competition_result_member_names":    {day, ActionScrub, "competition_result_members", "", 1},
+		"access_review_items_age":            {30 * day, ActionDelete, "access_review_items", "", 1},
+		"team_invitations_age":               {90 * day, ActionDelete, "team_invitations", "", 1},
+		"team_invitation_address_counts_age": {30 * day, ActionDelete, "team_invitation_address_counts", "", 1},
+		"access_requests_age":                {365 * day, ActionDelete, "access_requests", "", 1},
+		"competition_staff":                  {90 * day, ActionDelete, "competition_staff", "", 1},
+		"news_mail_outbox_age":               {3 * 365 * day, ActionDelete, "news_mail_outbox", "", 1},
+		"news_trash":                         {30 * day, ActionDelete, "news", "", 1},
+		"news_unpublished_versions":          {365 * day, ActionDelete, "news_versions", "", 1},
+		"news_without_versions":              {30 * day, ActionDelete, "news", "", 1},
+		"news_events_age":                    {3 * 365 * day, ActionDelete, "news_events", "", 1},
+		"news_surface_pins_ended":            {30 * day, ActionDelete, "news_surface_pins", "", 1},
 	}
 	sweeps := 0
 	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
@@ -200,7 +248,7 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 20 {
+	if sweeps != len(want) || RuleSetVersion != 36 {
 		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
 	}
 }
@@ -360,7 +408,7 @@ func TestConsentRulesFollowTheConsentLifecycle(t *testing.T) {
 		t.Fatalf("%d consent rules", found)
 	}
 	names := RuleNames(config)
-	if len(names) != 36 || names[28] != "problem_reports_age" || names[29] != "event_messages_age" || names[23] != "team_task_files" || names[27] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" {
+	if len(names) != 55 || names[43] != "competition_staff" || names[44] != "news_trash" || names[45] != "news_unpublished_versions" || names[46] != "news_without_versions" || names[47] != "news_events_age" || names[48] != "news_surface_pins_ended" || names[29] != "team_poll_votes" || names[33] != "problem_reports_age" || names[34] != "event_messages_age" || names[23] != "team_action_item_requests_age" || names[24] != "team_task_files" || names[28] != "team_task_named_people" || names[19] != "team_absence_notes" || names[20] != "team_attendance_changes_age" || names[21] != "team_attendance_people" || names[22] != "team_checkin_failures_age" || names[17] != "linked_guest_details" || names[18] != "door_undos_age" || names[5] != "consent_pending" || names[8] != "team_audit_age" || names[9] != "feedback_invites_age" || names[10] != "feedback_mails_age" || names[11] != "tracking_changes_age" || names[12] != "subject_requests_age" || names[13] != "management_terms_age" || names[14] != "event_change_notices_age" || names[15] != "co_organizer_people" || names[16] != "form_respondents" || names[35] != "team_invitations_age" || names[36] != "team_invitation_address_counts_age" || names[30] != "team_resource_files" || names[31] != "team_module_progress_people" || names[37] != "access_review_items_age" || names[38] != "access_requests_age" || names[39] != "news_mail_outbox_age" || names[40] != "competition_result_names" || names[42] != "team_notices_archived" || names[32] != "team_status_updates_age" || names[41] != "competition_result_member_names" {
 		t.Fatalf("names %v", names)
 	}
 }

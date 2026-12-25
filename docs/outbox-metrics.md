@@ -50,6 +50,9 @@ first due time uses the column named.
 | `team_membership_mails` | every row | `occurred_at` | `expired` (72 h), `refused` |
 | `privilege_notice_mails` | every row | `occurred_at` | `expired` (72 h), `refused` |
 | `management_term_mails` | every row | `occurred_at` | `expired` (72 h), `refused` |
+| `team_invitations` ([team-invitations.md](team-invitations.md#the-mail)) | `mail_queued_at IS NOT NULL` | `mail_queued_at` (written again by a resend) | `expired` (72 h), `refused` |
+| `access_request_mails` ([access-requests.md](access-requests.md#mails)) | every row | `occurred_at`; a mail to an approver: 24 hours after their last one, when that is later | `expired` (72 h), `refused` |
+| `access_review_mails` ([access-reviews.md](access-reviews.md#mails)) | every row | `due_at` (a review's summary waits for the morning) | `expired` (48 h), `refused` |
 | `event_status_mails` | `done_at IS NULL` | `created_at` | `expired` (72 h), `refused` (per recipient) |
 | `ticket_notifications` | every row | `created_at` (written again when the Ticket's Notification is queued again) | `expired` (24 h), `refused` |
 | `event_update_notifications` | every row | `created_at` + the 15-minute gathering window | `expired` (24 h), `refused` (per recipient) |
@@ -57,13 +60,15 @@ first due time uses the column named.
 | `feedback_mails` | `done_at IS NULL` | untried: `next_attempt_at` (its planned time); failed at least once: `created_at` (an upper bound: core keeps no first due time) | `expired` (72 h), `refused` |
 | `event_reminder_mails` | `done_at IS NULL` | `created_at` (written when it is due) | `expired` (the Event's day began), `refused` |
 | `certificate_mails` | `status = 'queued'` | `created_at` | `expired` (retry window or key limit), `refused` |
-| `attendance_mails` | `done_at IS NULL` | `created_at` + the 2-minute delay | `expired` (24 h), `refused` |
+| `attendance_mails` | `done_at IS NULL` | `created_at` + the 2-minute delay (a day's summary is due when it is written: its age reads 2 minutes low) | `expired` (24 h), `refused` |
 | `door_staff_notifications` | every row | untried: `next_attempt_at` (a draft Event's mail waits for its publication without a try); failed at least once: `created_at` + the 2-minute delay | `expired` (30 days), `refused` |
 | `co_organizer_notifications` | every row | `created_at` + the 2-minute delay | `expired` (7 days), `refused` |
 | `news_publications` | `state = 'pending'` | `first_failed_at`, or `next_attempt_at` while it has not failed (a job may be written for later) | `refused` (the job stopped) |
-| `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day) |
+| `news_notices` | `done_at IS NULL` | `due_at` | `expired` (a day), `refused` |
+| `news_mail_outbox` | `state = 'pending'` | `created_at` | `expired` (a day), `refused` |
+| `news_revalidations` | every row | `created_at` | `expired` (3 attempts, a removal's 5 over an hour; the site's own cache time refreshes the page) |
 | `media_cdn_purges` | every row | `queued_at` | `expired` (48 h), `refused` |
-| `mail_outbox` ([mail-outbox.md](mail-outbox.md)) | `done_at IS NULL` | `created_at`; a notice written for later (`problem_reported`, `task_assigned`, `task_reviewed`): its first try, before it `next_attempt_at` | `expired` (24 h retry window or the 48 h key limit), `refused` |
+| `mail_outbox` ([mail-outbox.md](mail-outbox.md)) | `done_at IS NULL` | `created_at`; a notice written for later (`problem_reported`, `task_assigned`, `task_reviewed`, `guest_items_linked`, `app_role_changed`, `certificate_revoked`, `competition_entry_added`, `competition_entry_removed`, and the nine `team_*` kinds of a [team's work](team-workspace.md#work-notifications)): its first try, before it `next_attempt_at` | `expired` (24 h retry window or the 48 h key limit), `refused` |
 | `users` (the Welcome mail, [user-sync.md](user-sync.md)) | `welcome_tried_at IS NOT NULL AND welcome_sent_at IS NULL`: a try that may have reached SkyNotify, not answered for good yet | `welcome_tried_at` | `expired` (48 h from that try, every pass, whatever became of the person), `refused` |
 | `core_event_outbox` | every row | `created_at` | none: tried again until the broker confirms ([core-events.md](core-events.md)) |
 | `member_state_checks` | every row | `created_at` (the first mark; a mark before a write waits 2 minutes on purpose) | none: read again until core answers |

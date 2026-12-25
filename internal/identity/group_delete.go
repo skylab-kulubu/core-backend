@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -128,10 +129,48 @@ func (s *service) deleteEmptyGroup(ctx context.Context, original Group, director
 		if !slices.Equal(codes, retired) {
 			return deleteRefused(http.StatusConflict, CodeGroupTreeMismatch, "The Groups under it changed; reload it before deleting.")
 		}
+		logos := s.logoOwners(ctx, g)
 		// Forgotten on an uncertain response too: Keycloak may have deleted it.
 		defer s.forgetAllGroups()
-		return directory.DeleteGroup(ctx, g.ID)
+		if err := directory.DeleteGroup(ctx, g.ID); err != nil {
+			return err
+		}
+		s.forgetLogos(ctx, logos)
+		return nil
 	})
+}
+
+// logoOwners are the Groups that go with g and may have a logo: g and, for a
+// Team, those under it. Those a failed read leaves out keep their logo's
+// link.
+func (s *service) logoOwners(ctx context.Context, g Group) []string {
+	if s.logos == nil {
+		return nil
+	}
+	ids := []string{g.ID}
+	if s.isTeam(g.Path) && s.delegation.On() {
+		below, err := s.groupsBelow(ctx, g)
+		if err != nil {
+			log.Printf("identity: team logos: the Groups under %s are not read: %v", g.ID, err)
+		}
+		for _, group := range below {
+			ids = append(ids, group.ID)
+		}
+	}
+	return ids
+}
+
+// forgetLogos unlinks the logos of deleted Groups. The deletion stands
+// without it: a link left behind only keeps a Media.
+func (s *service) forgetLogos(ctx context.Context, groupIDs []string) {
+	if s.logos == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), logoSettleTimeout)
+	defer cancel()
+	if err := s.logos.Forget(ctx, groupIDs); err != nil {
+		log.Printf("identity: team logos: the links of deleted groups stay: %v", err)
+	}
 }
 
 // checkGroupDelete reads original again and checks every guard; it

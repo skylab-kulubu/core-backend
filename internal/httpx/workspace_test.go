@@ -65,9 +65,20 @@ type workspaceEnv struct {
 	// Media on: a task's submission files.
 	mediaStore *media.PostgresStore
 	media      media.Service
+	// audit is the Team audit record.
+	audit *teamaudit.Memory
+	// notices is TEAM_NOTICES.
+	notices string
 }
 
+// newWorkspaceEnv is a workspace with its notices on.
 func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
+	t.Helper()
+	return newWorkspaceEnvNotices(t, mode, "on")
+}
+
+// newWorkspaceEnvNotices is a workspace with TEAM_NOTICES notices.
+func newWorkspaceEnvNotices(t *testing.T, mode, notices string) *workspaceEnv {
 	t.Helper()
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -78,7 +89,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		VALUES ('00000000-0000-0000-0000-00000000005e', '2026-2027', '2026-09-01', '2027-06-30', true)`); err != nil {
 		t.Fatal(err)
 	}
-	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool}
+	e := &workspaceEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{}, now: workspaceNow, pool: pool, notices: notices, audit: teamaudit.NewMemory()}
 	for _, g := range workspaceGroups {
 		g.ID = uuid.NewString()
 		e.ids[g.Path] = g.ID
@@ -143,7 +154,7 @@ func newWorkspaceEnv(t *testing.T, mode string) *workspaceEnv {
 		pilot = "airlab"
 	}
 	e.svc = e.service(mode, pilot)
-	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: teamaudit.NewMemory(), Delegation: delegation,
+	options := identity.Options{TeamCodes: teamcode.NewMemoryLedger(), TeamAudit: e.audit, Delegation: delegation,
 		TeamWorkspace: e.svc.Config().Opens}
 	deps := memoryDepsDecidedBy(e.dir, options, az)
 	deps.Users = user.NewService(users)
@@ -167,6 +178,8 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 			return mode
 		case workspace.PilotTeamsEnv:
 			return pilot
+		case workspace.NoticesEnv:
+			return e.notices
 		}
 		return ""
 	})
@@ -178,6 +191,7 @@ func (e *workspaceEnv) service(mode, pilot string) *workspace.Service {
 		Config: config, Store: e.store, Dir: e.delegation, Authz: e.az,
 		Seasons: season.NewPostgresStore(e.pool), Now: func() time.Time { return e.now },
 		Files: &workspace.SubmissionFiles{Store: e.mediaStore, Linker: media.NewLinker(e.mediaStore), Links: e.media},
+		Audit: e.audit,
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -487,8 +501,38 @@ func TestWorkspaceSeries(t *testing.T) {
 	if n := len(list("leader")); n != len(left) {
 		t.Errorf("the job made meetings for an archived series: %d, was %d", n, len(left))
 	}
-	wantStatus(t, "bad weekday", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":8,"startTime":"18:00","durationMinutes":60}`), fiber.StatusBadRequest, "")
-	wantStatus(t, "unknown field", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":2,"startTime":"18:00","durationMinutes":60,"x":1}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "bad weekday", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":8,"startTime":"18:00","durationMinutes":60}`), fiber.StatusBadRequest, "workspace_invalid")
+	wantStatus(t, "unknown field", e.send("leader", fiber.MethodPost, e.ws(airlab)+"/meeting-series", `{"title":"X","weekday":2,"startTime":"18:00","durationMinutes":60,"x":1}`), fiber.StatusBadRequest, "invalid_body")
+}
+
+// A refused filter names its parameter, a refused field its name.
+func TestWorkspaceRefusalsSayWhatToFix(t *testing.T) {
+	t.Parallel()
+	e := newWorkspaceEnv(t, "pilot")
+	for query, param := range map[string]string{
+		"/meetings?from=dun": "from", "/meetings?to=x": "to", "/meetings?season=x": "season", "/meetings?series=x": "series",
+		"/meetings?status=gone": "status", "/meetings?scope=x": "scope",
+		"/tasks?status=gone": "status", "/tasks?season=x": "season", "/tasks?scope=x": "scope",
+	} {
+		got := e.send("leader", fiber.MethodGet, e.ws(airlab)+query, "")
+		wantStatus(t, query, got, fiber.StatusBadRequest, "invalid_query")
+		if named := got.problem()["param"]; named != param {
+			t.Errorf("%s: param %v, want %s", query, named, param)
+		}
+	}
+	for _, c := range []struct{ name, route, body, field string }{
+		{"a meeting without a start", "/meetings", `{"title":"X","durationMinutes":60}`, "startsAt"},
+		{"a meeting without an end", "/meetings", `{"title":"X","startsAt":"2026-12-20T15:00:00Z"}`, "endsAt"},
+		{"a task without a title", "/tasks", `{"dueAt":"2026-12-20T09:00:00Z","submissionType":"text"}`, "title"},
+		{"a task of no kind", "/tasks", `{"title":"X","dueAt":"2026-12-20T09:00:00Z"}`, "submissionType"},
+		{"a task closing before its due", "/tasks", `{"title":"X","dueAt":"2026-12-20T09:00:00Z","closeAt":"2026-12-19T09:00:00Z","submissionType":"text"}`, "closeAt"},
+	} {
+		got := e.send("leader", fiber.MethodPost, e.ws(airlab)+c.route, c.body)
+		wantStatus(t, c.name, got, fiber.StatusBadRequest, "workspace_invalid")
+		if named := got.problem()["field"]; named != c.field {
+			t.Errorf("%s: field %v, want %s", c.name, named, c.field)
+		}
+	}
 }
 
 // "İşlerim" and the capabilities: each person's workspaces with
@@ -542,6 +586,9 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	}
 	type caps struct {
 		Workspace workspace.Capabilities `json:"workspace"`
+		Features  struct {
+			ClubOverview bool `json:"clubOverview"`
+		} `json:"features"`
 	}
 	for _, c := range []struct {
 		as   string
@@ -550,9 +597,14 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	}{{"member", false, 1}, {"yk", true, 0}, {"dk", true, 1}, {"outsider", false, 0}} {
 		got := e.send(c.as, fiber.MethodGet, "/v1/users/me/capabilities", "")
 		wantStatus(t, c.as+" capabilities", got, fiber.StatusOK, "")
-		w := decode[caps](t, got).Workspace
+		answer := decode[caps](t, got)
+		w := answer.Workspace
 		if w.Mode != workspace.ModePilot || w.ClubOverview != c.club || len(w.Teams) != c.n {
 			t.Errorf("%s capabilities workspace %+v", c.as, w)
+		}
+		// Whether core serves the overview is the same for everyone.
+		if !answer.Features.ClubOverview {
+			t.Errorf("%s capabilities features %s", c.as, got.body)
 		}
 	}
 
@@ -562,7 +614,7 @@ func TestWorkspaceMyWorkAndCapabilities(t *testing.T) {
 	wantStatus(t, "off create", off.send("yk", fiber.MethodPost, off.ws(airlab)+"/meetings", `{"title":"X","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`), fiber.StatusNotFound, "")
 	wantStatus(t, "off check-in", off.checkIn("member", "123456"), fiber.StatusNotFound, "")
 	got := off.send("member", fiber.MethodGet, "/v1/users/me/capabilities", "")
-	if w := decode[caps](t, got).Workspace; w.Mode != workspace.ModeOff || len(w.Teams) != 0 || w.ClubOverview {
+	if c := decode[caps](t, got); c.Workspace.Mode != workspace.ModeOff || len(c.Workspace.Teams) != 0 || c.Workspace.ClubOverview || c.Features.ClubOverview {
 		t.Errorf("off capabilities %s", got.body)
 	}
 }

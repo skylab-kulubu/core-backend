@@ -33,7 +33,12 @@ var sources = map[string]source{
 	TeamMembershipMails:  {due: "occurred_at"},
 	PrivilegeNoticeMails: {due: "occurred_at"},
 	ManagementTermMails:  {due: "occurred_at"},
-	EventStatusMails:     {where: "done_at IS NULL", due: "created_at"},
+	TeamInvitations:      {where: "mail_queued_at IS NOT NULL", due: "mail_queued_at"},
+	// An approver's mail waits until 24 hours after their last one.
+	AccessRequestMails: {due: `CASE WHEN recipient_id IS NULL OR notice NOT IN ('new', 'reminder') THEN occurred_at
+		ELSE GREATEST(occurred_at, (SELECT quiet_until FROM access_request_approvers a WHERE a.recipient_id = access_request_mails.recipient_id)) END`},
+	AccessReviewMails: {due: "due_at"},
+	EventStatusMails:  {where: "done_at IS NULL", due: "created_at"},
 	// A Ticket's new Notification (a resend, a change of kind) writes
 	// created_at again.
 	TicketNotifications:      {due: "created_at"},
@@ -44,21 +49,28 @@ var sources = map[string]source{
 	// and failed: since it was queued (an upper bound).
 	FeedbackMails:      {where: "done_at IS NULL", due: "CASE WHEN attempts = 0 THEN next_attempt_at ELSE created_at END"},
 	EventReminderMails: {where: "done_at IS NULL", due: "created_at"},
-	CertificateMails:   {where: "status = 'queued'", due: "created_at"},
-	AttendanceMails:    {where: "done_at IS NULL", due: "created_at + make_interval(secs => $3::float8)"},
+	// An Award certificate's mail waits for its switch
+	// (AWARD_CERTIFICATE_NOTIFICATION) under this code.
+	CertificateMails: {where: "status = 'queued' AND error_code <> 'award_mail_off'", due: "created_at"},
+	AttendanceMails:  {where: "done_at IS NULL", due: "created_at + make_interval(secs => $3::float8)"},
 	// A draft Event's mail waits for it to be published without counting a
 	// try; the same rule as feedback_mails.
 	DoorStaffNotifications:   {due: "CASE WHEN attempts = 0 THEN next_attempt_at ELSE created_at + make_interval(secs => $4::float8) END"},
 	CoOrganizerNotifications: {due: "created_at + make_interval(secs => $5::float8)"},
 	// A job may be written for later (a file still being scanned); a failed
 	// one counts from its first failure.
-	NewsPublications: {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
-	NewsNotices:      {where: "done_at IS NULL", due: "due_at"},
-	MediaCDNPurges:   {due: "queued_at"},
+	NewsPublications:  {where: "state = 'pending'", due: "COALESCE(first_failed_at, next_attempt_at)"},
+	NewsNotices:       {where: "done_at IS NULL", due: "due_at"},
+	NewsMailOutbox:    {where: "state = 'pending'", due: "created_at"},
+	NewsRevalidations: {due: "created_at"},
+	MediaCDNPurges:    {due: "queued_at"},
 	// A problem report team notice is written due up to an hour later, a
-	// task's notice two minutes later: each counts from then, or from its
-	// first try.
-	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
+	// task's notice and one of a person's own record minutes later, one of
+	// a Team's work minutes to hours later: each counts from then, or from
+	// its first try.
+	MailOutbox: {where: "done_at IS NULL", due: "CASE WHEN kind IN ('problem_reported', 'task_assigned', 'task_reviewed', 'guest_items_linked', 'app_role_changed', 'certificate_revoked', " +
+		"'competition_entry_added', 'competition_entry_removed', 'team_meeting_reminder', 'team_meeting_changed', 'team_minutes_published', 'team_task_due_soon', 'team_task_changed', " +
+		"'team_poll_opened', 'team_poll_closing', 'team_notice_posted', 'team_weekly_digest', 'team_status_reminder') THEN COALESCE(first_tried_at, next_attempt_at) ELSE created_at END"},
 	// A Welcome mail whose try may have reached SkyNotify and is not
 	// answered for good yet; one owed and never tried is the user sync's
 	// to find, not a row's.

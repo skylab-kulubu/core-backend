@@ -37,7 +37,7 @@ func TestPostgresStoreWritesWithoutLegacyActive(t *testing.T) {
 	if changed, err := store.Cancel(ctx, published.ID, nil, "Ertelendi", false); err != nil || !changed {
 		t.Fatalf("cancel: %v %v", changed, err)
 	}
-	if changed, err := store.Uncancel(ctx, published.ID, false); err != nil || !changed {
+	if changed, err := store.Uncancel(ctx, published.ID, nil, false); err != nil || !changed {
 		t.Fatalf("uncancel: %v %v", changed, err)
 	}
 	copied, _, err := store.Copy(ctx, event.CopyPlan{Source: published.ID, Event: event.Event{ID: uuid.New(), Name: "Kopya", OwnerTeam: "WEBLAB", StartDate: stamp("2027-01-01T00:00:00Z")}})

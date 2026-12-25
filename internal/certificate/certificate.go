@@ -47,6 +47,9 @@ type Certificate struct {
 	// Attendance is the attendance it was issued on; nil for a certificate
 	// issued before core kept it. Only the public verification shows it.
 	Attendance *AttendanceSnapshot `json:"-"`
+	// Award is an Award certificate's (docs/award-certificates.md), as it
+	// was issued; nil for a participation certificate.
+	Award *CertificateAward `json:"award,omitempty"`
 	// Mail is its latest mail in the Event's list (ListByEvent), nil
 	// elsewhere and for a certificate issued before the queue.
 	Mail *MailState `json:"mail,omitempty"`
@@ -86,7 +89,9 @@ type Store interface {
 	GetActive(ctx context.Context, eventID, ticketID uuid.UUID) (Certificate, error)
 	ListByOwner(ctx context.Context, ownerID uuid.UUID) ([]Certificate, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID) ([]Certificate, error)
-	Revoke(ctx context.Context, serial string) (Certificate, error)
+	// Revoke revokes serial, by the person by (uuid.Nil for none), and
+	// cancels the jobs waiting to take its place.
+	Revoke(ctx context.Context, serial string, by uuid.UUID) (Certificate, error)
 }
 
 type Service interface {
@@ -94,7 +99,7 @@ type Service interface {
 	RecomputeEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]Certificate, error)
 	Issue(ctx context.Context, p authz.Principal, eventID, ticketID uuid.UUID) (Certificate, error)
 	Revoke(ctx context.Context, p authz.Principal, serial string) error
-	Reissue(ctx context.Context, p authz.Principal, serial string) (Batch, error)
+	Reissue(ctx context.Context, p authz.Principal, serial string, in ReissueInput) (Batch, error)
 	Verify(ctx context.Context, serial string) (PublicCertificate, error)
 	PDF(ctx context.Context, serial string) ([]byte, error)
 	Mine(ctx context.Context, p authz.Principal) ([]MineCertificate, error)
@@ -121,6 +126,14 @@ type Service interface {
 	ProcessMails(ctx context.Context, limit int) (int, error)
 	ResendMail(ctx context.Context, p authz.Principal, serial string) (MailResend, error)
 	ResendEventMails(ctx context.Context, p authz.Principal, eventID uuid.UUID, scope string) (MailResend, error)
+	// IssueAwards queues the Award certificates of a Competition's
+	// published version, AwardCertificates is their state, PreviewAward an
+	// Award's certificate with sample data, and FollowResults one pass of
+	// MaintainAwards (docs/award-certificates.md).
+	IssueAwards(ctx context.Context, p authz.Principal, competitionID uuid.UUID, version int) (AwardIssue, error)
+	AwardCertificates(ctx context.Context, p authz.Principal, competitionID uuid.UUID) (AwardCertificates, error)
+	PreviewAward(ctx context.Context, p authz.Principal, competitionID, awardID uuid.UUID) ([]byte, error)
+	FollowResults(ctx context.Context) error
 	ListTemplates(ctx context.Context, p authz.Principal, filter TemplateFilter) ([]Template, error)
 	GetTemplate(ctx context.Context, p authz.Principal, id uuid.UUID) (Template, error)
 	CreateTemplate(ctx context.Context, p authz.Principal, in TemplateDraft) (Template, error)

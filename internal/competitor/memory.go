@@ -2,6 +2,7 @@ package competitor
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -107,7 +108,7 @@ func (s *MemoryStore) Withdraw(_ context.Context, id uuid.UUID, actorID *uuid.UU
 	return nil
 }
 
-func (s *MemoryStore) Reinstate(_ context.Context, id uuid.UUID) error {
+func (s *MemoryStore) Reinstate(_ context.Context, id uuid.UUID, _ *uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c, ok := s.byID[id]
@@ -144,6 +145,7 @@ func (s *MemoryStore) ListByUser(_ context.Context, userID uuid.UUID) ([]Competi
 			out = append(out, c)
 		}
 	}
+	slices.SortFunc(out, func(a, b Competitor) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out, nil
 }
 

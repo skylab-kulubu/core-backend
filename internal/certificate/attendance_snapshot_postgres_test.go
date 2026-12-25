@@ -104,7 +104,7 @@ func TestPostgresAttendanceSnapshot(t *testing.T) {
 			t.Fatalf("%s snapshot %+v", c.Serial, c.Attendance)
 		}
 	}
-	revoked, err := store.Revoke(ctx, "ESKI")
+	revoked, err := store.Revoke(ctx, "ESKI", uuid.Nil)
 	if err != nil || revoked.Attendance != nil {
 		t.Fatalf("revoked %v %+v", err, revoked.Attendance)
 	}

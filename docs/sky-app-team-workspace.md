@@ -2,8 +2,9 @@
 
 What sky-app (Mobile Lab) calls to show a member their team work: "İşlerim",
 the attendance code (typed or from the meeting's QR), the absence notice,
-their tasks, a file upload and a submission, the conversation under it, and
-a read link to their own file ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
+their tasks, a file upload and a submission, the conversation under it, a
+read link to their own file, a poll with their vote, and the learning path with
+their own progress ([ADR 0096](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0096-team-workspace-runs-team-meetings-tasks-and-reports-in-core-apart-from-events.md)). The rules behind
 each answer are in [team-workspace.md](team-workspace.md); this page is the
 same API seen from the app, with what the app needs to rely on. Contract
 tests: `internal/httpx/workspace_sky_app_contract_test.go` and
@@ -14,7 +15,8 @@ Contents: [sign-in](#sign-in) · [conventions](#conventions) ·
 [check-in](#check-in) · [the QR link](#the-qr-link) ·
 [absence notice](#absence-notice) · [tasks](#tasks) ·
 [upload and submit](#upload-and-submit) · [conversation](#conversation) ·
-[read link](#read-link) · [later](#later) · [contract tests](#contract-tests)
+[read link](#read-link) · [polls](#polls) ·
+[learning path](#learning-path) · [later](#later) · [contract tests](#contract-tests)
 
 ## Sign-in
 
@@ -51,7 +53,10 @@ default scope `skyapp-core-audience` with one Audience mapper
   `type`, `title`, `status`, `detail`, `instance`, and `code` where one is
   named. **Decide on `status` and `code`**; `title` and `detail` are English
   text for people and may change. Some carry more members
-  (`retryAfterSeconds`, `options`, `allowedTypes`, `maxBytes`).
+  (`retryAfterSeconds`, `options`, `allowedTypes`, `maxBytes`). Where a table
+  shows "—", the `code` is the status's own (`bad_request`, `token_missing`,
+  `token_invalid`, `forbidden`, `not_found`; docs/problem-codes.md) and says
+  no more than the status: go by the status.
 - **Times** are RFC 3339 strings. Core sends them in UTC with `Z` today, with
   or without fractional seconds (`2026-12-01T15:12:40Z`,
   `2026-12-01T15:12:40.123456Z`); parse the offset rather than assume `Z`.
@@ -116,7 +121,13 @@ GET /v1/users/me/work
                                  "dueAt": "2026-12-08T20:59:00Z", "extendedDueAt": null, "closeAt": "2026-12-10T20:59:00Z",
                                  "outOfScope": false, "submittedAt": null, "late": false, "versions": 0, "score": null,
                                  "reviewedBy": null, "reviewedAt": null, "createdAt": "…", "updatedAt": "…",
-                                 "canSubmit": true}}]}
+                                 "canSubmit": true}}],
+       "polls": [{"id": "…", "title": "Sıradaki proje", "kind": "ideas", "closesAt": "2026-12-08T18:00:00Z", "voted": false,
+                  "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}],
+       "notices": [{"id": "…", "teamId": "7d1c…", "body": "Bu hafta toplantı **Zoom**'da.", "pinnedUntil": null, "pinned": false,
+                    "scope": [], "author": {"userId": "…", "firstName": "Ayşe", "lastName": "Kaya"},
+                    "createdAt": "…", "updatedAt": "…", "can": {"edit": false},
+                    "team": {"id": "7d1c…", "code": "AIRLAB", "path": "/UYELER/ARGE/AIRLAB", "displayName": {"tr": "AIR LAB"}}}]}
 ```
 
 - `meetings`: scheduled and open meetings of today (Istanbul) and the next
@@ -141,6 +152,11 @@ GET /v1/users/me/work
   answer (`task_not_open`, `assignment_excused`, `assignment_accepted`,
   `submission_closed`, `not_in_scope`). `submitRefusal` is absent when
   `canSubmit` is `true`.
+- `notices`: the Team notices they read that are pinned now or two weeks old
+  at most, the pinned ones first, ten at most; `[]` while core has them off
+  ([team-workspace.md](team-workspace.md#notices)). Text (`body`) is Markdown.
+- `polls`: the open polls they may vote in, the first to close first;
+  `voted`: they have a vote in it ([Polls](#polls)).
 
 ## Check-in
 
@@ -164,7 +180,7 @@ or `absent` is changed only by the Leader.
 | Status | `code` | Show | Then |
 |---|---|---|---|
 | 200 | — | `already: false`: "Yoklamaya katıldın" (`present`) / "Geç katıldın" (`late`); `already: true`: the kept `status`, whichever of the four | refresh İşlerim |
-| 400 | — | an unknown body field, a `via` other than `code` or `qr` (an app bug, not the person's) | fix the request; not counted |
+| 400 | `invalid_body`, `workspace_invalid` + `field` | an unknown body field; a `via` other than `code` or `qr` (an app bug, not the person's) | fix the request; not counted |
 | 422 | `code_invalid` | the code is wrong | let them type again; it counts toward the limit |
 | 422 | `code_expired` | the code has changed | ask for the code on the screen now; not counted |
 | 409 | `meeting_closed` | the attendance is closed | — |
@@ -241,7 +257,7 @@ DELETE /v1/workspaces/7d1c…/meetings/{meetingId}/absence-notice
 
 The person themselves, in the meeting's scope (`403` otherwise), while it is
 `scheduled` or `open` (a `PUT` after the close or a cancel is
-`409 meeting_not_editable`, a `DELETE` then `404`). One line of at most 200 characters (`400` longer); no reason field.
+`409 meeting_not_editable`, a `DELETE` then `404`). One line of at most 200 characters (`400 workspace_invalid` longer); no reason field.
 Tell the person not to write health details there: the status is only
 Mazeretli and the note is deleted 30 days after the meeting. Sending again
 replaces it.
@@ -285,6 +301,11 @@ GET /v1/workspaces/7d1c…/tasks/{taskId}/assignments/{sub}
 `contentRemoved: true`: the retention removed the version's files, links and
 text a year after its Season; the version itself stays.
 
+`removed: true` (beside `erased`, on an assignment and an attendance row) is
+a record past the time it names a person: `userId` is `null` and the names
+are empty. It is not a deleted account and not a person without a name: say
+that the record no longer names a person.
+
 ## Upload and submit
 
 A `file` task takes Media ids, so the file is uploaded first:
@@ -326,7 +347,7 @@ POST /v1/workspaces/7d1c…/tasks/{taskId}/submission
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | — | another kind's content, a limit broken, an unknown field |
+| 400 | `workspace_invalid` + `field`, `invalid_body` | another kind's content or a limit broken (`field`: `files`, `links` or `text`); an unknown field |
 | 422 | `file_invalid` | a file that is not their own `team_submission` upload, or already sent for another task (a later version of the same task may keep it) |
 | 409 | `submission_closed` | past their own close |
 | 409 | `assignment_accepted`, `assignment_excused` | accepted already, excused |
@@ -372,17 +393,80 @@ Open `url` as it is, without the Bearer, within five minutes; ask for a new
 one each time. Every link and every open is logged. `404` for a file that is
 not one of their versions'.
 
+## Polls
+
+```
+GET /v1/workspaces/7d1c…/polls/{pollId}
+→ 200 {"id": "…", "title": "Sıradaki proje", "description": "", "kind": "ideas", "resultVisibility": "live",
+       "closesAt": "2026-12-08T18:00:00Z", "status": "open", "closedAt": null, "outcome": "", "voters": 12, "resultsVisible": true,
+       "options": [{"id": "…", "title": "Drone", "description": "", "link": "", "proposedBy": {"userId": "…", "firstName": "Ayşe", …},
+                    "mine": 1, "result": {"support": 8, "neutral": 3, "against": 1, "score": 81}}],
+       "can": {"vote": true, "addOption": true, …}, …}
+
+PUT /v1/workspaces/7d1c…/polls/{pollId}/vote
+{"optionId": "…", "value": 1}
+→ 200 {…the poll…}
+```
+
+- `kind`: `ideas` (each option takes 1 support, 0 neutral or −1 against),
+  `single` (one option, 1) or `multi` (any number, 1 each). `value: null`
+  takes the vote back; on `single` a new vote takes the place of the one
+  before.
+- `mine` is their own vote, `null` without one and once the votes are deleted
+  30 days after the close. Nothing says who voted or how: show no such
+  thing. With few voters the counts may tell what somebody said.
+- `resultsVisible` false: `result` is `null` until the poll closes; show only
+  `voters`. `options` come in the order to show.
+- `can.vote` false: show it without the buttons. `409 poll_closed`,
+  `409 poll_archived`: read it again. `404 option_unknown`: the option was
+  taken out. `can.addOption`: `POST …/options` with `title`
+  (`description`, `link`); a member adds ten at most
+  (`409 too_many_own_options`).
+
+## Learning path
+
+```
+GET /v1/workspaces/7d1c…/courses
+→ 200 [{"id": "c0a1…", "teamId": "7d1c…", "title": "Derin öğrenme", "summary": "On hafta", "scope": [], "completed": 1,
+        "modules": [{"id": "d3f2…", "courseId": "c0a1…", "position": 1, "title": "Hafta 3: CNN", "summary": "", "startsOn": "2026-12-07",
+                     "completion": "manual", "mine": {"completedAt": "2026-12-01T09:00:00Z", "source": "manual"}, …}],
+        "can": {"manage": false, "complete": true}, …}]
+
+PUT /v1/workspaces/7d1c…/modules/{moduleId}/progress       ("Tamamladım", no body)
+→ 200 {…the module with "mine"…}
+
+DELETE /v1/workspaces/7d1c…/modules/{moduleId}/progress    (takes it back)
+→ 204
+```
+
+- Courses come oldest first, `modules` in the order to show; there is no
+  route for one course. `summary` is Markdown. `startsOn` is the day the Team
+  plans the module for, `YYYY-MM-DD` or `null`; it locks nothing.
+- `mine` is the person's own completion, `null` until then; `completed` is
+  how many of the course's modules they completed (of `modules.length`).
+  Nobody else's progress is in the answer.
+- `completion: "manual"`: show "Tamamladım" when `can.complete`. A second
+  `PUT` keeps the first date, a `DELETE` with nothing to take back is `204`.
+- `completion: "task"`: no button; it completes by itself once a task of the
+  module is accepted, and is undone if that acceptance is. A task names its
+  module in `moduleId` (`null` for none), in the list and alone. Marking one
+  by hand is `409 module_by_task`, and so is taking back a `mine` whose
+  `source` is `task`, whatever `completion` says by then.
+- `403 not_in_scope`: they read the course but are not in its scope
+  (`can.complete` false). `409 module_archived`, `409 course_archived`, and
+  `404` for a module the person does not read: read the list again.
+
 ## Later
 
 Not in core yet; the fields are not decided, so the app must not guess them:
 
-- **Polls** (oylama): open polls in İşlerim and voting.
-- **Module progress** (öğrenme yolu).
 - **Notifications**: the `team.*` kinds come to the
   SkyNotify inbox sky-app already reads; nothing new on core's side. The
   first three (`team.task.assigned`, `team.task.returned`,
   `team.task.reviewed`) go while core runs with `TEAM_TASK_NOTIFICATION=on`
-  ([team-workspace.md](team-workspace.md#task-notifications)).
+  ([team-workspace.md](team-workspace.md#task-notifications)); the meetings',
+  dues', polls', notices' and Leaders' each while their own setting is on
+  ([team-workspace.md](team-workspace.md#work-notifications)).
 
 This page and the contract tests grow with each of them.
 
@@ -394,7 +478,9 @@ pilot Team (`TestSkyAppContract`), and fixes:
 
 - **Fields:** each field of the capabilities' `workspace`, İşlerim (its
   teams, meetings with `can`, `mine` and `team`, rates, tasks with their
-  assignment), the check-in, the absence notice, a task in the list and
+  assignment, polls), a poll with its options, `mine` and `result`, a course
+  with its modules and `mine`, a task's `moduleId`, the
+  check-in, the absence notice, a task in the list and
   alone (`can`, `counts`, `mine`), the person's own assignment with its
   versions and files, the upload's `id`, `name`, `type`, `size`, `purpose`
   and `status`, the read link and a comment, by name and JSON type (a
@@ -408,7 +494,9 @@ pilot Team (`TestSkyAppContract`), and fixes:
   codes differ, as they do but once in a million), `rate_limited` with
   `retryAfterSeconds` and `Retry-After`, `not_expected`, `meeting_closed`;
   the notice's `meeting_not_editable`; the upload's
-  `media_type_not_allowed` (`allowedTypes`); the submission's
+  `media_type_not_allowed` (`allowedTypes`); the vote's `field_invalid`
+  and `poll_closed`; a module's `module_by_task` (marked by hand, and
+  taken back once a task gave it) and `not_in_scope`; the submission's
   `file_invalid`, `assignment_accepted` (and `submitRefusal`),
   `submission_closed`, `not_assigned`, `task_not_open` (a comment too); the
   read link's `media_scanning` with `retryAfterSeconds` and `Retry-After`.
@@ -423,7 +511,8 @@ fixes its `options` and the rate limit's rounding at the handler.
 
 Named on this page but **not** fixed by these contract tests (read from
 the code):
-`assignment_excused`, a submission's `not_in_scope`, `media_too_large`,
+`assignment_excused`, a submission's `not_in_scope`, `module_archived`,
+`course_archived`, `media_too_large`,
 `media_rate_limited`, `media_rejected` and a file's `scan: rejected`,
 `503 directory_unavailable`, the bare `413` past the body limit.
 

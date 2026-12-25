@@ -100,6 +100,27 @@ func TestPostgresStoreCancel(t *testing.T) {
 		}
 	}
 
+	// Each cancelled Competition's lifecycle record says so, by the Event's
+	// canceller; the others' stay empty.
+	for name, want := range map[string]string{"taslak": "draft", "açık": "open", "sürüyor": "running", "kapandı": "closed", "kendi iptali": "", "arşivli": ""} {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM competition_audit_events WHERE competition_id = $1`, competitions[name]).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if n != 0 {
+				t.Errorf("%s: %d audit rows", name, n)
+			}
+			continue
+		}
+		var match bool
+		if err := pool.QueryRow(ctx, `SELECT kind = 'status' AND actor_id = $2 AND actor_basis IS NULL
+				AND data = jsonb_build_object('from', $3::text, 'to', 'cancelled', 'reason', $4::text, 'withEvent', true)
+			FROM competition_audit_events WHERE competition_id = $1`, competitions[name], actor, want, event.CompetitionCancelReason).Scan(&match); err != nil || n != 1 || !match {
+			t.Errorf("%s: %d audit rows, match %v, %v", name, n, match, err)
+		}
+	}
+
 	// Once cancelled, again changes nothing; so do a draft and an ended
 	// Event.
 	for _, ev := range []event.Event{published, create("Taslak", event.StatusDraft, &future), create("Bitti", event.StatusPublished, &past)} {

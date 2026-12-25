@@ -55,7 +55,7 @@ func (h *MediaHandler) StartUpload(c fiber.Ctx) error {
 	}
 	var body startUploadBody
 	if err := c.Bind().JSON(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	upload, err := h.svc.StartDirectUpload(c.Context(), p, media.DirectUploadRequest{
 		Purpose: body.Purpose, Name: body.Name, Size: body.Size, Limits: body.Limits,
@@ -129,7 +129,7 @@ func (h *MediaHandler) CompleteUpload(c fiber.Ctx) error {
 	}
 	var body completeUploadBody
 	if err := c.Bind().JSON(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CompleteDirectUpload(c.Context(), p, parsedID(c.Params("id")), body.Parts)
 	if err != nil {

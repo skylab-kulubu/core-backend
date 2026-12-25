@@ -74,6 +74,10 @@ type Surface struct {
 	// event's site: AIRLAB on ARTLAB's; orchestrator 2026-12-02).
 	DefaultTeams []string `json:"defaultTeams,omitempty"`
 	Everyone     bool     `json:"everyone,omitempty"`
+	// RevalidateURL is the address of the surface's site core tells about
+	// a change (docs/news-workflow.md "Site revalidation"), under URL. Not
+	// a secret: the secret that signs the message is RevalidateSecretEnv's.
+	RevalidateURL string `json:"revalidateUrl,omitempty"`
 }
 
 // Surfaces is the register (config/news-surfaces.json), in its order.
@@ -135,6 +139,12 @@ func ParseSurfaces(data []byte) (Surfaces, error) {
 				if !strings.HasPrefix(path, "/") || strings.Count(path, "{slug}") != 1 {
 					return nil, fmt.Errorf("%w: %s: the %s path %q needs one {slug}", ErrSurfacesInvalid, s.Key, kind, path)
 				}
+			}
+		}
+		if s.RevalidateURL != "" {
+			u, err := url.Parse(s.RevalidateURL)
+			if err != nil || s.URL == "" || !strings.HasPrefix(s.RevalidateURL, s.URL+"/") || u.RawQuery != "" || u.Fragment != "" {
+				return nil, fmt.Errorf("%w: %s: revalidateUrl %q is not under the site's url", ErrSurfacesInvalid, s.Key, s.RevalidateURL)
 			}
 		}
 		for _, code := range s.OwnerTeams {
@@ -240,6 +250,10 @@ func (s Surfaces) WithRoots(raw string) (Surfaces, error) {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
 			strings.HasSuffix(root, "/") {
 			return nil, fmt.Errorf("%s: %s's root is not an https root", SurfaceRootsEnv, key)
+		}
+		// The site moves with its hook: a sandbox never tells production's.
+		if out[i].RevalidateURL != "" {
+			out[i].RevalidateURL = root + strings.TrimPrefix(out[i].RevalidateURL, out[i].URL)
 		}
 		out[i].URL = root
 	}

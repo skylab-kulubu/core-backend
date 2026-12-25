@@ -122,6 +122,15 @@ type MailResend struct {
 	AlreadyQueued int `json:"alreadyQueued"`
 }
 
+// MailWays is how the mails tried first now go.
+type MailWays struct {
+	// Notify sends an account's as a Notification
+	// (Options.MailNotification).
+	Notify bool
+	// Awards sends the Award certificates' (Options.AwardMail).
+	Awards bool
+}
+
 // MailQueue keeps the certificate mails (PostgresStore, MemoryStore).
 type MailQueue interface {
 	// EnqueueMail writes m unless its certificate has a queued mail, or,
@@ -130,11 +139,13 @@ type MailQueue interface {
 	// ClaimMails takes up to limit due mails for lease, each with its
 	// certificate, counting the try. The first claim decides how the mail
 	// goes on every try (Mail.ViaNotification): as a Notification when
-	// notify is on and the certificate has an owner whose Ticket is not a
+	// ways.Notify is on and the certificate has an owner whose Ticket is not a
 	// guest's, unless it is an Event-wide resend of a certificate already in
 	// the inbox. A Notification SkyNotify refused for want of its type or
-	// text is decided again.
-	ClaimMails(ctx context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error)
+	// text is decided again. An Award certificate's mail is claimed only
+	// while ways.Awards is on, and then goes as a Notification to an
+	// account, whatever ways.Notify.
+	ClaimMails(ctx context.Context, limit int, lease time.Duration, ways MailWays) ([]Mail, error)
 	// RenewMailLease holds a claimed mail for lease from now. ErrLeaseLost
 	// unless it is claimed under token and its lease has not run out.
 	RenewMailLease(ctx context.Context, id, token uuid.UUID, lease time.Duration) error
@@ -234,7 +245,7 @@ func certificateMailVars(c Certificate) map[string]string {
 	if parts := strings.Fields(c.RecipientName); len(parts) > 0 {
 		first = parts[0]
 	}
-	return map[string]string{
+	vars := map[string]string{
 		"FirstName": first, "EventName": c.EventName, "VerifyURL": c.VerifyURL,
 		// The template's "Düzenleyen" row: the organizer as the club shows it.
 		"Serial": c.Serial, "OwnerTeam": organizer.Name(c.OwnerTeam),
@@ -242,6 +253,10 @@ func certificateMailVars(c Certificate) map[string]string {
 		// empty for none and for a certificate issued before it was kept.
 		"CoOrganizers": organizer.CoNames(c.CoOrganizerTeams),
 	}
+	if c.Award != nil {
+		vars["AwardName"], vars["CompetitionName"] = c.Award.Title, c.Award.CompetitionName
+	}
+	return vars
 }
 
 // ProcessMails sends up to limit due certificate mails. It returns how many
@@ -251,7 +266,7 @@ func (s *service) ProcessMails(ctx context.Context, limit int) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit), s.notifies(sender))
+	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit), MailWays{Notify: s.notifies(sender), Awards: s.awardMailsGo(sender)})
 	if err != nil {
 		return 0, err
 	}

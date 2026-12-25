@@ -17,7 +17,7 @@ func TestMaintainBackfillReportsNothingWhenStopped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		var reported []error
-		media.MaintainBackfill(ctx, func(ctx context.Context) (media.BackfillReport, error) {
+		media.MaintainBackfill(ctx, nil, func(ctx context.Context) (media.BackfillReport, error) {
 			<-ctx.Done()
 			return media.BackfillReport{}, ctx.Err()
 		}, time.Minute, func(err error) { reported = append(reported, err) })

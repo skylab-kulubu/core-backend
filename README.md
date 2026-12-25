@@ -290,11 +290,11 @@ most:
 |---|---|---|
 | Health, metrics | `/v1/health`, `/v1/ready`, `/v1/metrics` | [health-and-shutdown](docs/health-and-shutdown.md) |
 | Events | `/v1/events`, `/v1/event-days`, `/v1/sessions`, `/v1/seasons`, `/v1/event-themes`, `/v1/map-regions` | [event-drafts](docs/event-drafts.md), [event-updates](docs/event-updates.md), [co-organizers](docs/co-organizers.md) |
-| Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
+| Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}`, `/v1/attendance-displays/{displayKey}/current` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
-| Competitions | `/v1/competitions`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
+| Competitions | `/v1/competitions`, `/v1/series`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
 | SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
-| People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
+| People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/access-reviews`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
 | Team workspace | `/v1/workspaces` | [team-workspace](docs/team-workspace.md) |
 | News | `/v1/news` | [news-workflow](docs/news-workflow.md) |
 | Media | `/v1/media`, `/v1/uploads` | [media-lifecycle](docs/media-lifecycle.md) |
@@ -303,7 +303,7 @@ most:
 | Consents and audiences | `/v1/consents`, `/v1/audiences`, `/v1/members` | [contact-consents](docs/contact-consents.md), [news-audience](docs/news-audience.md), [club-members](docs/club-members.md) |
 | Account and data | `/v1/users/me…`, `/v1/account-deletion-requests`, `/v1/subject-requests` | [account-self-service](docs/account-self-service.md), [account-self-delete](docs/account-self-delete.md), [shell](docs/shell.md) (apps launcher, `/v1/users/me/shell`) |
 | Dashboard | `/v1/dashboard` | [dashboard-summary](docs/dashboard-summary.md), [github-activity](docs/github-activity.md) |
-| Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md) |
+| Public reads | `/v1/public/events.ics`, `/v1/public/…` | [public-events](docs/public-events.md), [public-competitions](docs/public-competitions.md) |
 
 ## Events
 
@@ -355,17 +355,22 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET`, `KEYCLOAK_ADMIN_URL`, `KEYCLOAK_JWKS_URL` | unset | token verification and Admin REST | [keycloak-admin-permissions](docs/keycloak-admin-permissions.md) |
 | `AUTHZ_ROLE_MODE`, `AUTHZ_PRIVILEGED_ROOTS`, `AUTHZ_PRIVILEGED_READER_ROOTS` | the six Privileged roots | how permissions are read | [authz-roles](docs/authz-roles.md) |
 | `TRUSTED_PROXY_RANGES` | the edge proxy and loopback | whose `X-Forwarded-For` is believed | [client-ip-trust](docs/client-ip-trust.md) |
-| `SKYPASS_*`, `DOOR_QR_*`, `GUEST_SELF_CHECKIN_MODE`, `TICKET_QR_*` | see above | SkyPass, door and Ticket QR keys | [skypass-card](docs/skypass-card.md), [guest-self-check-in](docs/guest-self-check-in.md) |
+| `SKYPASS_*`, `DOOR_QR_*`, `GUEST_SELF_CHECKIN_MODE`, `ATTENDANCE_DISPLAY_URL`, `TICKET_QR_*` | see above | SkyPass, door and Ticket QR keys, attendance displays | [skypass-card](docs/skypass-card.md), [guest-self-check-in](docs/guest-self-check-in.md), [attendance-display](docs/attendance-display.md) |
 | `R2_*`, `CDN_BASE`, `MEDIA_*` | in-memory storage, private Media off | Media storage, limits, scan, video frames, private Media | [media-lifecycle](docs/media-lifecycle.md), [memory-limit](docs/memory-limit.md) |
 | `SKYNOTIFY_URL`, `SKYNOTIFY_*_TEMPLATE_KEY` | seeded keys | mail through SkyNotify | [skynotify-templates](docs/skynotify-templates.md) |
 | `EVENTS_ENABLED`, `RABBITMQ_*`, `EVENTS_FORMS_ENABLED`, `FORMS_INTERNAL_URL` | off | Integration events, Forms pulls | [integration-events](docs/integration-events.md), [form-pulls](docs/form-pulls.md) |
 | `GOTENBERG_URL`, `PDF_TOOLS_URL`, `PUBLIC_API_ORIGIN`, `PUBLIC_VERIFY_ORIGIN`, `CERTIFICATE_*` | `http://gotenberg:3000`, unset | PDFs and public addresses | [certificate-pdf-address](docs/certificate-pdf-address.md) |
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
-| `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
+| `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `NEWS_RETENTION`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
-| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_TASK_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
+| `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_*_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
+| `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
+| `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
+| `PUBLIC_COMPETITIONS`, `PUBLIC_COMPETITIONS_CACHE_TTL`, `PUBLIC_COMPETITIONS_LIVE_TTL` | off, 60s, 10s | The published competition results and the open tables for anyone, how long an answer is kept in memory, and how long a live table is | [public-competitions](docs/public-competitions.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
+| `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
 | `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |
@@ -488,19 +493,23 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [console-audit](docs/console-audit.md) ·
 [guest-account-links](docs/guest-account-links.md) ·
 [keycloak-admin-permissions](docs/keycloak-admin-permissions.md) ·
+[record-notices](docs/record-notices.md) ·
 [user-accounts](docs/user-accounts.md) ·
 [user-sync](docs/user-sync.md)
 
 **Permissions, Teams and Groups**
+[access-reviews](docs/access-reviews.md) ·
 [app-assignments](docs/app-assignments.md) ·
 [authz-roles](docs/authz-roles.md) ·
 [club-members](docs/club-members.md) ·
 [group-deletion](docs/group-deletion.md) ·
 [management-membership-terms](docs/management-membership-terms.md) ·
 [privilege-change-mail](docs/privilege-change-mail.md) ·
+[access-requests](docs/access-requests.md) ·
 [team-audit](docs/team-audit.md) ·
 [team-codes](docs/team-codes.md) ·
 [team-delegation](docs/team-delegation.md) ·
+[team-invitations](docs/team-invitations.md) ·
 [team-membership-mail](docs/team-membership-mail.md) ·
 [team-page-consent](docs/team-page-consent.md) ·
 [team-structure-report](docs/team-structure-report.md) ·
@@ -528,6 +537,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [raffle](docs/raffle.md)
 
 **Tickets, the door and SkyPass**
+[attendance-display](docs/attendance-display.md) ·
 [attendance-mail](docs/attendance-mail.md) ·
 [attendee-export](docs/attendee-export.md) ·
 [attendee-import](docs/attendee-import.md) ·
@@ -552,6 +562,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [walk-in](docs/walk-in.md)
 
 **Certificates**
+[award-certificates](docs/award-certificates.md) ·
 [certificate-event-templates](docs/certificate-event-templates.md) ·
 [certificate-fonts](docs/certificate-fonts.md) ·
 [certificate-mail](docs/certificate-mail.md) ·

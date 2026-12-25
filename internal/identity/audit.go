@@ -203,8 +203,9 @@ func (d *auditedDirectory) MoveGroup(ctx context.Context, id, parentID string) (
 	return moved, err
 }
 
-// UpdateGroup records a rename as team.code and anything else as
-// group.attributes, with the name and the attributes that differ.
+// UpdateGroup records a rename as team.code, a Team's profile as
+// team.profile (withAuditAction) and anything else as group.attributes,
+// with the name and the attributes that differ.
 func (d *auditedDirectory) UpdateGroup(ctx context.Context, g Group) (Group, error) {
 	ref := g.ID
 	if ref == "" {
@@ -226,6 +227,9 @@ func (d *auditedDirectory) UpdateGroup(ctx context.Context, g Group) (Group, err
 	before.Attributes, after.Attributes, before.OtherAttributes = teamaudit.AttributeChange(old.Attributes, attributes)
 	after.OtherAttributes = before.OtherAttributes
 	action := teamaudit.ActionGroupAttributes
+	if named, ok := auditActionFrom(ctx); ok {
+		action = named
+	}
 	if name != old.Name {
 		action = teamaudit.ActionTeamCode
 	}

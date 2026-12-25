@@ -80,6 +80,35 @@ func closedReason(ev event.Event, now time.Time) string {
 	return ""
 }
 
+// DoorEvents reads an Event for a route about its door: to write (write) for
+// who may take check-ins there while the Event is open (*EventClosedError
+// otherwise), to read for who may read its Tickets too (DK). The ticket
+// service is one.
+type DoorEvents interface {
+	DoorEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, write bool) (event.Event, error)
+	// ClosedDoorEvent is DoorEvent to write, whether the Event is open or
+	// not: for taking back what the door gave out.
+	ClosedDoorEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID) (event.Event, error)
+}
+
+func (s *service) DoorEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID, write bool) (event.Event, error) {
+	return s.eventDoor(ctx, p, eventID, write)
+}
+
+func (s *service) ClosedDoorEvent(ctx context.Context, p authz.Principal, eventID uuid.UUID) (event.Event, error) {
+	ev, err := s.eventOfIncludingArchived(ctx, eventID)
+	if err != nil {
+		return event.Event{}, err
+	}
+	if err := s.seen(&p, ev); err != nil {
+		return event.Event{}, err
+	}
+	if !s.canUseDoor(ctx, p, ev) {
+		return event.Event{}, ErrForbidden
+	}
+	return ev, nil
+}
+
 func (s *service) AuthorizeEventDoor(ctx context.Context, p authz.Principal, eventID uuid.UUID) error {
 	_, err := s.eventDoor(ctx, p, eventID, true)
 	return err

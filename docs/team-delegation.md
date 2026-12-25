@@ -207,8 +207,9 @@ nothing changes.
 `PUT /v1/groups/{id}/settings` `{"competitionManagers": "leaders" |
 "members", "newsMemberAuthoring": "leaders" | "members",
 "problemReportAccess": "leaders" | "members",
-"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false}` writes a Team's own settings as its Group's attributes and
-answers the applicable settings (the last two are the team workspace's, taken and
+"meetingLateMinutes": 0–240, "absenceNoticeExcused": true | false,
+"memberResources": true | false}` writes a Team's own settings as its Group's attributes and
+answers the applicable settings (the last three are the team workspace's, taken and
 answered only on a top Team whose workspace is open:
 [team-workspace.md](team-workspace.md#team-settings)). A field left out keeps its value; at least one is
 given; an unknown field or value is `400`, so the attributes that stay
@@ -298,19 +299,96 @@ attributes (`GET /v1/groups/{id}`).
   `NEWS_WORKFLOW` is on (as the workspace's two follow `TEAM_WORKSPACE`):
   off, a body of it alone is `400` and the answer leaves it out.
 
+## Team profile
+
+`PATCH /v1/groups/{id}/profile` writes what a Team's page and lists say of
+it, as its Group's attributes:
+
+| Field | Attribute | Rule |
+|---|---|---|
+| `displayNameTr`, `displayNameEn` | `display_name_tr`, `display_name_en` | at most 64 characters |
+| `descriptionTr`, `descriptionEn` | `description_tr`, `description_en` | at most 255 characters, what Keycloak stores of a Group attribute |
+| `logoMediaId` | `logo_media_id` | a `team_logo` Media the caller uploaded |
+
+```
+PATCH /v1/groups/{id}/profile
+{"displayNameTr": "Web Laboratuvarı", "descriptionTr": "…", "logoMediaId": "6e1f…"}
+→ 200 {"displayNameTr": "Web Laboratuvarı", "displayNameEn": "Web Lab", "descriptionTr": "…",
+       "descriptionEn": "", "logoMediaId": "6e1f…", "logoUrl": "https://…",
+       "logoSizes": {"card": {"url": …}, "page": {"url": …}}}
+```
+
+- **Who.** As the [Team settings](#team-settings): the Team's Leader, a
+  Leader of a Team above (delegation on, `Manages`; the managed tree's
+  `can["team.settings"]` says so for both) and Privileged. A protected
+  Group is Privileged's. Only a Team has a profile: a Leader group, an
+  area or a root is `400`.
+- **Which fields.** Only those above. A field left out keeps its value;
+  `null` or `""` clears it (`logoMediaId: null` removes the logo); at least
+  one is given. Any other field is `400 invalid_body` and nothing is written, so the
+  attributes that stay Privileged's (`public_listing`, `public_leaders`,
+  `team_door_scan`) are never written here.
+- **How.** Keycloak writes a Group's attributes as a whole. The Group is
+  read, the change merged in and the whole written back under the Team code
+  lock every other Group write of core takes, so the attributes the request
+  does not name keep the value they have at that moment.
+- **Texts** are plain text: blanks around them are dropped, and a line
+  break, a control character, one that turns the writing direction or an
+  angle bracket is `400 team_profile_invalid` (`field`, `reason`
+  `invalid_characters`), as is a text past its length (`reason` `too_long`,
+  `max`). A text sent as it is stored is not checked and stays as it is, so
+  an older value that breaks a rule does not refuse a change of another
+  field. A Sub-team is still opened with a name of up to 80 characters
+  ([Team structure](#team-structure)); such a name stays until someone
+  changes it here.
+- **Record.** A change is a `team.profile` row with the old and new values
+  (the logo as its Media id), a refusal a `denied` row. A request that
+  changes nothing writes neither.
+
+### Logo
+
+The logo is uploaded first, with `POST /v1/media` and `purpose=team_logo`:
+a PNG or WebP of at most 1 MiB, never an SVG, public
+([media-lifecycle.md](media-lifecycle.md)). Anyone signed in uploads one;
+what matters is who links it:
+
+- Only the caller's **own** upload is linked, Privileged's included. Someone
+  else's is answered as one that does not exist (`422 media_not_linkable`).
+  The logo the Team already has may be sent again by anyone who manages it,
+  so a form that sends the whole profile works.
+- Another purpose is `422 media_purpose_mismatch`, an image that is not
+  square `422 media_not_square`.
+- `PATCH /v1/groups/{id}` (Privileged's) still replaces the attributes as a
+  whole; a `logo_media_id` it changes passes the same check, and one it
+  leaves out removes the logo.
+
+The attribute names the logo; a Media attachment (owner `group`, role
+`team_logo`) keeps the Media from being purged. The two are in two systems:
+core links the Media before it writes the attribute and unlinks the
+previous logo after, and a list shows a logo only while both name the same
+Media. A replaced or removed logo, and a deleted Team's, is detached and
+purged 30 days later like any other Media. A Group deleted in Keycloak's own
+console keeps its logo's Media.
+
+`GET /v1/teams` and the rosters (`GET /v1/teams/{team}/members`,
+`/leaders`) answer `logoUrl` and `logoSizes`, left out for a Team without a
+logo. The panel reads the current values from the Group's attributes
+(`GET /v1/groups/{id}`) and an unlisted Team's logo from
+`GET /v1/media/{logo_media_id}`.
+
 ## Role rules
 
 The role cleanup ("Microsoft gibi"): access comes through Groups, and a role is mapped only where the rule allows it. These hold for every caller, Privileged included.
 
-- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off (F2). Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back.
+- **No direct role on a person.** `POST /v1/users/{id}/client-roles` for a person answers `403 direct_role_not_allowed`, with a `detail`. A client's service account (Keycloak's `serviceAccountClientId`) still takes one. `DELETE /v1/users/{id}/client-roles` stays: the direct roles given before are taken off with it. Switch: `DIRECT_USER_ROLES=off|on`, `off` when unset (refused); any other value stops startup; `on` gives the route back as it was, as the way back. Both routes write a `user.roles` row in the Team audit record, a refused give a `denied` one ([team-audit.md](team-audit.md)).
 - **Role placement.** `PUT /v1/groups/{id}/client-roles` adds a client role only to:
   - a Privileged root itself (`/ADMIN`, `/UYELER/YK`, …), not a Group under one (a YK duty group);
   - a top Team's Leader group (`/UYELER/<area>/<team>/LIDERLER` or `KOORDINATORLER`), not a Sub-team's;
   - a top Team itself (`/UYELER/<area>/<team>`), an **app role only** (the app roles list above: Forms' seat `skyforms:access`, SkyNotify's `skynotify:access` and `skynotify:templates:read`, …; [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)). Every member of the Team and its Sub-teams gets it, and the Team stays delegable. An admin role or an unclassified one there is `409 role_placement` with `reason` `top_team_admin_role`: it would make the Team Protected. The class is read by the role's name;
   - a role group: a leaf right under `/ROLLER` (`/ROLLER/<APP>-<ROLE>`).
 
-  Anywhere else the write is `409 role_placement`, with a `reason` member and a `detail`: `members_root` (`/UYELER`), `area`, `team` (a Sub-team), `top_team_admin_role`, `sub_team_leader_group`, `privileged_subgroup`, `roles_root` (`/ROLLER` itself), `roles_group_not_leaf` (a role group with Groups under it), `roles_nested`, `outside_role_places` (any other Group). Only an add is refused: a write that keeps or takes off mappings made before the rule goes through, so they can be cleaned. When the Group's mappings cannot be read, every role counts as an add. One exception: with `APP_ASSIGNMENTS=on`, a write that adds or takes off an app role of a Team, a Sub-team or a Leader group is `409 role_placement` with `reason` `use_app_assignments`, before the other rules; those app roles are the Uygulamalar page's ([app-assignments.md](app-assignments.md)), and a mapping read that fails refuses the write. Realm roles are not this route's (they leave in F3).
-- **No Keycloak administration through core.** A role mapping write (`PUT /v1/groups/{id}/client-roles`) or a direct role (`POST /v1/users/{id}/client-roles`, a service account included) that adds a `realm-management` role, or a client role that holds one as a composite at any depth (8 levels; deeper counts as one), is `403 keycloak_admin_role`, before the placement rule. A composite that holds a realm role counts as one too: core cannot read into realm roles (no `view-realm`), so it fails closed (realm roles leave in F3). Keycloak administration is given in Keycloak's console only. Core's Keycloak layer refuses a `realm-management` add on its own as well.
+  Anywhere else the write is `409 role_placement`, with a `reason` member and a `detail`: `members_root` (`/UYELER`), `area`, `team` (a Sub-team), `top_team_admin_role`, `sub_team_leader_group`, `privileged_subgroup`, `roles_root` (`/ROLLER` itself), `roles_group_not_leaf` (a role group with Groups under it), `roles_nested`, `outside_role_places` (any other Group). Only an add is refused: a write that keeps or takes off mappings made before the rule goes through, so they can be cleaned. When the Group's mappings cannot be read, every role counts as an add. One exception: with `APP_ASSIGNMENTS=on`, a write that adds or takes off an app role of a Team, a Sub-team or a Leader group is `409 role_placement` with `reason` `use_app_assignments`, before the other rules; those app roles are the Uygulamalar page's ([app-assignments.md](app-assignments.md)), and a mapping read that fails refuses the write. Realm roles are not this route's.
+- **No Keycloak administration through core.** A role mapping write (`PUT /v1/groups/{id}/client-roles`) or a direct role (`POST /v1/users/{id}/client-roles`, a service account included) that adds a `realm-management` role, or a client role that holds one as a composite at any depth (8 levels; deeper counts as one), is `403 keycloak_admin_role`, before the placement rule. A composite that holds a realm role counts as one too: core cannot read into realm roles (no `view-realm`), so it fails closed. Keycloak administration is given in Keycloak's console only. Core's Keycloak layer refuses a `realm-management` add on its own as well.
 - **Role groups stay leaves, and roles stay in place on a rename.** `POST /v1/groups` under a role group (`/ROLLER/<X>`) is `409 role_placement` (`roles_group_not_leaf`). A rename that would move a Group's client roles from an allowed place to a refused one (a top Team's `LIDERLER` renamed into a Team) is `409 role_placement` with the new place's reason; a Group mapped against the rule from before renames as before. Core has no Group move route; Keycloak's console stays outside these rules (the console audit watches it, [console-audit.md](console-audit.md)).
 - **No membership change in a Keycloak administration Group.** A Privileged add or remove in a Group that holds a `realm-management` role, or under one, mapped or inside a composite (a client role's or a realm role's), is `403 keycloak_admin_group`: such a Group is changed in Keycloak's console only, by its writers. While no e-skylab Group holds a `realm-management` role this never happens; it is defence in depth against the `manage-users` → administration Group escalation. A delegated request never reaches such a Group: its role is an admin role, so it is `protected_group` first. A Group that cannot be read fails the change.
 
@@ -352,6 +430,7 @@ Errors are RFC 9457 problems with `code` (and `reason` for placement). The panel
 | `POST /v1/groups/{id}/members` `{userId}` | membership of the Group | an active account; limits below |
 | `DELETE /v1/groups/{id}/members/{userId}` | `Manages` of the Group, membership of the Source group | the person leaves the Group they sit in |
 | `PUT /v1/groups/{id}/settings` | `Manages` (a Team only) | the Team's own settings, below |
+| `PATCH /v1/groups/{id}/profile` | `Manages` (a Team only) | the Team's names, short description and logo ([Team profile](#team-profile)) |
 | `POST /v1/groups/{id}/children` `{code, displayNameTr, displayNameEn?}` | `Manages` of the Team | a Sub-team ([Team structure](#team-structure)) |
 | `PUT /v1/groups/{id}/code` `{code}` | Privileged only; `ManagesStrict` with `TEAM_DELEGATION_LEADER_CODES=on` (`Policy.ChangesTeamCode`) | the Sub-team's code |
 | `DELETE /v1/groups/{id}` | `ManagesStrict` | the Sub-team and every Group under it, all empty |

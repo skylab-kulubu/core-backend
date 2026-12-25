@@ -114,7 +114,7 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 	if _, err := competitors.Update(ctx, existing); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
 		t.Fatalf("competitor update error = %v", err)
 	}
-	if err := competitors.Reinstate(ctx, withdrawn.ID); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
+	if err := competitors.Reinstate(ctx, withdrawn.ID, nil); !errors.Is(err, competitor.ErrConflict) || !errors.Is(err, competitor.ErrAccountNotActive) {
 		t.Fatalf("competitor reinstate before detachment error = %v", err)
 	}
 	if _, err := media.NewPostgresStore(pool).Create(ctx, media.Media{
@@ -151,7 +151,7 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 	if request.RequestedBy != nil {
 		t.Fatalf("anonymization retained self requester: %v", request.RequestedBy)
 	}
-	if err := competitors.Reinstate(ctx, existing.ID); !errors.Is(err, competitor.ErrConflict) || errors.Is(err, competitor.ErrAccountNotActive) {
+	if err := competitors.Reinstate(ctx, existing.ID, nil); !errors.Is(err, competitor.ErrConflict) || errors.Is(err, competitor.ErrAccountNotActive) {
 		t.Fatalf("detached competitor reinstate error = %v", err)
 	}
 	var userID *uuid.UUID

@@ -20,6 +20,9 @@ const (
 	// PilotTeamsEnv names the Teams, by code, a pilot opens: a
 	// comma-separated list, required with pilot.
 	PilotTeamsEnv = "TEAM_WORKSPACE_PILOT_TEAMS"
+	// NoticesEnv is off (the default) or on: whether the open workspaces
+	// have notices. Anything else stops startup.
+	NoticesEnv = "TEAM_NOTICES"
 )
 
 // Mode is TEAM_WORKSPACE.
@@ -40,9 +43,11 @@ const (
 type Config struct {
 	Mode       Mode
 	PilotTeams []string
+	// Notices: the open workspaces have notices.
+	Notices bool
 }
 
-// ConfigFromEnv reads ModeEnv and PilotTeamsEnv. An unknown mode, a pilot
+// ConfigFromEnv reads ModeEnv, PilotTeamsEnv and NoticesEnv. An unknown mode, a pilot
 // without Teams, or Teams named outside pilot is an error that names the
 // variable, so a typo cannot open every Team.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
@@ -54,6 +59,13 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 		c.Mode = Mode(raw)
 	default:
 		return Config{}, fmt.Errorf("%s: %q is not %q, %q or %q", ModeEnv, raw, ModeOff, ModePilot, ModeOn)
+	}
+	switch raw := strings.TrimSpace(getenv(NoticesEnv)); raw {
+	case "", "off":
+	case "on":
+		c.Notices = true
+	default:
+		return Config{}, fmt.Errorf("%s: %q is not \"off\" or \"on\"", NoticesEnv, raw)
 	}
 	for _, code := range strings.Split(getenv(PilotTeamsEnv), ",") {
 		code = strings.TrimSpace(code)

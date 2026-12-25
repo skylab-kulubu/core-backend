@@ -39,6 +39,15 @@ func certificateNotificationOn(getenv func(string) string) (bool, error) {
 	return onOff(getenv, "CERTIFICATE_NOTIFICATION")
 }
 
+// awardCertificateNotificationOn reads AWARD_CERTIFICATE_NOTIFICATION
+// (docs/award-certificates.md, "The mail"): on, an Award certificate's mail
+// goes, an account's as a Notification and a guest's by address; unset or
+// off, it waits in the queue. It needs SkyNotify's template
+// core.award-certificate seeded first.
+func awardCertificateNotificationOn(getenv func(string) string) (bool, error) {
+	return onOff(getenv, "AWARD_CERTIFICATE_NOTIFICATION")
+}
+
 // coOrganizersWriteOn reads EVENT_CO_ORGANIZERS_WRITE
 // (docs/co-organizers.md): on, PUT /v1/events/{id}/organizers writes;
 // unset or off, it is refused (co_organizers_disabled) and the lists stay

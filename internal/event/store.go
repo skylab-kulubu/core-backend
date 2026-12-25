@@ -128,8 +128,8 @@ type Store interface {
 	// nothing.
 	// With notify, and only when the cancellation was mailed, it queues
 	// the reinstated mail after the cancellation's; it always clears the
-	// mark.
-	Uncancel(ctx context.Context, id uuid.UUID, notify bool) (bool, error)
+	// mark. by goes to those Competitions' lifecycle record.
+	Uncancel(ctx context.Context, id uuid.UUID, by *uuid.UUID, notify bool) (bool, error)
 	SetSeason(ctx context.Context, eventID uuid.UUID, seasonID *uuid.UUID) (Event, error)
 	SetMailListID(ctx context.Context, eventID, listID uuid.UUID) (Event, error)
 	GetSession(ctx context.Context, id uuid.UUID) (Session, error)

@@ -5,15 +5,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
+	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -169,5 +175,43 @@ func TestManagementTermsNotifyOnlyInApply(t *testing.T) {
 	}
 	if managementTermsNotifier(nil) != nil {
 		t.Fatal("a nil service notifies")
+	}
+}
+
+// MEMBERSHIP_NOTIFICATION reaches the terms' mails: on they are posted as
+// Notifications, off by address.
+func TestManagementTermMailsFollowTheSwitch(t *testing.T) {
+	t.Parallel()
+	pool := testpostgres.Start(t)
+	if err := migrate.Apply(t.Context(), pool); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	dir := identity.NewMemory()
+	dir.PutGroup(identity.Group{ID: "yk", Name: "YK", Path: "/UYELER/YK"})
+	ada := uuid.New()
+	dir.PutUser(identity.Person{ID: ada, Email: "ada@example.test", FirstName: "Ada", LastName: "Lovelace"})
+	for notify, want := range map[bool]string{true: "/v1/notifications", false: "/v1/mail_tasks/single"} {
+		terms, err := newManagementTerms(membershipterm.ModeApply, membershipterm.ModeOff, false, managementTermsDeps{
+			pool: pool, dir: dir, seasons: season.NewMemoryStore(), users: user.NewMemoryStore(), audit: teamaudit.NewMemory(), notify: notify,
+			sky: &mail.SkyNotify{BaseURL: srv.URL, HTTP: srv.Client(), Tokens: mail.StaticToken("t"), ManagementTermTemplateKey: mail.DefaultManagementTermTemplateKey},
+		}, t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := membershipterm.NewPostgresStore(pool).Enqueue(t.Context(), []membershipterm.Mail{{
+			RecipientID: ada, Notice: membershipterm.NoticeWarning14d, GroupPath: "/UYELER/YK", OccurredAt: time.Now().Add(-time.Minute),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		paths = nil
+		if _, err := terms.Pass(t.Context()); err != nil || !slices.Equal(paths, []string{want}) {
+			t.Fatalf("notify %t: posted to %v, want %s: %v", notify, paths, want, err)
+		}
 	}
 }

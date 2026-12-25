@@ -37,7 +37,7 @@ const (
 	// CodeDoorQRStaticOff: the static attendance QR was asked for while
 	// DOOR_QR_STATIC=off.
 	CodeDoorQRStaticOff = "door_qr_static_off"
-	// CodeSessionTimesRequired: a static attendance QR for a Session without
-	// a start or an end time.
+	// CodeSessionTimesRequired: a static attendance QR, or a display link,
+	// for a Session without a start or an end time.
 	CodeSessionTimesRequired = "session_times_required"
 )
