@@ -337,10 +337,10 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/imports` | | `200` the imports, latest first, reverted ones included |
 | `POST /v1/competitions/{id}/imports/{importId}/revert` | `{reason}` | `200` the import; already reverted: `409 import_reverted` |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
-| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first |
+| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**) |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard[?asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
+| `GET /v1/competitions/{id}/leaderboard[?asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
 | `GET /v1/competitions/{id}/leaderboard.csv[?withEmail=true]` | | `200` the leaderboard as a CSV file. See **The leaderboard as a file** below |
 | `GET /v1/competitions/{id}/me/leaderboard` | | `200` the table a person who is in the Competition may see. See **Who sees the table** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
@@ -1000,7 +1000,9 @@ and the new value.
 `GET /v1/competitions/{id}/history` is the Competition's lifecycle record:
 who created, edited, moved, archived or copied it, when, and on what right.
 Whoever reads the Competition reads it; an archived one is `404`, as on every
-read. Scores are not in it: `GET …/entries` is their record.
+read. Scores are not in it: `GET …/entries` is their record, and
+`GET …/adjustments` that of the penalties, bonuses and tiebreaks, with the ones
+that lapsed.
 
 `[{id, kind, at, actorId?, actorName, basis?, personName?, data}]`, latest first:
 
@@ -1062,7 +1064,7 @@ adjustment the organizer means to write; core stores only its digest.
 |---|---|---|
 | `penalty` | above zero | taken off the score |
 | `bonus` | above zero | added to the score |
-| `tiebreak` | none | the Entrant ranks ahead of everyone it shares its rank with; the score does not change |
+| `tiebreak` | none | the Entrant ranks ahead of everyone it shares its rank with, until somebody else reaches the tie; the score does not change |
 
 - A penalty or bonus is not a score: an Entrant without a score stays
   unranked, and its adjustments count once it has one. Correcting the score
@@ -1076,13 +1078,23 @@ adjustment the organizer means to write; core stores only its digest.
   with the present list in `aheadOf`. Without it the decision covers whoever
   is tied at that moment. On a penalty or bonus it is `competition_invalid`
   (`ahead_of_not_tiebreak`).
-- A decision only orders Entrants that are still tied: when a score changes
-  and they no longer are, it has no effect, and it never applies to an Entrant
-  not in `aheadOf`. So an Entrant that reaches the score later is behind
-  nobody by it: with `B` decided over `A`, a `C` that ties with them later
-  shares the first rank with `B`, and `A` is third, although `C` never won
-  against `A`. Another tiebreak settles it: written for `B` it puts `B`
-  ahead of `C`; written for `C`, `C` ahead of `B`.
+- A decision is about the Entrants of its tie: its own and those in `aheadOf`.
+  When one of them leaves the tie (another score, a withdrawal), what was
+  decided between the others holds.
+- When somebody else reaches the tie, the decision lapses: with `B` decided
+  over `A`, a `C` that ties with them later shares the rank with both, 1, 1, 1,
+  until it is decided again. So do all decisions of that tie. The row stays as
+  it is, with `lapsed: true` in `GET …/adjustments`, and the tied rows of the
+  leaderboard have `tieReopened: true`: show there that the tie has to be
+  decided again.
+- `lapsed` is computed on every read, never stored. If the newcomer leaves
+  before anything new is decided (its score was a mistake), the decision counts
+  again. A tiebreak written meanwhile replaces it for good: the old one stays
+  `lapsed` as long as its Entrants are tied, whoever leaves, unless the new one
+  is revoked.
+- A published result does not change when a decision it was made with lapses:
+  `unpublishedChanges` turns `true`, and a new version says otherwise only when
+  an organizer publishes it.
 - Revoking a tiebreak that put the caller's own Entrant behind is
   `own_entrant` too.
 

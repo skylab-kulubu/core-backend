@@ -247,42 +247,33 @@ func Keys() []string {
 type Ranked struct {
 	Standing
 	Rank int
+	// TieReopened is whether the Entrant shares its rank with one a decision
+	// told apart from another before, which counts no longer (Lapsed): the tie
+	// has to be decided again.
+	TieReopened bool
 }
 
 // Rank orders standings by score (highest first), then by the Stage's tie
-// chain, then by the organizers' decisions, and gives what is still equal
-// the same rank: 1, 1, 3 (standard competition ranking, as core and the Java
-// era did). Entrants that share a rank are listed by id, so the order never
-// depends on the input's.
+// chain, then by the organizers' decisions, given in the order they were
+// written, and gives what is still equal the same rank: 1, 1, 3 (standard
+// competition ranking, as core and the Java era did). Entrants that share a
+// rank are listed by id, so the order never depends on the standings'.
 func Rank(standings []Standing, chain []TieRule, decisions []TieDecision) []Ranked {
-	sorted := slices.Clone(standings)
-	slices.SortFunc(sorted, func(a, b Standing) int {
-		return cmp.Or(compare(a, b, chain), strings.Compare(a.EntrantID.String(), b.EntrantID.String()))
-	})
-	out := make([]Ranked, 0, len(sorted))
-	for start := 0; start < len(sorted); {
-		end := start + 1
-		for end < len(sorted) && compare(sorted[start], sorted[end], chain) == 0 {
-			end++
+	out := make([]Ranked, 0, len(standings))
+	for _, run := range runs(standings, chain) {
+		byID := make(map[uuid.UUID]Standing, len(run))
+		for _, s := range run {
+			byID[s.EntrantID] = s
 		}
-		run := make([]uuid.UUID, 0, end-start)
-		for _, s := range sorted[start:end] {
-			run = append(run, s.EntrantID)
+		winners, rest, _ := decide(entrantsOf(run), decisions)
+		for _, id := range winners {
+			out = append(out, Ranked{Standing: byID[id], Rank: len(out) + 1})
 		}
-		places := decide(run, decisions)
-		tied := make([]int, len(run))
-		for i := range tied {
-			tied[i] = i
+		rank := len(out) + 1
+		reopened := slices.ContainsFunc(decisions, func(d TieDecision) bool { return d.about(rest) })
+		for _, id := range rest {
+			out = append(out, Ranked{Standing: byID[id], Rank: rank, TieReopened: reopened})
 		}
-		slices.SortStableFunc(tied, func(a, b int) int { return cmp.Compare(places[a], places[b]) })
-		for n, i := range tied {
-			rank := start + n + 1
-			if n > 0 && places[i] == places[tied[n-1]] {
-				rank = out[len(out)-1].Rank
-			}
-			out = append(out, Ranked{Standing: sorted[start+i], Rank: rank})
-		}
-		start = end
 	}
 	return out
 }

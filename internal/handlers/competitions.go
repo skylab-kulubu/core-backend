@@ -1300,7 +1300,7 @@ type competitionAdjustmentRequest struct {
 // Adjust is POST /v1/competitions/{id}/adjustments.
 //
 //	@Summary		Ceza, ek puan ya da eşitlik kararı yaz
-//	@Description	Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. aheadOf gönderilirse karar yalnız o an eşit olanlar bu listeyle aynıysa yazılır; değilse 409 tie_changed ve yeni liste (aheadOf). Karar yalnız hâlâ eşit olanların sırasını değiştirir. Neden zorunlu (reason_required), en çok 1000 karakter. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Çekilmiş ya da diskalifiye yarışmacıya yazılmaz (409 entrant_status). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmacıya gerekçeli bir düzeltme yazar (stageId yoksa ilk aşama). penalty points kadar düşer, bonus ekler; points sıfırdan büyük, en çok üç ondalıklı. Puanı olmayan yarışmacı sıralamaya girmez, düzeltmesi puanı yazılınca sayılır. tiebreak yarışma dışında verilmiş eşitlik kararıdır (ani ölüm turu): yarışmacıyı o an derecesini paylaştığı herkesin önüne koyar (aheadOf), puanı değiştirmez, points almaz; derecesini paylaşan yoksa 409 not_tied. aheadOf gönderilirse karar yalnız o an eşit olanlar bu listeyle aynıysa yazılır; değilse 409 tie_changed ve yeni liste (aheadOf). Karar yalnız kendi eşitliğindekilerin sırasını değiştirir: biri eşitlikten çıkarsa kalanlar arasında geçerli kalır; aynı puana yeni biri gelirse düşer (lapsed), hepsi eşit görünür ve yeniden karar verilir. Neden zorunlu (reason_required), en çok 1000 karakter. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacıya düzeltme yazamaz (403 own_entrant). Çekilmiş ya da diskalifiye yarışmacıya yazılmaz (409 entrant_status). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				addCompetitionAdjustment
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1376,7 +1376,7 @@ func (h *CompetitionHandler) RevokeAdjustment(c fiber.Ctx) error {
 // Adjustments is GET /v1/competitions/{id}/adjustments.
 //
 //	@Summary		Düzeltmeleri listele
-//	@Description	Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionAdjustments
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1398,7 +1398,7 @@ func (h *CompetitionHandler) Adjustments(c fiber.Ctx) error {
 // Leaderboard is GET /v1/competitions/{id}/leaderboard.
 //
 //	@Summary		Sıralamayı al
-//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı puanıdır, elle girilen ya da içe aktarılan (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	İlk aşamanın canlı sıralaması, her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. tieReopened true ise satırın eşitliği için daha önce karar verilmişti ama karar düştü: yeniden karar verilmesi gerekir. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı puanıdır, elle girilen ya da içe aktarılan (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				getCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1545,11 +1545,15 @@ type competitionAdjustmentDoc struct {
 	// absent on a tiebreak.
 	Points *float64 `json:"points,omitempty" example:"10"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of.
-	AheadOf    []uuid.UUID `json:"aheadOf,omitempty"`
-	Reason     string      `json:"reason" example:"Geç teslim"`
-	OccurredAt time.Time   `json:"occurredAt"`
-	RecordedAt time.Time   `json:"recordedAt"`
-	RecordedBy *uuid.UUID  `json:"recordedBy,omitempty"`
+	AheadOf []uuid.UUID `json:"aheadOf,omitempty"`
+	// Lapsed is whether a tiebreak that is not revoked no longer counts:
+	// somebody else reached the tie, or a later tiebreak replaced it. Always
+	// false on the others.
+	Lapsed     bool       `json:"lapsed" example:"false"`
+	Reason     string     `json:"reason" example:"Geç teslim"`
+	OccurredAt time.Time  `json:"occurredAt"`
+	RecordedAt time.Time  `json:"recordedAt"`
+	RecordedBy *uuid.UUID `json:"recordedBy,omitempty"`
 	// Basis is its writer's authority: privileged, leader, member_setting
 	// or staff.
 	Basis        string     `json:"basis,omitempty" example:"leader"`
@@ -1591,6 +1595,9 @@ type competitionLeaderboardRowDoc struct {
 	// Adjustments is what the live penalties and bonuses add up to; absent
 	// without any.
 	Adjustments *float64 `json:"adjustments,omitempty" example:"-10"`
+	// TieReopened is whether the row shares its rank in a tie that was
+	// decided before and has to be decided again.
+	TieReopened bool `json:"tieReopened" example:"false"`
 	// EntryID is the Entrant's live manual score in the Stage; null in a
 	// Stage scored by verdicts.
 	EntryID *uuid.UUID `json:"entryId"`
