@@ -171,7 +171,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	if _, err := d.store.Cancel(t.Context(), d.paid(last, cancelled).ID, d.yk); err != nil {
 		t.Fatal(err)
 	}
-	d.exec(`UPDATE club_memberships SET user_id = NULL, erased_at = now() WHERE user_id = $1`, erased)
+	d.exec(`UPDATE club_memberships SET user_id = NULL, linked_at = NULL, link_source = NULL, erased_at = now() WHERE user_id = $1`, erased)
 	d.closed[closed] = true
 	// Without an account: one that stays so, one that renews, one whose
 	// address an account has not verified, one whose name and address went by
