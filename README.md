@@ -367,11 +367,12 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_*_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
 | `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
+| `CLUB_MEMBERSHIP` | `off` | Yearly club memberships: recording payments, the years, a person's own membership, linking a record to the account that proves its address | [club-membership](docs/club-membership.md) |
 | `PUBLIC_COMPETITIONS`, `PUBLIC_COMPETITIONS_CACHE_TTL`, `PUBLIC_COMPETITIONS_LIVE_TTL` | off, 60s, 10s | The published competition results and the open tables for anyone, how long an answer is kept in memory, and how long a live table is | [public-competitions](docs/public-competitions.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
-| `CLUB_MEMBERSHIP` | `off` | linking a membership recorded for an address to the account that proves it | [club-membership](docs/club-membership.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
+| `CLUB_MEMBERSHIP_NOTIFICATION` | `off` | telling a person that their yearly club membership was recorded or cancelled, while `CLUB_MEMBERSHIP` is on | [club-membership](docs/club-membership.md#mails) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
 | `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |

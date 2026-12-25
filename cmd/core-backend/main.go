@@ -341,11 +341,16 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	clubMembership, err := onOff(os.Getenv, "CLUB_MEMBERSHIP")
+	recordNotices, err := recordNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	recordNotices, err := recordNotificationOn(os.Getenv)
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -385,6 +390,10 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	if authzPolicy.ClubMembership, err = membership.EnabledFromEnv(os.Getenv); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("club memberships: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	messagesOn, err := eventMessagesOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -976,13 +985,14 @@ func main() {
 	guestLinks := guestlink.NewPostgres(pool)
 	var guestOwners ticket.GuestOwners
 	var guestLinker *guestlink.Linker
+	memberships := membership.NewPostgresStore(pool, nil)
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
-		if clubMembership {
-			guestLinker.SetMemberships(membership.NewPostgresStore(pool, nil))
+		if authzPolicy.ClubMembership {
+			guestLinker.SetMemberships(memberships)
 		}
-		log.Printf("guest account links: ready (the switch is in the database); club memberships are linked: %s (CLUB_MEMBERSHIP)", onOffWord(clubMembership))
+		log.Print("guest account links: ready (the switch is in the database)")
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
 	}
@@ -1444,6 +1454,10 @@ func main() {
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1845,6 +1859,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	clubMembership, err := clubMemberships(authzPolicy, memberships, az, recipients, dir, teamAudit)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1968,7 +1986,9 @@ func main() {
 		AccessReviews:          reviews,
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
 		AccessRequests:         accessRequests,
+		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},

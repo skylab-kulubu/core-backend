@@ -132,7 +132,6 @@ func (s *PostgresStore) ClearDuplicate(ctx context.Context, w Waiting) (cleared 
 // isActive is whether the account is active and no erasure of it is asked
 // for.
 func isActive(ctx context.Context, tx pgx.Tx, id uuid.UUID) (active bool, err error) {
-	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.account_state = 'active'
-		AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`, id).Scan(&active)
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND `+activeAccount+`)`, id).Scan(&active)
 	return active, err
 }

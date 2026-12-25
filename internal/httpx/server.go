@@ -158,10 +158,17 @@ type Deps struct {
 	// TeamInvitations serves the team invitations while TEAM_INVITATIONS is
 	// on (docs/team-invitations.md).
 	TeamInvitations *teaminvite.Service
+	// ClubMembershipMails sends a club membership's mail again
+	// (docs/club-membership.md "Mails"); nil while the mails are off, and
+	// the route is not served.
+	ClubMembershipMails handlers.ClubMembershipMails
 	// AccessRequests serves the requests to join a Team, and the
 	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
 	// (docs/access-requests.md).
 	AccessRequests *accessrequest.Service
+	// ClubMembership serves the yearly club memberships, nil while
+	// CLUB_MEMBERSHIP is off (docs/club-membership.md).
+	ClubMembership handlers.Memberships
 
 	// TeamDelegationMetrics count the client roles nobody has classified
 	// that team delegation's protection reads found
@@ -1181,6 +1188,20 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/access-requests/:id/deny", noStore, body16K, requests.Deny)
 	}
 
+	// Yearly club memberships (docs/club-membership.md): served only while
+	// they are on (CLUB_MEMBERSHIP).
+	if deps.ClubMembership != nil {
+		memberships := handlers.NewMembershipHandler(deps.ClubMembership, log.Default())
+		app.Get("/v1/memberships/years", noStore, memberships.Years)
+		app.Put("/v1/seasons/:id/membership", noStore, body16K, memberships.SetYear)
+		app.Get("/v1/memberships/people", noStore, memberships.People)
+		app.Get("/v1/memberships", noStore, memberships.List)
+		app.Post("/v1/memberships", noStore, body16K, memberships.Record)
+		app.Post("/v1/memberships/:id/cancel", noStore, body16K, memberships.Cancel)
+		app.Get("/v1/users/me/membership", noStore, memberships.Mine)
+		app.Get("/v1/users/:id/memberships", noStore, memberships.Of)
+	}
+
 	// Management membership terms (docs/management-membership-terms.md):
 	// served only while they are kept (MANAGEMENT_TERMS_MODE=apply).
 	if deps.ManagementTerms != nil && deps.ManagementTerms.Mode() == membershipterm.ModeApply {
@@ -1389,6 +1410,10 @@ func New(deps Deps) *fiber.App {
 	app.Get("/v1/events/:eventId/competitors", competitors.ListByEvent)
 	app.Get("/v1/events/:eventId/competitors/winner", competitors.Winner)
 	app.Delete("/v1/events/:eventId/season", body16K, seasons.UnassignEvent)
+
+	if deps.ClubMembershipMails != nil {
+		app.Post("/v1/memberships/:id/resend-mail", noStore, body16K, handlers.NewClubMembershipMailHandler(deps.ClubMembershipMails, deps.Authz).Resend)
+	}
 
 	app.Get("/v1/seasons", seasons.List)
 	app.Post("/v1/seasons", body16K, seasons.Create)
