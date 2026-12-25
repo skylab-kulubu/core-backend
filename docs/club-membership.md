@@ -323,7 +323,7 @@ without the second (`422 membership_renewal_no_previous_year`).
 **Who gets it.** Last year's members, each person once. The records of one
 account, those with an address it verified, and those with one address are one
 person's. A person without an account gets it at the address of their record.
-Not mailed, and counted in this order:
+Not mailed, each counted once:
 
 | `skipped` | |
 |---|---|

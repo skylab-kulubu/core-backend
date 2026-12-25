@@ -46,6 +46,8 @@ func TestClubMembershipsMigration(t *testing.T) {
 		}
 	}
 	rerun(0)
+	// A later migration's table names a membership.
+	must(readDown(t, "20261226100000_club_membership_renewal_mail.down.sql"))
 
 	// Seasons written before the migration, two of them of the same days.
 	for range 2 {

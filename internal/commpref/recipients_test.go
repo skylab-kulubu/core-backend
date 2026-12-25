@@ -256,6 +256,7 @@ func (f *recipientsFixture) wantRefused(d RecipientDecision, name string, reason
 
 func wantUnmatched(t *testing.T, what string, d RecipientDecision) {
 	t.Helper()
+	d.Unproven = false // said of one not matched (TestRecipientsAnUnprovenAddressIsNoYearMembers)
 	if d != (RecipientDecision{}) {
 		t.Fatalf("%s matched: %+v", what, d)
 	}

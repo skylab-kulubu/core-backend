@@ -99,8 +99,8 @@ ones.
 Migration `20261226100000` adds `club_membership_renewal`. With
 `CLUB_MEMBERSHIP_RENEWAL_MAIL` off what still waits is settled `skipped`. Its
 deliverer writes `club_membership_renewal_mails` before the row settles, so
-nobody is mailed twice for a year once the row is purged; that table stays when
-the migration goes down.
+nobody is mailed twice for a year once the row is purged; once somebody was
+mailed, that table stays when the migration goes down.
 
 ## Team work notices
 
