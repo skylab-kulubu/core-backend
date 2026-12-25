@@ -959,10 +959,17 @@ first: `state` (`waiting`, `pending`, `sent`, `failed`, `cancelled`),
 minute, every five minutes the first day, then hourly for a week or until the
 send is over. SkyNotify answers a send somebody scheduled there with its time
 still to come (`delivery.status: scheduled`): that one is asked about hourly
-however far its time is, and the day and the week count from when it no longer
-waits. One cancelled there before its time ends as `cancelled`, one that could
-not go at its time as `failed` (`fire_failed`, the approvers told): neither
-reached anybody, and the audience may be asked for again. One cancelled halfway
+however far its time is, and a minute after it when SkyNotify says when it is
+(`scheduled_at`; every five minutes while it is late). The day and the week
+count from when it no longer waits. One cancelled there before its time ends as `cancelled`, one that could
+not go at its time as `failed` (the approvers told), its code SkyNotify's reason
+(`fire_error`): `sender_not_allowed`, `audience_unavailable`, `audience_empty`,
+`template_unavailable`, `content_invalid`, `content_gone`, `category_unknown`,
+`account_erased`, `restored`, `too_late`, `record_archived`,
+`membership_year_over`, `not_enabled`, `keycloak_unavailable`,
+`preference_unavailable`, `record_unavailable` or `internal_error`, else
+`fire_failed`: none given, as by an older SkyNotify, or one core does not know.
+Neither reached anybody, and the audience may be asked for again. One cancelled halfway
 is `sent` or `failed` to SkyNotify, by its recipients: it stays `sent` here and
 keeps its audience.
 

@@ -213,17 +213,40 @@ func resultOf(refused *mail.NewsSendError) mailResult {
 	return r
 }
 
+// fireErrors are why a scheduled send could not go out, as SkyNotify names it
+// (fire_error of GET /v1/news_sends/{id}).
+var fireErrors = []string{"sender_not_allowed", "audience_unavailable", "audience_empty", "template_unavailable", "content_invalid",
+	"content_gone", "category_unknown", "account_erased", "restored", "too_late", "record_archived", "membership_year_over", "not_enabled",
+	"keycloak_unavailable", "preference_unavailable", "record_unavailable", "internal_error"}
+
+// fireCode is the code of a send that could not go out: SkyNotify's reason, or
+// fire_failed for none and for one core does not know.
+func fireCode(reason *string) string {
+	if reason != nil && slices.Contains(fireErrors, *reason) {
+		return *reason
+	}
+	return notifyFireFailed
+}
+
 // sendOver reports whether a send of SkyNotify's status has its outcome.
 func sendOver(status string) bool {
 	return slices.Contains([]string{"sent", "failed", notifyCancelled, notifyFireFailed}, status)
 }
 
 // nextMailCheck is when a send on its way since is asked about again; nil: no
-// more.
-func nextMailCheck(since, now time.Time, status string) *time.Time {
+// more. One that waits for its time is asked about right after at, if SkyNotify
+// says it, and every few minutes while it is late.
+func nextMailCheck(since, now time.Time, status string, at *time.Time) *time.Time {
 	age := now.Sub(since)
 	if status == notifyScheduled {
 		next := now.Add(mailCheckLate)
+		if at != nil {
+			if due := at.Add(mailCheckFirst); !due.After(now) {
+				next = now.Add(mailCheckEarly)
+			} else if due.Before(next) {
+				next = due
+			}
+		}
 		return &next
 	}
 	if age >= mailCheckFor || sendOver(status) && age >= mailCheckSettle {
@@ -260,7 +283,7 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 		}
 		if err != nil {
 			// SkyNotify does not answer now: the others wait too.
-			return s.store.nextMailCheck(ctx, m, nextMailCheck(m.since, now, ""))
+			return s.store.nextMailCheck(ctx, m, nextMailCheck(m.since, now, "", nil))
 		}
 		d := EmailDelivery{Status: got.Status, Waiting: got.Recipients.Pending + got.Recipients.Processing, Sent: got.Recipients.Sent,
 			Failed: got.Recipients.Failed, Undelivered: got.Recipients.Undelivered, CheckedAt: now}
@@ -268,7 +291,7 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 			// Its time was still to come at the last answer, or is.
 			m.since = now
 		}
-		if err := s.store.saveDelivery(ctx, m, d, nextMailCheck(m.since, now, got.Status)); err != nil {
+		if err := s.store.saveDelivery(ctx, m, d, fireCode(got.FireError), nextMailCheck(m.since, now, got.Status, got.ScheduledAt)); err != nil {
 			return err
 		}
 		report.Checked++

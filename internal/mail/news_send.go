@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -69,8 +70,13 @@ type NewsSent struct {
 // NewsSendStatus is how a News send stands (GET /v1/news_sends/{id}).
 type NewsSendStatus struct {
 	// Status is failed, sending, sent, scheduled, fire_failed or cancelled.
-	Status     string `json:"status"`
-	Recipients struct {
+	Status string `json:"status"`
+	// ScheduledAt is when a scheduled one goes out, FireError why a fire_failed
+	// one could not. Null at any other status, and an older SkyNotify says
+	// neither.
+	ScheduledAt *time.Time `json:"scheduled_at"`
+	FireError   *string    `json:"fire_error"`
+	Recipients  struct {
 		Pending    int64 `json:"pending"`
 		Processing int64 `json:"processing"`
 		Sent       int64 `json:"sent"`

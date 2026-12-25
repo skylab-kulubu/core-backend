@@ -437,8 +437,9 @@ func (s *PostgresStore) nextMailCheck(ctx context.Context, m mailCheck, at *time
 
 // saveDelivery records how a send stands. One cancelled before its time, or
 // that could not go at it, reached nobody: its row ends too, with its audit
-// row, and the audience is free for a new version.
-func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDelivery, next *time.Time) error {
+// row, and the audience is free for a new version. reason is the code of one that
+// could not go.
+func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDelivery, reason string, next *time.Time) error {
 	raw, err := json.Marshal(struct {
 		EmailDelivery
 		Since time.Time `json:"since"`
@@ -463,7 +464,7 @@ func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDe
 		switch d.Status {
 		case notifyCancelled:
 		case notifyFireFailed:
-			state, kind, code = MailFailed, EventEmailFailed, notifyFireFailed
+			state, kind, code = MailFailed, EventEmailFailed, reason
 		default:
 			return nil
 		}

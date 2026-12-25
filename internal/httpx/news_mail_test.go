@@ -38,8 +38,11 @@ type newsNotify struct {
 	status string
 	// silent: a status is asked for and not answered.
 	silent bool
-	asked  int
-	tests  []newsTestMail
+	// scheduledAt and fireError are what a newer SkyNotify says beside status.
+	scheduledAt *time.Time
+	fireError   *string
+	asked       int
+	tests       []newsTestMail
 	// during runs inside a send, before it is answered.
 	during func()
 	// counted are the audiences asked about.
@@ -93,7 +96,7 @@ func (f *newsNotify) NewsSendStatus(_ context.Context, id uuid.UUID) (mail.NewsS
 	if !slices.Contains(slices.Collect(maps.Values(f.ids)), id) {
 		return mail.NewsSendStatus{}, &mail.NewsSendError{SendError: mail.SendError{Status: 404}}
 	}
-	out := mail.NewsSendStatus{Status: f.status}
+	out := mail.NewsSendStatus{Status: f.status, ScheduledAt: f.scheduledAt, FireError: f.fireError}
 	out.Recipients.Sent, out.Recipients.Pending = 10, 1
 	return out, nil
 }
@@ -969,14 +972,16 @@ func TestNewsEmailScheduledThere(t *testing.T) {
 	t.Parallel()
 	const day = 24 * time.Hour
 	for _, c := range []struct {
-		name, status, state, event string
+		name, status, reason, state, code, event string
 		// told is whether the approvers hear of it, free whether the audience
 		// may be asked for again.
 		told, free bool
 	}{
-		{"goes at its time", "sent", news.MailSent, "", false, false},
-		{"cancelled there", "cancelled", news.MailCancelled, news.EventEmailCancelled, false, true},
-		{"could not go", "fire_failed", news.MailFailed, news.EventEmailFailed, true, true},
+		{"goes at its time", "sent", "", news.MailSent, "", "", false, false},
+		{"cancelled there", "cancelled", "", news.MailCancelled, "", news.EventEmailCancelled, false, true},
+		{"could not go", "fire_failed", "", news.MailFailed, "fire_failed", news.EventEmailFailed, true, true},
+		{"could not go, and why", "fire_failed", "membership_year_over", news.MailFailed, "membership_year_over", news.EventEmailFailed, true, true},
+		{"could not go, why unknown to core", "fire_failed", "new_reason", news.MailFailed, "fire_failed", news.EventEmailFailed, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -1001,16 +1006,21 @@ func TestNewsEmailScheduledThere(t *testing.T) {
 			at := 10 * day
 			e.notify.set(func() { e.notify.status = "sending" })
 			e.mailPass(at)
-			e.notify.set(func() { e.notify.status = c.status })
+			e.notify.set(func() {
+				if e.notify.status = c.status; c.reason != "" {
+					e.notify.fireError = &c.reason
+				}
+			})
 			e.mailPass(at + 6*time.Minute)
 			e.mailPass(at + 12*time.Minute)
 			m := e.mails(id)[0]
-			if d := m["delivery"].(map[string]any); e.notify.asked != 13 || d["status"] != c.status || m["state"] != c.state || m["maybeSent"] != nil {
+			if d := m["delivery"].(map[string]any); e.notify.asked != 13 || d["status"] != c.status || m["state"] != c.state || m["maybeSent"] != nil ||
+				c.code != "" && m["code"] != c.code || c.code == "" && m["code"] != nil {
 				t.Fatalf("asked %d times, %v", e.notify.asked, m)
 			}
 			var told int
 			if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM news_notices WHERE news_id = $1 AND kind = 'mail_failed'
-				AND audience = 'approvers' AND decision = 'fire_failed'`, id).Scan(&told); err != nil {
+				AND audience = 'approvers' AND decision = $2`, id, c.code).Scan(&told); err != nil {
 				t.Fatal(err)
 			}
 			if (told == 1) != c.told || c.event != "" && e.countKind(id, c.event) != 1 {
