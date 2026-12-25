@@ -137,7 +137,7 @@ type RecipientDecision struct {
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
-	// Allowed.
+	// Allowed, and never for an Event notification's push.
 	UnsubscribeURL string
 }
 
@@ -492,12 +492,13 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 	}
 }
 
-// CheckRecipients checks a question before anything is read: channel email,
-// a club or team category (not the master switch), 1 to MaxRecipients
-// recipients, each an address or a subject, none twice (addresses compared
+// CheckRecipients checks a question before anything is read: channel email
+// with a club or team category (not the master switch), or channel push with
+// an Event notification's; 1 to MaxRecipients recipients, each an address or a subject, none twice (addresses compared
 // trimmed and lower case).
 func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
-	if ch != ChannelEmail || !cat.Valid() || (cat.Scope != ScopeClub && cat.Scope != ScopeTeam) {
+	news := ch == ChannelEmail && cat.Valid() && (cat.Scope == ScopeClub || cat.Scope == ScopeTeam)
+	if !news && !eventPush(ch, cat) {
 		return ErrInvalid
 	}
 	if len(queries) == 0 || len(queries) > MaxRecipients {
@@ -525,15 +526,22 @@ func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
 	return nil
 }
 
+// eventPush reports whether the question is about an Event notification's
+// push.
+func eventPush(ch Channel, cat Category) bool {
+	return ch == ChannelPush && cat.Scope == ScopeEvent && eventSwitch(ch, cat)
+}
+
 // Resolve answers each recipient of queries, in order, for category cat on
 // channel ch (ADR 0072). A recipient is matched by a verified
 // address in the directory or by a subject it holds; then the first of
 // these that holds is the answer: inactive (disabled in Keycloak, being
 // erased or erased in core), opted out (the master switch, or the
 // governing explicit choice, off), else allowed with the person's link for
-// cat. The preferences, the year's members and core's account state are read
-// now; the directory may be up to AddressDirectoryFresh old (AddressDirectoryMaxAge
-// while Keycloak does not answer).
+// cat; an Event notification's push is decided as EventChannels decides it
+// and has no link. The preferences, the year's members and core's account
+// state are read now; the directory may be up to AddressDirectoryFresh old
+// (AddressDirectoryMaxAge while Keycloak does not answer).
 func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, queries []RecipientQuery) ([]RecipientDecision, error) {
 	if !r.Enabled() {
 		return nil, ErrDisabled
@@ -607,6 +615,11 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		switch {
 		case !index.enabled[d.Sub] || d.Sub == user.DeletedSubject || (stored && account.Blocked):
 			d.Reason = RecipientInactive
+			continue
+		case eventPush(ch, cat):
+			if d.Allowed = eventCell(settings[d.Sub], ch, cat.Kind).Effective; !d.Allowed {
+				d.Reason = RecipientOptedOut
+			}
 			continue
 		case !tree.ResolveChosen(ExplicitOf(settings[d.Sub], ch), cat).Effective:
 			d.Reason = RecipientOptedOut

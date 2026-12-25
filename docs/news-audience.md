@@ -386,8 +386,13 @@ process, past it `429 recipients_resolve_rate_limited` with `Retry-After`.
  "recipients": [{"email": "a@ornek.com"}, {"sub": "7d3c1f6e-…"}]}
 ```
 
-- `channel`: `email` only.
-- `category`: `club:duyuru`, `club:haber`, `team:<groupId>:duyuru` or
+- `channel`: `email`, or `push` for the Event notifications alone (`category`
+  `event:updates`, `event:reminders` or `event:messages`): whether a push that
+  waited in SkyNotify's queue may still go. The person's own switches decide,
+  as they do in `allowed_channels`
+  ([Event notifications](communication-preferences.md#event-notifications)); no
+  unsubscribe link, no team tree. The rest of the answer is the same.
+- `category` for `email`: `club:duyuru`, `club:haber`, `team:<groupId>:duyuru` or
   `team:<groupId>:haber`. `all` and `tracking` are no category here. A
   Group `teammail.TeamOf` calls no team's own (an area, a leader subgroup,
   a Privileged root, an unknown id) is `400
@@ -415,7 +420,7 @@ Answer, one result per recipient in the order asked:
   address (below), or no account (that is no service account) has the
   sub. SkyNotify treats it as an address without an account: its own
   record and its own link ([ADR 0072](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0072-every-bulk-mail-honours-the-central-preference-and-skymail-keeps-a-per-stream-block-list.md)).
-- `unsubscribeUrl` only when `allowed`: the person's link for exactly
+- `unsubscribeUrl` only when `allowed`, and never on `push`: the person's link for exactly
   this category (`Service.UnsubscribeURL(sub, email, [category])`, the
   shape the audience route answers; one-click, RFC 8058,
   [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
@@ -452,7 +457,7 @@ Answer, one result per recipient in the order asked:
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `recipients_resolve_invalid` | a body that does not read, an unknown field, a channel other than `email`, a category that is no club or team category, no recipient or more than 1000, an item with both or neither field, a malformed address or sub, the same recipient twice |
+| 400 | `recipients_resolve_invalid` | a body that does not read, an unknown field, a channel other than `email` and `push`, a category the channel does not take, no recipient or more than 1000, an item with both or neither field, a malformed address or sub, the same recipient twice |
 | 400 | `recipients_resolve_category_unknown` | `team:<groupId>:…` whose Group is no team's own |
 | 403 | `recipients_resolve_service_only` | a person's token |
 | 403 | `recipients_resolve_role_missing` | a service account without `audience:read` |
