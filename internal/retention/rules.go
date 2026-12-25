@@ -170,6 +170,11 @@ const (
 	// identity (GuestIdentityPeriod): the same run, for a result published
 	// at least a day before.
 	CompetitionResultNamePeriod = day
+	// ClubMembershipCancelledPersonPeriod: the name and address of a cancelled
+	// club membership that was never linked to an account (club_memberships,
+	// docs/club-membership.md), 90 days after it was cancelled; the payment
+	// stays.
+	ClubMembershipCancelledPersonPeriod = 90 * day
 )
 
 // Schema is what a run reads from the database before it builds the rules.
@@ -214,6 +219,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamNoticeRules()...)
 	rules = append(rules, competitionStaffRules()...)
 	rules = append(rules, newsRules(c)...)
+	rules = append(rules, clubMembershipRule(c))
 	return append(rules, auditRules(c)...)
 }
 
@@ -873,6 +879,23 @@ func newsRules(c Config) []Rule {
 		}
 	}
 	return rules
+}
+
+// clubMembershipRule empties the name and address of a cancelled club
+// membership that was never linked to an account (docs/club-membership.md
+// "Retention"). One that stands is never emptied by age. Until
+// CLUB_MEMBERSHIP_RETENTION=apply the rule only counts.
+func clubMembershipRule(c Config) Rule {
+	rule := Rule{
+		Name: "club_membership_cancelled_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "club_memberships", alias: "m", key: "id", Period: ClubMembershipCancelledPersonPeriod,
+		where: `m.person_email IS NOT NULL AND m.cancelled_at < $1`,
+		set:   `person_name = NULL, person_email = NULL, duplicate_of = NULL, person_expired_at = now()`,
+	}
+	if !c.ClubMembershipApply {
+		rule.CountOnly = ClubMembershipEnv + " is not " + string(ModeApply)
+	}
+	return rule
 }
 
 // auditRules count what core's hourly cleanups should already have removed,

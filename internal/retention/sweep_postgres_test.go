@@ -368,6 +368,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	for _, name := range []string{"news_trash", "news_unpublished_versions", "news_without_versions", "news_events_age", "news_surface_pins_ended"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
+	// So does the club membership rule (club_memberships_postgres_test.go).
+	want["club_membership_cancelled_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	check(t, "dry run", dry, want)
 
 	apply, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule})
@@ -414,7 +416,7 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	}
 	for name, c := range want {
-		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" {
+		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" || name == "club_membership_cancelled_people" {
 			applied[name] = c
 		}
 	}
@@ -510,8 +512,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 55 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 165 {
+	// Three runs of the 56 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 168 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

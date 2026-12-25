@@ -28,7 +28,7 @@ run counted (`TestDryRunAndApplyShareOneWhereClause`,
 `TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent`).
 
 **The News rules have a second switch.** `NEWS_RETENTION`: `dry-run` (or
-unset; default) or `apply`; any other value stops core at startup while the
+unset; default) or `apply`; `off` is `dry-run`, any other value stops core at startup while the
 sweep is on, and the command. Until it is `apply`, an apply run, the
 command's `--apply --allow-large --rule` included, only counts what the
 News rules (below) find: the rule is recorded and logged as `dry_run` (or
@@ -36,6 +36,10 @@ News rules (below) find: the rule is recorded and logged as `dry_run` (or
 With it `apply`, the daily run deletes when `RETENTION_SWEEP_MODE` is `apply`
 too; the command's `--apply` deletes at any `RETENTION_SWEEP_MODE`, as for
 every rule.
+
+**So does the club membership rule**: `CLUB_MEMBERSHIP_RETENTION`, with the same
+values, the same default and the same effect on the club membership rule
+(below).
 
 **Apply also changes two hourly cleanups**, because only apply has something
 that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):
@@ -262,6 +266,17 @@ waits, was ever published, or that inscribed knows, whatever its other
 columns say. A published version is kept as long as its News, and nothing
 here writes to inscribed. A Media no version links any more is detached with
 the row and purged 7 days later; one that another version shows stays.
+
+Club memberships ([`club-membership.md`](club-membership.md#retention); rule set
+v37, one rule since v38). It only counts until `CLUB_MEMBERSHIP_RETENTION=apply`
+([Modes](#modes)):
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `club_membership_cancelled_people` | a cancelled `club_memberships` row that still has a name and an address, whatever its year | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` | `person_name`, `person_email` and `duplicate_of` emptied, `person_expired_at` written; the payment (year, amount, day, method) stays |
+
+A row that is not cancelled is never selected, however old its year is.
+A row linked to an account holds neither and is never selected.
 
 Problem reports (rule set v18, their screenshots v20)
 
@@ -510,6 +525,8 @@ operations on age, so one run removes them again.
    as above (with `NEWS_RETENTION=apply` in the command's environment), then
    `NEWS_RETENTION=apply` and redeploy. A deleted version does not come back;
    the switch taken off stops the next run.
-5. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
+5. The club membership rule the same way, with `CLUB_MEMBERSHIP_RETENTION`. An
+   emptied name does not come back, and such a record can no longer be linked.
+6. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
    fields do not come back (backups hold them for 31/90 days, [ADR 0053](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0053-erasure-is-replayed-after-a-restore-from-matching-backups.md)); the
    hourly cleanups return to 90 days and a year.
