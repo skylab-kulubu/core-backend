@@ -150,6 +150,9 @@ type addressIndex struct {
 	// kinds is how the first account of each address holds it, the
 	// strongest when it holds it twice (AddressKind's order).
 	kinds map[string]AddressKind
+	// unproven are the addresses accounts have without having verified them:
+	// each is nobody's, and not free of an account either.
+	unproven map[string]bool
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
@@ -184,6 +187,13 @@ func (k AddressKind) rank() int {
 // normalizeAddress is how an address is compared: trimmed and lower case,
 // as the login form compares it (LoginIdentifiers).
 func normalizeAddress(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
+
+// claim keeps an address an account has without having verified it.
+func (x *addressIndex) claim(raw string) {
+	if address := normalizeAddress(raw); address != "" {
+		x.unproven[address] = true
+	}
+}
 
 func (x *addressIndex) add(raw string, id uuid.UUID, kind AddressKind) {
 	address := normalizeAddress(raw)
@@ -433,7 +443,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 		}
 	}
 	counts.linked = len(linked)
-	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, enabled: map[uuid.UUID]bool{}}
+	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, enabled: map[uuid.UUID]bool{}}
 	for first := 0; ; first += pageSize {
 		if first > maxAddressDirectoryRows {
 			return nil, counts, errors.New("address directory read does not end")
@@ -459,14 +469,21 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			// YTÜ, the Personal e-mail with its proof stamp.
 			if h.EmailVerified {
 				index.add(h.Email, h.ID, AddressPrimary)
-			} else if normalizeAddress(h.Email) != "" {
-				counts.primaryUnverified++
+			} else {
+				index.claim(h.Email)
+				if normalizeAddress(h.Email) != "" {
+					counts.primaryUnverified++
+				}
 			}
 			if linked[h.ID] {
 				index.add(h.SchoolEmail, h.ID, AddressSchool)
+			} else {
+				index.claim(h.SchoolEmail)
 			}
 			if identity.PersonalEmailProven(h.PersonalEmailVerifiedAt) {
 				index.add(h.PersonalEmail, h.ID, AddressPersonal)
+			} else {
+				index.claim(h.PersonalEmail)
 			}
 		}
 		if page.Rows < pageSize {
@@ -567,7 +584,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 			out[i] = RecipientDecision{Matched: true, Reason: RecipientAmbiguous}
 		}
 	}
-	if err := r.markYearMembers(ctx, queries, out, ids); err != nil {
+	if err := r.markYearMembers(ctx, index, queries, out, ids); err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {

@@ -216,6 +216,10 @@ func (y *oneYear) YearAddresses(_ context.Context, _ uuid.UUID, addresses []stri
 	return out, nil
 }
 
+func (y *oneYear) AccountAddresses(context.Context, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
 // yearMember is on every answer, an address without an account too, and says
 // nothing of member or allowed. A year that cannot be read answers nobody.
 func TestRecipientsResolveNamesYearMembers(t *testing.T) {

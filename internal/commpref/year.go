@@ -30,6 +30,7 @@ type YearMembership interface {
 	YearAccounts(ctx context.Context, seasonID uuid.UUID) (ids []uuid.UUID, noAccount int, err error)
 	YearMembers(ctx context.Context, seasonID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error)
 	YearAddresses(ctx context.Context, seasonID uuid.UUID, addresses []string) (map[string]bool, error)
+	AccountAddresses(ctx context.Context, addresses []string) (map[string]bool, error)
 }
 
 // AudienceYear is the membership year of an AudienceYearMembers audience.
@@ -92,8 +93,10 @@ func (a *Audience) yearAudience(ctx context.Context, asked uuid.UUID) (year Audi
 
 // markYearMembers sets YearMember of the decisions: an account's by its own
 // record, an address's by a record that has no account yet. Nobody is one
-// without a year; an ambiguous address is nobody's.
-func (r *Recipients) markYearMembers(ctx context.Context, queries []RecipientQuery, out []RecipientDecision, ids []uuid.UUID) error {
+// without a year; an ambiguous address is nobody's. An address no account has
+// verified is one's only while no account has it at all: whoever has it may
+// have turned the announcements off, and Matched says nothing of them.
+func (r *Recipients) markYearMembers(ctx context.Context, index *addressIndex, queries []RecipientQuery, out []RecipientDecision, ids []uuid.UUID) error {
 	if r.years == nil {
 		return nil
 	}
@@ -103,8 +106,9 @@ func (r *Recipients) markYearMembers(ctx context.Context, queries []RecipientQue
 	}
 	var addresses []string
 	for i, q := range queries {
-		if q.Email != "" && out[i].Reason != RecipientAmbiguous {
-			addresses = append(addresses, normalizeAddress(q.Email))
+		address := normalizeAddress(q.Email)
+		if address != "" && out[i].Reason != RecipientAmbiguous && (out[i].Matched || !index.unproven[address]) {
+			addresses = append(addresses, address)
 		}
 	}
 	accounts, err := r.years.YearMembers(ctx, year.SeasonID, ids)
@@ -115,11 +119,29 @@ func (r *Recipients) markYearMembers(ctx context.Context, queries []RecipientQue
 	if err != nil {
 		return err
 	}
+	// The directory may be older than the account that has the address: core's
+	// own rows are asked too.
+	var unmatched []string
 	for i, q := range queries {
-		if out[i].Reason == RecipientAmbiguous {
-			continue
+		if address := normalizeAddress(q.Email); !out[i].Matched && unlinked[address] {
+			unmatched = append(unmatched, address)
 		}
-		out[i].YearMember = out[i].Sub != uuid.Nil && accounts[out[i].Sub] || q.Email != "" && unlinked[normalizeAddress(q.Email)]
+	}
+	taken := map[string]bool{}
+	if len(unmatched) > 0 {
+		if taken, err = r.years.AccountAddresses(ctx, unmatched); err != nil {
+			return err
+		}
+	}
+	for i, q := range queries {
+		address := normalizeAddress(q.Email)
+		switch d := &out[i]; {
+		case d.Reason == RecipientAmbiguous:
+		case d.Matched:
+			d.YearMember = accounts[d.Sub] || unlinked[address]
+		default:
+			d.YearMember = unlinked[address] && !taken[address]
+		}
 	}
 	return nil
 }

@@ -678,6 +678,11 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 	if err != nil || !maps.Equal(addresses, map[string]bool{"sule@example.test": true}) {
 		t.Errorf("of the addresses %v, %v", addresses, err)
 	}
+	c.exec(`UPDATE users SET school_email = ' Isil@STD.example.test' WHERE id = $1`, member)
+	held, err := c.store.AccountAddresses(ctx, []string{"ISIL@example.test", "isil@std.example.test", "sule@example.test", ""})
+	if err != nil || !maps.Equal(held, map[string]bool{"isil@example.test": true, "isil@std.example.test": true}) {
+		t.Errorf("the accounts' addresses %v, %v", held, err)
+	}
 
 	// Who can be written to: the duplicate, the cancelled and the erased are
 	// nobody, though the numbers count the erased one's payment.

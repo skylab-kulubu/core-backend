@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membership"
 )
 
@@ -23,8 +24,10 @@ type fakeYears struct {
 	today     uuid.UUID
 	accounts  map[uuid.UUID][]uuid.UUID
 	addresses map[uuid.UUID][]string
-	fail      error
-	asked     []string
+	// held are the addresses in core's rows of the accounts.
+	held  []string
+	fail  error
+	asked []string
 }
 
 func (y *fakeYears) CurrentYear(context.Context) (membership.Year, bool, error) {
@@ -57,6 +60,16 @@ func (y *fakeYears) YearAddresses(_ context.Context, season uuid.UUID, addresses
 	out := map[string]bool{}
 	for _, a := range addresses {
 		if slices.Contains(y.addresses[season], a) {
+			out[a] = true
+		}
+	}
+	return out, y.fail
+}
+
+func (y *fakeYears) AccountAddresses(_ context.Context, addresses []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, a := range addresses {
+		if slices.Contains(y.held, a) {
 			out[a] = true
 		}
 	}
@@ -223,6 +236,34 @@ func TestRecipientsSayWhoIsAYearMember(t *testing.T) {
 	// An ambiguous address is not even asked about.
 	if slices.Contains(years.asked, "ortak@example.test") {
 		t.Fatalf("asked about %v", years.asked)
+	}
+}
+
+// An address an account has without having verified it is no Year member's,
+// though a record waits with it: the account may have turned the
+// announcements off, and the answer cannot say so. So with an account the
+// directory does not have yet. Once the account verified it, it is the
+// account's, with its choice.
+func TestRecipientsAnUnprovenAddressIsNoYearMembers(t *testing.T) {
+	f := newRecipientsFixture(t)
+	addresses := []string{"unverified@example.test", "unlinked@std.yildiz.edu.tr", "damgasiz@example.org", "bozuk@example.org", "yeni@example.test"}
+	f.recipients.SetYearMembership(&fakeYears{today: thisYear, addresses: map[uuid.UUID][]string{thisYear: append(slices.Clone(addresses), "elif@example.test")},
+		held: []string{"yeni@example.test"}})
+	club := Club(KindAnnouncement)
+	for _, address := range addresses {
+		if got := f.one(club, email(address)); got.Matched || got.YearMember {
+			t.Errorf("%s: %+v", address, got)
+		}
+	}
+	if got := f.one(club, email("elif@example.test")); got.Matched || !got.YearMember {
+		t.Errorf("no account at all: %+v", got)
+	}
+
+	f.choose("unverified", club, false)
+	f.edit("unverified", func(h *identity.AddressHolder) { h.EmailVerified = true })
+	f.advance(AddressDirectoryMaxAge)
+	if got := f.one(club, email("unverified@example.test")); !got.Matched || !got.YearMember || got.Allowed || got.Reason != RecipientOptedOut {
+		t.Errorf("verified since: %+v", got)
 	}
 }
 

@@ -433,14 +433,17 @@ Answer, one result per recipient in the order asked:
   | Recipient | `yearMember` |
   |---|---|
   | an account with a record that stands this year | `true` |
-  | an address on such a record that has no account yet, whether an account holds the address or not | `true` |
+  | an address on such a record that has no account yet, held by one account (then `allowed` is that account's) or by none | `true` |
+  | such an address that an account has without having verified it, in Keycloak or in core's own row | `false` |
   | an account asked by `sub` whose record is not linked to it yet | `false` |
   | an address two accounts hold (`ambiguous`) | `false` |
   | anyone, while today is in no year or `CLUB_MEMBERSHIP` is off | `false` |
 
   It is read from the database at every question, unlike `member`: a
-  cancelled record and the year's end show in the next answer. Records that
-  cannot be read fail the whole question; core never guesses. SkyNotify uses
+  cancelled record and the year's end show in the next answer. An account
+  with an unverified address is not matched, so its choice is not in the
+  answer; the exemption is not given for it, and the consent rule stands.
+  Records that cannot be read fail the whole question; core never guesses. SkyNotify uses
   it as it uses `member`, for the consent a form's announcement needs, and
   takes an answer without it (an older core) as `false`.
 - `sub` and `member` are left out for `ambiguous`.
