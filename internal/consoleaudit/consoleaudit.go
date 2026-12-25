@@ -157,8 +157,9 @@ type Config struct {
 	Terms      identity.MembershipNotifier
 	Roles      identity.GroupRolesNotifier
 	// Accounts tells a person of their password set, of a credential of
-	// theirs removed and of a sign-in account linked or removed; nil when that is off, and their events are not read.
-	// Only what comes after it was turned on is told.
+	// theirs removed and of a sign-in account linked or removed; nil when that
+	// is off, and their events are not read. Only what comes after it was
+	// turned on is told.
 	Accounts AccountNotices
 	// AutomationClients are the confidential clients of the club's realm
 	// whose service accounts reconcile it (account-center-config), by
@@ -516,9 +517,10 @@ func (s *Service) notePassword(e identity.AdminEvent, own bool) {
 }
 
 // tellAccounts tells the people whose password was set, whose credential was
-// removed or whose sign-in account was linked or removed. One who cannot be told keeps waiting, and nobody else does for
-// them. A reconciler's change is told as anybody's: none touches a person's
-// credentials, so one that does is not its work.
+// removed or whose sign-in account was linked or removed. One who cannot be
+// told keeps waiting, and nobody else does for them. A reconciler's change is
+// told as anybody's: none touches a person's ways to sign in, so one that does
+// is not its work.
 func (s *Service) tellAccounts(ctx context.Context) error {
 	if len(s.waiting) == 0 {
 		s.count(func() { s.updates = 0 })
