@@ -124,7 +124,7 @@ func linkMeasure(rows []clickDay, today time.Time) *LinkMeasure {
 func (s *PostgresStore) linkMeasures(ctx context.Context, ids []uuid.UUID, today time.Time) (map[uuid.UUID]*LinkMeasure, error) {
 	rows, err := s.pool.Query(ctx, `SELECT news_id, day, source, clicks, scans, automated FROM news_click_days WHERE news_id = ANY($1::uuid[])
 		UNION ALL
-		SELECT DISTINCT news_id, $2::date, '', 0, 0, 0 FROM urls WHERE news_id = ANY($1::uuid[])`, idStrings(ids), today)
+		SELECT DISTINCT page_news_id, $2::date, '', 0, 0, 0 FROM urls WHERE page_news_id = ANY($1::uuid[])`, idStrings(ids), today)
 	if err != nil {
 		return nil, err
 	}

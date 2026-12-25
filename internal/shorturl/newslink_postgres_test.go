@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
@@ -85,14 +86,76 @@ func TestOpenNewsLinkOnceOnPostgres(t *testing.T) {
 	}
 }
 
+// The shared link outlives its opener's account and its News, and nobody but a
+// moderator changes it: a printed code goes on.
+func TestNewsLinkOutlivesItsPeopleOnPostgres(t *testing.T) {
+	t.Parallel()
+	pool, owner, first, second := newsLinks(t)
+	ctx := context.Background()
+	svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), authz.NewAuthorizer(authz.DefaultPolicy()))
+	const target = "https://site.example.test/bir"
+	if _, err := svc.Create(ctx, owner, target, "kendi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.NewsLink(ctx, first); err != shorturl.ErrNotFound {
+		t.Fatalf("somebody's own link is the shared one: %v", err)
+	}
+	moderator := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:moderator"}}
+	open := func(news uuid.UUID) shorturl.URL {
+		t.Helper()
+		link, opened, err := svc.OpenNewsLink(ctx, owner, shorturl.NewsLinkInput{NewsID: news, Target: target, Alias: "bir"})
+		if err != nil || !opened {
+			t.Fatalf("%+v %t %v", link, opened, err)
+		}
+		return link
+	}
+	link, gone := open(first), open(second)
+
+	// Another opened while it was disabled: only one is the News's.
+	if err := svc.Delete(ctx, authz.Principal{Roles: moderator.Roles}, link.ID); err != nil {
+		t.Fatal(err)
+	}
+	again := open(first)
+	if _, err := svc.Restore(ctx, moderator, link.ID); err != shorturl.ErrConflict {
+		t.Errorf("a second shared link: %v", err)
+	}
+
+	users := user.NewPostgresStore(pool)
+	ownerID := uuid.MustParse(owner.ID)
+	if _, err := users.RequestDeletion(ctx, ownerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AnonymizeAccount(ctx, ownerID, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM news WHERE id = $1`, second); err != nil {
+		t.Fatal(err)
+	}
+	other := authz.Principal{ID: uuid.NewString(), Roles: []string{"url:access"}}
+	for name, u := range map[string]shorturl.URL{"its opener erased": again, "its News deleted": gone} {
+		to, err := svc.Redirect(ctx, u.Alias, shorturl.Hit{})
+		if err != nil || to.ID != u.ID || to.URL != target || to.CreatedBy != nil || to.NewsID == nil || *to.NewsID != *u.NewsID || to.ClickCount != 1 {
+			t.Errorf("%s: %+v %v", name, to, err)
+		}
+		if _, err := svc.Update(ctx, moderator, u.ID, "https://example.test/", ""); err != shorturl.ErrManaged {
+			t.Errorf("%s, retargeted: %v", name, err)
+		}
+		if err := svc.Delete(ctx, other, u.ID); err != shorturl.ErrForbidden {
+			t.Errorf("%s, disabled by anybody: %v", name, err)
+		}
+	}
+	if found, err := svc.NewsLink(ctx, first); err != nil || found.ID != again.ID {
+		t.Errorf("the News's link: %+v %v", found, err)
+	}
+}
+
 // A click counts for its News with its row, stays when the row is deleted,
-// and never holds the person up: not when it cannot be written, nor while a
-// transition holds the News.
+// and is lost rather than the hop when it cannot be written.
 func TestNewsClicksOnPostgres(t *testing.T) {
 	t.Parallel()
 	pool, owner, news, _ := newsLinks(t)
 	ctx := context.Background()
-	store := shorturl.NewPostgresStore(pool)
+	store := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	svc := shorturl.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
 	link, _, err := svc.OpenNewsLink(ctx, owner, shorturl.NewsLinkInput{NewsID: news, Target: "https://site.example.test/bir", Alias: "bir"})
 	if err != nil {
@@ -137,26 +200,86 @@ func TestNewsClicksOnPostgres(t *testing.T) {
 	}
 	click(link, phone, "youtube")
 	want("not written", 0, 3, 1, 1)
+}
 
-	tx, err := pool.Begin(ctx)
+// The hop waits for its click once, HitBudget at most, whatever holds it up:
+// the clicker's account, the link, the News, or one after the other. The
+// click is not counted then.
+func TestHopDoesNotWaitForItsClick(t *testing.T) {
+	t.Parallel()
+	pool, owner, news, _ := newsLinks(t)
+	ctx := context.Background()
+	az := authz.NewAuthorizer(authz.DefaultPolicy())
+	link, _, err := shorturl.NewService(shorturl.NewPostgresStore(pool), az).OpenNewsLink(ctx, owner,
+		shorturl.NewsLinkInput{NewsID: news, Target: "https://site.example.test/bir", Alias: "bir"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM news WHERE id = $1 FOR UPDATE`, news); err != nil {
-		t.Fatal(err)
+	ownerID := uuid.MustParse(owner.ID)
+	const (
+		account = `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 6001410475649093715))`
+		theLink = `SELECT 1 FROM urls WHERE id = $1 FOR UPDATE`
+		theNews = `SELECT 1 FROM news WHERE id = $1 FOR UPDATE`
+	)
+	hold := func(sql string, id uuid.UUID) pgx.Tx {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, sql, id); err != nil {
+			t.Fatal(err)
+		}
+		return tx
 	}
-	click(link, phone, "instagram")
-	want("the News held, a channel already counted", 1, 4, 1, 1)
-	began := time.Now()
-	click(link, phone, "linkedin")
-	if waited := time.Since(began); waited > 20*time.Second {
-		t.Errorf("the hop waited %s", waited)
+	let := func(tx pgx.Tx) {
+		if err := tx.Rollback(ctx); err != nil {
+			t.Error(err)
+		}
 	}
-	want("the News held, a new channel", 1, 4, 1, 1)
-	if err := tx.Rollback(ctx); err != nil {
-		t.Fatal(err)
+	hop := func(budget time.Duration, by *uuid.UUID) time.Duration {
+		t.Helper()
+		svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(budget), az)
+		began := time.Now()
+		to, err := svc.Redirect(ctx, "bir", shorturl.Hit{UserID: by})
+		if err != nil || to.ID != link.ID || to.URL != link.URL {
+			t.Fatalf("the hop: %+v %v", to, err)
+		}
+		return time.Since(began)
 	}
-	click(link, phone, "linkedin")
-	want("let go", 2, 5, 1, 1)
+	counted := func(name string, want int) {
+		t.Helper()
+		var rows, clicks int
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM url_hits), COALESCE((SELECT sum(clicks) FROM news_click_days), 0)`).Scan(&rows, &clicks); err != nil {
+			t.Fatal(err)
+		}
+		if rows != want || clicks != want {
+			t.Errorf("%s: %d rows, %d clicks, want %d", name, rows, clicks, want)
+		}
+	}
+	for name, held := range map[string]struct {
+		sql string
+		id  uuid.UUID
+	}{"the account held": {account, ownerID}, "the link held": {theLink, link.ID}, "the News held": {theNews, news}} {
+		tx := hold(held.sql, held.id)
+		if waited := hop(shorturl.HitBudget, &ownerID); waited > 5*time.Second {
+			t.Errorf("%s: the hop waited %s", name, waited)
+		}
+		let(tx)
+		counted(name, 0)
+	}
+
+	// The account let go after most of the budget, the link still held.
+	const budget = 3 * time.Second
+	first, second := hold(account, ownerID), hold(theLink, link.ID)
+	timer := time.AfterFunc(budget*2/3, func() { let(first) })
+	defer timer.Stop()
+	if waited := hop(budget, &ownerID); waited < budget*2/3 || waited > budget*4/3 {
+		t.Errorf("two waits took %s, the budget is %s", waited, budget)
+	}
+	let(second)
+	counted("one after the other", 0)
+
+	hop(time.Minute, &ownerID)
+	counted("let go", 1)
 }

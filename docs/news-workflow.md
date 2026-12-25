@@ -1036,17 +1036,32 @@ address with `utm_campaign=<slug>` alone.
 | `PUT /v1/news/{id}/short-link` | the same for the link there is; opening one also takes the right to make short links (`url:create`, `url:access`, ADMIN, YK), else `403 news_short_link_not_allowed` | `200` with the link there is, `201` with the one it opened |
 
 The alias is the News's slug, `-2`, `-3` … after it when the name is taken.
-Two requests at once open one link. A disabled link is not answered; the next
-`PUT` opens another. One is opened only while the News is published (`409
-news_not_published`) and a site shows its page (`409 news_no_page`); the link
-there is stays after the News leaves the sites.
+Two requests at once open one link (`urls_current_news_idx`: one active a
+News). A disabled link is not answered; the next `PUT` opens another. One is
+opened only while the News is published (`409 news_not_published`) and a site
+shows its page (`409 news_no_page`).
 
-**Every link to the page is the News's** (`urls.news_id`), whoever made it and
-whatever tags its target has: core compares the target with the surfaces'
-pages when a link is made and when its target changes. The links made before
-were bound once by the migration. `news_id` is not in any answer of
-`/v1/urls`, does not manage the link (its maker still changes it) and empties
-when the News is deleted.
+**The News manages it** (`urls.news_id`), as a form does its own
+([form-short-links.md](form-short-links.md)). `/v1/urls` answers it with
+`newsId`, among its opener's links too (`source=news`), and refuses to rename
+or retarget it to everyone, and to disable or restore it to whoever may not
+change other people's links (`409 managed`; `url:moderator`, ADMIN and YK
+may). So a printed code outlives the people around it:
+
+- *The News's address changes* (its sites, its slug): the link keeps its name
+  and goes to the new page from the moment the publisher has written it there.
+- *The News is unpublished, expires or is archived:* the link stays and goes
+  to the page's last address; published again, it is the same link.
+- *The News is deleted:* the link stays, still nobody's to change but a
+  moderator's.
+- *Its opener's account is erased:* `created_by` empties, nothing else.
+
+**Every link to the page counts for the News** (`urls.page_news_id`), whoever
+made it and whatever tags its target has: core compares the target with the
+surfaces' pages when a link is made and when its target changes. The links
+made before were bound once by the migration. A person's own link stays
+theirs and has no `newsId`, even when its target is exactly the shared one's.
+The binding empties when the News is deleted.
 
 **The clicks** on them are counted in `news_click_days`, one row per News, day
 (Europe/Istanbul) and channel: `clicks`, `scans` (those from a QR code) and
@@ -1054,12 +1069,16 @@ when the News is deleted.
 is its own (the code after the link, `utm_source`, the app it came from), else
 the one in the link's target. The count is written in the transaction of the
 click's own row (`url_hits`), so there is never one without the other, and
-stays when that row is deleted. A click that cannot be written, or that waits
-a second for a lock, is not counted; the hop goes on.
+stays when that row is deleted. A click that cannot be written, or takes more
+than 250 ms in all (`shorturl.HitBudget`: a connection, the clicker's account,
+the link and the News, whichever it waits for), is not counted; the hop goes
+on.
 
-**Rolling back.** The release before neither reads nor writes `news_id` or
-`news_click_days`: clicks it takes are in `url_hits` alone. Down loses the
-counts of the clicks whose rows are deleted; up counts the rest again.
+**Rolling back.** The release before neither reads nor writes `news_id`,
+`page_news_id` or `news_click_days`: clicks it takes are in `url_hits` alone,
+and a shared link is its opener's to change while it runs. Down loses the
+counts of the clicks whose rows are deleted, and which links are shared; up
+counts the rest again.
 
 ## Measures
 

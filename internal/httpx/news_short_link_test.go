@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 )
 
@@ -80,8 +83,9 @@ func TestNewsShortLink(t *testing.T) {
 			t.Fatalf("%s: %d %s, want %d %s", name, r.status, r.body, status, body)
 		}
 	}
-	// Somebody's own link has the name the shared one would like.
-	e.personalLink("yk", page+"?utm_source=instagram&utm_medium=social&utm_campaign="+slug, slug)
+	// Somebody's own link has the name the shared one would like, and goes to
+	// the very same address.
+	e.personalLink("yk", page+"?utm_campaign="+slug, slug)
 	wantStatus(t, "none yet", e.send("leader", fiber.MethodGet, path(id), "").rawResponse, 404, news.CodeNoShortLink)
 	wantStatus(t, "may not open", e.send("leader", fiber.MethodPut, path(id), "").rawResponse, 403, news.CodeShortLinkNotAllowed)
 	want("opened", e.send("yk", fiber.MethodPut, path(id), ""), 201, slug+"-2")
@@ -98,7 +102,7 @@ func TestNewsShortLink(t *testing.T) {
 	disable := func() {
 		t.Helper()
 		var link uuid.UUID
-		if err := e.pool.QueryRow(context.Background(), `SELECT id FROM urls WHERE url = $1 AND disabled_at IS NULL`, page+"?utm_campaign="+slug).Scan(&link); err != nil {
+		if err := e.pool.QueryRow(context.Background(), `SELECT id FROM urls WHERE news_id = $1 AND disabled_at IS NULL`, id).Scan(&link); err != nil {
 			t.Fatal(err)
 		}
 		if r := e.send("yk", fiber.MethodDelete, "/v1/urls/"+link.String(), ""); r.status != 204 {
@@ -113,6 +117,134 @@ func TestNewsShortLink(t *testing.T) {
 	want("off the site", e.send("yk", fiber.MethodPut, path(id), ""), 200, slug+"-3")
 	disable()
 	wantStatus(t, "off the site, a new one", e.send("yk", fiber.MethodPut, path(id), "").rawResponse, 409, news.CodeNotPublished)
+}
+
+// The shared link is the News's as a form's is the form's: its opener sees it
+// among their links with newsId, and cannot change, disable or restore it.
+func TestNewsShortLinkIsTheNewss(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	id := e.livePublished(newsAirlab, fullHaber)
+	slug := e.slugOf(id)
+	target := "https://yildizskylab.com/haberler/" + slug + "?utm_campaign=" + slug
+	// AIRLAB's Leader who may make links.
+	opener := e.keys.Token(t, jwt.MapClaims{"sub": e.people["leader"].String(), "email": "leader@example.test", "groups": []string{newsAirlab + "/LIDERLER"},
+		"resource_access": map[string]any{"core": map[string]any{"roles": []string{"url:access"}}}})
+	send := func(method, path, body string) newsResponse { return e.sendToken(opener, method, path, body, nil) }
+	if r := send(fiber.MethodPost, "/v1/urls", `{"url":"`+target+`","alias":"kendi"}`); r.status != 201 || strings.Contains(string(r.body), "newsId") {
+		t.Fatalf("their own: %d %s", r.status, r.body)
+	}
+	if r := send(fiber.MethodPut, "/v1/news/"+id+"/short-link", ""); r.status != 201 {
+		t.Fatalf("opened: %d %s", r.status, r.body)
+	}
+	list := func(name string, r newsResponse, want ...string) (shared string) {
+		t.Helper()
+		var items []struct{ ID, Alias, NewsID string }
+		if err := json.Unmarshal(r.body, &items); err != nil || r.status != 200 {
+			t.Fatalf("%s: %d %s %v", name, r.status, r.body, err)
+		}
+		got := []string{}
+		for _, item := range items {
+			got = append(got, item.Alias+" "+item.NewsID)
+			if item.NewsID != "" {
+				shared = item.ID
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		return shared
+	}
+	link := list("the opener's", send(fiber.MethodGet, "/v1/urls", ""), slug+" "+id, "kendi ")
+	list("the News's", send(fiber.MethodGet, "/v1/urls?source=news", ""), slug+" "+id)
+	list("personal", send(fiber.MethodGet, "/v1/urls?source=personal", ""), "kendi ")
+	list("everyone's", e.send("yk", fiber.MethodGet, "/v1/urls/all?source=news", ""), slug+" "+id)
+
+	path := "/v1/urls/" + link
+	for _, body := range []string{`{"url":"https://example.test/"}`, `{"alias":"baska"}`} {
+		wantStatus(t, "its opener: "+body, send(fiber.MethodPatch, path, body).rawResponse, 409, "managed")
+		wantStatus(t, "YK: "+body, e.send("yk", fiber.MethodPatch, path, body).rawResponse, 409, "managed")
+	}
+	wantStatus(t, "its opener disables it", send(fiber.MethodDelete, path, "").rawResponse, 409, "managed")
+	if to := e.hop(slug, aPhone); to != target {
+		t.Errorf("the hop goes to %s", to)
+	}
+	if r := e.send("yk", fiber.MethodDelete, path, ""); r.status != 204 {
+		t.Fatalf("YK disables it: %d %s", r.status, r.body)
+	}
+	wantStatus(t, "its opener restores it", send(fiber.MethodPost, path+"/restore", "").rawResponse, 409, "managed")
+	r := e.send("yk", fiber.MethodPost, path+"/restore", "")
+	if r.status != 200 || newsDoc(t, r)["newsId"] != id {
+		t.Errorf("YK restores it: %d %s", r.status, r.body)
+	}
+}
+
+// The shared link follows the News: to its page's new address once that is
+// written on the sites, and to the same address when it leaves them.
+func TestNewsShortLinkFollowsThePage(t *testing.T) {
+	t.Parallel()
+	e, _, _ := newsPublishingEnv(t)
+	id := e.livePublished(newsAirlab, fullHaber)
+	e.publish(0)
+	slug := e.slugOf(id)
+	target := func(slug string) string {
+		return "https://yildizskylab.com/haberler/" + slug + "?utm_campaign=" + slug
+	}
+	e.personalLink("yk", target(slug), "kendi")
+	if r := e.send("yk", fiber.MethodPut, "/v1/news/"+id+"/short-link", ""); r.status != 201 {
+		t.Fatalf("opened: %d %s", r.status, r.body)
+	}
+	var printed string
+	if err := e.pool.QueryRow(context.Background(), `SELECT alias FROM urls WHERE news_id = $1`, id).Scan(&printed); err != nil {
+		t.Fatal(err)
+	}
+	goes := func(name, want string) {
+		t.Helper()
+		if to := e.hop(printed, aPhone); to != want {
+			t.Errorf("%s: the hop goes to %s, want %s", name, to, want)
+		}
+		r := e.send("leader", fiber.MethodGet, "/v1/news/"+id+"/short-link", "")
+		if r.status != 200 || newsDoc(t, r)["url"] != want || newsDoc(t, r)["alias"] != printed {
+			t.Errorf("%s: %d %s", name, r.status, r.body)
+		}
+	}
+	goes("opened", target(slug))
+
+	// core fixes a slug at the first approval; one is changed by hand.
+	e.unguarded(`UPDATE news SET slug = 'yeni-adres' WHERE id = $1`, id)
+	if r := e.draftAsks("leader", id, `"summary":"Yeni özet","changeNote":"adres"`); r.status != 200 {
+		t.Fatalf("draft: %d %s", r.status, r.body)
+	}
+	e.mustAction("leader", id, "submit", "")
+	e.approved(id)
+	goes("approved, not written yet", target(slug))
+	if r := e.publish(0); r.Written != 1 {
+		t.Fatalf("published %+v", r)
+	}
+	goes("written", target("yeni-adres"))
+	if to := e.hop("kendi", aPhone); to != target(slug) {
+		t.Errorf("somebody's own link was moved to %s", to)
+	}
+
+	e.mustAction("yk", id, "unpublish", `{"note":"hata"}`)
+	e.publish(0)
+	goes("off the sites", target("yeni-adres"))
+}
+
+// unguarded runs sql without the News's triggers and foreign keys.
+func (e *newsEnv) unguarded(sql string, args ...any) {
+	e.t.Helper()
+	err := pgx.BeginFunc(context.Background(), e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(context.Background(), `SET LOCAL session_replication_role = replica`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(context.Background(), sql, args...)
+		return err
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 // The clicks on every link to the News's page are the News's, those made

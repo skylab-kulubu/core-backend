@@ -10,7 +10,6 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/news"
@@ -79,21 +78,6 @@ func (e *newsEnv) summary(as, query string) summaryAnswer {
 		e.t.Fatalf("%s%s: %d %s %v", as, query, r.status, r.body, err)
 	}
 	return out
-}
-
-// unguarded runs sql without the News's triggers and foreign keys.
-func (e *newsEnv) unguarded(sql string, args ...any) {
-	e.t.Helper()
-	err := pgx.BeginFunc(context.Background(), e.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(context.Background(), `SET LOCAL session_replication_role = replica`); err != nil {
-			return err
-		}
-		_, err := tx.Exec(context.Background(), sql, args...)
-		return err
-	})
-	if err != nil {
-		e.t.Fatal(err)
-	}
 }
 
 // firstPublished says the News was first published at the time.

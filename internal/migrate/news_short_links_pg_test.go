@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
+	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 const (
@@ -114,7 +115,7 @@ func TestNewsShortLinksMigration(t *testing.T) {
 	for id, news := range links {
 		var target string
 		var got *uuid.UUID
-		if err := pool.QueryRow(ctx, `SELECT url, news_id FROM urls WHERE id = $1`, id).Scan(&target, &got); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT url, page_news_id FROM urls WHERE id = $1`, id).Scan(&target, &got); err != nil {
 			t.Fatal(err)
 		}
 		if fmt.Sprint(got) != fmt.Sprint(news) {
@@ -138,6 +139,10 @@ func TestNewsShortLinksMigration(t *testing.T) {
 	if rows.Err() != nil || !maps.Equal(got, want) {
 		t.Errorf("counted %v\nwant %v (%v)", got, want, rows.Err())
 	}
+	var shared int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM urls WHERE news_id IS NOT NULL`).Scan(&shared); err != nil || shared != 0 {
+		t.Errorf("%d links people made became their News's shared one: %v", shared, err)
+	}
 
 	// Their fingerprints record a schema that already has them.
 	exec(`DELETE FROM schema_migrations WHERE version IN (` + newsShortLinksVersion + `, ` + newsShortLinksBackfillVersion + `)`)
@@ -147,8 +152,46 @@ func TestNewsShortLinksMigration(t *testing.T) {
 	// The links outlive their News, its counts do not.
 	exec(`DELETE FROM news`)
 	var left, bound int
-	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM news_click_days), (SELECT count(*) FROM urls WHERE news_id IS NOT NULL)`).
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM news_click_days), (SELECT count(*) FROM urls WHERE page_news_id IS NOT NULL)`).
 		Scan(&left, &bound); err != nil || left != 0 || bound != 0 {
 		t.Fatalf("after their News: %d counts, %d links bound: %v", left, bound, err)
+	}
+}
+
+// A hop reads urls while the migration waits for somebody writing a News.
+func TestNewsShortLinksMigrationLeavesTheHopsAlone(t *testing.T) {
+	pool := postgresPool(t)
+	ctx := context.Background()
+	if err := migrate.Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		readDown(t, newsShortLinksVersion+"_news_short_links.down.sql"),
+		`DELETE FROM schema_migrations WHERE version IN (` + newsShortLinksVersion + `, ` + newsShortLinksBackfillVersion + `)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writer, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback(ctx)
+	if _, err := writer.Exec(ctx, `INSERT INTO news (id, kind, created_at, updated_at) VALUES ($1, 'haber', now(), now())`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	applied := make(chan error, 1)
+	go func() { applied <- migrate.Apply(ctx, pool) }()
+	testpostgres.WaitForBlockedQuery(t, pool, "LOCK TABLE news")
+	var held bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'public.urls'::regclass AND pid <> pg_backend_pid())`).Scan(&held); err != nil || held {
+		t.Errorf("urls is locked meanwhile: %t %v", held, err)
+	}
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-applied; err != nil || !recorded(t, pool, newsShortLinksBackfillVersion) {
+		t.Fatalf("after it: %v", err)
 	}
 }

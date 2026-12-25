@@ -83,6 +83,8 @@ type record struct {
 	// what inscribed stores (it drops a null field) and hands back.
 	JSON   []byte
 	Digest string
+	// Shared is where the News's shared short link goes; empty without a page.
+	Shared string
 	// Waiting are the attachments left out while their malware scan runs.
 	Waiting int
 }
@@ -211,6 +213,9 @@ func (s *Service) record(ctx context.Context, n News, v Version) (record, error)
 	}
 	data["surfaces"] = surfaces
 	put("canonicalUrl", p.CanonicalURL)
+	if p.CanonicalURL != "" {
+		out.Shared = sharedTarget(p.CanonicalURL, p.Slug)
+	}
 	if p.SEO != nil {
 		put("metaTitle", p.SEO.MetaTitle)
 		put("metaDescription", p.SEO.MetaDescription)

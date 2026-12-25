@@ -268,7 +268,7 @@ func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (
 	if err != nil {
 		return jobResult{}, err
 	}
-	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live}
+	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live, Shared: rec.Shared}
 	if rec.Waiting > 0 {
 		follow, err := s.mediaFollowUp(ctx, live.ID)
 		if err != nil {

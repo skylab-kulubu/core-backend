@@ -16969,6 +16969,10 @@
                     "label": {
                         "type": "string"
                     },
+                    "newsId": {
+                        "description": "NewsID is the News whose shared link this is, which manages it.",
+                        "type": "string"
+                    },
                     "updatedAt": {
                         "type": "string"
                     },
@@ -54816,7 +54820,7 @@
         },
         "/news/{id}/short-link": {
             "get": {
-                "description": "Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + \"/\" + channels[].code (ig, wa, in, yt, ma); channels hep aynı sıradadır. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.",
+                "description": "Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + \"/\" + channels[].code (ig, wa, in, yt, ma); channels hep aynı sıradadır. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Bağlantıyı haber yönetir: /urls listelerinde newsId taşır, açan kişi onu değiştiremez ve kapatamaz (409 managed). Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.",
                 "operationId": "getNewsShortLink",
                 "parameters": [
                     {
@@ -65516,7 +65520,7 @@
         },
         "/urls": {
             "get": {
-                "description": "Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal bağlantıyı yöneten tarafa göre süzer (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.",
+                "description": "Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal bağlantıyı yöneten tarafa göre süzer; formun bağlantısı formId, etkinliğinki eventId, bir haberin ortak bağlantısı newsId taşır (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.",
                 "operationId": "listMyShortLinks",
                 "parameters": [
                     {
@@ -65541,6 +65545,7 @@
                             "enum": [
                                 "form",
                                 "event",
+                                "news",
                                 "personal"
                             ],
                             "type": "string"
@@ -65692,7 +65697,7 @@
         },
         "/urls/all": {
             "get": {
-                "description": "Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.",
+                "description": "Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.",
                 "operationId": "listShortLinks",
                 "parameters": [
                     {
@@ -65717,6 +65722,7 @@
                             "enum": [
                                 "form",
                                 "event",
+                                "news",
                                 "personal"
                             ],
                             "type": "string"
@@ -66194,7 +66200,7 @@
         },
         "/urls/{id}": {
             "delete": {
-                "description": "Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
+                "description": "Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
                 "operationId": "deleteShortLink",
                 "parameters": [
                     {
@@ -66260,7 +66266,7 @@
                                 }
                             }
                         },
-                        "description": "Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+                        "description": "Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
                     },
                     "413": {
                         "content": {
@@ -66284,7 +66290,7 @@
                 ]
             },
             "patch": {
-                "description": "Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
+                "description": "Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Haberin ortak bağlantısınınki de değişmez; hedefi haberin sayfasını kendisi izler. Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
                 "operationId": "updateShortLink",
                 "parameters": [
                     {
@@ -66369,7 +66375,7 @@
                                 }
                             }
                         },
-                        "description": "Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+                        "description": "Takma ad alınmış ya da bağlantıyı form ya da haber yönetiyor (managed)"
                     },
                     "413": {
                         "content": {
@@ -66477,7 +66483,7 @@
         },
         "/urls/{id}/restore": {
             "post": {
-                "description": "Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
+                "description": "Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.",
                 "operationId": "restoreShortLink",
                 "parameters": [
                     {
@@ -66550,7 +66556,7 @@
                                 }
                             }
                         },
-                        "description": "Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+                        "description": "Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
                     },
                     "413": {
                         "content": {
