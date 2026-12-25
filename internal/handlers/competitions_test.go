@@ -362,7 +362,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 		t.Fatalf("penalty %d %s", penalty.status, penalty.raw)
 	}
 	board = competitionCall(t, app, fiber.MethodGet, base+"/leaderboard", "")
-	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["rawScore"] != 50.0 || row["adjustments"] != -7.5 {
+	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["rawScore"] != 50.0 || row["adjustments"] != -7.5 || row["tieReopened"] != false {
 		t.Errorf("row after the penalty %v", row)
 	}
 	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, " "+key+" "); got.status != fiber.StatusCreated || got.body["id"] != penalty.body["id"] {
@@ -374,7 +374,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, strings.Repeat("k", 129)); got.status != fiber.StatusBadRequest || got.body["code"] != "request_key_too_long" {
 		t.Errorf("too long a key %d %s", got.status, got.raw)
 	}
-	if got := competitionCall(t, app, fiber.MethodGet, base+"/adjustments", ""); len(got.list) != 1 {
+	if got := competitionCall(t, app, fiber.MethodGet, base+"/adjustments", ""); len(got.list) != 1 || got.list[0].(map[string]any)["lapsed"] != false {
 		t.Errorf("adjustments %s", got.raw)
 	}
 	undo := base + "/adjustments/" + penalty.body["id"].(string) + "/revoke"

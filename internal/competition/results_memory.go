@@ -50,7 +50,7 @@ func (s *MemoryStore) publish(ctx context.Context, p Publication) (int, error) {
 	version := nextVersion(c.LatestResult)
 	s.results[c.ID] = append(s.results[c.ID], Result{
 		ResultVersion: ResultVersion{
-			ID: uuid.New(), CompetitionID: c.ID, Version: version, StageID: d.stage.ID, Strategy: d.stage.Strategy,
+			ID: uuid.New(), CompetitionID: c.ID, Version: version, StageID: d.stage.ID, Strategy: d.stage.Strategy, Composite: d.composite,
 			PublishedAt: now, PublishedBy: p.By.ID, Basis: p.By.Basis, Reason: p.Reason, Entrants: len(d.rows),
 		},
 		Rows: d.rows,
