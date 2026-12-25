@@ -4,7 +4,8 @@ A person joins the club for a year by paying that year's fee. Core keeps the
 year's settings and one record for each payment, entered by hand by whoever
 runs the memberships. Code: `internal/membership`. The routes are served with
 `CLUB_MEMBERSHIP=on`; off, the default, they answer 404 and the capabilities
-below are `false`, and nothing is linked ([Linking](#linking)). On needs
+below are `false`, nothing is linked ([Linking](#linking)) and no News e-mail
+goes to the members ([Who reads it](#who-reads-it)). On needs
 Keycloak, whose verified addresses tell which account an address is.
 
 A **Year member** is a person with a record that stands in the year today is
@@ -374,6 +375,13 @@ long as the account.
 The rules only count until `CLUB_MEMBERSHIP_RETENTION=apply` (`dry-run` or
 unset by default). The periods are two constants in
 `internal/retention/rules.go`.
+
+## Who reads it
+
+Outside the routes above, two answers to SkyNotify name the Year members while
+`CLUB_MEMBERSHIP` is on ([news-audience.md](news-audience.md)): the audience
+`year_members`, and `yearMember` of a recipient. Both read the records at the
+question.
 
 ## Going back a release
 

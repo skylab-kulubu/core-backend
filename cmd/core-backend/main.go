@@ -981,6 +981,14 @@ func main() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	memberships := membership.NewPostgresStore(pool, nil)
+	if authzPolicy.ClubMembership {
+		newsAudience.SetYearMembership(memberships)
+		recipients.SetYearMembership(memberships)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One
@@ -989,7 +997,6 @@ func main() {
 	guestLinks := guestlink.NewPostgres(pool)
 	var guestOwners ticket.GuestOwners
 	var guestLinker *guestlink.Linker
-	memberships := membership.NewPostgresStore(pool, nil)
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)

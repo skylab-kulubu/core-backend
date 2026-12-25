@@ -231,6 +231,9 @@ var nullableProperties = map[string][]string{
 	"competition.Award": {"rankFrom", "rankTo"},
 	// A Stage's date is taken off with null.
 	"CompetitionStageRequest": {"startsAt", "endsAt"},
+	// No membership year whose members the caller may e-mail
+	// (docs/news-workflow.md "E-mail").
+	"news.MailCapabilities": {"yearMembers"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

@@ -281,7 +281,7 @@ func TestAudienceMembers(t *testing.T) {
 		t.Fatalf("skipped = %+v", page.Skipped)
 	}
 	front, _ := f.item(page, "front")
-	if !slices.Equal(front.Categories, []string{"club:duyuru"}) || front.Via != ViaMember || front.Reason != "SKY LAB üyesi olduğun için" ||
+	if !slices.Equal(front.Categories, []string{"club:duyuru"}) || front.Via != ViaMember || front.Reason != "SKY LAB hesabın olduğu için" ||
 		front.CategoryLabel != "Kulüp geneli · Duyurular" || front.Email != "front@example.test" || front.Name != "Ön Uç" {
 		t.Fatalf("front = %+v", front)
 	}
