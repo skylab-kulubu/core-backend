@@ -265,8 +265,9 @@ type SubmissionStore interface {
 	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (MySubmissions, error)
 	// Submit writes the Entrant's next version, or answers with the last one
 	// and false when w is it again. With w.Entrant an organizer sends it for
-	// them: after the close too, then late. It reads whether the Stage still takes it
-	// (SubmitRefusal) under the lock it writes with, by the database's clock.
+	// them: after the close too, then late. It reads whether the Stage still
+	// takes it (SubmitRefusal) under the lock it writes with, by the
+	// database's clock.
 	Submit(ctx context.Context, w SubmissionWrite) (StageSubmission, bool, error)
 }
 
@@ -358,7 +359,8 @@ func (s *Submissions) ownFile(ctx context.Context, person, id uuid.UUID) (Submis
 }
 
 // FileLink is a read link to a file of the caller's own Entrant's submission,
-// or, for an organizer who does not compete here, of any Entrant's. Media gives it only for a file its malware scan found clean, and records it.
+// or, for an organizer who does not compete here, of any Entrant's. Media gives
+// it only for a file its malware scan found clean, and records it.
 func (s *Submissions) FileLink(ctx context.Context, p authz.Principal, id, stageID, submissionID, mediaID uuid.UUID) (media.ReadLink, error) {
 	mine, err := s.Mine(ctx, p, id, stageID)
 	if errors.Is(err, ErrNotFound) {
