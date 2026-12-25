@@ -4,8 +4,8 @@ A person joins the club for a year by paying that year's fee. Core keeps the
 year's settings and one record for each payment, entered by hand by whoever
 runs the memberships. Code: `internal/membership`. The routes are served with
 `CLUB_MEMBERSHIP=on`; off, the default, they answer 404 and the capabilities
-below are `false`. On needs Keycloak, whose verified addresses tell which
-account an address is.
+below are `false`, and nothing is linked ([Linking](#linking)). On needs
+Keycloak, whose verified addresses tell which account an address is.
 
 A **Year member** is a person with a record that stands in the year today is
 in. It is a fact about a payment and gives no right: no Group, role or
@@ -38,6 +38,7 @@ document](openapi.md).
 |---|---|---|
 | read | `membership.read` | who records, and Privileged readers (DK, `global:read`) |
 | record | `membership.record` | who manages, and `membership:record` |
+| send the mail again | `membership.mail` | who records, while the [mails](#mails) are on |
 | manage | `membership.manage` | ADMIN and YK, or `membership:manage` in the `both` and `roles` modes |
 
 `membership:record` is for whoever stands at the desk, and is read in every
@@ -165,8 +166,51 @@ everything else.
 `linked_at` and `link_source` say when and how the account came: `write` when
 the record was made on it, `sync` when an address was proven later.
 `duplicate_of` marks an unlinked record whose address turned out to belong to
-an account with another record in the same year. The linking itself is not
-built yet. `mail_sends` and `mail_last_at` count the [mails](#mails).
+an account with another record in the same year ([Linking](#linking)).
+`mail_sends` and `mail_last_at` count the [mails](#mails).
+
+## Linking
+
+A record made with a name and an address becomes its person's once they have
+proven the address. It is a step of the user sync's pass, the one that
+links the guest Tickets ([guest-account-links.md](guest-account-links.md)): a
+new account, a changed address and a verification wake it, and it runs every
+five minutes. Code: `internal/guestlink/memberships.go`.
+
+**Whose the address is** is that document's rule, by the same code: exactly
+one account holds it verified (the Primary e-mail, the School e-mail of an
+account linked to YTÜ, the proven Personal e-mail), that account is enabled,
+and core has it active with no erasure asked for. An address nobody has
+verified, or two accounts have, links nothing; the record waits.
+
+**A linked record** has `user_id`, `linked_at` and `link_source` `sync`, and no
+name or address any more: the account knows them. It is linked once. Who holds
+the address later changes nothing; a record that came to the wrong person is
+cancelled and entered again. A record of a year that is over is linked too; a
+cancelled one is not. The name and address that were typed are kept nowhere
+else: whose payment it is is read from `user_id`, and the
+[Team audit record](team-audit.md) has the changes of a year, not the
+payments. The person stays a member throughout. Linking sends no
+mail ([Mails](#mails), "Linked in between").
+
+**A second record.** If the account has a record that stands in that year, the
+one that waits is not linked but marked `duplicate_of` it, and shows as
+`duplicate`. Of two that wait with two addresses of one person, the first
+recorded is linked and the other marked. Whoever runs the memberships cancels
+the one entered by mistake; when that is the one on the account, the next pass
+links the other. A mark goes when the address is no longer that account's,
+since the account's erasure takes the marked records with it. It stays while
+that erasure is under way.
+
+**Its own switch.** The guest Tickets' switch, and `guest-account-link` with
+`-apply`, `-off` or `-undo`, neither link a membership nor take a link back.
+With `CLUB_MEMBERSHIP` off nothing new is linked and the links stay.
+
+A pass that changed something logs counts only:
+`{"event":"club_membership_link","source":"sync","linked":1,…}`; one that
+failed, `club_membership_link_failed`. A record that fails does not hold up the
+others: `failed` counts them, one warning a pass, and the next pass tries
+again.
 
 ## Mails
 
@@ -282,7 +326,14 @@ What day it is is read after them. So
 - a cancellation, while the [mails](#mails) are on, also locks the rows of its
   person's records in that year, in the order of their ids;
 - an account's erasure holds the table (`SHARE ROW EXCLUSIVE`) before any row,
-  so no record of the person lands after it looked.
+  so no record of the person lands after it looked;
+- a link holds the account's subject lock and reads the account's state and
+  records after it. A record made on the account at that moment either comes
+  first, and the one that waits is marked a duplicate, or is refused as
+  `membership_exists`. An erasure asked for at that moment either comes first,
+  and nothing is linked, or finds the linked record and empties it;
+- two passes that read two accounts for one address link it once, to one of
+  them.
 
 ## Account erasure
 
@@ -296,16 +347,33 @@ payments and takes the person out, in `anonymize_core`'s transaction:
 - the addresses are the ones that take the person's guest Tickets
   ([account-lifecycle.md](account-lifecycle.md)), an address on the account
   that was never verified among them. So a record without an account that waits
-  with such an address is emptied too, whoever paid it;
+  with such an address is emptied too, whoever paid it. One that waits with an
+  address the account no longer has is not found, and stays until the
+  [retention](#retention) rule takes its name and address;
 - `received_by`, `recorded_by` (with the key's digest) and `cancelled_by`
   become NULL on other people's records, and `membership_updated_by` on the
   years.
 
 The proof counts `club_memberships`, the records that lost their person.
 
-A person who never opens an account has no erasure of their own. The table has
-`person_expired_at` for the day their name and address go by age; no rule
-writes it yet.
+## Retention
+
+A person who never opens an account has no erasure of their own. The retention
+sweep ([retention-sweep.md](retention-sweep.md)) empties the name and address
+of a record that was never linked, and writes `person_expired_at`:
+
+| Rule | A record | Period |
+|---|---|---|
+| `club_membership_people` | not cancelled | `ClubMembershipPersonPeriod`, 180 days after the end of the year's last day |
+| `club_membership_cancelled_people` | cancelled | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` |
+
+The year, amount, day and method stay, and the record still counts in its
+year's numbers. It cannot be linked any more. A record on an account lasts as
+long as the account.
+
+The rules only count until `CLUB_MEMBERSHIP_RETENTION=apply` (`dry-run` or
+unset by default). The periods are two constants in
+`internal/retention/rules.go`.
 
 ## Going back a release
 
