@@ -61,6 +61,32 @@ one was a member of. A year to come is not in it. `reminder` is `true` only
 for a member of a Team who is not a Year member. The Groups are the token's,
 or Keycloak's when the token has none; unread, it is `false`.
 
+## Where it shows
+
+Two answers outside these routes carry the membership. Both are there only
+with `CLUB_MEMBERSHIP=on` and with a year today.
+
+**A Team's list.** `GET /v1/groups/{groupId}/members` has `yearMember` on each
+person, for
+
+- ADMIN, YK and DK, on every Group's list;
+- a Leader or coordinator of the Team, or of a Team above it (the rule of
+  [team-delegation.md](team-delegation.md)).
+
+For anyone else who reads the list the key is not in the answer at all, not
+even as `null`: `membership:record` does not give it, nor does managing Groups
+by a role. Without a year, or when the memberships cannot be read, the list
+comes without the key for everyone. No other list of people has it: not the
+people search, an Event's Tickets, the team workspace or its downloads.
+
+**The panel's home page.** `GET /v1/dashboard/summary` has the year's numbers
+for who may read the memberships, and tells who sets the years that the next
+one is not set ([dashboard-summary.md](dashboard-summary.md)).
+
+Both go by the account: a payment waiting on an address counts for the Team's
+list, and for the number of people in a Team who are no member, only once it is
+linked.
+
 ## The year
 
 A year is a Season with a membership year: columns of `seasons`.

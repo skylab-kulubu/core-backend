@@ -15,7 +15,8 @@ func membershipPolicy(mode RoleMode) Policy {
 
 // Who reads, records and manages the club memberships, in every role mode:
 // ADMIN and YK everything, DK reads, a holder of membership:record reads and
-// records, nobody else anything.
+// records, nobody else anything. Who has not paid is marked on any roster
+// (List) for ADMIN, YK and DK, not for who holds the record role.
 func TestAllowMembership(t *testing.T) {
 	t.Parallel()
 	r := Resource{Type: TypeMembership}
@@ -48,7 +49,8 @@ func TestAllowMembership(t *testing.T) {
 			{"product", Principal{ID: "u", Roles: everything, ServiceAccount: true, Product: ProductForms}, false, false, false},
 			{"no subject", Principal{Groups: []string{"/ADMIN"}, Roles: everything}, false, false, false},
 		} {
-			for action, want := range map[Action]bool{Read: tc.read, Create: tc.record, Update: tc.manage, Delete: tc.manage, List: false, Assign: false} {
+			for action, want := range map[Action]bool{Read: tc.read, Create: tc.record, Update: tc.manage, Delete: tc.manage,
+				List: tc.read && !strings.HasPrefix(tc.name, "granted"), Assign: false} {
 				if got := az.Allow(tc.p, r, action); got != want {
 					t.Errorf("%s: %s: %s = %v", mode, tc.name, action, got)
 				}
@@ -60,7 +62,7 @@ func TestAllowMembership(t *testing.T) {
 		}
 		// The role alone manages where roles decide, and only there.
 		manager := Principal{ID: "u", Roles: []string{RoleMembershipManage}}
-		for _, action := range []Action{Read, Create, Update, Delete} {
+		for _, action := range []Action{Read, List, Create, Update, Delete} {
 			if got := az.Allow(manager, r, action); got != (mode != RoleModeGroups) {
 				t.Errorf("%s: membership:manage alone: %s = %v", mode, action, got)
 			}
@@ -68,7 +70,7 @@ func TestAllowMembership(t *testing.T) {
 
 		off := NewAuthorizer(policyIn(mode))
 		for _, p := range []Principal{admin, {ID: "u", Roles: everything}} {
-			for _, action := range []Action{Read, Create, Update, Delete} {
+			for _, action := range []Action{Read, List, Create, Update, Delete} {
 				if off.Allow(p, r, action) {
 					t.Errorf("%s: off: %s allowed", mode, action)
 				}

@@ -49,7 +49,8 @@ All times are UTC (RFC 3339). Days and months are counted in `Europe/Istanbul`.
     "recentJoiners": [
       { "id": "…", "firstName": "Ada", "lastName": "Lovelace", "teams": ["WEBLAB"], "registeredAt": "2026-10-03T09:12:00Z", "profilePictureUrl": "https://cdn…/images/…", "profilePictureSizes": { "card": { "url": "https://cdn…/images/…/card.jpg", "width": 400, "height": 400 }, "page": { "url": "…", "width": 1200, "height": 1200 } } }
     ],
-    "asOf": "2026-10-03T11:58:00Z"
+    "asOf": "2026-10-03T11:58:00Z",
+    "yearMembers": { "seasonId": "…", "label": "2026–2027", "count": 180, "teamNotMembers": 24 }
   }
 }
 ```
@@ -71,7 +72,8 @@ Nothing in the answer carries an e-mail, phone or other contact, and no Ticket a
     "drafts": [{ "id": "…", "name": "Gece Kodu Aralık", "ownerTeam": "GECEKODU", "startDate": "2026-12-12T16:00:00Z" }],
     "incomplete": [{ "id": "…", "name": "WebLab Atölye", "ownerTeam": "WEBLAB", "startDate": "…", "live": false, "missing": ["location", "sessions"] }],
     "failedCertificates": [{ "eventId": "…", "eventName": "Web Güvenliği Semineri", "failed": 3 }],
-    "subjectRequests": { "open": 2, "overdue": 1 }
+    "subjectRequests": { "open": 2, "overdue": 1 },
+    "membershipYear": { "state": "ending", "label": "2027–2028", "endsOn": "2027-08-31" }
   },
   "week": {
     "from": "2026-11-21T21:00:00Z", "to": "2026-11-28T21:00:00Z",
@@ -95,11 +97,12 @@ Nothing in the answer carries an e-mail, phone or other contact, and no Ticket a
 }
 ```
 
-- **`todo`** (or `null` for a caller who can act on none of it: who may edit no covered Event, issue no certificate and handle no data subject request; a DK reader and a Member without a team role get `null`):
+- **`todo`** (or `null` for a caller who can act on none of it: who may edit no covered Event, issue no certificate, handle no data subject request and set no membership year; a DK reader and a Member without a team role get `null`):
   - `drafts`: the covered drafts the caller may edit (the Event `Update` decision, by Owner team), by start date, undated last.
   - `incomplete`: the covered published Events the caller may edit that run now or start today or tomorrow (`Europe/Istanbul`) and lack a place (`location`), an application form, main or extra (`form`; not missing on an Event with an `externalRegistrationUrl`), or a current Session (`sessions`: no check-in can be taken without one).
   - `failedCertificates`: the covered Events with certificate jobs in `failed`, for a caller who may issue that Event's certificates (the Certificate `Issue` decision).
   - `subjectRequests`: the open data subject requests (`received`, `awaiting_verification`) and those past their due day, only for who handles them (the Subject request decision: the board); `null` otherwise. Counts only, no requester.
+  - `membershipYear`: the next [membership year](club-membership.md) is not set, only for who sets the years (ADMIN, YK, `membership:manage`); `null` otherwise, and while there is nothing to do. `state` is `missing` when today is in no year, or `ending` when the year ends in at most 30 days (`endsOn`, its last day; `null` when missing). Neither while a year to come is set. `label` names the year to set, `""` when there was none before.
 - **`week`**: from today 00:00 to seven days on, in `Europe/Istanbul`. `events` are the published Events that run at some time in it, whoever owns them: a published Event is public, so a Member without a team role sees the club's week too. `sessions` are those Events' current Sessions (not archived, not cancelled, of a current day) that start in it, by start, at most 60.
 - **`compare`** (or `null` for a caller the summary covers no Event of and who may not read people): the last 30 days against the 30 before. `applications` are the covered Events' Tickets by the calendar day they came in (the last 30 days of `daily`, today included, against the 30 before); `attendees` the covered Events' Tickets checked in during the same days, each once a period however often it came (the applicant list's "checked in", for the period); `events` the covered published Events that started in the 30 days up to now and the 30 before; `newMembers` the active Members (as in **Members**) registered in them, `null` when the caller may not read people or the tree could not be read.
 - **Charts of the covered Events** (empty lists, `0` and `null` when none is covered): `daily` is 60 days, oldest first, `{date, applications, attendees}`, attendees the Tickets checked in that day (each once that day); `monthly` 12 months up to this one, `{month, applications, attendees, events}`, attendees the Tickets checked in that month (each once) and events the published ones that started in it (not those still to come); `teams` the Owner teams over the same 12 months, `{team, events, applications, attendees}` (attendees each once), most applications first, `""` for Events without an Owner team; `sessions` the covered Events' current Sessions; `certificates` (`null` for a caller who may read no covered Event's certificates, the Certificate `Read` decision) `{issued, revoked, period}`, issued counting revoked ones too and `period` those issued in the last 30 days against the 30 before.
@@ -116,6 +119,7 @@ A Member is a User in the `UYELER` tree (CONTEXT.md, Member). The glossary has n
 
 - **`newByMonth`** counts the active Members by the month their Keycloak account was created (`createdTimestamp`), over 12 months. Keycloak keeps no date for joining a Group, so this is registration, not the day someone was put in the tree.
 - **`recentJoiners`** are the 8 active Members who registered last: id, name, the teams they sit in (the last name of each Group under `UYELER`, leadership subgroups counting as their team; see **Who sees what** for which teams a caller sees) and the registration time. The name is the one core stores for the person when core has a row for them, as core's other people reads answer it (`overlayShadow`), and Keycloak's otherwise. `profilePictureUrl` and `profilePictureSizes` are the person's profile picture as the public team roster and `/v1/users/me` answer it (see docs/media-lifecycle.md), read with the names in the same query; both are omitted for a person without a picture.
+- **`yearMembers`** are the numbers of the [membership year](club-membership.md) today is in, for who may read the club memberships; `null` for anyone else who sees the section, without a year today, while `CLUB_MEMBERSHIP` is off, and when they cannot be read. `count` is the year's members, those without an account too. `teamNotMembers` are the enabled accounts in a Team, a Sub-team or a management Group that are no member of the year; it is `null` while core has not read yet who is in one (the first minutes after a start) or cannot; either failure logs one line, `{"event":"dashboard_year_members","outcome":"unavailable"}` or `"no_teams"`. It does not change `active` and `newByMonth`, which count accounts, paid or not.
 - **How fresh.** The erasure check (and the stored names) are read from the database on every request, so a person whose erasure starts disappears at once. Everything read from Keycloak is as old as the last read of the tree: a person disabled in Keycloak, a new Member, a team change or a Keycloak name shows **up to 5 minutes** later, and later still while Keycloak cannot be read (below).
 
 ## Reading the Members tree

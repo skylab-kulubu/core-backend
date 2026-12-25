@@ -90,8 +90,9 @@ const (
 	// TypeMembership is the yearly club memberships (docs/club-membership.md):
 	// Read is the years, the records and their amounts, Create recording a
 	// payment and finding the person it is for, Update a year's settings and
-	// Delete cancelling a record. A person's own membership needs no
-	// decision.
+	// Delete cancelling a record. List is who is a Year member on any Group's
+	// roster; a Team's Leaders have it for the Teams they lead without this
+	// decision. A person's own membership needs none.
 	TypeMembership Type = "MEMBERSHIP"
 )
 

@@ -655,6 +655,17 @@ func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids
 	return out, rows.Err()
 }
 
+// MembersToday is which of the accounts are members of the year today is in,
+// in two queries whatever their number; ok is false when today is in no year.
+func (s *PostgresStore) MembersToday(ctx context.Context, ids []uuid.UUID) (members map[uuid.UUID]bool, ok bool, err error) {
+	year, ok, err := s.CurrentYear(ctx)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	members, err = s.YearMembers(ctx, year.SeasonID, ids)
+	return members, err == nil, err
+}
+
 // YearAddresses is which of the addresses are those of the year's members
 // without an account, by the normalised address. An account's own addresses
 // are not among them.

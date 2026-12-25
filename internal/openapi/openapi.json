@@ -10541,7 +10541,7 @@
                     },
                     "todo": {
                         "$ref": "#/components/schemas/dashboard.Todo",
-                        "description": "Todo is nil for a caller who can act on none of its items: who may\nedit no Event, issue no certificate and handle no data subject\nrequest."
+                        "description": "Todo is nil for a caller who can act on none of its items: who may\nedit no Event, issue no certificate, handle no data subject request and\nset no membership year."
                     },
                     "week": {
                         "$ref": "#/components/schemas/dashboard.Week"
@@ -10637,6 +10637,46 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    },
+                    "yearMembers": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/dashboard.YearMembers"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "YearMembers are the numbers of the membership year today is in; nil\nwithout one, while the club memberships are off, for a caller who may\nnot read them, and when they could not be read."
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.MembershipYear": {
+                "properties": {
+                    "endsOn": {
+                        "anyOf": [
+                            {
+                                "example": "2027-08-31",
+                                "type": "string"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "EndsOn is the last day of the year that is ending, YYYY-MM-DD; nil when\nmissing."
+                    },
+                    "label": {
+                        "description": "Label names the year to set, \"2027–2028\"; \"\" when there was none before.",
+                        "example": "2027–2028",
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "missing",
+                            "ending"
+                        ],
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -10837,6 +10877,17 @@
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "membershipYear": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/dashboard.MembershipYear"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "MembershipYear is nil when no membership year waits to be set, and for\na caller who does not set them."
+                    },
                     "subjectRequests": {
                         "$ref": "#/components/schemas/dashboard.SubjectRequestCounts",
                         "description": "SubjectRequests is nil for a caller who may not handle data subject\nrequests."
@@ -10933,6 +10984,34 @@
                     },
                     "title": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "dashboard.YearMembers": {
+                "properties": {
+                    "count": {
+                        "description": "Count is the year's members, those without an account too: the\nmembers number of GET /v1/memberships/years.",
+                        "type": "integer"
+                    },
+                    "label": {
+                        "description": "Label names the year: \"2026–2027\".",
+                        "example": "2026–2027",
+                        "type": "string"
+                    },
+                    "seasonId": {
+                        "type": "string"
+                    },
+                    "teamNotMembers": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "TeamNotMembers are the people in a Team or a management Group who are\nno member of the year; nil when who is in one could not be read."
                     }
                 },
                 "type": "object"
@@ -12824,6 +12903,10 @@
                     },
                     "username": {
                         "type": "string"
+                    },
+                    "yearMember": {
+                        "description": "YearMember is whether the person is a member of the club's year today is\nin (docs/club-membership.md). It is left out, not null, for a caller who\nmay not see it, and for everyone when today is in no year.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -35193,7 +35276,7 @@
         },
         "/dashboard/summary": {
             "get": {
-                "description": "Yönetim panelinin ana sayfası tek istekte: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler, panel ana sayfası (home). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Üyeler bölümü (members) yalnız kişileri okuyabilene (users:read, users:manage ya da ADMIN, YK, DK grubu, global:read) gelir, başkasına null; dizin okunamazsa membersUnavailable true. Kişi adı taşır, önbelleğe alınmaz.",
+                "description": "Yönetim panelinin ana sayfası tek istekte: etkinlik sayıları, son 30 günün başvuruları (İstanbul saatiyle), süren, gelecek ve son 30 günde biten etkinlikler, panel ana sayfası (home). Girişli her kişi çağırabilir; kapsam kişinin başvurularını okuyabildiği etkinliklerdir: ticket:manage ya da ADMIN, YK, DK grubu, global:read hepsini; düzenleyici ekiplerin Liderleri, düzenleyebilen üyeleri, sertifika veren üyeleri ve Ortak düzenleyici kişiler kendi etkinliklerini görür. Üyeler bölümü (members) yalnız kişileri okuyabilene (users:read, users:manage ya da ADMIN, YK, DK grubu, global:read) gelir, başkasına null; dizin okunamazsa membersUnavailable true. members.yearMembers bugünün üyelik yılının sayılarıdır (yılın adı, üye sayısı, ekipte olup üye olmayan sayısı); yalnız üyelikleri okuyabilene gelir, yıl yokken null; members.active kayıtlı kişi sayısıdır, üyelikten bağımsızdır. home.todo.membershipYear üyelik yıllarını ayarlayana (membership:manage ya da ADMIN, YK grubu) yeni yılın açılmadığını söyler: missing bugünü içeren yıl yok, ending yılın bitmesine en çok 30 gün var; ikisinde de sonraki yıl ayarlanmamıştır, yoksa null. Kişi adı taşır, önbelleğe alınmaz.",
                 "operationId": "getDashboardSummary",
                 "responses": {
                     "200": {
@@ -48034,7 +48117,7 @@
         },
         "/groups/{groupId}/members": {
             "get": {
-                "description": "Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.",
+                "description": "Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür. yearMember kişinin bugünün üyelik yılında üye olup olmadığıdır: yalnız Privileged okuyuculara (YK, DK, ADMIN) ve ekibin ya da üst ekibinin Liderine gelir; başkasında ve bugünü içeren yıl yokken anahtar yanıtta hiç yoktur. Üyelik kaydetme yetkisi (membership:record) bu alanı vermez.",
                 "operationId": "listGroupMembers",
                 "parameters": [
                     {
