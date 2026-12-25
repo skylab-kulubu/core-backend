@@ -48,8 +48,37 @@ func (s *submissionStore) Mine(_ context.Context, _, _, person uuid.UUID) (compe
 	return competition.MySubmissions{EntrantID: person, Settings: s.settings, CanSubmit: s.refusal == nil, Submissions: s.mine}, nil
 }
 
+func (s *submissionStore) List(_ context.Context, _, _, _ uuid.UUID, entrantID *uuid.UUID) ([]competition.StageSubmission, error) {
+	if entrantID != nil && *entrantID != s.person {
+		return []competition.StageSubmission{}, nil
+	}
+	return s.mine, s.refusal
+}
+
+func (s *submissionStore) Get(_ context.Context, _, _, submissionID, _ uuid.UUID) (competition.StageSubmission, error) {
+	if len(s.mine) == 0 || s.mine[0].ID != submissionID {
+		return competition.StageSubmission{}, competition.ErrSubmissionNotFound
+	}
+	return s.mine[0], nil
+}
+
+func (s *submissionStore) SetStatus(_ context.Context, _, _, submissionID uuid.UUID, in competition.SubmissionStatusInput, _ audit.Actor) (competition.StageSubmission, error) {
+	if s.mine[0].ID != submissionID {
+		return competition.StageSubmission{}, competition.ErrSubmissionNotFound
+	}
+	if s.refusal != nil {
+		return competition.StageSubmission{}, s.refusal
+	}
+	out, now := s.mine[0], time.Now()
+	out.Status, out.StatusReason, out.StatusAt = in.Status, in.Reason, &now
+	return out, nil
+}
+
 func (s *submissionStore) Submit(_ context.Context, w competition.SubmissionWrite) (competition.StageSubmission, bool, error) {
-	if w.Person != s.person {
+	if w.Entrant != nil && *w.Entrant != s.person {
+		return competition.StageSubmission{}, false, competition.ErrUnknownEntrant
+	}
+	if w.Entrant == nil && w.Person != s.person {
 		return competition.StageSubmission{}, false, competition.ErrNotFound
 	}
 	if s.refusal != nil {
@@ -116,6 +145,7 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 		settingsPath = stagePath + "/submission-settings"
 		minePath     = stagePath + "/submissions/mine"
 		submitPath   = stagePath + "/submissions"
+		statusPath   = submitPath + "/{submissionId}/status"
 		linkPath     = submitPath + "/{submissionId}/files/{mediaId}/link"
 	)
 	stage := "/v1/competitions/" + created.ID + "/stages/" + created.Stages[0].ID
@@ -149,6 +179,27 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	sample(me, post, linkPath, file, "", fiber.StatusConflict, `"media_scanning"`)
 	links.err = media.ErrPrivateMediaDisabled
 	sample(me, post, linkPath, file, "", fiber.StatusUnprocessableEntity, `"private_media_disabled"`)
+	links.err = nil
+
+	// The organizers'.
+	sample(yk, get, submitPath, submit, "", fiber.StatusOK, `"version":1`)
+	sample(yk, get, submitPath, submit+"?entrantId="+uuid.NewString(), "", fiber.StatusOK, `[]`)
+	sample(yk, get, submitPath, submit+"?entrantId=x", "", fiber.StatusBadRequest, `"invalid_query"`)
+	sample(other, get, submitPath, submit, "", fiber.StatusForbidden, `"forbidden"`)
+	sample(yk, post, linkPath, file, "", fiber.StatusCreated, `"url"`)
+	sample(yk, post, submitPath, submit, `{"entrantId":"`+person.String()+`","links":["https://x.test"]}`, fiber.StatusOK)
+	sample(yk, post, submitPath, submit, `{"entrantId":"`+uuid.NewString()+`","links":["https://x.test"]}`, fiber.StatusBadRequest, `"unknown_entrant"`)
+	sample(me, post, submitPath, submit, `{"entrantId":"`+person.String()+`","links":["https://x.test"]}`, fiber.StatusForbidden, `"forbidden"`)
+	status := submit + "/" + store.mine[0].ID.String() + "/status"
+	sample(yk, post, statusPath, status, `{"status":"rejected","reason":"Oyun açılmıyor"}`, fiber.StatusOK, `"statusReason":"Oyun açılmıyor"`)
+	sample(yk, post, statusPath, status, `{"status":"rejected"}`, fiber.StatusBadRequest, `"reason_required"`)
+	sample(yk, post, statusPath, status, `{"status":"won"}`, fiber.StatusBadRequest, `"submission_status_invalid"`)
+	sample(me, post, statusPath, status, `{"status":"accepted"}`, fiber.StatusForbidden, `"forbidden"`)
+	sample(yk, post, statusPath, submit+"/"+uuid.NewString()+"/status", `{"status":"accepted"}`, fiber.StatusNotFound, `"submission_not_found"`)
+	store.refusal = competition.ErrSubmissionChanged
+	sample(yk, post, statusPath, status, `{"status":"accepted"}`, fiber.StatusConflict, `"submission_changed"`)
+	store.refusal = competition.ErrCompetesHere
+	sample(yk, get, submitPath, submit, "", fiber.StatusForbidden, `"competes_here"`)
 }
 
 // Off (COMPETITION_SUBMISSIONS), the routes are not there, and nothing else
@@ -160,7 +211,7 @@ func TestCompetitionSubmissionsAreOffByDefault(t *testing.T) {
 	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
 	stage := "/v1/competitions/" + uuid.NewString() + "/stages/" + uuid.NewString()
 	for _, call := range [][2]string{{fiber.MethodGet, "/submission-settings"}, {fiber.MethodPut, "/submission-settings"},
-		{fiber.MethodGet, "/submissions/mine"}, {fiber.MethodPost, "/submissions"}} {
+		{fiber.MethodGet, "/submissions/mine"}, {fiber.MethodGet, "/submissions"}, {fiber.MethodPost, "/submissions"}} {
 		if resp := competitionsSampleCall(t, app, yk, call[0], stage+call[1], `{}`); resp.StatusCode != fiber.StatusNotFound {
 			t.Errorf("%s %s: %d", call[0], call[1], resp.StatusCode)
 		}
