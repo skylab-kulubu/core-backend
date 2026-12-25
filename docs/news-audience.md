@@ -88,6 +88,7 @@ error that names the variable.
       "reason": "WEBLAB · Web Geliştirme ekibinde olduğun için",
       "categoryLabel": "WEBLAB · Web Geliştirme · Duyurular",
       "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…",
+      "turnedOnAt": "2026-12-25T09:00:00Z",
       "allowedChannels": ["email"]
     }
   ],
@@ -105,6 +106,13 @@ error that names the variable.
 - `categories` are the categories the person entered through that are on
   for them, membership ones first. `unsubscribeUrl` turns exactly these
   off (one-click, RFC 8058; [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
+- `turnedOnAt`: when the person last turned one of `categories` on
+  themselves in the Account Center, that category and no other. Absent when it
+  is on without that: by default, by a choice on a team above it, or by taking
+  an unsubscribe link back. SkyNotify keeps its own record of closed
+  addresses; one closed before this time is open again to this send, so the
+  person's last word stands. The address is always a verified one: an account
+  whose e-mail is unverified is not in the audience.
 - `via`: `member` when at least one category comes through membership,
   else `follower`. `reason` is the first category's: "SKY LAB hesabın
   olduğu için" (members), "2026–2027 yılı üyesi olduğun için" (the year's
