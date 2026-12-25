@@ -19,9 +19,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// submissionStore is a Stage's settings, kept here.
+// submissionStore is one Entrant's submissions, person's, kept here.
 type submissionStore struct {
+	person   uuid.UUID
 	settings *competition.SubmissionSettings
+	mine     []competition.StageSubmission
+	refusal  error
 }
 
 func (s *submissionStore) Settings(context.Context, uuid.UUID, uuid.UUID) (*competition.SubmissionSettings, error) {
@@ -37,10 +40,34 @@ func (s *submissionStore) SetSettings(_ context.Context, _, _ uuid.UUID, in comp
 	return in, nil
 }
 
+func (s *submissionStore) Mine(_ context.Context, _, _, person uuid.UUID) (competition.MySubmissions, error) {
+	if person != s.person {
+		return competition.MySubmissions{}, competition.ErrNotFound
+	}
+	return competition.MySubmissions{EntrantID: person, Settings: s.settings, CanSubmit: s.refusal == nil, Submissions: s.mine}, nil
+}
+
+func (s *submissionStore) Submit(_ context.Context, w competition.SubmissionWrite) (competition.StageSubmission, bool, error) {
+	if w.Person != s.person {
+		return competition.StageSubmission{}, false, competition.ErrNotFound
+	}
+	if s.refusal != nil {
+		return competition.StageSubmission{}, false, s.refusal
+	}
+	if len(s.mine) > 0 {
+		return s.mine[0], false, nil
+	}
+	s.mine = []competition.StageSubmission{{ID: uuid.New(), EntrantID: w.Person, Version: 1, Links: w.Links, Status: competition.SubmissionPending,
+		SubmittedAs: competition.SubmittedByEntrant, SubmittedAt: time.Now()}}
+	return s.mine[0], true, nil
+}
+
 // The submission routes, each call and refusal checked against the document.
 func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	t.Parallel()
 	keys := testauth.New(t)
+	person := uuid.New()
+	store := &submissionStore{person: person, mine: []competition.StageSubmission{}}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
 	competitions := competition.NewMemoryStore(events, tickets, users)
@@ -48,10 +75,10 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	deps.ParseToken = keys.Parse()
 	deps.Events = event.NewService(events, az)
 	deps.Competitions = competition.NewService(competitions, events, az)
-	deps.CompetitionSubmissions = competition.NewSubmissions(competitions, events, az, &submissionStore{},
+	deps.CompetitionSubmissions = competition.NewSubmissions(competitions, events, az, store,
 		competition.SubmissionMedia{Types: []string{"application/zip"}})
 	app := httpx.New(deps)
-	yk, me := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, uuid.NewString())
+	yk, me, other := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, person.String()), groupToken(t, keys, uuid.NewString())
 	eventID := competitionsSampleEvent(t, app, yk)
 	const get, post, put = fiber.MethodGet, fiber.MethodPost, fiber.MethodPut
 	sample := func(token, method, path, target, body string, status int, says ...string) []byte {
@@ -75,8 +102,14 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	if err := json.Unmarshal(sample(yk, post, "/events/{eventId}/competitions", "/v1/events/"+eventID+"/competitions", `{"name":"Jam"}`, fiber.StatusCreated), &created); err != nil {
 		t.Fatal(err)
 	}
-	const settingsPath = "/competitions/{id}/stages/{stageId}/submission-settings"
-	settings := "/v1/competitions/" + created.ID + "/stages/" + created.Stages[0].ID + "/submission-settings"
+	const (
+		stagePath    = "/competitions/{id}/stages/{stageId}"
+		settingsPath = stagePath + "/submission-settings"
+		minePath     = stagePath + "/submissions/mine"
+		submitPath   = stagePath + "/submissions"
+	)
+	stage := "/v1/competitions/" + created.ID + "/stages/" + created.Stages[0].ID
+	settings, mine, submit := stage+"/submission-settings", stage+"/submissions/mine", stage+"/submissions"
 
 	sample(yk, get, settingsPath, settings, "", fiber.StatusOK, `"settings":null`)
 	sample(me, get, settingsPath, settings, "", fiber.StatusForbidden, `"forbidden"`)
@@ -85,6 +118,18 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	const takes = `{"closesAt":"2027-01-01T00:00:00Z","acceptsLinks":true,"acceptsFiles":true,"maxFiles":1,"maxFileMib":50,"fileTypes":["application/zip"]}`
 	sample(yk, put, settingsPath, settings, takes, fiber.StatusOK, `"maxFileMib":50`)
 	sample(yk, put, settingsPath, settings, takes, fiber.StatusConflict, `"stage_changed"`)
+
+	sample(me, get, minePath, mine, "", fiber.StatusOK, `"canSubmit":true`, `"submissions":[]`)
+	sample(other, get, minePath, mine, "", fiber.StatusNotFound, `"not_found"`)
+	sample("", get, minePath, mine, "", fiber.StatusUnauthorized)
+	const handIn = `{"links":["https://github.com/x/y"]}`
+	sample(other, post, submitPath, submit, handIn, fiber.StatusNotFound, `"not_found"`)
+	sample(me, post, submitPath, submit, `{"links":["http://x.test"]}`, fiber.StatusBadRequest, `"submission_link_invalid"`)
+	store.refusal = competition.RefusedClosed
+	sample(me, post, submitPath, submit, handIn, fiber.StatusConflict, `"submission_closed"`)
+	store.refusal = nil
+	sample(me, post, submitPath, submit, handIn, fiber.StatusCreated, `"version":1`)
+	sample(me, post, submitPath, submit, handIn, fiber.StatusOK, `"version":1`)
 }
 
 // Off (COMPETITION_SUBMISSIONS), the routes are not there, and nothing else
@@ -95,7 +140,8 @@ func TestCompetitionSubmissionsAreOffByDefault(t *testing.T) {
 	app := memoryApp(keys.Parse())
 	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
 	stage := "/v1/competitions/" + uuid.NewString() + "/stages/" + uuid.NewString()
-	for _, call := range [][2]string{{fiber.MethodGet, "/submission-settings"}, {fiber.MethodPut, "/submission-settings"}} {
+	for _, call := range [][2]string{{fiber.MethodGet, "/submission-settings"}, {fiber.MethodPut, "/submission-settings"},
+		{fiber.MethodGet, "/submissions/mine"}, {fiber.MethodPost, "/submissions"}} {
 		if resp := competitionsSampleCall(t, app, yk, call[0], stage+call[1], `{}`); resp.StatusCode != fiber.StatusNotFound {
 			t.Errorf("%s %s: %d", call[0], call[1], resp.StatusCode)
 		}
