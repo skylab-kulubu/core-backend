@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/dashboard"
 	"github.com/skylab-kulubu/core-backend/internal/event"
@@ -39,8 +40,11 @@ import (
 const yearMemberKey = "yearMember"
 
 // hasYearMember is whether the key itself is in body, unlike the dashboard's
-// "yearMembers".
-func hasYearMember(body []byte) bool { return bytes.Contains(body, []byte(`"`+yearMemberKey+`"`)) }
+// "yearMembers"; a CSV file writes its headers without quotes, and in Turkish.
+func hasYearMember(body []byte) bool {
+	rest := bytes.ReplaceAll(body, []byte(yearMemberKey+"s"), nil)
+	return bytes.Contains(rest, []byte(yearMemberKey)) || bytes.Contains(bytes.ToLower(rest), []byte("yıl üye"))
+}
 
 // markedYear answers a year whose members are paid; everyone is when paid is
 // nil, so that any list built with the marks shows them.
@@ -565,8 +569,11 @@ func TestEventDownloadHasNoYearMember(t *testing.T) {
 	events := event.NewPostgresStore(e.pool)
 	deps := memoryDepsDecidedBy(e.dir, identity.Options{YearMembers: &markedYear{}}, az)
 	deps.ParseToken = e.keys.Parse()
+	tickets, users := ticket.NewPostgresStore(e.pool), user.NewPostgresStore(e.pool)
 	deps.Events = event.NewService(events, az)
-	deps.Tickets = ticket.NewService(ticket.NewPostgresStore(e.pool), events, az, user.NewPostgresStore(e.pool), e.dir, e.audit)
+	deps.Tickets = ticket.NewService(tickets, events, az, users, e.dir, e.audit)
+	// The download reads who attended from the certificates' service.
+	deps.Certificates = certificate.NewService(certificate.NewPostgresStore(e.pool), tickets, events, users, az, nil, nil, "https://api.example.test")
 	e.app = httpx.New(deps)
 	created := e.send(e.as("yk", authz.RoleModeGroups), fiber.MethodPost, "/v1/events", `{"name":"Hack","location":"YTÜ","ownerTeam":"WEBLAB"}`)
 	wantStatus(t, "the Event", created, fiber.StatusCreated, "")
