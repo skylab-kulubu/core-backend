@@ -51,6 +51,9 @@ const (
 const (
 	mailExpired  = "expired"
 	mailTeamGone = "team_gone"
+	// mailUnknown is a mail SkyNotify took, whose outcome core gave up asking
+	// for. It may well have gone: it stays MailSent, its audience taken.
+	mailUnknown = "result_unknown"
 )
 
 // SkyNotify's statuses of a send core acts on.
@@ -210,6 +213,11 @@ func resultOf(refused *mail.NewsSendError) mailResult {
 	return r
 }
 
+// sendOver reports whether a send of SkyNotify's status has its outcome.
+func sendOver(status string) bool {
+	return slices.Contains([]string{"sent", "failed", notifyCancelled, notifyFireFailed}, status)
+}
+
 // nextMailCheck is when a send on its way since is asked about again; nil: no
 // more.
 func nextMailCheck(since, now time.Time, status string) *time.Time {
@@ -218,8 +226,7 @@ func nextMailCheck(since, now time.Time, status string) *time.Time {
 		next := now.Add(mailCheckLate)
 		return &next
 	}
-	over := slices.Contains([]string{"sent", "failed", notifyCancelled, notifyFireFailed}, status)
-	if age >= mailCheckFor || over && age >= mailCheckSettle {
+	if age >= mailCheckFor || sendOver(status) && age >= mailCheckSettle {
 		return nil
 	}
 	next := now.Add(mailCheckEarly)
@@ -246,14 +253,14 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 		var refused *mail.NewsSendError
 		if errors.As(err, &refused) && refused.Status == 404 {
 			// A send that is not core's own: there is nothing to learn.
-			if err := s.store.nextMailCheck(ctx, m.id, nil); err != nil {
+			if err := s.store.nextMailCheck(ctx, m, nil); err != nil {
 				return err
 			}
 			continue
 		}
 		if err != nil {
 			// SkyNotify does not answer now: the others wait too.
-			return s.store.nextMailCheck(ctx, m.id, nextMailCheck(m.since, now, ""))
+			return s.store.nextMailCheck(ctx, m, nextMailCheck(m.since, now, ""))
 		}
 		d := EmailDelivery{Status: got.Status, Waiting: got.Recipients.Pending + got.Recipients.Processing, Sent: got.Recipients.Sent,
 			Failed: got.Recipients.Failed, Undelivered: got.Recipients.Undelivered, CheckedAt: now}

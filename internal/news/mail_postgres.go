@@ -30,7 +30,7 @@ type EmailSend struct {
 	Format     string `json:"format"`
 	SentFormat string `json:"sentFormat,omitempty"`
 	// TaskID is the send in SkyNotify; Code why it failed, or why the last try
-	// did.
+	// did; result_unknown on a sent one: core could not learn how it went.
 	TaskID *uuid.UUID `json:"taskId,omitempty"`
 	Code   string     `json:"code,omitempty"`
 	// MaybeSent: cancelled or failed, though a try got no answer: SkyNotify
@@ -418,14 +418,26 @@ func (s *PostgresStore) claimMailCheck(ctx context.Context, now time.Time) (mail
 	return m, err
 }
 
-func (s *PostgresStore) nextMailCheck(ctx context.Context, id uuid.UUID, at *time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE news_mail_outbox SET check_at = $2 WHERE id = $1`, id, at)
+// unknownCode is mailUnknown for a send of status not asked about again
+// though it has no outcome yet, else nothing.
+func unknownCode(status string, next *time.Time) string {
+	if next == nil && !sendOver(status) {
+		return mailUnknown
+	}
+	return ""
+}
+
+// nextMailCheck is for a check that learnt nothing: asked again at at, or no
+// more.
+func (s *PostgresStore) nextMailCheck(ctx context.Context, m mailCheck, at *time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE news_mail_outbox SET check_at = $2, last_code = COALESCE(NULLIF($3, ''), last_code) WHERE id = $1`,
+		m.id, at, unknownCode(m.status, at))
 	return err
 }
 
-// saveDelivery records how a send stands. One that was cancelled, or whose
-// time came and it could not go, ends its row too, with its audit row: as in
-// SkyNotify, the audience is free for a new version.
+// saveDelivery records how a send stands. One cancelled before its time, or
+// that could not go at it, reached nobody: its row ends too, with its audit
+// row, and the audience is free for a new version.
 func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDelivery, next *time.Time) error {
 	raw, err := json.Marshal(struct {
 		EmailDelivery
@@ -443,8 +455,8 @@ func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDe
 		} else if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE news_mail_outbox SET delivery_status = $2, recipients = $3::jsonb, checked_at = $4, check_at = $5
-			WHERE id = $1`, m.id, d.Status, raw, d.CheckedAt, next); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE news_mail_outbox SET delivery_status = $2, recipients = $3::jsonb, checked_at = $4, check_at = $5,
+			last_code = COALESCE(NULLIF($6, ''), last_code) WHERE id = $1`, m.id, d.Status, raw, d.CheckedAt, next, unknownCode(d.Status, next)); err != nil {
 			return err
 		}
 		state, kind, code := MailCancelled, EventEmailCancelled, ""

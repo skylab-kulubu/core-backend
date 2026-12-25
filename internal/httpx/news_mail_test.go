@@ -36,6 +36,8 @@ type newsNotify struct {
 	sends  map[string]mail.NewsSend
 	ids    map[string]uuid.UUID
 	status string
+	// silent: a status is asked for and not answered.
+	silent bool
 	asked  int
 	tests  []newsTestMail
 	// during runs inside a send, before it is answered.
@@ -85,6 +87,9 @@ func (f *newsNotify) NewsSendStatus(_ context.Context, id uuid.UUID) (mail.NewsS
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked++
+	if f.silent {
+		return mail.NewsSendStatus{}, &mail.NewsSendError{}
+	}
 	if !slices.Contains(slices.Collect(maps.Values(f.ids)), id) {
 		return mail.NewsSendStatus{}, &mail.NewsSendError{SendError: mail.SendError{Status: 404}}
 	}
@@ -1029,6 +1034,57 @@ func TestNewsEmailScheduledThere(t *testing.T) {
 			e.publish(at + day)
 			e.mailPass(at + day)
 			e.wantMails("sent again", id, news.MailSent, c.state)
+		})
+	}
+}
+
+// A send whose outcome cannot be learnt says so: it neither failed nor frees
+// its audience. One whose outcome is known keeps it.
+func TestNewsEmailOutcomeUnknown(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	gone := func(e *newsEnv) {
+		e.notify.set(func() { e.notify.ids = map[string]uuid.UUID{} })
+	}
+	for _, c := range []struct {
+		name, status string
+		// after changes SkyNotify once it was asked the first time.
+		after func(e *newsEnv)
+		until time.Duration
+		code  any
+	}{
+		{"not known there", "sending", gone, time.Hour, "result_unknown"},
+		{"no answer for a week", "sending", func(e *newsEnv) { e.notify.set(func() { e.notify.silent = true }) }, 8 * day, "result_unknown"},
+		{"sending for a week", "sending", func(*newsEnv) {}, 8 * day, "result_unknown"},
+		{"known, then not", "sent", gone, 30 * time.Minute, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			e, _, _ := newsPublishingEnv(t)
+			e.notify.set(func() { e.notify.status = c.status })
+			id := e.submitted("")
+			e.approved(id)
+			e.publish(0)
+			e.mailPass(0)
+			e.mailPass(2 * time.Minute)
+			if m := e.mails(id)[0]; m["code"] != nil {
+				t.Fatalf("at first: %v", m)
+			}
+			c.after(e)
+			e.mailPass(c.until)
+			m := e.mails(id)[0]
+			if m["state"] != news.MailSent || m["code"] != c.code || m["delivery"].(map[string]any)["status"] != c.status {
+				t.Fatalf("%v", m)
+			}
+			if slices.Contains(e.kinds(id), news.EventEmailFailed) {
+				t.Fatalf("events %v", e.kinds(id))
+			}
+			asked := e.notify.asked
+			e.mailPass(c.until + 2*day)
+			if e.notify.asked != asked {
+				t.Fatal("asked again")
+			}
+			wantStatus(t, "asked again", e.draftAsks("leader", id, `"title":"Yine","changeNote":"yazım",`+e.asksMail("", newsAirlab)).rawResponse, 409, "news_email_already_sent")
 		})
 	}
 }

@@ -960,10 +960,23 @@ minute, every five minutes the first day, then hourly for a week or until the
 send is over. SkyNotify answers a send somebody scheduled there with its time
 still to come (`delivery.status: scheduled`): that one is asked about hourly
 however far its time is, and the day and the week count from when it no longer
-waits. A send cancelled in SkyNotify ends as `cancelled`, one that could not go
-at its time as `failed` (`fire_failed`, the approvers told); as in SkyNotify,
-the audience may then be asked for again. `maybeSent` marks a `cancelled` or `failed` one that may have
-gone all the same: a try got no answer. It is not asked about again.
+waits. One cancelled there before its time ends as `cancelled`, one that could
+not go at its time as `failed` (`fire_failed`, the approvers told): neither
+reached anybody, and the audience may be asked for again. One cancelled halfway
+is `sent` or `failed` to SkyNotify, by its recipients: it stays `sent` here and
+keeps its audience.
+
+A `sent` one with `code: result_unknown` is one core stopped asking about before
+it had its outcome: SkyNotify does not know it, or does not show it to core
+(`404`), or a week went by without an answer, or with it still `sending`.
+`delivery` is then the last answer, if there was one. It is not `failed` and
+nobody is told, for it may well have gone; and it keeps its audience, for
+somebody would otherwise be offered to send again what most have. Should it not
+have gone, it is sent from SkyNotify, which leaves out every address that
+already got this News, whichever send it was.
+
+`maybeSent` marks a `cancelled` or `failed` one that may have gone all the
+same: a try got no answer. It is not asked about again.
 
 - `waiting` is one of two, told apart by `createdAt`. Without it the version is
   approved for later and the e-mail goes with it: withdraw the version. With it
