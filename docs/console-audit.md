@@ -74,10 +74,11 @@ keeps Keycloak's time.
 
 ## A person's password and credentials
 
-With `SECURITY_NOTIFICATION=on` a person is told when their password is set or
-a credential of theirs removed in the console: a `USER` `ACTION` on
-`users/{u}/reset-password` or `users/{u}/credentials/{c}`, or a `USER` `UPDATE` of
-`users/{u}` that set the password (below). It is told by the
+With `SECURITY_NOTIFICATION=on` a person is told when their password is set, a
+credential of theirs removed or a sign-in account linked or removed in the console:
+a `USER` `ACTION` on `users/{u}/reset-password` or `users/{u}/credentials/{c}`, a
+`USER` `UPDATE` of `users/{u}` that set the password (below), or a `USER` `CREATE`
+or `DELETE` on `users/{u}/federated-identity/{provider}`. It is told by the
 [account security notices](account-security-notices.md) and is no row of the
 record; who did it is in Keycloak's own admin events, for 30 days. The other
 `USER` events are read past: their representation, the person's names and
