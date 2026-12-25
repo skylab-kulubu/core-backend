@@ -187,7 +187,10 @@ verified, or two accounts have, links nothing; the record waits.
 name or address any more: the account knows them. It is linked once. Who holds
 the address later changes nothing; a record that came to the wrong person is
 cancelled and entered again. A record of a year that is over is linked too; a
-cancelled one is not. The person stays a member throughout. Linking sends no
+cancelled one is not. The name and address that were typed are kept nowhere
+else: whose payment it is is read from `user_id`, and the
+[Team audit record](team-audit.md) has the changes of a year, not the
+payments. The person stays a member throughout. Linking sends no
 mail ([Mails](#mails), "Linked in between").
 
 **A second record.** If the account has a record that stands in that year, the
@@ -205,7 +208,9 @@ With `CLUB_MEMBERSHIP` off nothing new is linked and the links stay.
 
 A pass that changed something logs counts only:
 `{"event":"club_membership_link","source":"sync","linked":1,…}`; one that
-failed, `club_membership_link_failed`. The next pass tries again.
+failed, `club_membership_link_failed`. A record that fails does not hold up the
+others: `failed` counts them, one warning a pass, and the next pass tries
+again.
 
 ## Mails
 
@@ -342,7 +347,9 @@ payments and takes the person out, in `anonymize_core`'s transaction:
 - the addresses are the ones that take the person's guest Tickets
   ([account-lifecycle.md](account-lifecycle.md)), an address on the account
   that was never verified among them. So a record without an account that waits
-  with such an address is emptied too, whoever paid it;
+  with such an address is emptied too, whoever paid it. One that waits with an
+  address the account no longer has is not found, and stays until the
+  [retention](#retention) rule takes its name and address;
 - `received_by`, `recorded_by` (with the key's digest) and `cancelled_by`
   become NULL on other people's records, and `membership_updated_by` on the
   years.

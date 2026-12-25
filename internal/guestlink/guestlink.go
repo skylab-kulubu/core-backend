@@ -479,7 +479,7 @@ func (l *Linker) LinkGuests(ctx context.Context) {
 	if l.memberships != nil {
 		report, err := LinkMemberships(ctx, l.memberships, l.store, addrs)
 		if err != nil {
-			l.logf(`{"event":"club_membership_link_failed","level":"warn","error":%q}`, err.Error())
+			l.logf(`{"event":"club_membership_link_failed","level":"warn","failed":%d,"error":%q}`, report.Failed, err.Error())
 		}
 		if report.Total()+report.Marked+report.Cleared+report.Changed > 0 {
 			l.logf("%s", report.line())

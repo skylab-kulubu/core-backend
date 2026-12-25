@@ -3,6 +3,7 @@ package guestlink_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strings"
 	"sync"
@@ -387,6 +388,57 @@ func TestALinkAndAnErasureAtOnce(t *testing.T) {
 	if outcome, err := p.records.Link(ctx, id, p.bob, "ada@example.test"); err != nil || outcome != membership.NotLinkedChanged {
 		t.Fatalf("a link after the erasure: %v, %v", outcome, err)
 	}
+}
+
+// stuck fails for some of the records, every time.
+type stuck struct {
+	guestlink.Memberships
+	link, clear uuid.UUID
+}
+
+func (s stuck) Link(ctx context.Context, id, owner uuid.UUID, address string) (membership.LinkOutcome, error) {
+	if id == s.link {
+		return membership.NotLinkedChanged, errors.New("this one cannot be written")
+	}
+	return s.Memberships.Link(ctx, id, owner, address)
+}
+
+func (s stuck) ClearDuplicate(ctx context.Context, w membership.Waiting) (bool, error) {
+	if w.ID == s.clear {
+		return false, errors.New("nor this one")
+	}
+	return s.Memberships.ClearDuplicate(ctx, w)
+}
+
+// A record that fails at every pass holds up none of those after it, and a
+// pass warns once, however many failed.
+func TestARecordThatFailsHoldsUpNoOther(t *testing.T) {
+	p := newPayments(t)
+	ctx := t.Context()
+	own := p.on(p.cem)
+	marked := p.record(p.entry("eski@example.test"))
+	p.pass(with(p.addrs, "eski@example.test", sole(p.cem)))
+	first, second := p.record(p.entry("ada@example.test")), p.record(p.entry("bob@example.test"))
+
+	var lines []string
+	linker := guestlink.NewLinker(p.store, fakeDirectory{addrs: p.addrs}, func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) })
+	linker.SetMemberships(stuck{p.records, first, marked})
+	linker.LinkGuests(ctx)
+	p.linked("after the two that fail", second, p.bob)
+	p.waits("the one that fails", first, uuid.Nil)
+	p.waits("the mark that fails", marked, own)
+	if len(lines) != 2 || lines[0] != `{"event":"club_membership_link_failed","level":"warn","failed":2,"error":"nor this one"}` ||
+		!strings.Contains(lines[1], `"linked":1,`) || !strings.Contains(lines[1], `"failed":2}`) {
+		t.Fatalf("log lines %q", lines)
+	}
+	lines = nil
+	linker.LinkGuests(ctx)
+	if len(lines) != 1 {
+		t.Fatalf("the next pass %q", lines)
+	}
+	p.pass(p.addrs)
+	p.linked("once it can be written", first, p.ada)
+	p.waits("the mark taken back", marked, uuid.Nil)
 }
 
 // The memberships have their own switch: the guest Tickets' one neither
