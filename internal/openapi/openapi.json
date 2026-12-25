@@ -10645,6 +10645,10 @@
                         "description": "RenewalRequestedAt is when the standing renewal question was asked\n(RenewalQuestionSQL); absent when none stands, a question the person\nanswered by attending included.",
                         "type": "string"
                     },
+                    "sub": {
+                        "description": "Sub is the account of a person's own grant, as recipients/resolve names\nit: SkyNotify matches the consent to the person's other verified\naddresses with it. Absent for a grant given for an address, which covers\nthat address alone.",
+                        "type": "string"
+                    },
                     "subject": {
                         "description": "Subject is \"account\" for a person's own grant (the address is their\naccount's, read now), \"address\" for a grant given for an address.",
                         "type": "string"
