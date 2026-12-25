@@ -1,0 +1,114 @@
+package competition
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/media"
+)
+
+// The organizers' side of the submissions: who edits the Competition, its
+// staff included, sees every Entrant's, but one who competes in it only their
+// own (ErrCompetesHere).
+
+const ErrSubmissionStatus InvalidReason = "submission_status_invalid"
+
+var (
+	// ErrSubmissionNotFound is a submission that is not the Stage's.
+	ErrSubmissionNotFound = errors.New("competition: submission not found")
+	// ErrSubmissionChanged is a decision on a version that is not the
+	// Entrant's last any more, or whose content is gone.
+	ErrSubmissionChanged = errors.New("competition: the submission changed since it was read")
+)
+
+// SubmissionStatusInput is what an organizer decides on a submission. Reason,
+// which the Entrant reads too, is required unless it is accepted or put back
+// to pending.
+type SubmissionStatusInput struct {
+	Status string `json:"status" enums:"pending,accepted,rejected,hidden,disqualified"`
+	Reason string `json:"reason"`
+}
+
+func (in SubmissionStatusInput) checked() (SubmissionStatusInput, error) {
+	in.Reason = strings.TrimSpace(in.Reason)
+	switch {
+	case !slices.Contains([]string{SubmissionPending, SubmissionAccepted, SubmissionRejected, SubmissionHidden, SubmissionDisqualified}, in.Status):
+		return in, ErrSubmissionStatus
+	case in.Reason == "" && in.Status != SubmissionPending && in.Status != SubmissionAccepted:
+		return in, ErrReasonRequired
+	case utf8.RuneCountInString(in.Reason) > MaxReasonRunes:
+		return in, ErrReasonTooLong
+	}
+	return in, nil
+}
+
+// SubmissionReview is the organizers' side of the SubmissionStore.
+type SubmissionReview interface {
+	// List are the last versions of the Stage's Entrants, the latest sent
+	// first; with entrantID every version of that Entrant, the last one
+	// first. ErrCompetesHere when reader is one of the Competition's Entrants.
+	List(ctx context.Context, competitionID, stageID, reader uuid.UUID, entrantID *uuid.UUID) ([]StageSubmission, error)
+	// Get is one of the Stage's, for a reader as List's.
+	Get(ctx context.Context, competitionID, stageID, submissionID, reader uuid.UUID) (StageSubmission, error)
+	// SetStatus decides on an Entrant's last version: ErrSubmissionNotFound,
+	// ErrSubmissionChanged, ErrCompetesHere.
+	SetStatus(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, in SubmissionStatusInput, by audit.Actor) (StageSubmission, error)
+}
+
+// organizer is the person and the Competition they edit.
+func (s *Submissions) organizer(ctx context.Context, p authz.Principal, id uuid.UUID) (uuid.UUID, Competition, audit.Actor, error) {
+	person, err := ownID(p)
+	if err != nil {
+		return uuid.Nil, Competition{}, audit.Actor{}, err
+	}
+	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Update, false)
+	return person, c, by, err
+}
+
+// List are the Stage's submissions for its organizers: every Entrant's last
+// one, or with entrantID every one of that Entrant's.
+func (s *Submissions) List(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, entrantID *uuid.UUID) ([]StageSubmission, error) {
+	person, c, _, err := s.organizer(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.List(ctx, c.ID, stageID, person, entrantID)
+}
+
+// SetStatus is an organizer's decision on an Entrant's last submission.
+func (s *Submissions) SetStatus(ctx context.Context, p authz.Principal, id, stageID, submissionID uuid.UUID, in SubmissionStatusInput) (StageSubmission, error) {
+	_, c, by, err := s.organizer(ctx, p, id)
+	if err != nil {
+		return StageSubmission{}, err
+	}
+	if in, err = in.checked(); err != nil {
+		return StageSubmission{}, err
+	}
+	return s.store.SetStatus(ctx, c.ID, stageID, submissionID, in, by)
+}
+
+// organizersFileLink is FileLink for whoever is not in the Stage: ErrNotFound
+// for anyone but an organizer.
+func (s *Submissions) organizersFileLink(ctx context.Context, p authz.Principal, id, stageID, submissionID, mediaID uuid.UUID) (media.ReadLink, error) {
+	person, c, _, err := s.organizer(ctx, p, id)
+	if errors.Is(err, ErrForbidden) {
+		return media.ReadLink{}, ErrNotFound
+	}
+	if err != nil {
+		return media.ReadLink{}, err
+	}
+	sub, err := s.store.Get(ctx, c.ID, stageID, submissionID, person)
+	if errors.Is(err, ErrSubmissionNotFound) || errors.Is(err, ErrStageNotFound) {
+		return media.ReadLink{}, ErrNotFound
+	}
+	if err != nil {
+		return media.ReadLink{}, err
+	}
+	return s.link(ctx, p, []StageSubmission{sub}, submissionID, mediaID)
+}

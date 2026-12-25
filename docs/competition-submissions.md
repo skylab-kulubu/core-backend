@@ -40,15 +40,22 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 | `GET submission-settings` | whoever reads the Competition as an organizer | the settings, or `null` |
 | `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
 | `GET submissions/mine` | the Entrant's own people | the settings, whether they may hand in now and why not, and every version, the last one first |
-| `POST submissions` | the Entrant's own people | a new version of `links`, `files` or both |
+| `POST submissions` | the Entrant's own people; with `entrantId` an organizer | a new version of `links`, `files` or both |
+| `GET submissions` | an organizer | every Entrant's last version, the latest sent first; `?entrantId=` every version of one |
+| `POST submissions/{submissionId}/status` | an organizer | the decision on an Entrant's last version |
 | `POST submissions/{submissionId}/files/{mediaId}/link` | who sees the version | a five-minute read link, once the scan found the file clean; recorded |
+
+An organizer is whoever edits the Competition, its staff included, and is not
+one of its Entrants: one who competes sees and sends their own like anyone else,
+and gets 403 `competes_here` for the rest. The privileged readers do not see
+submissions.
 
 An Entrant's own people are the person, or whoever is in the team now, by their
 own active Ticket. Everyone else gets the same 404 as for a Competition that does
 not exist: another Entrant, an organizer, whoever withdrew, was disqualified or
 left the team, and in a later Stage whoever did not advance. Nothing says that a
 Stage or a version is there but not theirs. A guest's Ticket has no account, so a
-guest hands nothing in.
+guest hands nothing in themselves.
 
 ## Handing in
 
@@ -58,8 +65,8 @@ guest hands nothing in.
   Stage takes the Competition's row, so it is either before the submission or
   after it. The caller's clock is never asked.
 - **After the close an Entrant hands in nothing** (409 `submission_closed`), not
-  even late. An organizer may move `closesAt`; the history keeps from when to
-  when.
+  even late. An organizer may send for them, or move `closesAt`; the history
+  keeps from when to when.
 - **Again is a version.** While the Stage is open any of the team sends another,
   up to 20. The same links and files from the same person as the last version are
   that version again (200, nothing written), also after the close: their first
@@ -71,6 +78,24 @@ guest hands nothing in.
   the caller's own, linked to nothing but this Entrant's versions for this Stage;
   every other one is the same 422 `file_invalid`. A file may be sent again in the
   next version.
+
+## Deciding
+
+An organizer sets the last version to `accepted`, `rejected`, `hidden` or
+`disqualified`, or back to `pending`. All but `accepted` and `pending` need a
+reason. The Entrant reads the status and the reason, never who decided. It writes
+no score and moves nobody in the ranking. A newer version meanwhile, or one whose
+content is gone, is 409 `submission_changed`. After `disqualified` the Entrant
+sends no other version until it is put back. The Competition's history keeps the
+decision (`submission_status`), not the reason: that goes with the submission.
+
+## For an Entrant
+
+A guest has no account, and somebody's connection dies at the last minute: an
+organizer sends the version with `entrantId`. It is marked `submittedAs`
+`organizer`, and `late` after the close. An organizer may still send for them in
+a closed Competition, not in a cancelled one. The files are ones the organizer
+uploaded, and stay the Entrant's when the organizer's account is erased.
 
 Copying a Competition leaves the settings out: a close is a moment of its own
 Event.

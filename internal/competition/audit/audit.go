@@ -70,6 +70,9 @@ const (
 	StageArchived      Kind = "stage_archived"
 	StageAdvanced      Kind = "stage_advanced"
 	AdvancementRevoked Kind = "advancement_revoked"
+	// SubmissionStatus is an organizer's decision on what an Entrant handed
+	// in for a Stage.
+	SubmissionStatus Kind = "submission_status"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
@@ -111,20 +114,22 @@ type Data struct {
 	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`
 	// EntrantID is whose status changed (entrant_status), whose name was
 	// taken off (name_hidden) or shown again (name_shown), who the Award was
-	// given to or taken from (award_given, award_taken), or the team
+	// given to or taken from (award_given, award_taken), whose submission was
+	// decided on (submission_status, without its reason), or the team
 	// (member_joined, member_left, entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// TicketID is the member's (member_joined, member_left, and name_hidden
 	// and name_shown for one member of a team).
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
-	// From and To are the status before and after (status,
-	// entrant_status), Reason the cancellation's, the Entrant change's, the
+	// From and To are the status before and after (status, entrant_status,
+	// submission_status), Reason the cancellation's, the Entrant change's, the
 	// published version's, the hidden name's, the Stage change's or the
 	// reverted import's.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`
-	// Version is the published result's (published).
+	// Version is the published result's (published), or the submission's
+	// (submission_status).
 	Version int `json:"version,omitempty" example:"2"`
 	// WithEvent is a status that changed because the Event was cancelled,
 	// or its cancellation undone (status).

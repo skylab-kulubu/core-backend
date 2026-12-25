@@ -81,20 +81,36 @@ const (
 	RefusedLimit        SubmitRefusal = "submission_limit"
 )
 
-// submitStatuses are those in which an Entrant hands in.
-var submitStatuses = []Status{StatusOpen, StatusRunning}
+// submitStatuses are those in which an Entrant hands in, lateSubmitStatuses
+// those in which an organizer does for them.
+var (
+	submitStatuses     = []Status{StatusOpen, StatusRunning}
+	lateSubmitStatuses = []Status{StatusOpen, StatusRunning, StatusClosed}
+)
 
-// refusal is why an Entrant whose last version is last, nil for none, may not
-// hand in at now; "" when it may.
-func (s *SubmissionSettings) refusal(status Status, last *StageSubmission, now time.Time) SubmitRefusal {
+// as is submittedAs of a version made of w.
+func (w SubmissionWrite) as() string {
+	if w.Entrant != nil {
+		return SubmittedByOrganizer
+	}
+	return SubmittedByEntrant
+}
+
+// refusal is why a version after last, nil for none, may not be sent at now by
+// whoever as says; "" when it may. The window is the Entrant's own people's.
+func (s *SubmissionSettings) refusal(as string, status Status, last *StageSubmission, now time.Time) SubmitRefusal {
+	own, in := as == SubmittedByEntrant, lateSubmitStatuses
+	if own {
+		in = submitStatuses
+	}
 	switch {
-	case !allowed(status, submitStatuses):
+	case !allowed(status, in):
 		return RefusedStatus
 	case s == nil:
 		return RefusedNotTaken
-	case s.OpensAt != nil && now.Before(*s.OpensAt):
+	case own && s.OpensAt != nil && now.Before(*s.OpensAt):
 		return RefusedNotOpen
-	case !now.Before(s.ClosesAt):
+	case own && !now.Before(s.ClosesAt):
 		return RefusedClosed
 	case last != nil && last.Status == SubmissionDisqualified:
 		return RefusedDisqualified
@@ -161,7 +177,7 @@ type SubmissionFile struct {
 // same is whether w is what sub already is: sent again by whoever sent it,
 // their answer lost.
 func (sub StageSubmission) same(w SubmissionWrite) bool {
-	return sub.SubmittedAs == SubmittedByEntrant && sub.submittedBy != nil && *sub.submittedBy == w.Person && slices.Equal(sub.Links, w.Links) &&
+	return sub.SubmittedAs == w.as() && sub.submittedBy != nil && *sub.submittedBy == w.Person && slices.Equal(sub.Links, w.Links) &&
 		slices.EqualFunc(sub.Files, w.Files, func(a, b SubmissionFile) bool { return a.MediaID == b.MediaID })
 }
 
@@ -178,17 +194,20 @@ type MySubmissions struct {
 	Submissions []StageSubmission `json:"submissions"`
 }
 
-// SubmissionInput is what an Entrant hands in.
+// SubmissionInput is what an Entrant hands in. EntrantID is an organizer's
+// alone, who sends it for that Entrant.
 type SubmissionInput struct {
-	Links []string    `json:"links"`
-	Files []uuid.UUID `json:"files"`
+	EntrantID *uuid.UUID  `json:"entrantId,omitempty"`
+	Links     []string    `json:"links"`
+	Files     []uuid.UUID `json:"files"`
 }
 
-// SubmissionWrite is a checked SubmissionInput the store writes for the
-// person's Entrant.
+// SubmissionWrite is a checked SubmissionInput the store writes for Entrant,
+// nil for the person's own.
 type SubmissionWrite struct {
 	CompetitionID uuid.UUID
 	StageID       uuid.UUID
+	Entrant       *uuid.UUID
 	Person        uuid.UUID
 	Links         []string
 	Files         []SubmissionFile
@@ -236,6 +255,8 @@ func validLink(s string) bool {
 // Stage as an active Entrant with their own active Ticket, as for a Stage that
 // does not exist.
 type SubmissionStore interface {
+	SubmissionReview
+
 	// Settings are a Stage's, nil for none; ErrStageNotFound.
 	Settings(ctx context.Context, competitionID, stageID uuid.UUID) (*SubmissionSettings, error)
 	// SetSettings replaces the ones updated at basedOn, nil for none:
@@ -243,7 +264,8 @@ type SubmissionStore interface {
 	SetSettings(ctx context.Context, competitionID, stageID uuid.UUID, in SubmissionSettings, basedOn *time.Time, by audit.Actor) (SubmissionSettings, error)
 	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (MySubmissions, error)
 	// Submit writes the Entrant's next version, or answers with the last one
-	// and false when w is it again. It reads whether the Stage still takes it
+	// and false when w is it again. With w.Entrant an organizer sends it for
+	// them: after the close too, then late. It reads whether the Stage still takes it
 	// (SubmitRefusal) under the lock it writes with, by the database's clock.
 	Submit(ctx context.Context, w SubmissionWrite) (StageSubmission, bool, error)
 }
@@ -285,18 +307,23 @@ func (s *Submissions) Mine(ctx context.Context, p authz.Principal, id, stageID u
 	return s.store.Mine(ctx, id, stageID, person)
 }
 
-// Submit hands in for the caller's Entrant; false when it is the version they
-// just sent, again.
+// Submit hands in for the caller's Entrant, or as an organizer for in.EntrantID;
+// false when it is the version they just sent, again.
 func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in SubmissionInput) (StageSubmission, bool, error) {
 	person, err := ownID(p)
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
+	if in.EntrantID != nil {
+		if _, _, _, err := s.organizer(ctx, p, id); err != nil {
+			return StageSubmission{}, false, err
+		}
+	}
 	links, err := in.checkedLinks()
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
-	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Person: person, Links: links, Files: []SubmissionFile{}}
+	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, Person: person, Links: links, Files: []SubmissionFile{}}
 	for _, fileID := range in.Files {
 		file, err := s.ownFile(ctx, person, fileID)
 		if err != nil {
@@ -330,10 +357,13 @@ func (s *Submissions) ownFile(ctx context.Context, person, id uuid.UUID) (Submis
 	return SubmissionFile{MediaID: id, Type: m.Type, Size: m.Size}, nil
 }
 
-// FileLink is a read link to a file of the caller's own Entrant's submission.
-// Media gives it only for a file its malware scan found clean, and records it.
+// FileLink is a read link to a file of the caller's own Entrant's submission,
+// or, for an organizer who does not compete here, of any Entrant's. Media gives it only for a file its malware scan found clean, and records it.
 func (s *Submissions) FileLink(ctx context.Context, p authz.Principal, id, stageID, submissionID, mediaID uuid.UUID) (media.ReadLink, error) {
 	mine, err := s.Mine(ctx, p, id, stageID)
+	if errors.Is(err, ErrNotFound) {
+		return s.organizersFileLink(ctx, p, id, stageID, submissionID, mediaID)
+	}
 	if err != nil {
 		return media.ReadLink{}, err
 	}

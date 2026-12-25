@@ -1,0 +1,79 @@
+package handlers
+
+import (
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition"
+)
+
+// List is GET /v1/competitions/{id}/stages/{stageId}/submissions.
+//
+//	@Summary		Aşamanın teslimlerini listele
+//	@Description	Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@ID				listCompetitionSubmissions
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id			path		string	true	"Yarışma"	format(uuid)
+//	@Param			stageId		path		string	true	"Aşama"	format(uuid)
+//	@Param			entrantId	query		string	false	"Yalnız bu yarışmacı, bütün sürümleri"	format(uuid)
+//	@Success		200			{array}		competition.StageSubmission
+//	@Failure		400			{object}	openapi.Problem	"id ya da stageId (invalid_id) ya da entrantId (invalid_query) geçersiz"
+//	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403			{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+//	@Failure		404			{object}	openapi.Problem	"Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+//	@Router			/competitions/{id}/stages/{stageId}/submissions [get]
+func (h *CompetitionSubmissionHandler) List(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	var entrant *uuid.UUID
+	if raw := c.Query("entrantId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return badQuery(c, "entrantId")
+		}
+		entrant = &id
+	}
+	return h.onStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
+		list, err := h.svc.List(c.Context(), p, id, stageID, entrant)
+		return list, fiber.StatusOK, err
+	})
+}
+
+// SetStatus is POST
+// /v1/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status.
+//
+//	@Summary		Teslimin durumunu belirle
+//	@Description	Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@ID				setCompetitionSubmissionStatus
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id				path		string								true	"Yarışma"	format(uuid)
+//	@Param			stageId			path		string								true	"Aşama"	format(uuid)
+//	@Param			submissionId	path		string								true	"Teslim sürümü"	format(uuid)
+//	@Param			body			body		competition.SubmissionStatusInput	true	"Karar"
+//	@Success		200				{object}	competition.StageSubmission
+//	@Failure		400				{object}	openapi.Problem	"Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, durum geçersiz ya da neden çok uzun (competition_invalid; reason: submission_status_invalid, reason_too_long), neden yok (reason_required)"
+//	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403				{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+//	@Failure		404				{object}	openapi.Problem	"Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found); teslim yok (submission_not_found)"
+//	@Failure		409				{object}	openapi.Problem	"Teslim o arada değişti (submission_changed) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status [post]
+func (h *CompetitionSubmissionHandler) SetStatus(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	submissionID, ok := pathID(c, "submissionId")
+	if !ok {
+		return badID(c, "submissionId")
+	}
+	var in competition.SubmissionStatusInput
+	if err := decodeStrict(c.Body(), &in); err != nil {
+		return badBody(c)
+	}
+	return h.onStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
+		submission, err := h.svc.SetStatus(c.Context(), p, id, stageID, submissionID, in)
+		return submission, fiber.StatusOK, err
+	})
+}

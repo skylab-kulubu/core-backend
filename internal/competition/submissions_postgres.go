@@ -59,7 +59,7 @@ func (s *PostgresSubmissions) Mine(ctx context.Context, competitionID, stageID, 
 			last = &out.Submissions[0]
 			out.VersionsLeft = max(0, MaxSubmissionVersions-last.Version)
 		}
-		out.SubmitRefusal = out.Settings.refusal(status, last, now)
+		out.SubmitRefusal = out.Settings.refusal(SubmittedByEntrant, status, last, now)
 		out.CanSubmit = out.SubmitRefusal == ""
 		return nil
 	})
@@ -69,10 +69,16 @@ func (s *PostgresSubmissions) Mine(ctx context.Context, competitionID, stageID, 
 // querySubmissions are the Entrant's versions for the Stage, the last one
 // first; with limit above 0 no more than that.
 func querySubmissions(ctx context.Context, q querier, stageID, entrantID uuid.UUID, limit int) ([]StageSubmission, error) {
+	return selectSubmissions(ctx, q, `v.stage_id = $1 AND v.entrant_id = $2 ORDER BY v.version DESC LIMIT NULLIF($3, 0)`, stageID, entrantID, limit)
+}
+
+// selectSubmissions are the versions v that where, with its order, says, with
+// their files.
+func selectSubmissions(ctx context.Context, q querier, where string, args ...any) ([]StageSubmission, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, entrant_id, version, links, late, submitted_by, submitted_as, submitted_at, status, status_reason, status_at, content_removed_at IS NOT NULL
-		FROM competition_submission_versions WHERE stage_id = $1 AND entrant_id = $2
-		ORDER BY version DESC LIMIT NULLIF($3, 0)`, stageID, entrantID, limit)
+		SELECT v.id, v.entrant_id, v.version, v.links, v.late, v.submitted_by, v.submitted_as, v.submitted_at,
+			v.status, v.status_reason, v.status_at, v.content_removed_at IS NOT NULL
+		FROM competition_submission_versions v WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +125,11 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM competitions WHERE id = $1 FOR SHARE`, w.CompetitionID); err != nil {
 			return err
 		}
-		entrant, status, err := ownPlace(ctx, tx, w.CompetitionID, w.StageID, w.Person)
+		place := ownPlace
+		if w.Entrant != nil {
+			place = placeFor(*w.Entrant)
+		}
+		entrant, status, err := place(ctx, tx, w.CompetitionID, w.StageID, w.Person)
 		if err != nil {
 			return err
 		}
@@ -149,13 +159,13 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 		if err != nil {
 			return err
 		}
-		if refusal := settings.refusal(status, last, now); refusal != "" {
+		if refusal := settings.refusal(w.as(), status, last, now); refusal != "" {
 			return refusal
 		}
 		if err := settings.take(w); err != nil {
 			return err
 		}
-		out, err = writeSubmission(ctx, tx, w, entrant, next, SubmittedByEntrant, now, false)
+		out, err = writeSubmission(ctx, tx, w, entrant, next, now, !now.Before(settings.ClosesAt))
 		created = err == nil
 		return err
 	})
@@ -168,7 +178,7 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 // writeSubmission writes the Entrant's version, whose row the caller holds.
 // ErrFileInvalid when a file is linked to anything but this Entrant's
 // submissions for this Stage.
-func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID, version int, as string, at time.Time, late bool) (StageSubmission, error) {
+func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID, version int, at time.Time, late bool) (StageSubmission, error) {
 	files := make([]uuid.UUID, len(w.Files))
 	for i, f := range w.Files {
 		files[i] = f.MediaID
@@ -188,7 +198,7 @@ func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant 
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, links, late, submitted_by, submitted_as, submitted_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		id, w.CompetitionID, w.StageID, entrant, version, w.Links, late, w.Person, as, at); err != nil {
+		id, w.CompetitionID, w.StageID, entrant, version, w.Links, late, w.Person, w.as(), at); err != nil {
 		return StageSubmission{}, err
 	}
 	if _, err := tx.Exec(ctx, `

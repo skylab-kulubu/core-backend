@@ -92,11 +92,17 @@ func lockSubmissions(ctx context.Context, tx pgx.Tx, competitionID uuid.UUID, by
 	if by.ID == nil {
 		return nil
 	}
+	return refuseCompetitor(ctx, tx, competitionID, *by.ID)
+}
+
+// refuseCompetitor is ErrCompetesHere for a person who is an active Entrant of
+// the Competition.
+func refuseCompetitor(ctx context.Context, q querier, competitionID, person uuid.UUID) error {
 	var competes bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_entrant_members m
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_entrant_members m
 		JOIN competition_entrants e ON e.id = m.entrant_id AND e.status = 'active'
 		JOIN tickets t ON t.id = m.ticket_id AND t.status = 'active'
-		WHERE m.competition_id = $1 AND t.owner_id = $2)`, competitionID, *by.ID).Scan(&competes); err != nil {
+		WHERE m.competition_id = $1 AND t.owner_id = $2)`, competitionID, person).Scan(&competes); err != nil {
 		return err
 	}
 	if competes {

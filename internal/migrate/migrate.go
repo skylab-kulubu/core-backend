@@ -3760,6 +3760,16 @@ $guard$)
 			WHERE proname = 'media_roles_without_legacy'
 			  AND prosrc LIKE '%(''core'', ''competition_submission'')%'
 		  )`,
+	// The lifecycle record's kind of a decision on a submission, NOT VALID in
+	// the first and validated in the second.
+	20261226110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_status''%'`,
+	20261226110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_status''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

@@ -36,6 +36,7 @@ var submissionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrSubmissionFiles:    fmt.Sprintf("Dosya sayısı 1–%d arasında olmalı.", competition.MaxSubmissionFiles),
 	competition.ErrSubmissionFileSize: fmt.Sprintf("Dosya boyutu 1–%d MiB arasında olmalı.", competition.MaxSubmissionFileMiB),
 	competition.ErrSubmissionTypes:    "Dosya türlerini listeden seçin, en az bir tür gerekir.",
+	competition.ErrSubmissionStatus:   "Teslimin durumu geçersiz. Listeden birini seçin.",
 }
 
 var submitRefusalDetails = map[competition.SubmitRefusal]string{
@@ -60,6 +61,10 @@ func submissionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", submissionInputDetails[reason], "competition_invalid", fiber.Map{"reason": string(reason)})
 	case errors.Is(err, competition.ErrFileInvalid):
 		return problemDetailCode(c, fiber.StatusUnprocessableEntity, "Unprocessable Content", "Dosyayı yeniden yükleyip tekrar deneyin.", "file_invalid")
+	case errors.Is(err, competition.ErrSubmissionNotFound):
+		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Bu aşamada böyle bir teslim yok.", "submission_not_found")
+	case errors.Is(err, competition.ErrSubmissionChanged):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Teslim siz bakarken değişti. Son hâlini açıp yeniden deneyin.", "submission_changed")
 	case errors.Is(err, competition.ErrCompetesHere):
 		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Yarıştığınız yarışmanın teslimlerini siz yönetemezsiniz.", "competes_here")
 	}
@@ -175,7 +180,7 @@ func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
 // Submit is POST /v1/competitions/{id}/stages/{stageId}/submissions.
 //
 //	@Summary		Aşamanın görevini teslim et
-//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Dosyayı çağıran yüklemiş olmalı ve dosya bu yarışmacının bu aşamadaki teslimleri dışında hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
+//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Dosyayı çağıran yüklemiş olmalı ve dosya bu yarışmacının bu aşamadaki teslimleri dışında hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; dosyayı düzenleyici yüklemiş olmalıdır. entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.
 //	@ID				submitToCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -183,13 +188,13 @@ func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			id		path		string						true	"Yarışma"	format(uuid)
 //	@Param			stageId	path		string						true	"Aşama"	format(uuid)
-//	@Param			body	body		competition.SubmissionInput	true	"Bağlantılar ve dosyalar"
+//	@Param			body	body		competition.SubmissionInput	true	"Bağlantılar ve dosyalar; entrantId yalnız düzenleyici için"
 //	@Success		201		{object}	competition.StageSubmission
 //	@Success		200		{object}	competition.StageSubmission	"Son sürümün aynısı; yeni sürüm yazılmadı"
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil (unknown_entrant)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi"
-//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi; entrantId ile: düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); entrantId ile aşama yok (stage_not_found)"
 //	@Failure		409		{object}	openapi.Problem	"Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Dosya çağıranın bunun için yüklediği bir dosya değil, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid)"
@@ -213,7 +218,7 @@ func (h *CompetitionSubmissionHandler) Submit(c fiber.Ctx) error {
 // /v1/competitions/{id}/stages/{stageId}/submissions/{submissionId}/files/{mediaId}/link.
 //
 //	@Summary		Teslim edilen dosyayı aç
-//	@Description	Dosyaya 5 dakika geçerli bir okuma bağlantısı verir. Yalnız virüs taraması temiz bulduğunda; verilen her bağlantı ve her açılış kayda geçer. Çağıranın göremediği teslim ya da dosya, yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
+//	@Description	Dosyaya 5 dakika geçerli bir okuma bağlantısı verir. Yalnız virüs taraması temiz bulduğunda; verilen her bağlantı ve her açılış kayda geçer. Çağıranın göremediği teslim ya da dosya, yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; her yarışmacının dosyası için yarışmayı düzenleyebilen ve orada yarışmayanlar.
 //	@ID				createCompetitionSubmissionFileLink
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -225,7 +230,7 @@ func (h *CompetitionSubmissionHandler) Submit(c fiber.Ctx) error {
 //	@Success		201				{object}	media.ReadLink
 //	@Failure		400				{object}	openapi.Problem	"Kimliklerden biri geçersiz (invalid_id)"
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403				{object}	openapi.Problem	"Servis hesabı"
+//	@Failure		403				{object}	openapi.Problem	"Servis hesabı (forbidden) ya da bu yarışmada yarışan ama bu aşamada olmayan düzenleyici (competes_here)"
 //	@Failure		404				{object}	openapi.Problem	"Teslim ya da dosya yok ya da çağıran göremiyor"
 //	@Failure		409				{object}	openapi.Problem	"Dosya taranıyor (media_scanning; retryAfterSeconds)"
 //	@Failure		410				{object}	openapi.Problem	"Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
