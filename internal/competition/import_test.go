@@ -561,14 +561,14 @@ func runExportLeaderboard(t *testing.T, f fixture) {
 		}
 		return n
 	}
-	plain, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, false)
+	plain, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, nil, false)
 	if err != nil || plain.Emails != nil || plain.CompetitionName != c.Name || len(plain.Rows) != 1 || kinds() != 0 {
 		t.Fatalf("without addresses %+v %v", plain, err)
 	}
-	if _, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, true); !errors.Is(err, competition.ErrForbidden) || kinds() != 0 {
+	if _, err := f.svc.ExportLeaderboard(ctx, agcMember, c.ID, nil, true); !errors.Is(err, competition.ErrForbidden) || kinds() != 0 {
 		t.Fatalf("a member through the setting: %v", err)
 	}
-	with, err := f.svc.ExportLeaderboard(ctx, agcLeader, c.ID, true)
+	with, err := f.svc.ExportLeaderboard(ctx, agcLeader, c.ID, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,8 @@ var templateTitles = []string{
 	"Geçiş anahtarı kaldırıldı",
 	"Doğrulama uygulaması eklendi",
 	"Doğrulama uygulaması kaldırıldı",
+	"Giriş hesabı bağlandı",
+	"Giriş hesabı kaldırıldı",
 	"Kişisel e-postan eklendi",
 	"Kişisel e-postan değişti",
 	"Kişisel e-postan kaldırıldı",
@@ -29,7 +31,8 @@ var administratorChanges = []identity.AccountChange{
 	identity.AccountChangePassword, identity.AccountChangePersonalEmail, identity.AccountChangePrimaryEmail,
 	identity.AccountChangeBothEmails, identity.AccountChangeEmailVerified, identity.AccountChangePasswordRemoved,
 	identity.AccountChangeAuthenticatorRemoved, identity.AccountChangePasskeyRemoved, identity.AccountChangeSecurityKeyRemoved,
-	identity.AccountChangeCredentialRemoved, identity.AccountChangeIdentityRemoved, identity.AccountChangeClosed, identity.AccountChangeOpened,
+	identity.AccountChangeCredentialRemoved, identity.AccountChangeIdentityLinked, identity.AccountChangeIdentityRemoved,
+	identity.AccountChangeClosed, identity.AccountChangeOpened,
 }
 
 func TestTitlesAreTheTemplates(t *testing.T) {

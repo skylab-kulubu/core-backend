@@ -163,6 +163,11 @@ type Options struct {
 	// MembersFailureTTL is how long a failed read is kept. Zero is
 	// DefaultMembersFailureTTL.
 	MembersFailureTTL time.Duration
+	// ClubMembership and TeamMembers read Members.YearMembers and the
+	// membership year to set; both nil, while CLUB_MEMBERSHIP is off, leaves
+	// them out.
+	ClubMembership ClubMembership
+	TeamMembers    TeamMembers
 	// Logf writes the line logged when a read of the tree or Home fails; nil is
 	// log.Printf.
 	Logf func(format string, args ...any)
@@ -177,6 +182,8 @@ type service struct {
 	seasons   SeasonLister
 	authz     authz.Authorizer
 	members   *memberCache
+	clubDues  ClubMembership
+	teams     TeamMembers
 	logf      func(format string, args ...any)
 	now       func() time.Time
 	loc       *time.Location
@@ -196,6 +203,9 @@ func NewService(o Options) (Service, error) {
 		logf = log.Printf
 	}
 	s := &service{events: o.Events, store: o.Store, homeStore: o.Home, seasons: o.Seasons, authz: o.Authz, now: now, loc: loc, logf: logf}
+	if o.ClubMembership != nil && o.TeamMembers != nil {
+		s.clubDues, s.teams = o.ClubMembership, o.TeamMembers
+	}
 	if o.Directory != nil {
 		s.members = &memberCache{
 			dir:         o.Directory,
@@ -277,6 +287,7 @@ func (s *service) Summary(ctx context.Context, p authz.Principal) (Summary, erro
 	}
 	sortEventStats(out.EventStats)
 
+	years := s.clubYears(ctx, p)
 	// The Members section is for people: a product's service account gets
 	// none, whatever roles it holds.
 	var registered []time.Time
@@ -286,6 +297,7 @@ func (s *service) Summary(ctx context.Context, p authz.Principal) (Summary, erro
 		if err != nil {
 			out.MembersUnavailable = true
 		} else {
+			members.YearMembers = s.yearMembers(ctx, years)
 			out.Members = &members
 			registered = joined
 		}
@@ -293,7 +305,7 @@ func (s *service) Summary(ctx context.Context, p authz.Principal) (Summary, erro
 	// Home is a part, as Members is: when it cannot be read the rest of the
 	// summary stands, and the panel falls back on it.
 	if s.homeStore != nil && p.Product == "" {
-		home, err := s.home(ctx, p, now, all, covered, daily, out.Members, registered)
+		home, err := s.home(ctx, p, now, all, covered, daily, out.Members, registered, years)
 		if err != nil {
 			s.logf(`{"event":"dashboard_home","outcome":"unavailable","error":%q}`, err.Error())
 			out.HomeUnavailable = true

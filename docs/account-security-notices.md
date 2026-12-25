@@ -1,7 +1,8 @@
 # Account security notices
 
 A person is told when their password, a passkey, an authenticator app or an
-e-mail address changes, whether they changed it or an administrator did. The
+e-mail address changes, whether they changed it or an administrator did, and when
+a sign-in account is linked or removed, by them or by an administrator. The
 notice is a Notification of SkyNotify's, so it comes by e-mail and lands in the
 inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the only sign of a change
 the person did not make, so neither can be turned off.
@@ -14,7 +15,7 @@ value stops core. Code: `internal/securitynotice`.
 Two types of SkyNotify's, whose keys are also their e-mail templates':
 
 - `account.security-alert` goes to the person, by e-mail to their Primary
-  e-mail and to the inbox. `EventTitle` is one of the template's ten titles,
+  e-mail and to the inbox. `EventTitle` is one of the template's twelve titles,
   `EventDetail` one sentence, `OccurredAt` the time in Istanbul
   (`22.12.2026 16:20`).
 - `account.primary-email-changed` goes to the address the Primary e-mail was,
@@ -29,10 +30,11 @@ name or an administrator's.
 | a password set | Yeni parola belirlendi | Keycloak's `UPDATE_CREDENTIAL` |
 | a passkey or security key added, removed | Geçiş anahtarı eklendi, Geçiş anahtarı kaldırıldı | `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL` |
 | an authenticator app added, removed | Doğrulama uygulaması eklendi, Doğrulama uygulaması kaldırıldı | the same |
+| a sign-in account of an identity provider (Microsoft) linked, removed by the person | Giriş hesabı bağlandı, Giriş hesabı kaldırıldı | `FEDERATED_IDENTITY_LINK`, `REMOVE_FEDERATED_IDENTITY` |
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
-| a password reset or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
+| a password set, a credential removed or a sign-in account linked or removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
 
 The administrator's title is one constant, checked by a test: the template
 words its advice by this title.
@@ -51,6 +53,14 @@ told. One's own account is not changed there, so nothing is told twice.
 event's transaction. `consumed_events` drops a repeat, so an event is told once.
 Each credential is its own notice, however close together. Keycloak cannot be
 read: the event is tried again.
+
+**Sign-in account events** are handled the same way. `FEDERATED_IDENTITY_LINK`
+is a link to an account that already existed, at a first Microsoft sign-in or
+from Hesap Merkezi. A first sign-in that opens a new account is a `REGISTER`
+alone, and one that signs in with a linked account makes neither, so neither is
+told. The event does not say which provider's account it is. An administrator's
+removal on the person card is told as theirs, by core's own write, and what they
+link or remove in Keycloak's console by its admin event (below).
 
 **The addresses are compared.** Keycloak's events say that an e-mail changed,
 not what it was. The user sync ([user-sync.md](user-sync.md)) compares, as a step
@@ -81,8 +91,14 @@ the person's change of it.
 publish. The console audit ([console-audit.md](console-audit.md)) reads it back
 within its interval (a minute): a `USER` `ACTION` on
 `users/{id}/reset-password`, or on `users/{id}/credentials/{credential}` for one
-removed. It also finds what a script or another service did through Keycloak's
+removed, or a `USER` `UPDATE` of `users/{id}` that set the password
+([console-audit.md](console-audit.md#an-accounts-update)). It also finds what a script or another service did through Keycloak's
 Admin REST API. core's own writes are left out there, by their author.
+
+A sign-in account linked or removed there is a `USER` `CREATE` or `DELETE` on
+`users/{id}/federated-identity/{provider}`, told without naming the provider. One
+linked within 15 minutes of the account's opening belongs to the sign-up and is not
+told, as at a first sign-in.
 
 - The event names the type of the removed credential since Keycloak 26.7. Without
   it, or for one core has no word for (recovery codes), the person is told that one
@@ -96,11 +112,13 @@ Admin REST API. core's own writes are left out there, by their author.
   what the last 24 hours brought is told once they are on again. For it not to be,
   turn `SECURITY_NOTIFICATION` off first and leave `KEYCLOAK_CONSOLE_AUDIT` on for
   at least one more pass.
+- One password set is one notice: the person's own change is told as theirs, and not
+  again for an update of the account at the same moment.
 - core reads the event's path, author and that type. The new password is not in
   the event; neither the key's name nor the person's data in it is read, and no log
   line or record names the person.
 
-Only these two changes are told from there.
+Nothing else is told from there. The comparison above finds an address.
 
 ## What is not told
 
@@ -204,8 +222,9 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
 2. Core is released with the setting off. Its migrations come with it.
 3. `core.keycloak` is bound to `KK.EVENT.CLIENT.<realm>.SUCCESS.*.UPDATE_CREDENTIAL`
    and `KK.EVENT.CLIENT.<realm>.SUCCESS.*.REMOVE_CREDENTIAL`, before the Keycloak
-   whose provider publishes them (3.7.0) is released. While the setting is off
-   core acks them.
+   whose provider publishes them (3.7.0) is released, and the same way to
+   `….FEDERATED_IDENTITY_LINK` and `….REMOVE_FEDERATED_IDENTITY` before 3.8.0.
+   While the setting is off core acks them.
 4. `KEYCLOAK_CONSOLE_AUDIT=on` for the changes in Keycloak's console, and the
    club's realm keeping its admin events (`adminEventsEnabled`; Realm settings >
    Events > Admin events settings). Check both before turning this on.
@@ -216,7 +235,8 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
 Turning it off stops new notices; the queued ones still go. Before an older
 image, wait for `skylab_outbox_pending{outbox="mail_outbox"}` to reach 0: an
 older core leaves the rows waiting, and the down migration refuses while one
-does.
+does. A core that has the notices but not the sign-in account ones settles a
+waiting one of theirs without sending it.
 
 Off, `account_security_addresses` keeps its rows and nothing updates them: back
 on within a day, the first comparison still tells what changed in between. To
