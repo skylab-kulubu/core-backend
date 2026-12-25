@@ -17,6 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/testjson"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -489,7 +490,7 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 	if got := competitionCall(t, organizer, "POST", one+"/open", ""); got.status != fiber.StatusOK {
 		t.Fatalf("open %d %s", got.status, got.raw)
 	}
-	if got := competitionCall(t, organizer, "POST", one+"/scores", `{"entrantId":"`+entrantID+`","points":73291.5}`); got.status != fiber.StatusCreated {
+	if got := competitionCall(t, organizer, "POST", one+"/scores", `{"entrantId":"`+entrantID+`","points":73291.5}`); got.status != fiber.StatusCreated || !testjson.HasNumber(t, []byte(got.raw), 73291.5) {
 		t.Fatalf("score %d %s", got.status, got.raw)
 	}
 
@@ -498,7 +499,7 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 	if got.status != fiber.StatusOK || len(got.list) != 1 {
 		t.Fatalf("mine %d %s", got.status, got.raw)
 	}
-	if strings.Contains(got.raw, "73291") {
+	if testjson.HasNumber(t, []byte(got.raw), 73291.5) {
 		t.Errorf("an unpublished score is in the answer: %s", got.raw)
 	}
 	row := got.list[0].(map[string]any)
