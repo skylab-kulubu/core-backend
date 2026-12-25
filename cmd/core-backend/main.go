@@ -345,6 +345,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	resultNotices, err := competitionResultNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// News (NEWS_WORKFLOW, docs/news-workflow.md, ADR 0099): off unless
 	// set. Its Leaders are Team managers, so on needs team delegation; a
 	// value core cannot read, or a surfaces register it cannot read, stops
@@ -1441,6 +1445,7 @@ func main() {
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
 	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	prepareCompetitionResultNotices(resultNotices, pool, competitions, sky, publicResultsSite(publicResults != nil, newsSurfaces), mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
