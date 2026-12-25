@@ -1033,14 +1033,15 @@ How to read an answer, in every section:
 |---|---|
 | a section `null` | no source, or never read |
 | a count `null`, `smallGroup: false` | not known |
-| a count `null`, `smallGroup: true` | fewer than ten, not given |
+| a count `null`, `smallGroup: true` | the group it is about is fewer than ten people, not given |
 | `0` | really none |
 
 `links`, `views` and `conversion` have no source yet: `null`.
 
-**The rule of ten** (`internal/smallgroup`, the one place it is written). What
-fewer than ten people did is not given, nor anything it could be worked out
-from by subtraction:
+**The rule of ten** (`internal/smallgroup`, the one place it is written). It
+looks at the size of the group: what a group of fewer than ten people did is
+not given, nor anything it could be worked out from by subtraction. Of ten or
+more a small count is given too (six openers of 41 tracked):
 
 - How many a News went to (`recipients`, `sent`, `undelivered`) is always
   given: it is the News's own number, not a part of it.
@@ -1059,9 +1060,14 @@ own screen too, each address once: `sends` (`0`: never e-mailed),
 recipients whose opens and clicks are counted), `openers`, `clickers`,
 `smallGroup` and `readAt`. Core reads it from SkyNotify (`GET
 /v1/news_sends?slug=`, with the service account and role the sends go with)
-into `news_mail_totals`, one row per News: every hour in the first two days
-after a publication, then daily until 90 days, for every News inscribed has.
-A change that is published starts the days again.
+into `news_mail_totals`, one row per News inscribed has. Every hour in the
+first two days after a publication, and for as long as a mail of the News is
+on its way (`settled`) or its opens and clicks are counted
+(`tracking_open_until`); otherwise daily, so that a mail sent by hand later is
+noticed within a day, for a year after the publication, since by then hardly
+anybody sends a News by hand. After the year only a News whose opens and
+clicks are still counted is read. A change that is published starts the times
+again. One pass, every five minutes, asks about at most 200 News.
 
 SkyNotify deletes the opens and clicks 90 days after a mail and then answers
 `null`; the last counts stay here, and so they do when it counts nobody any
@@ -1069,10 +1075,11 @@ more (`tracked` `0`). People who leave the tracking leave the counts with
 them: when fewer than ten are left, the last counts go too. The counts change
 over time, so after one more mail to a single person two readings may differ
 by that person's; who opened or clicked is only in SkyNotify, for those who
-may see it there. While it does not answer (down, or without
-the route) every count and `readAt` stay as they were, and a News it never
-answered about has `email: null`. `NEWS_MAIL=off` stops the reading, not the
-answer.
+may see it there. While it does not answer (down, or without the route) every
+count and `readAt` stay as they were, and a News it never answered about has
+`email: null`; one without the route (`404`, `405`) is asked again in an hour,
+and the log has a line when it stops answering and when it answers again.
+`NEWS_MAIL=off` stops the reading, not the answer.
 
 **Rolling back.** The release before neither reads nor writes the table. Down
 loses the counts; SkyNotify gives them again for a News of the last 90 days.

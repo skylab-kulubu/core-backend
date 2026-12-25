@@ -1,7 +1,7 @@
 // Package smallgroup is the one rule that keeps a figure of a News from
-// pointing at a few people (docs/news-workflow.md "Measures"): a count of
-// fewer than Min is not given, nor any figure it could be worked out from by
-// subtraction.
+// pointing at a few people (docs/news-workflow.md "Measures"): what a group of
+// fewer than Min did is not given, nor any figure it could be worked out from
+// by subtraction. Each function says which group its rule looks at.
 package smallgroup
 
 import (

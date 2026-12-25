@@ -11,8 +11,9 @@ import (
 )
 
 // What came of a News (docs/news-workflow.md "Measures"), for whoever reads
-// it. Counts only, of no person, and none of fewer than smallgroup.Min
-// people but how many it went to.
+// it. Counts only, of no person; of a group of fewer than smallgroup.Min
+// people nothing but how many the News went to. In a larger group a count may
+// be small (six openers of 41).
 
 // Measures are the measures of a News. A section is null while it has no
 // source or was never read; in it, null with smallGroup false is not known,

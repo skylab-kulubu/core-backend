@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS news_mail_totals (
     small_group  BOOLEAN     NOT NULL DEFAULT false,
     -- When SkyNotify last answered; NULL: it never has.
     read_at      TIMESTAMPTZ,
+    -- When SkyNotify stops counting the opens and clicks; NULL: it counts none.
+    tracking_open_until TIMESTAMPTZ,
     next_read_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT news_mail_totals_read_check CHECK (num_nulls(read_at, sends, recipients, sent) IN (0, 4)),
     CONSTRAINT news_mail_totals_small_check CHECK (NOT small_group OR num_nonnulls(tracked, openers, clickers) = 0),
