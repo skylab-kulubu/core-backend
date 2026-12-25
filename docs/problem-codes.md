@@ -676,6 +676,8 @@ and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
 | 409 | `membership_exists` | `membership`: `id`, `name`, `receivedOn`, `recordedAt`, `recordedBy` (`id`, `name`) | the person has a membership in this year, by account or by a verified address of it |
 | 409 | `membership_address_has_account` | `person`: `id`, `name` | the address is an account's: record the payment on it (`userId`) |
 | 409 | `membership_already_cancelled` | | the record is cancelled |
+| 409 | `membership_not_unlinked` | | the record is on an account, repeats another, or has no address any more: its mail is not sent again |
+| 409 | `membership_mail_limit` | | the record's three mails went |
 | 409 | `membership_year_closed` | | the year is over, or would be with this last day |
 | 409 | `membership_year_has_payments` | | the year has a record, so its first day does not move later |
 | 409 | `membership_year_overlap` | | another year has one of these days |
@@ -685,6 +687,7 @@ and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
 | 422 | `membership_year_not_set` | | the Season has no membership year |
 | 422 | `membership_address_refused` | | the address is on the club's own domain |
 | 429 | `membership_record_limit` | | the caller recorded 300 payments in 24 hours |
+| 429 | `membership_mail_too_soon` | | the record's last mail was asked for less than 24 hours ago, or still waits |
 | 503 | `membership_unavailable` | | the accounts' addresses cannot be read now (`Retry-After`) |
 | 503 | `audit_unavailable` | | the year's change could not be written to the audit record |
 

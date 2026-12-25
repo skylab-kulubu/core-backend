@@ -1157,6 +1157,22 @@
                 ],
                 "type": "object"
             },
+            "ClubMembershipMail": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "mailLastAt": {
+                        "type": "string"
+                    },
+                    "mailSends": {
+                        "description": "MailSends counts the first mail too: 3 at most.",
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "ClubMembershipPage": {
                 "properties": {
                     "items": {
@@ -52959,6 +52975,115 @@
                 "summary": "Yanlış girilmiş üyelik kaydını iptal et",
                 "tags": [
                     "Kulüp üyeliği"
+                ]
+            }
+        },
+        "/memberships/{id}/resend-mail": {
+            "post": {
+                "description": "Hesaba bağlanmamış, iptal edilmemiş bir kaydın \"hesabını aç\" postasını yeniden sıraya koyar: ilk postadan sonra en çok iki kez, son postadan en az 24 saat sonra. Posta kaydın adresine gider; adres yanıtta yoktur. Yetki: üyelik kaydedebilen kişi; servis hesabı kullanamaz.",
+                "operationId": "resendMembershipMail",
+                "parameters": [
+                    {
+                        "description": "Üyelik kaydının kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ClubMembershipMail"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id, param)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelik kaydetme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt yok ya da üyelik postaları kapalı"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt iptal edilmiş (membership_already_cancelled), hesaba bağlı ya da adresi yok (membership_not_unlinked), ya da postaları bitti (membership_mail_limit)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Son postadan 24 saat geçmedi (membership_mail_too_soon)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Üyelik postasını yeniden gönder",
+                "tags": [
+                    "Üyeler"
                 ]
             }
         },

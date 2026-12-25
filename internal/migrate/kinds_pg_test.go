@@ -29,7 +29,7 @@ func TestKindsAfterAllMigrations(t *testing.T) {
 			[]string{"name_shown", "award_given", "member_joined", "staff_granted", "copied_from", "series_attached", "results_imported", "emails_exported"}},
 		{"mail outbox", "../mailoutbox/mailoutbox.go",
 			`INSERT INTO mail_outbox (id, kind, ref_id) VALUES (gen_random_uuid(), $1, gen_random_uuid())`,
-			[]string{"team_meeting_changed", "team_meeting_reminder", "competition_entry_added", "problem_answered"}},
+			[]string{"team_meeting_changed", "team_meeting_reminder", "competition_entry_added", "problem_answered", "club_membership_recorded"}},
 	} {
 		source, err := os.ReadFile(tt.source)
 		if err != nil {

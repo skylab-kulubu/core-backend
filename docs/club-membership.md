@@ -30,6 +30,7 @@ document](openapi.md).
 | `GET /v1/memberships/people?q=` | record | whom to record: 3 letters at least, 10 people at most |
 | `POST /v1/memberships` | record | a payment, with an `Idempotency-Key` |
 | `POST /v1/memberships/{id}/cancel` | manage | no body |
+| `POST /v1/memberships/{id}/resend-mail` | record | no body; while the [mails](#mails) are on |
 | `GET /v1/users/{id}/memberships` | read | a person's records and whether they are a Year member |
 | `GET /v1/users/me/membership` | anyone signed in | their own |
 
@@ -165,7 +166,58 @@ everything else.
 the record was made on it, `sync` when an address was proven later.
 `duplicate_of` marks an unlinked record whose address turned out to belong to
 an account with another record in the same year. The linking itself is not
-built yet, nor are the mails (`mail_sends`, `mail_last_at`).
+built yet. `mail_sends` and `mail_last_at` count the [mails](#mails).
+
+## Mails
+
+With `CLUB_MEMBERSHIP_NOTIFICATION=on`, and `CLUB_MEMBERSHIP=on` too, the person
+is told:
+
+| SkyNotify type | Told when | Where | Variables |
+|---|---|---|---|
+| `club.membership-recorded` | their membership was recorded on their account | inbox and e-mail | `YearLabel`, `Amount`, `ReceivedOn`, `EndedOn` |
+| `club.membership-invite` | it was recorded with an address and no account: how to open one | e-mail | the same, `RegisterURL` |
+| `club.membership-cancelled` | the record was a mistake | inbox and e-mail; without an account by e-mail alone | `YearLabel` |
+
+`YearLabel` is the year as above, `Amount` "20 TL", a day "31.08.2027".
+`EndedOn` is the year's last day when that was over by the time the mail was
+asked for, else empty. `RegisterURL` is the Account center
+(`COMMUNICATION_PREFERENCE_ACCOUNT_CENTER_URL`), the same for everybody: no
+address, name or identifier is in a link.
+
+- **Queued with the record.** The write queues its mail in its own
+  transaction, in [`mail_outbox`](mail-outbox.md), under one key: a try whose
+  answer was lost does not mail twice. The same `Idempotency-Key` again queues
+  nothing.
+- **Read when it goes.** A record cancelled before its mail went is told as
+  cancelled only. Nobody is told once their account is erased or its erasure
+  is asked for. A duplicate is not told that it was recorded.
+- **Still a member.** The cancellation of a record is not told while the person
+  has another one that stands in the same year: on the account, or marked as a
+  duplicate of a record on it. This is read in the cancellation's transaction,
+  under a lock on that person's records, so of two cancelled at once the last
+  one is told. If the cancelled record's own mail was still waiting and the
+  other's had been passed over as a duplicate, the other's is queued. It is
+  asked again at every try to send, with the account's verified addresses too:
+  a person recorded again meanwhile, or recorded twice and not linked yet, is
+  not told. While the addresses cannot be read the mail waits.
+- **Linked in between.** A record that is linked to an account before its mail
+  went tells the account. If the mail was tried before that, the account is not
+  told: the address may have it already.
+- **SkyNotify without the template.** The mail waits and is tried for 24 hours,
+  then it is given up and counted ([mail-outbox.md](mail-outbox.md#worker)). The record
+  stands either way.
+- **Off**, nothing is queued, now or later, and what still waits is settled
+  unsent.
+
+`POST /v1/memberships/{id}/resend-mail` sends the invite of an unlinked record
+again: `202` with `id`, `mailSends` and `mailLastAt`. At most twice, 24 hours
+after the last mail at the earliest, and not while one still waits. It takes
+the right to record a membership and a person's sign-in; no service has it. The route is `404` while the mails are off. A
+cancellation's mail is not counted and is not sent again.
+
+To turn it on: seed the three types in SkyNotify, then set
+`CLUB_MEMBERSHIP_NOTIFICATION=on`.
 
 ## States and numbers
 
@@ -203,6 +255,9 @@ first and in the second, and the fee may have changed during the year.
 | 409 | `membership_year_has_payments` | a later first day for a year with a record |
 | 409 | `membership_year_overlap` | a day of another year |
 | 409 | `membership_already_cancelled` | |
+| 409 | `membership_not_unlinked` | the mail of a record that is not `unlinked`, or has no address any more |
+| 409 | `membership_mail_limit` | the record's three mails went |
+| 429 | `membership_mail_too_soon` | less than 24 hours since its last mail, or one still waits |
 | 409 | `idempotency_conflict` | the key was used for something else |
 | 400 | `request_key_too_long` | a key of more than 128 characters |
 | 429 | `membership_record_limit` | 300 records of one person in 24 hours |
@@ -224,6 +279,8 @@ What day it is is read after them. So
 - of two records of one person, the unique indexes
   (`club_memberships_season_user_key`, `club_memberships_season_email_key`)
   let one through and the other is told of it;
+- a cancellation, while the [mails](#mails) are on, also locks the rows of its
+  person's records in that year, in the order of their ids;
 - an account's erasure holds the table (`SHARE ROW EXCLUSIVE`) before any row,
   so no record of the person lands after it looked.
 
