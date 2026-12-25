@@ -110,8 +110,8 @@ type seriesCreateBody struct {
 	SeriesSettingsBody
 } //	@name	SeriesCreateRequest
 
-// seriesBody reads a Series' settings into body; nil when it could.
-func seriesBody(c fiber.Ctx, body any) (refused bool, err error) {
+// bodyWithPoints reads a body that has points in it.
+func bodyWithPoints(c fiber.Ctx, body any) (refused bool, err error) {
 	bound := c.Bind().Body(body)
 	switch {
 	case bound == nil:
@@ -147,7 +147,7 @@ func (h *CompetitionHandler) CreateSeries(c fiber.Ctx) error {
 		return competitionError(c, err)
 	}
 	var body seriesCreateBody
-	if refused, err := seriesBody(c, &body); refused {
+	if refused, err := bodyWithPoints(c, &body); refused {
 		return err
 	}
 	in := body.input()
@@ -232,7 +232,7 @@ func (h *CompetitionHandler) GetSeries(c fiber.Ctx) error {
 //	@Router			/series/{id} [patch]
 func (h *CompetitionHandler) UpdateSeries(c fiber.Ctx) error {
 	var body SeriesSettingsBody
-	if refused, err := seriesBody(c, &body); refused {
+	if refused, err := bodyWithPoints(c, &body); refused {
 		return err
 	}
 	return h.withSeries(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {

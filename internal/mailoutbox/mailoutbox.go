@@ -76,6 +76,10 @@ const (
 	// ref is the competitor.
 	KindCompetitionEntryAdded   Kind = "competition_entry_added"
 	KindCompetitionEntryRemoved Kind = "competition_entry_removed"
+	// KindCompetitionResultPublished tells the people of an Entrant that
+	// their Competition's result was published (docs/competitions.md
+	// "Telling the competitors"); the row's ref is the Entrant.
+	KindCompetitionResultPublished Kind = "competition_result_published"
 	// KindClubMembershipRecorded and KindClubMembershipCancelled tell a person
 	// that their yearly club membership was recorded, or that the record was a
 	// mistake (docs/club-membership.md "Mails"); the row's ref is the record.
@@ -342,7 +346,7 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	kinds := append([]Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved, KindClubMembershipRecorded, KindClubMembershipCancelled}, TeamWorkKinds...)
+	kinds := append([]Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved, KindCompetitionResultPublished, KindClubMembershipRecorded, KindClubMembershipCancelled}, TeamWorkKinds...)
 	for _, kind := range kinds {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d

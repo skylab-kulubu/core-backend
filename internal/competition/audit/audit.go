@@ -63,6 +63,13 @@ const (
 	// that import taken back.
 	ResultsImported Kind = "results_imported"
 	ImportReverted  Kind = "import_reverted"
+	// StageAdded and StageArchived are a Stage put after the others and one
+	// taken out, StageAdvanced who advanced from a Stage to the next, and
+	// AdvancementRevoked that taken back.
+	StageAdded         Kind = "stage_added"
+	StageArchived      Kind = "stage_archived"
+	StageAdvanced      Kind = "stage_advanced"
+	AdvancementRevoked Kind = "advancement_revoked"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
@@ -93,10 +100,13 @@ type Data struct {
 	// Of any other field there is only the name: what a person typed is not
 	// kept here.
 	Changes []Change `json:"changes,omitempty"`
-	// StageID is the Stage whose setting or Items an edit changed, ItemID
-	// the Item of them, and ConfigVersion the Stage's after it, absent when
+	// StageID is the Stage whose setting or Items an edit changed, that was
+	// added or archived, or that was advanced from (stage_*,
+	// advancement_revoked); Stage is its name then. ItemID is the Item of an
+	// edit, and ConfigVersion the Stage's after it, absent when
 	// it is still scored the same (updated).
 	StageID       *uuid.UUID `json:"stageId,omitempty"`
+	Stage         string     `json:"stage,omitempty" example:"Final"`
 	ItemID        *uuid.UUID `json:"itemId,omitempty"`
 	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`
 	// EntrantID is whose status changed (entrant_status), whose name was
@@ -128,6 +138,10 @@ type Data struct {
 	// deleted one's last (award_*).
 	AwardID *uuid.UUID `json:"awardId,omitempty"`
 	Award   string     `json:"award,omitempty" example:"Birincilik"`
+	// AdvancementID is the Advancement and Entrants how many it took
+	// (stage_advanced, advancement_revoked).
+	AdvancementID *uuid.UUID `json:"advancementId,omitempty"`
+	Entrants      int        `json:"entrants,omitempty" example:"10"`
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`

@@ -143,6 +143,11 @@ is empty for a participation certificate. `competition.entry-added` and
 `competition.entry-removed` go to a person somebody else entered in a
 competition or took out. See [record-notices.md](record-notices.md).
 
+`competition.result-published` goes to the people in a published Competition
+result, by its template key to a guest's address, off until
+`COMPETITION_RESULT_NOTIFICATION=on`. It never carries a place or a score. See
+[competitions.md](competitions.md#telling-the-competitors).
+
 `club.membership-recorded`, `club.membership-invite` and
 `club.membership-cancelled` tell a person of their yearly club membership, off
 until `CLUB_MEMBERSHIP_NOTIFICATION=on`. The invite goes by its template key to
