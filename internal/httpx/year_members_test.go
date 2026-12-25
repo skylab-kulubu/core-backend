@@ -29,6 +29,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/openapi"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
+	"github.com/skylab-kulubu/core-backend/internal/testjson"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -659,7 +660,7 @@ func TestRosterReadsTheMemberships(t *testing.T) {
 					t.Errorf("%s: %s: %s is %v", when, who, id, v)
 				}
 			}
-			if bytes.Contains(got.body, []byte("urus")) || bytes.Contains(got.body, []byte("2000")) {
+			if bytes.Contains(got.body, []byte("urus")) || testjson.HasNumber(t, got.body, 2000) {
 				t.Errorf("%s: %s sees the money: %s", when, who, got.body)
 			}
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/dashboard"
 	"github.com/skylab-kulubu/core-backend/internal/membership"
+	"github.com/skylab-kulubu/core-backend/internal/testjson"
 )
 
 // fakeDues are the club memberships: years with their numbers, and who paid.
@@ -125,7 +126,7 @@ func TestSummaryYearMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "987654") || strings.Contains(string(raw), "mountKurus") {
+	if testjson.HasNumber(t, raw, 987654) || strings.Contains(string(raw), "mountKurus") {
 		t.Errorf("the summary tells the money: %s", raw)
 	}
 
