@@ -18,6 +18,8 @@ var templateTitles = []string{
 	"Geçiş anahtarı kaldırıldı",
 	"Doğrulama uygulaması eklendi",
 	"Doğrulama uygulaması kaldırıldı",
+	"Giriş hesabı bağlandı",
+	"Giriş hesabı kaldırıldı",
 	"Kişisel e-postan eklendi",
 	"Kişisel e-postan değişti",
 	"Kişisel e-postan kaldırıldı",
