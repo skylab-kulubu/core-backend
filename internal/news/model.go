@@ -450,6 +450,18 @@ type News struct {
 	removed removals
 }
 
+// recordSlug is the slug of the News's record and of its page: the one its
+// record has, else the one it will get; empty before the first approval.
+func (n News) recordSlug() string {
+	switch {
+	case n.Inscribed.PublishedSlug != nil:
+		return *n.Inscribed.PublishedSlug
+	case n.Slug != nil:
+		return *n.Slug
+	}
+	return ""
+}
+
 // Latest is the version a list shows: the draft, else the one waiting,
 // else the live one.
 func (n News) Latest() *Version {

@@ -1050,6 +1050,8 @@ may). So a printed code outlives the people around it:
 
 - *The News's address changes* (its sites, its slug): the link keeps its name
   and goes to the new page from the moment the publisher has written it there.
+  The slug is the one inscribed's record has (`published_slug`), so the link
+  never goes ahead of the page.
 - *The News is unpublished, expires or is archived:* the link stays and goes
   to the page's last address; published again, it is the same link.
 - *The News is deleted:* the link stays, still nobody's to change but a
@@ -1070,9 +1072,10 @@ is its own (the code after the link, `utm_source`, the app it came from), else
 the one in the link's target. The count is written in the transaction of the
 click's own row (`url_hits`), so there is never one without the other, and
 stays when that row is deleted. A click that cannot be written, or takes more
-than 250 ms in all (`shorturl.HitBudget`: a connection, the clicker's account,
-the link and the News, whichever it waits for), is not counted; the hop goes
-on.
+than a second in all (`shorturl.HitBudget`: a connection, the clicker's
+account, the link and the News, whichever it waits for), is not counted; the
+hop goes on, and `skylab_short_link_clicks_lost_total`
+([observability.md](observability.md#metrics)) says so.
 
 **Rolling back.** The release before neither reads nor writes `news_id`,
 `page_news_id` or `news_click_days`: clicks it takes are in `url_hits` alone,

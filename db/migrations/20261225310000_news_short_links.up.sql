@@ -37,8 +37,8 @@ CREATE TABLE IF NOT EXISTS news_click_days (
 COMMENT ON TABLE news_click_days IS
     'The clicks on a News''s short links by day and channel (docs/news-workflow.md "Measures"). Counted with the click row, kept as long as the News.';
 
--- The hops wait behind this one's wait for urls: a second at most, or it
--- starts over with core.
+-- The hops wait behind this one's wait for urls: a second at most. Past it
+-- nothing is applied, and the release is run again.
 SET LOCAL lock_timeout = '1s';
 ALTER TABLE urls ADD COLUMN IF NOT EXISTS news_id UUID, ADD COLUMN IF NOT EXISTS page_news_id UUID;
 DO $$

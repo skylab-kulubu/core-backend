@@ -34,12 +34,15 @@ type Service interface {
 	SyncEventForms(ctx context.Context, eventID uuid.UUID, forms []EventForm) error
 	NewsLink(ctx context.Context, newsID uuid.UUID) (URL, error)
 	OpenNewsLink(ctx context.Context, p authz.Principal, in NewsLinkInput) (link URL, opened bool, err error)
+	// Prometheus is the service's metrics for /v1/metrics.
+	Prometheus() string
 }
 
 type service struct {
 	store Store
 	authz authz.Authorizer
 	pages NewsPages
+	lost  lostClicks
 }
 
 func NewService(store Store, az authz.Authorizer, options ...Option) Service {
@@ -81,6 +84,8 @@ func (s *service) Redirect(ctx context.Context, alias string, hit Hit) (URL, err
 	hit.Alias = u.Alias
 	recorded, err := s.store.RecordHit(ctx, u.ID, hit)
 	if err != nil {
+		// The person's hop goes on without its click.
+		s.lost.add(err)
 		return u, nil
 	}
 	return recorded, nil

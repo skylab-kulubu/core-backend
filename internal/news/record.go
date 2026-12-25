@@ -108,7 +108,11 @@ func (s *Service) record(ctx context.Context, n News, v Version) (record, error)
 			return record{}, err
 		}
 	}
-	out := record{Slug: p.Slug}
+	owner, err := s.ownerOf(ctx, c, n)
+	if err != nil {
+		return record{}, err
+	}
+	out := record{Slug: p.Slug, Shared: s.sharedTarget(owner, n, v)}
 	data := map[string]any{
 		"title": p.Title, "body": p.Body, "kind": p.Kind, "author": p.Author, "audience": AudienceEveryone,
 		"featured": p.FeaturedUntil != nil, "coreId": p.NewsID.String(), "coreVersion": p.VersionNumber,
@@ -213,9 +217,6 @@ func (s *Service) record(ctx context.Context, n News, v Version) (record, error)
 	}
 	data["surfaces"] = surfaces
 	put("canonicalUrl", p.CanonicalURL)
-	if p.CanonicalURL != "" {
-		out.Shared = sharedTarget(p.CanonicalURL, p.Slug)
-	}
 	if p.SEO != nil {
 		put("metaTitle", p.SEO.MetaTitle)
 		put("metaDescription", p.SEO.MetaDescription)
