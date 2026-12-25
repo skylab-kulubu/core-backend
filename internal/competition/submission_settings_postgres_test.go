@@ -1,6 +1,7 @@
 package competition_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -12,22 +13,33 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
+
+// readLinks gives a link to whatever it is asked for, and keeps for whom.
+type readLinks struct{ asked []string }
+
+func (l *readLinks) IssueCoreReadLink(_ context.Context, id uuid.UUID, purpose string, onBehalfOf uuid.UUID) (media.ReadLink, error) {
+	l.asked = append(l.asked, purpose+" "+onBehalfOf.String())
+	return media.ReadLink{URL: "https://core.example.test/" + id.String()}, nil
+}
 
 // handingIn is a running Competition whose first Stage takes links and files.
 type handingIn struct {
 	several
-	pool *pgxpool.Pool
-	subs *competition.Submissions
+	pool  *pgxpool.Pool
+	subs  *competition.Submissions
+	links *readLinks
 }
 
 func newHandingIn(t *testing.T, names ...string) handingIn {
 	t.Helper()
 	f, pool := postgresFixture(t)
-	h := handingIn{pool: pool}
+	h := handingIn{pool: pool, links: &readLinks{}}
+	store := media.NewPostgresStore(pool)
 	h.subs = competition.NewSubmissions(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresSubmissions(pool),
-		competition.SubmissionMedia{Types: []string{"application/pdf", "application/zip"}})
+		competition.SubmissionMedia{Store: store, Linker: media.NewLinker(store), Links: h.links, Types: []string{"application/pdf", "application/zip"}})
 	h.several = f.several(t, names...)
 	h.set(t, h.first, openSettings())
 	return h

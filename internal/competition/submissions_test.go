@@ -31,6 +31,10 @@ func TestSubmissionInputIsCheckedFirst(t *testing.T) {
 	}
 	refused("nothing", competition.SubmissionInput{}, competition.ErrSubmissionEmpty)
 	refused("many links", competition.SubmissionInput{Links: slices.Repeat([]string{"https://example.com"}, competition.MaxSubmissionLinks+1)}, competition.ErrTooManyLinks)
+	file := uuid.New()
+	refused("a file twice", competition.SubmissionInput{Files: []uuid.UUID{file, file}}, competition.ErrDuplicateFile)
+	refused("many files", competition.SubmissionInput{Files: make([]uuid.UUID, competition.MaxSubmissionFiles+1)}, competition.ErrTooManyFiles)
+
 	if _, _, err := subs.Submit(t.Context(), authz.Principal{ID: uuid.NewString(), ServiceAccount: true}, c.ID, c.Stages[0].ID,
 		competition.SubmissionInput{Links: []string{"https://example.com"}}); !errors.Is(err, competition.ErrForbidden) {
 		t.Errorf("a service account: %v", err)

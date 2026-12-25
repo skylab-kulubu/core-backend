@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -58,8 +59,16 @@ func (s *submissionStore) Submit(_ context.Context, w competition.SubmissionWrit
 		return s.mine[0], false, nil
 	}
 	s.mine = []competition.StageSubmission{{ID: uuid.New(), EntrantID: w.Person, Version: 1, Links: w.Links, Status: competition.SubmissionPending,
-		SubmittedAs: competition.SubmittedByEntrant, SubmittedAt: time.Now()}}
+		SubmittedAs: competition.SubmittedByEntrant, SubmittedAt: time.Now(),
+		Files: []competition.SubmissionFile{{MediaID: uuid.New(), Name: "oyun.zip", Type: "application/zip", Size: 8, Scan: competition.ScanPending}}}}
 	return s.mine[0], true, nil
+}
+
+// submissionLinks answers with err, or a link.
+type submissionLinks struct{ err error }
+
+func (l *submissionLinks) IssueCoreReadLink(context.Context, uuid.UUID, string, uuid.UUID) (media.ReadLink, error) {
+	return media.ReadLink{URL: "https://core.example.test/x", ExpiresAt: time.Now().Add(time.Minute)}, l.err
 }
 
 // The submission routes, each call and refusal checked against the document.
@@ -67,7 +76,7 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	t.Parallel()
 	keys := testauth.New(t)
 	person := uuid.New()
-	store := &submissionStore{person: person, mine: []competition.StageSubmission{}}
+	store, links := &submissionStore{person: person, mine: []competition.StageSubmission{}}, &submissionLinks{}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
 	competitions := competition.NewMemoryStore(events, tickets, users)
@@ -76,7 +85,7 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	deps.Events = event.NewService(events, az)
 	deps.Competitions = competition.NewService(competitions, events, az)
 	deps.CompetitionSubmissions = competition.NewSubmissions(competitions, events, az, store,
-		competition.SubmissionMedia{Types: []string{"application/zip"}})
+		competition.SubmissionMedia{Store: media.NewMemoryStore(), Linker: media.NewLinker(media.NewMemoryStore()), Links: links, Types: []string{"application/zip"}})
 	app := httpx.New(deps)
 	yk, me, other := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, person.String()), groupToken(t, keys, uuid.NewString())
 	eventID := competitionsSampleEvent(t, app, yk)
@@ -107,6 +116,7 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 		settingsPath = stagePath + "/submission-settings"
 		minePath     = stagePath + "/submissions/mine"
 		submitPath   = stagePath + "/submissions"
+		linkPath     = submitPath + "/{submissionId}/files/{mediaId}/link"
 	)
 	stage := "/v1/competitions/" + created.ID + "/stages/" + created.Stages[0].ID
 	settings, mine, submit := stage+"/submission-settings", stage+"/submissions/mine", stage+"/submissions"
@@ -125,11 +135,20 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	const handIn = `{"links":["https://github.com/x/y"]}`
 	sample(other, post, submitPath, submit, handIn, fiber.StatusNotFound, `"not_found"`)
 	sample(me, post, submitPath, submit, `{"links":["http://x.test"]}`, fiber.StatusBadRequest, `"submission_link_invalid"`)
+	sample(me, post, submitPath, submit, `{"files":["`+uuid.NewString()+`"]}`, fiber.StatusUnprocessableEntity, `"file_invalid"`)
 	store.refusal = competition.RefusedClosed
 	sample(me, post, submitPath, submit, handIn, fiber.StatusConflict, `"submission_closed"`)
 	store.refusal = nil
 	sample(me, post, submitPath, submit, handIn, fiber.StatusCreated, `"version":1`)
 	sample(me, post, submitPath, submit, handIn, fiber.StatusOK, `"version":1`)
+
+	file := submit + "/" + store.mine[0].ID.String() + "/files/" + store.mine[0].Files[0].MediaID.String() + "/link"
+	sample(me, post, linkPath, file, "", fiber.StatusCreated, `"url"`)
+	sample(other, post, linkPath, file, "", fiber.StatusNotFound, `"not_found"`)
+	links.err = media.ErrMediaScanning
+	sample(me, post, linkPath, file, "", fiber.StatusConflict, `"media_scanning"`)
+	links.err = media.ErrPrivateMediaDisabled
+	sample(me, post, linkPath, file, "", fiber.StatusUnprocessableEntity, `"private_media_disabled"`)
 }
 
 // Off (COMPETITION_SUBMISSIONS), the routes are not there, and nothing else

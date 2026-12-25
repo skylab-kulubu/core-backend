@@ -10,8 +10,21 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
+
+// upload is a file the person uploaded for a submission.
+func (h handingIn) upload(t *testing.T, p authz.Principal, fileType string, size int) uuid.UUID {
+	t.Helper()
+	id := uuid.New()
+	if _, err := h.pool.Exec(t.Context(), `INSERT INTO media (id, file_name, file_type, file_url, file_size, kind, purpose, status, visibility, uploaded_by, expires_at)
+		VALUES ($1, 'sunum.pdf', $2, $3, $4, 'FILE', 'competition_submission', 'scanning', 'private', $5, now() + interval '1 day')`,
+		id, fileType, "files/"+id.String(), size, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
 
 func (h handingIn) mine(t *testing.T, p authz.Principal) competition.MySubmissions {
 	t.Helper()
@@ -37,18 +50,27 @@ func TestPostgresASubmissionIsAVersionOfTheEntrants(t *testing.T) {
 		len(mine.Submissions) != 0 || mine.Settings == nil || mine.EntrantID != h.entrants["Ada"] {
 		t.Fatalf("before anything: %+v", mine)
 	}
-	in := link(" https://github.com/ada/oyun ")
+	file := h.upload(t, ada, "application/pdf", 1<<20)
+	in := competition.SubmissionInput{Links: []string{" https://github.com/ada/oyun "}, Files: []uuid.UUID{file}}
 	first, created, err := h.submit(ada, in)
 	if err != nil || !created || first.Version != 1 || first.Status != competition.SubmissionPending || first.Late ||
-		first.SubmittedAs != competition.SubmittedByEntrant || !slices.Equal(first.Links, []string{"https://github.com/ada/oyun"}) {
+		first.SubmittedAs != competition.SubmittedByEntrant || !slices.Equal(first.Links, []string{"https://github.com/ada/oyun"}) ||
+		len(first.Files) != 1 || first.Files[0].MediaID != file || first.Files[0].Scan != competition.ScanPending {
 		t.Fatalf("first: %+v, %v, %v", first, created, err)
 	}
+	var attached bool
+	if err := h.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM media_attachments WHERE media_id = $1 AND owner_type = 'competition_submission' AND owner_id = $2)`,
+		file, first.ID.String()).Scan(&attached); err != nil || !attached {
+		t.Fatalf("the file's attachment: %v, %v", attached, err)
+	}
+
 	// The same again is an answer that got lost, not a version.
 	again, created, err := h.submit(ada, in)
 	if err != nil || created || again.ID != first.ID {
 		t.Fatalf("sent again: %+v, %v, %v", again, created, err)
 	}
-	second, created, err := h.submit(ada, link("https://github.com/ada/oyun2"))
+	// A file goes on into the next version, and the earlier one stays.
+	second, created, err := h.submit(ada, competition.SubmissionInput{Files: []uuid.UUID{file}})
 	if err != nil || !created || second.Version != 2 {
 		t.Fatalf("second: %+v, %v, %v", second, created, err)
 	}
@@ -57,9 +79,20 @@ func TestPostgresASubmissionIsAVersionOfTheEntrants(t *testing.T) {
 		t.Fatalf("mine: %+v", mine)
 	}
 
-	// Another Entrant has nothing of it.
+	if _, err := h.subs.FileLink(t.Context(), ada, h.id, h.first, first.ID, file); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"competition_submission " + ada.ID}; !slices.Equal(h.links.asked, want) {
+		t.Fatalf("asked for %v, want %v", h.links.asked, want)
+	}
+	// Another Entrant has nothing of it, by any id.
 	if mine := h.mine(t, grace); len(mine.Submissions) != 0 {
 		t.Fatalf("Grace sees %+v", mine.Submissions)
+	}
+	for name, ids := range map[string][2]uuid.UUID{"another's": {first.ID, file}, "none": {uuid.New(), uuid.New()}, "another file": {first.ID, uuid.New()}} {
+		if _, err := h.subs.FileLink(t.Context(), grace, h.id, h.first, ids[0], ids[1]); !errors.Is(err, competition.ErrNotFound) {
+			t.Fatalf("a link to %s: %v", name, err)
+		}
 	}
 }
 
@@ -168,13 +201,55 @@ func TestPostgresAStageWithoutSettingsTakesNothing(t *testing.T) {
 	}
 }
 
-// A team hands in as one: whoever is in it now submits and sees every version,
-// and who left it does not.
+func TestPostgresASubmissionTakesOnlyTheCallersOwnFreeFiles(t *testing.T) {
+	h := newHandingIn(t, "Ada", "Grace")
+	ada, grace := h.people["Ada"], h.people["Grace"]
+	hers := h.upload(t, grace, "application/pdf", 8)
+	if _, _, err := h.submit(grace, competition.SubmissionInput{Files: []uuid.UUID{hers}}); err != nil {
+		t.Fatal(err)
+	}
+	other := h.upload(t, ada, "application/pdf", 8)
+	if _, err := h.pool.Exec(t.Context(), `UPDATE media SET purpose = 'answer_file' WHERE id = $1`, other); err != nil {
+		t.Fatal(err)
+	}
+	// One of Ada's own that already is another Entrant's: an organizer's
+	// hand-in for Grace.
+	used := h.upload(t, ada, "application/pdf", 8)
+	if _, err := h.pool.Exec(t.Context(), `INSERT INTO competition_submission_files (version_id, media_id, position)
+		SELECT id, $1, 1 FROM competition_submission_versions`, used); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string]uuid.UUID{"another's": hers, "none": uuid.New(), "another purpose": other, "in use": used} {
+		if _, _, err := h.submit(ada, competition.SubmissionInput{Files: []uuid.UUID{file}}); !errors.Is(err, competition.ErrFileInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for want, in := range map[competition.InvalidReason]competition.SubmissionInput{
+		competition.ErrFileTypeNotTaken: {Files: []uuid.UUID{h.upload(t, ada, "application/zip", 8)}},
+		competition.ErrFileTooBig:       {Files: []uuid.UUID{h.upload(t, ada, "application/pdf", 1<<20+1)}},
+		competition.ErrTooManyFiles: {Files: []uuid.UUID{h.upload(t, ada, "application/pdf", 8), h.upload(t, ada, "application/pdf", 8),
+			h.upload(t, ada, "application/pdf", 8)}},
+	} {
+		if _, _, err := h.submit(ada, in); !errors.Is(err, want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	links := openSettings()
+	links.AcceptsFiles = false
+	h.set(t, h.first, links)
+	if _, _, err := h.submit(ada, competition.SubmissionInput{Files: []uuid.UUID{h.upload(t, ada, "application/pdf", 8)}}); !errors.Is(err, competition.ErrFilesNotTaken) {
+		t.Errorf("a file where only links are taken: %v", err)
+	}
+}
+
+// A team hands in as one: whoever is in it now submits, sees every version
+// and opens its files, and who left it does not.
 func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	f, pool := postgresFixture(t)
 	ctx := t.Context()
+	store := media.NewPostgresStore(pool)
 	subs := competition.NewSubmissions(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresSubmissions(pool),
-		competition.SubmissionMedia{Types: []string{"application/pdf"}})
+		competition.SubmissionMedia{Store: store, Linker: media.NewLinker(store), Links: &readLinks{}, Types: []string{"application/pdf"}})
 	c, err := f.svc.Create(ctx, agcLeader, f.event.ID, competition.CreateInput{Name: "Jam", EntrantMode: competition.ModeTeam})
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +265,15 @@ func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	if _, err := subs.SetSettings(ctx, agcLeader, c.ID, stage, openSettings()); err != nil {
 		t.Fatal(err)
 	}
+	h := handingIn{pool: pool}
+	file := h.upload(t, ada, "application/pdf", 8)
+	first, _, err := subs.Submit(ctx, ada, c.ID, stage, competition.SubmissionInput{Files: []uuid.UUID{file}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := subs.FileLink(ctx, grace, c.ID, stage, first.ID, file); err != nil {
+		t.Fatalf("a teammate opens the file: %v", err)
+	}
 	// Both at once: two versions, in some order.
 	errs := make(chan error, 2)
 	for _, p := range []authz.Principal{ada, grace} {
@@ -204,7 +288,7 @@ func TestPostgresATeamHandsInAsOne(t *testing.T) {
 		}
 	}
 	mine, err := subs.Mine(ctx, grace, c.ID, stage)
-	if err != nil || len(mine.Submissions) != 2 || mine.Submissions[0].Version != 2 || mine.EntrantID != team.ID {
+	if err != nil || len(mine.Submissions) != 3 || mine.Submissions[0].Version != 3 || mine.EntrantID != team.ID {
 		t.Fatalf("the team's: %+v, %v", mine, err)
 	}
 	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, team.ID, competition.TeamInput{RemoveTicketIDs: []uuid.UUID{tickets[0].ID}, Reason: "Ayrıldı"}); err != nil {
