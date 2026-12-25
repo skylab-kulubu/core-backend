@@ -545,6 +545,7 @@ cannot be read answers none and is logged.
 | 403 | `news_short_link_not_allowed` | the News has no short link and the caller may not make one |
 | 404 | `news_no_short_link` | nobody opened the News's short link |
 | 409 | `news_no_page` | no site shows a page of the News |
+| 404 | `news_season_not_found` | the year asked for in `GET /v1/news/measures/summary` is not there, is archived or lacks a date |
 | 403 | `news_site_not_allowed` | the site is another Team's: its Leaders and YK decide what it shows |
 | 409 | `news_pin_limit` | the site has three pinned News already |
 | 409 | `news_surface_not_accepted` | YK approves a version none of whose sites accepted it (`field: surfaces`) |
@@ -1153,6 +1154,7 @@ address or a link. Whoever reads the News reads them.
 |---|---|
 | `GET /v1/news/{id}/measures` | `{newsId, email, links, views, conversion}`; `404` as `GET /v1/news/{id}` |
 | `GET /v1/news/measures?ids=` | `{items}`: the same, `links` without its breakdowns, for at most 100 News, ids separated by commas, in the order asked for, each once. One that is not there or not readable is left out. No id, more than 100 or something else than an id: `400 invalid_query` (`param: ids`) |
+| `GET /v1/news/measures/summary?season=` | a year's News added up, by Team and month ([A year's measures](#a-years-measures)); `403 news_view_not_allowed`, `404 news_season_not_found` |
 
 How to read an answer, in every section:
 
@@ -1219,6 +1221,58 @@ day when there are fewer than ten.
 
 **Rolling back.** The release before neither reads nor writes `news_mail_totals`. Down
 loses the counts; SkyNotify gives them again for a News of the last 90 days.
+
+### A year's measures
+
+`GET /v1/news/measures/summary?season=` answers `{season, totals, previous,
+byTeam, byMonth, top}`: every News for its readers (`news:manage`,
+`news:approve`, DK, `global:read`), a Leader's Teams' and those of the Teams
+below for them, as `view=team` lists them. Others get `403
+news_view_not_allowed`. It adds nothing to what is stored.
+
+**The year** is the one whose days, first and last included and in
+Europe/Istanbul, the News was **first** published in. Published again it stays
+there; unpublished, expired or archived it still counts; never published it
+does not. The `seasonId` a version names is not read. Of two years that share a
+day the one that started later has it. A year that is archived or lacks a date
+is none.
+
+- `season` absent: the year running now, or else the one that ended last (the
+  home page's rule). `season=none`: the News that fall in no year; then, and
+  when there is no year at all, `season` is `null` and `byMonth` is empty.
+- `previous` is the year that started last before it, `null` when there is
+  none. While the year runs, `previous` counts the News first published in as
+  many of its days as this one has had, `through` the last of them (its own end
+  when it was shorter); beside any other year it counts all of it. Clicks are
+  today's totals in both, so the comparison leans a little towards the older
+  News, which have had longer to be clicked.
+
+**A row** (`totals`, `previous.totals`, each of `byTeam` and `byMonth`):
+
+| Field | What | `null` |
+|---|---|---|
+| `haber`, `duyuru` | the News of each kind | |
+| `sent` | the e-mails that went out; a person is counted again for every News. While some of the row's News were not read yet it is the sum of those that were, and still grows | the row has News and none of them was read yet |
+| `tracked`, `clickers` | the recipients whose clicks are counted, and those of them who clicked: the rate is `clickers / tracked`, never of `sent`. In both a person is counted again for every News | both, when no News of the row has both |
+| `excluded` | the News left out of the rate for having fewer than ten tracked | |
+| `linkClicks` | the clicks on the short links | |
+| `views`, `applications` | no source yet | always |
+
+`byTeam` is by the owner Team, a Sub-team's own row and not its parent's;
+`ownerTeamId: null` is the club's, `ownerTeam: null` beside an id a Team that
+is gone. `byMonth` has every month of the year by the News's first
+publication, not by when it was clicked. Each adds up to `totals`. `top` are
+the ten most clicked (`clickers` and `linkClicks` together), under the title
+last published.
+
+**The rule of ten here** (`smallgroup.Rate`). Each figure is a sum of what the
+same reader sees on each News's own page, and a News goes into the rate whole
+or not at all. What came of one with fewer than ten tracked is not even kept,
+so a total less its Teams or months leaves nothing of it: only `excluded` says
+it is there. `tracked` is therefore `null` or at least ten.
+
+**Cost.** Two queries whatever the number of News (the Seasons, the News with
+their counts), and Keycloak once per Team named.
 
 ## Notices
 
