@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // NewsSendTotals is what came of every send of a News, from core and from
@@ -22,17 +23,22 @@ type NewsSendTotals struct {
 	Tracked  *int64 `json:"tracked"`
 	Openers  *int64 `json:"openers"`
 	Clickers *int64 `json:"clickers"`
+	// Settled: no recipient waits and no send is scheduled.
+	Settled bool `json:"settled"`
+	// TrackingOpenUntil is when the three counts above become null; null when
+	// they are.
+	TrackingOpenUntil *time.Time `json:"tracking_open_until"`
 }
 
 // NewsSendTotals reads what came of the News published as slug. One never
 // sent answers no sends; a SkyNotify without the route refuses (405), as a
-// *NewsSendError.
+// *NewsSendError. The refusal is the caller's to log.
 func (s *SkyNotify) NewsSendTotals(ctx context.Context, slug string) (NewsSendTotals, error) {
 	var out struct {
 		NewsSendTotals
 		Sends *int64 `json:"sends"`
 	}
-	if err := s.news(ctx, http.MethodGet, "/v1/news_sends?slug="+url.QueryEscape(slug), "", nil, &out); err != nil {
+	if err := s.askNews(ctx, http.MethodGet, "/v1/news_sends?slug="+url.QueryEscape(slug), "", nil, &out); err != nil {
 		return NewsSendTotals{}, err
 	}
 	if out.Sends == nil {

@@ -64,7 +64,7 @@ func (s *PostgresStore) claimMeasure(ctx context.Context, now time.Time) (dueMea
 			FROM news n
 			CROSS JOIN LATERAL (SELECT max(v.published_at) AS published_at FROM news_versions v WHERE v.news_id = n.id) p
 			LEFT JOIN news_mail_totals t ON t.news_id = n.id
-			WHERE n.published_slug IS NOT NULL AND p.published_at > $2
+			WHERE n.published_slug IS NOT NULL AND (p.published_at > $2 OR t.tracking_open_until > $1)
 				AND (t.news_id IS NULL OR t.next_read_at <= $1 OR p.published_at > $3 AND t.next_read_at > $4)
 			ORDER BY t.next_read_at NULLS FIRST, n.id LIMIT 1
 		), claimed AS (
@@ -84,13 +84,13 @@ func (s *PostgresStore) claimMeasure(ctx context.Context, now time.Time) (dueMea
 // keepEmailMeasure writes what SkyNotify answered. When it no longer knows
 // what the tracked recipients did (their mails are 90 days old), or counts
 // none of them any more, the last counts of them stay.
-func (s *PostgresStore) keepEmailMeasure(ctx context.Context, id uuid.UUID, m EmailMeasure, next time.Time) error {
+func (s *PostgresStore) keepEmailMeasure(ctx context.Context, id uuid.UUID, m EmailMeasure, openUntil *time.Time, next time.Time) error {
 	forgotten := m.Sends > 0 && m.Tracked == nil && !m.SmallGroup
 	_, err := s.pool.Exec(ctx, `UPDATE news_mail_totals SET sends = $2, recipients = $3, sent = $4, undelivered = $5,
 			tracked = CASE WHEN $6 THEN tracked ELSE $7 END, openers = CASE WHEN $6 THEN openers ELSE $8 END,
 			clickers = CASE WHEN $6 THEN clickers ELSE $9 END, small_group = CASE WHEN $6 THEN small_group ELSE $10 END,
-			read_at = $11, next_read_at = $12
+			read_at = $11, tracking_open_until = $12, next_read_at = $13
 		WHERE news_id = $1`,
-		id, m.Sends, m.Recipients, m.Sent, m.Undelivered, forgotten, m.Tracked, m.Openers, m.Clickers, m.SmallGroup, m.ReadAt, next)
+		id, m.Sends, m.Recipients, m.Sent, m.Undelivered, forgotten, m.Tracked, m.Openers, m.Clickers, m.SmallGroup, m.ReadAt, openUntil, next)
 	return err
 }

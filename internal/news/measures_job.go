@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,12 +20,13 @@ import (
 const (
 	// MeasureInterval is how often the worker looks for News due.
 	MeasureInterval = 5 * time.Minute
-	// measureOften is how long after its publication a News is read every
-	// measureOftenEvery; until measureFor it is read every measureEvery.
+	// A News is read every measureOftenEvery for measureOften after its
+	// publication, and for as long as a mail of it is on its way or its opens
+	// and clicks are counted; else every measureEvery, until measureFor.
 	measureOften      = 48 * time.Hour
 	measureOftenEvery = time.Hour
 	measureEvery      = 24 * time.Hour
-	measureFor        = 90 * 24 * time.Hour
+	measureFor        = 365 * 24 * time.Hour
 	// measureBatch is how many News one pass reads at most.
 	measureBatch = 200
 )
@@ -37,12 +39,45 @@ type MailTotals interface {
 // MeasureReport is what one pass did.
 type MeasureReport struct {
 	Read int
-	// Unanswered: SkyNotify did not answer; the counts stay as they were.
-	Unanswered int
+	// Unanswered is why SkyNotify did not answer the last question, "" when it
+	// did or none was due; the counts stay as they were.
+	Unanswered string
+	// NoRoute: it is from before the route.
+	NoRoute bool
 }
 
-func (r MeasureReport) String() string {
-	return fmt.Sprintf("read %d, unanswered %d", r.Read, r.Unanswered)
+// unanswered reports a pass that ended with err, its question not answered.
+func (r MeasureReport) unanswered(err error) MeasureReport {
+	r.Unanswered = "no answer"
+	var refused *mail.NewsSendError
+	if errors.As(err, &refused) && refused.Status != 0 {
+		r.Unanswered = fmt.Sprintf("status %d", refused.Status)
+		r.NoRoute = refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed
+	}
+	return r
+}
+
+// measureWatch is what the worker keeps between its passes: why SkyNotify did
+// not answer, and until when it is not asked.
+type measureWatch struct {
+	unanswered string
+	until      time.Time
+}
+
+// passed takes what the pass at now did and answers the line to log, "" while
+// nothing changed. A SkyNotify without the route is asked again in an hour.
+func (w *measureWatch) passed(r MeasureReport, now time.Time) string {
+	if r.NoRoute {
+		w.until = now.Add(measureOftenEvery)
+	}
+	if r.Unanswered == w.unanswered || r.Unanswered == "" && r.Read == 0 {
+		return ""
+	}
+	w.unanswered = r.Unanswered
+	if r.Unanswered == "" {
+		return "SkyNotify answers again"
+	}
+	return "SkyNotify does not answer: " + r.Unanswered
 }
 
 // dueMeasure is a published News whose e-mails are to be read.
@@ -74,14 +109,14 @@ func (s *Service) MeasurePass(ctx context.Context) (MeasureReport, error) {
 		}
 		totals, err := s.mail.Totals.NewsSendTotals(ctx, due.Slug)
 		if err != nil {
-			report.Unanswered++
-			break
+			return report.unanswered(err), nil
 		}
 		next := now.Add(measureEvery)
-		if now.Sub(due.PublishedAt) < measureOften {
+		if now.Sub(due.PublishedAt) < measureOften || !totals.Settled ||
+			totals.TrackingOpenUntil != nil && totals.TrackingOpenUntil.After(now) {
 			next = now.Add(measureOftenEvery)
 		}
-		if err := s.store.keepEmailMeasure(ctx, due.NewsID, emailMeasure(totals, now), next); err != nil {
+		if err := s.store.keepEmailMeasure(ctx, due.NewsID, emailMeasure(totals, now), totals.TrackingOpenUntil, next); err != nil {
 			return report, err
 		}
 		report.Read++
@@ -101,13 +136,19 @@ func (s *Service) RunMeasures(ctx context.Context) <-chan struct{} {
 		}
 		ticker := time.NewTicker(MeasureInterval)
 		defer ticker.Stop()
+		var watch measureWatch
 		for {
-			report, err := s.MeasurePass(ctx)
-			if err != nil && ctx.Err() == nil {
-				s.logf("news measures: %v", err)
-			}
-			if report != (MeasureReport{}) {
-				s.logf("news measures: %s", report)
+			if now := s.now(); !now.Before(watch.until) {
+				report, err := s.MeasurePass(ctx)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					s.logf("news measures: %v", err)
+				}
+				if line := watch.passed(report, now); line != "" {
+					s.logf("news measures: %s", line)
+				}
 			}
 			select {
 			case <-ctx.Done():

@@ -41,12 +41,12 @@ func (e *newsEnv) measure(totals *newsTotals, shift time.Duration) []string {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	want := news.MeasureReport{Read: len(totals.asked)}
+	read, unanswered := len(totals.asked), false
 	if totals.refuse != nil {
-		want = news.MeasureReport{Unanswered: len(totals.asked)}
+		read, unanswered = 0, len(totals.asked) > 0
 	}
-	if report != want {
-		e.t.Fatalf("report %s, want %s", report, want)
+	if report.Read != read || (report.Unanswered != "") != unanswered {
+		e.t.Fatalf("asked about %v: %+v", totals.asked, report)
 	}
 	return totals.asked
 }
@@ -73,15 +73,16 @@ func (e *newsEnv) measured(id string, sends int) {
 
 func count(n int64) *int64 { return &n }
 
-// A published News is read hourly for two days, then daily until day 90; one
+// A published News is read hourly for two days, then daily for a year; one
 // the sites do not have is not asked about. Published again, it is read
-// hourly again.
+// hourly again, and so it is while a mail of it is on its way or its opens
+// and clicks are counted, however late the mail was sent.
 func TestNewsMeasuresPace(t *testing.T) {
 	t.Parallel()
 	e, _, _ := newsPublishingEnv(t)
 	id := e.livePublished(newsAirlab, fullHaber)
 	e.mustCreate("leader", newsAirlab, fullHaber)
-	totals := &newsTotals{answer: mail.NewsSendTotals{Sends: 1}}
+	totals := &newsTotals{answer: mail.NewsSendTotals{Settled: true}}
 	if asked := e.measure(totals, 0); len(asked) != 0 {
 		t.Fatalf("asked about %v, which inscribed does not have", asked)
 	}
@@ -118,8 +119,30 @@ func TestNewsMeasuresPace(t *testing.T) {
 	expect(10*day+3*hour+30*time.Minute, false)
 	expect(10*day+5*hour, true)
 
-	expect(99*day, true)
-	expect(101*day, false)
+	expect(200*day, true)
+	expect(200*day+2*hour, false)
+	totals.answer = mail.NewsSendTotals{Sends: 1, Recipients: 40}
+	expect(201*day+hour, true)
+	counted := func(until time.Duration) mail.NewsSendTotals {
+		at := newsNow.Add(until)
+		return mail.NewsSendTotals{Sends: 1, Recipients: 40, Sent: 40, Tracked: count(40), Openers: count(9), Clickers: count(3), Settled: true, TrackingOpenUntil: &at}
+	}
+	totals.answer = counted(291 * day)
+	expect(201*day+3*hour, true)
+	expect(201*day+3*hour+30*time.Minute, false)
+	expect(201*day+5*hour, true)
+	expect(290*day, true)
+	expect(290*day+2*hour, true)
+	totals.answer = mail.NewsSendTotals{Sends: 1, Recipients: 40, Sent: 40, Settled: true}
+	expect(291*day+hour, true)
+	expect(291*day+3*hour, false)
+
+	// A year after the publication only a mail still counted is read.
+	totals.answer = counted(380 * day)
+	expect(374*day, true)
+	expect(376*day, true)
+	expect(376*day+2*hour, true)
+	expect(381*day, false)
 }
 
 // The counts stay as they were while SkyNotify does not answer, and what the
@@ -216,7 +239,7 @@ func TestNewsMeasuresWithoutMail(t *testing.T) {
 	e.mailOff = true
 	svc := e.service(nil)
 	if report, err := svc.MeasurePass(context.Background()); err != nil || report != (news.MeasureReport{}) {
-		t.Fatalf("%s %v", report, err)
+		t.Fatalf("%+v %v", report, err)
 	}
 	select {
 	case <-svc.RunMeasures(context.Background()):
