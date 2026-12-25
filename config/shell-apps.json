@@ -4,7 +4,7 @@
     {
       "id": "admin",
       "name": "Yönetim",
-      "description": "Üyeler ve etkinlikler",
+      "description": "Kişiler ve etkinlikler",
       "icon": "shield-check",
       "urls": {
         "production": "https://admin.yildizskylab.com",
