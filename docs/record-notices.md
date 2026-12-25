@@ -13,6 +13,9 @@ records:
 Unset or `off`: nobody is told and nothing is queued; any other value stops
 startup.
 
+A yearly club membership has mails and a setting of its own
+([club-membership.md](club-membership.md#mails)).
+
 ## Rules
 
 - **Queued with the change.** The write that makes the change queues the notice
@@ -93,7 +96,9 @@ removed and brought back, tells nothing.
 An entry given to another person, or moved to another Event, is a new entry for
 the person it now names. Whoever it was taken from is not told. The entries are
 those of `/v1/competitors`, all accounts; those of a Competition's ledger
-([competitions.md](competitions.md)) are not told here.
+([competitions.md](competitions.md)) are not told here; its published result is
+told by a setting of its own
+([competitions.md](competitions.md#telling-the-competitors)).
 
 ## Turning it on
 

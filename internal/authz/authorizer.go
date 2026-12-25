@@ -188,6 +188,8 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 			return a.privileged(p, RoleNewsApprove)
 		}
 		return a.privileged(p, RoleNewsManage)
+	case TypeMembership:
+		return a.allowMembership(p, action)
 	case TypeTeam:
 		return action == Read
 	case TypeGroup:
@@ -206,6 +208,31 @@ func (a *authorizer) Allow(p Principal, r Resource, action Action) bool {
 	default:
 		return false
 	}
+}
+
+// allowMembership decides TypeMembership with the routes on
+// (Policy.ClubMembership), for a person, never a service account: ADMIN and
+// YK (membership:manage) do everything; a Privileged reader (DK, global:read)
+// reads; a holder of membership:record records and reads, whatever the mode,
+// but cancels nothing, sets no year, and is not shown on a roster who has not
+// paid (List). DK records nothing even with the role. membership:record is
+// read apart from the Privileged checks: it stands for no Privileged Group, so
+// ADMIN and YK lacking it are no disagreement.
+func (a *authorizer) allowMembership(p Principal, action Action) bool {
+	if !a.policy.ClubMembership || p.ID == "" || p.ServiceAccount || p.Product != "" {
+		return false
+	}
+	switch action {
+	case Read:
+		return hasRole(p, RoleMembershipRecord) || a.privilegedRead(p, RoleMembershipManage)
+	case List:
+		return a.privilegedRead(p, RoleMembershipManage)
+	case Create:
+		return (hasRole(p, RoleMembershipRecord) && !a.readerOnly(p)) || a.privileged(p, RoleMembershipManage)
+	case Update, Delete:
+		return a.privileged(p, RoleMembershipManage)
+	}
+	return false
 }
 
 // allowEvent decides on an Event, its days and its Sessions. Editing them

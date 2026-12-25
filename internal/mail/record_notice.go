@@ -17,6 +17,10 @@ const (
 	CertificateRevokedType      = "core.certificate-revoked"
 	CompetitionEntryAddedType   = "competition.entry-added"
 	CompetitionEntryRemovedType = "competition.entry-removed"
+	// CompetitionResultPublishedType says that a Competition the person was
+	// in has its result (docs/competitions.md "Telling the competitors"),
+	// never what it is. A guest gets it by address.
+	CompetitionResultPublishedType = "competition.result-published"
 )
 
 const kindRecordNotice = "record_notice"

@@ -557,6 +557,8 @@ cannot be read answers none and is logged.
 | 409 | `news_email_already_sent` | the News went, or is about to go, to this audience; or it is too late to take the e-mail back |
 | 409 | `news_email_sending` | the e-mail is being handed over, or its answer was lost: it cannot be taken back now |
 | 409 | `news_email_off` | `NEWS_MAIL` is off |
+| 409 | `news_email_year_unavailable` | the year's members, while today is in no membership year or `CLUB_MEMBERSHIP` is off |
+| 409 | `news_email_year_changed` | the year's members, of a year that is not today's: the audience is chosen again |
 | 409 | `news_email_no_address` | a test, by an account without a Primary e-mail |
 | 429 | `news_email_test_limit` | more than three tests a minute by one person |
 | 503 | `news_email_unavailable` | the communication preferences are off (the count), or SkyNotify did not take the test |
@@ -893,18 +895,19 @@ version. SkyNotify writes and sends it (`POST /v1/news_sends/approved`): it
 reads the record from inscribed and asks core who the audience is
 ([news-audience.md](news-audience.md)). core never holds the recipients.
 
-**The request** (`email` of the version): `requested`, `audience` (`all`, or
-`teamIds`), `format`, `subject` and `preheader` (left out: the News's own),
+**The request** (`email` of the version): `requested`, `audience` (one of
+`all`, everyone registered; `teamIds`; and `yearMembers` with `seasonId`, the
+[membership year](club-membership.md)'s members), `format`, `subject` and `preheader` (left out: the News's own),
 and `commercialContentAbsent`, the writer's statement that the e-mail does not
 promote anything, without which the version is not submitted
 (`422 news_incomplete`, `field: email`). A draft is merge-patched, so a change
-from Teams to every member clears the Teams too:
-`"audience": {"all": true, "teamIds": null}`.
+from one kind to another clears the first:
+`"audience": {"all": true, "teamIds": null, "yearMembers": null, "seasonId": null}`.
 
 | Who | Audience |
 |---|---|
 | a Leader | the Teams they lead and those below; every one of them, or `422 news_email_audience_not_allowed` |
-| YK, ADMIN | any Team, every member |
+| YK, ADMIN | any Team, every member, the year's members |
 | a member author | none: they ask, and the Leader chooses as they pass the version on (`review/forward` with `email.audience`; kept as the version's `leaderEmail`) |
 
 A Team's audience is its members and those of the Teams below it. A Leader's
@@ -912,6 +915,17 @@ edit keeps an audience YK chose, but only YK submits it. YK keeps the request
 or takes it off at approval, never adds one, and has to say which: with
 e-mails on, an approval without `email` is `422 news_email_decision_required`.
 The panel shows the audience beside that choice.
+
+**The year's members** are of the year the writer counted. The capabilities
+(`news.email.yearMembers`: `{seasonId, label}`) offer it to YK and ADMIN alone,
+and are `null` while there is no year to choose; the count answers its
+`seasonId`, and the request carries it. The year is checked as the request is
+written, submitted and approved (`409 news_email_year_changed`,
+`news_email_year_unavailable`), and by core again as SkyNotify sends it: an
+e-mail whose year ended meanwhile is given up (`news_send.year_changed`), and
+one asked for while the memberships are switched off waits as for any `503`.
+It never goes to everyone instead. An older core that reads such a request
+sees no audience, and SkyNotify refuses the e-mail it makes of it.
 
 **Once.** A News goes to an audience once: while an e-mail to the same Teams
 (in any order) waits, goes or went, another request for them is
@@ -1028,7 +1042,7 @@ same: a try got no answer. It is not asked about again.
 
 | Route | What |
 |---|---|
-| `GET /v1/news/{id}/email/count?version=&all=&teams=` | who the e-mail would reach now: the version's audience, or the one asked about (`all=true`, or `teams` as ids separated by commas), which the caller may choose. `counts`, `skipped` by reason, `format`, `sentFormat`, `alreadySent` |
+| `GET /v1/news/{id}/email/count?version=&all=&teams=&yearMembers=&seasonId=` | who the e-mail would reach now: the version's audience, or the one asked about (`all=true`, `teams` as ids separated by commas, or `yearMembers=true`, today's year unless `seasonId` names it), which the caller may choose. `audience`, `year` for the year's members, `counts`, `skipped` by reason, `format`, `sentFormat`, `alreadySent` |
 | `POST /v1/news/{id}/email/test?version=` | `202 {sentTo, sentFormat}`: the version as its readers would get it, "[Deneme]" before its subject, to the caller's own Primary address and no other. Three a minute |
 
 Both are for whoever writes, reviews or approves the News.

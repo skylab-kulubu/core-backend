@@ -59,6 +59,9 @@ type TableView struct {
 	// AsOf is the moment its records end at (frozen, ended); null in the
 	// other states.
 	AsOf *time.Time `json:"asOf"`
+	// StageID is the Stage the table is of, hidden or not; absent in a
+	// Competition with one, and once the result is published.
+	StageID *uuid.UUID `json:"stageId,omitempty"`
 
 	// until is the last moment whose records it may ever show, zero for none:
 	// AsOf, set while the table is still live too, so that no clock decides
@@ -67,13 +70,14 @@ type TableView struct {
 }
 
 // tableView is the one rule of who sees c's table and up to when; shown is
-// whether the public pages show what is on its Event.
+// whether the public pages show what is on its Event. Of several Stages the
+// table is the shownStage's.
 func tableView(c Competition, shown bool, now time.Time) TableView {
 	hidden := TableView{State: TableHidden, Audience: AudienceNobody}
 	if !shown || c.ArchivedAt != nil || c.Status != StatusRunning && c.Status != StatusClosed || len(c.Stages) == 0 {
 		return hidden
 	}
-	stage := c.Stages[0]
+	stage := c.shownStage()
 	audience := AudienceNobody
 	switch {
 	case stage.Visibility == VisibilityParticipants:
@@ -91,23 +95,31 @@ func tableView(c Competition, shown bool, now time.Time) TableView {
 	if audience == AudienceNobody || c.Status == StatusClosed && c.closedAt == nil {
 		return hidden
 	}
-	v := TableView{State: TableLive, Audience: audience}
-	if stage.Visibility == VisibilityFrozen && stage.FreezeAt != nil {
-		v.until = *stage.FreezeAt
-		if !now.Before(v.until) {
-			v.State = TableFrozen
-		}
-	}
-	if c.Status == StatusClosed {
+	v := TableView{State: TableLive, Audience: audience, until: c.tableEnds(stage)}
+	switch {
+	case c.Status == StatusClosed:
 		v.State = TableEnded
-		if v.until.IsZero() || c.closedAt.Before(v.until) {
-			v.until = *c.closedAt
-		}
+	case !v.until.IsZero() && !now.Before(v.until):
+		v.State = TableFrozen
 	}
 	if v.State != TableLive {
 		v.AsOf = new(v.until.UTC())
 	}
 	return v
+}
+
+// tableEnds is the last moment whose records the Stage's table ever shows
+// outside the organizers' screens before a result is published: its freeze or
+// c's closing, the earlier one; zero while there is neither.
+func (c Competition) tableEnds(stage Stage) time.Time {
+	var ends time.Time
+	if stage.Visibility == VisibilityFrozen && stage.FreezeAt != nil {
+		ends = *stage.FreezeAt
+	}
+	if c.Status == StatusClosed && c.closedAt != nil && (ends.IsZero() || c.closedAt.Before(ends)) {
+		ends = *c.closedAt
+	}
+	return ends
 }
 
 // shownEvent reports whether the public pages show what is on ev; an archived
@@ -201,7 +213,7 @@ var tableFields = []string{"visibility", "freezeAt"}
 // scores reports whether a change of fields is one of how the Stage is
 // scored, or of its Items.
 func scores(fields []string) bool {
-	return slices.ContainsFunc(fields, func(f string) bool { return !slices.Contains(tableFields, f) })
+	return slices.ContainsFunc(fields, func(f string) bool { return f != "name" && !slices.Contains(tableFields, f) })
 }
 
 // shows reports whether a change of fields changes who sees the table.
@@ -222,6 +234,8 @@ type Past struct {
 	settings []pastStage
 	// statuses are the Entrants' statuses until until, earliest first.
 	statuses []pastStatus
+	// advancements are who was in a later Stage, by their own times.
+	advancements []Advancement
 }
 
 type pastStage struct {
@@ -255,6 +269,7 @@ func (p Past) at(stage Stage, l stageLedger, t time.Time) (Stage, stageLedger) {
 			break
 		}
 	}
+	stage.advanced = advancedTo(stage.ID, p.advancements, t)
 	status := map[uuid.UUID]string{}
 	for _, old := range p.statuses {
 		if _, ok := status[old.entrant]; !ok && old.until.After(t) {
@@ -307,6 +322,10 @@ type PublicLeaderboard struct {
 	// (the table as it was last seen, its result not published yet) or
 	// published.
 	State string `json:"state" enums:"live,frozen,ended,published" example:"live"`
+	// Stage is the name of the Stage the table is of; absent in a Competition
+	// with one, for a Stage without a name, and once the result is published,
+	// which is all Stages'.
+	Stage string `json:"stage,omitempty" example:"Final"`
 	// FreezeAt is when the table freezes, or froze; absent for one that does
 	// not, and once the result is published.
 	FreezeAt *time.Time `json:"freezeAt,omitempty"`
@@ -335,7 +354,11 @@ func newVisibleTable(c Competition, ev PublicEvent, ownerTeam, asks string, now 
 		board.PublishedAt, board.Version = &c.LatestResult.PublishedAt, c.LatestResult.Version
 		rows, err = published()
 	} else {
-		board.FreezeAt = inUTC(c.Stages[0].FreezeAt)
+		stage := c.shownStage()
+		board.FreezeAt = inUTC(stage.FreezeAt)
+		if len(c.Stages) > 1 {
+			board.Stage = stage.Name
+		}
 		rows, err = standingRows(c, view.until, now, ledger)
 	}
 	if err != nil {
@@ -348,15 +371,16 @@ func newVisibleTable(c Competition, ev PublicEvent, ownerTeam, asks string, now 
 	return board, nil
 }
 
-// standingRows are the rows a publication would have written at until, zero
-// for now, without Awards: they are the publication's. What occurs after now
-// is not in them either: the table at the end would take it back.
+// standingRows are the rows of the shownStage's table at until, zero for now,
+// as a publication would write them, without Awards: they are the
+// publication's. What occurs after now is not in them either: the table at
+// the end would take it back.
 func standingRows(c Competition, until, now time.Time, ledger func() (stageLedger, Past, error)) ([]ResultRow, error) {
 	l, past, err := ledger()
 	if err != nil {
 		return nil, err
 	}
-	stage := c.Stages[0]
+	stage := c.shownStage()
 	if !until.IsZero() {
 		stage, l = past.at(stage, l, until)
 	}
@@ -424,8 +448,7 @@ func (p *Public) table(ctx context.Context, slug, asks string) (PublicLeaderboar
 	})
 }
 
-// LeaderboardAt is Leaderboard at an earlier moment (Past.at), nil for now.
-func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, asOf *time.Time) (Leaderboard, error) {
+func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, stageID *uuid.UUID, asOf *time.Time) (Leaderboard, error) {
 	c, ev, err := s.fetch(ctx, p, id, false)
 	if err != nil {
 		return Leaderboard{}, err
@@ -433,7 +456,7 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	if err := s.allow(p, ev, authz.Read); err != nil {
 		return Leaderboard{}, err
 	}
-	stage, err := stageOf(c, nil)
+	stage, err := stageOf(c, stageID)
 	if err != nil {
 		return Leaderboard{}, err
 	}
@@ -456,11 +479,14 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 		return Leaderboard{}, err
 	}
 	now := time.Now()
-	view := tableView(c, !s.publicOff && shownEvent(ev), now)
+	view, shown := tableView(c, !s.publicOff && shownEvent(ev), now), c.shownStage()
+	if len(c.Stages) > 1 && view.State != TablePublished {
+		view.StageID = &shown.ID
+	}
 	rows := l.table(stage, standings)
 	out := Leaderboard{
 		CompetitionID: c.ID, StageID: stage.ID, Strategy: stage.Strategy, AsOf: asOf,
-		Public: view, AheadOfPublic: view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
+		Public: view, AheadOfPublic: stage.ID != shown.ID || view.behind(asOf) || l.keptBack(rows, now), Rows: rows,
 	}
 	if asOf != nil {
 		for i := range out.Rows {

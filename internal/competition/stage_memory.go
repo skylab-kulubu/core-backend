@@ -24,12 +24,12 @@ func (s *MemoryStore) stage(competitionID, stageID uuid.UUID) (Stage, int, error
 }
 
 // takesScores is the database's check of the same name; the caller holds mu.
-func (s *MemoryStore) takesScores(competitionID, stageID uuid.UUID) error {
+func (s *MemoryStore) takesScores(competitionID, stageID uuid.UUID) (Stage, error) {
 	st, _, err := s.stage(competitionID, stageID)
 	if err == nil && st.Strategy != scoring.SourceManual {
 		err = ErrStageNotManual
 	}
-	return err
+	return st, err
 }
 
 func (s *MemoryStore) Items(_ context.Context, competitionID, stageID uuid.UUID) ([]Item, error) {
@@ -52,7 +52,7 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	old, before := slices.Clone(st.items), st
 	before.items = old
 	c := cloneCompetition(s.competitions[competitionID])
-	changed, err := change(c.Status, &st, slices.Clone(s.entries[competitionID]))
+	changed, err := change(cloneCompetition(c), &st, slices.Clone(s.entries[competitionID]))
 	if err != nil || len(changed) == 0 {
 		return err
 	}

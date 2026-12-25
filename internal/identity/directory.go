@@ -84,6 +84,10 @@ type GroupMember struct {
 	Person
 	SourceGroupID   string `json:"sourceGroupId,omitempty"`
 	SourceGroupPath string `json:"sourceGroupPath,omitempty"`
+	// YearMember is whether the person is a member of the club's year today is
+	// in (docs/club-membership.md). It is left out, not null, for a caller who
+	// may not see it, and for everyone when today is in no year.
+	YearMember *bool `json:"yearMember,omitempty"`
 }
 
 type ClientRole struct {
