@@ -59,7 +59,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v38)
+## Rules (rule set v39)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -330,7 +330,7 @@ A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34;
 |---|---|---|---|
 | `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
 
-What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v38), whatever `COMPETITION_SUBMISSIONS` says
+What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v39; 38 is a parallel change's), whatever `COMPETITION_SUBMISSIONS` says
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
