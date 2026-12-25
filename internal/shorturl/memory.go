@@ -59,6 +59,35 @@ func (s *MemoryStore) GetByForm(_ context.Context, formID uuid.UUID) (URL, error
 	return URL{}, ErrNotFound
 }
 
+func (s *MemoryStore) GetByNews(_ context.Context, newsID uuid.UUID, target string) (URL, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.newsLinkLocked(newsID, target)
+}
+
+func (s *MemoryStore) newsLinkLocked(newsID uuid.UUID, target string) (URL, error) {
+	var found *URL
+	for _, u := range s.byID {
+		if u.DisabledAt == nil && u.NewsID != nil && *u.NewsID == newsID && u.URL == target && (found == nil || u.CreatedAt.Before(found.CreatedAt)) {
+			found = &u
+		}
+	}
+	if found == nil {
+		return URL{}, ErrNotFound
+	}
+	return *found, nil
+}
+
+func (s *MemoryStore) OpenNewsLink(_ context.Context, u URL) (URL, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if link, err := s.newsLinkLocked(*u.NewsID, u.URL); err == nil {
+		return link, false, nil
+	}
+	link, err := s.createLocked(u)
+	return link, err == nil, err
+}
+
 // currentFormLinkLocked is the form's active link other than except: the row
 // urls_current_form_idx keeps unique. Callers hold s.mu.
 func (s *MemoryStore) currentFormLinkLocked(formID, except uuid.UUID) (URL, bool) {
@@ -174,6 +203,10 @@ func (s *MemoryStore) FormSources(_ context.Context, formID uuid.UUID, since tim
 func (s *MemoryStore) Create(_ context.Context, u URL) (URL, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createLocked(u)
+}
+
+func (s *MemoryStore) createLocked(u URL) (URL, error) {
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}

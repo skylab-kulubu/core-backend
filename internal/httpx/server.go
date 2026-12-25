@@ -984,6 +984,8 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/news/:id/trash", body1M, nh.Trash)
 		app.Get("/v1/news/:id/preview", nh.Preview)
 		app.Get("/v1/news/:id/measures", nh.Measures)
+		app.Get("/v1/news/:id/short-link", nh.ShortLink)
+		app.Put("/v1/news/:id/short-link", body16K, nh.EnsureShortLink)
 		// The workflow (ticket 09).
 		app.Post("/v1/news/:id/submit", body1M, nh.Submit)
 		app.Post("/v1/news/:id/withdraw", body1M, nh.Withdraw)

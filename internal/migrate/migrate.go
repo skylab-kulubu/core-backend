@@ -3594,6 +3594,11 @@ $guard$)
 	// What came of a News's e-mails.
 	20261225300000: `
 		SELECT 1 WHERE to_regclass('public.news_mail_totals') IS NOT NULL`,
+	// A News's short links and their clicks by day.
+	20261225310000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'urls' AND column_name = 'news_id'
+		  AND to_regclass('public.news_click_days') IS NOT NULL`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

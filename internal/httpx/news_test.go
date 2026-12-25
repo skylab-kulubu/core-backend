@@ -27,6 +27,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
@@ -234,7 +235,8 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 		t.Fatal(err)
 	}
 	store := news.NewPostgresStore(pool)
-	svc, err := news.NewService(news.Options{Mode: mode, Store: store, Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: az,
+	links := shorturl.NewService(shorturl.NewPostgresStore(pool), az, shorturl.WithNewsPages(news.Pages{Store: store, Surfaces: surfaces}))
+	svc, err := news.NewService(news.Options{Mode: mode, ShortLinks: links, Store: store, Dir: newsDirectory{e.delegation, &e.down, &e.hangs}, Authz: az,
 		Events: event.NewPostgresStore(pool), Seasons: season.NewPostgresStore(pool), Surfaces: surfaces,
 		Media:  news.MediaLookup{Media: e.mediaStore, Linked: store, Addresses: media.Addresses{Base: newsCDN}},
 		Outbox: &e.outbox, Inscribed: inscribed, Names: news.AccountNames{Accounts: users}, Logf: t.Logf, Now: e.now})
@@ -250,6 +252,7 @@ func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *new
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = e.delegation
 	deps.News = svc
+	deps.URLs = links
 	deps.Media = media.NewServiceWithOptions(e.mediaStore, e.r2, az, newsCDN, media.ServiceOptions{
 		ServiceProducts: deps.ServiceClients.Products(),
 		Direct: media.DirectUploadConfig{Storage: e.r2, Limiter: media.NewDirectUploadLimiter(media.DefaultDirectUploadLimits(), time.Now),

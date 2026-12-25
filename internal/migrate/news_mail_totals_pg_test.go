@@ -16,6 +16,8 @@ const newsMailTotalsVersion = "20261225300000"
 func undoNewsMeasures(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	for _, sql := range []string{
+		readDown(t, newsShortLinksVersion+"_news_short_links.down.sql"),
+		`DELETE FROM schema_migrations WHERE version = ` + newsShortLinksVersion,
 		readDown(t, newsMailTotalsVersion+"_news_mail_totals.down.sql"),
 		`DELETE FROM schema_migrations WHERE version = ` + newsMailTotalsVersion,
 	} {

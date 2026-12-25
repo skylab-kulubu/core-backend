@@ -13772,6 +13772,25 @@
                 },
                 "type": "object"
             },
+            "news.DayClicks": {
+                "properties": {
+                    "count": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "day": {
+                        "example": "2026-12-20",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.DecisionInput": {
                 "properties": {
                     "note": {
@@ -14214,6 +14233,92 @@
                 },
                 "type": "object"
             },
+            "news.LinkMeasure": {
+                "properties": {
+                    "automated": {
+                        "description": "Automated are the link previews' and the crawlers'.",
+                        "type": "integer"
+                    },
+                    "daily": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "$ref": "#/components/schemas/news.DayClicks"
+                                },
+                                "type": "array",
+                                "uniqueItems": false
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Daily has every day from the first click's on, up to today: 90 at most."
+                    },
+                    "scans": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Scans are those of them from a QR code."
+                    },
+                    "smallGroup": {
+                        "description": "SmallGroup: a figure here, or in the News's own breakdown, is fewer than\nten, so it is not given.",
+                        "type": "boolean"
+                    },
+                    "sources": {
+                        "anyOf": [
+                            {
+                                "items": {
+                                    "$ref": "#/components/schemas/news.SourceClicks"
+                                },
+                                "type": "array",
+                                "uniqueItems": false
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Sources are the channels, the most clicks first and \"other\" last."
+                    },
+                    "total": {
+                        "description": "Total are the clicks but the automated ones.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "news.LinkTotals": {
+                "properties": {
+                    "automated": {
+                        "description": "Automated are the link previews' and the crawlers'.",
+                        "type": "integer"
+                    },
+                    "scans": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Scans are those of them from a QR code."
+                    },
+                    "smallGroup": {
+                        "description": "SmallGroup: a figure here, or in the News's own breakdown, is fewer than\nten, so it is not given.",
+                        "type": "boolean"
+                    },
+                    "total": {
+                        "description": "Total are the clicks but the automated ones.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "news.LinkedMediaRef": {
                 "properties": {
                     "mediaId": {
@@ -14226,6 +14331,54 @@
                         },
                         "type": "array",
                         "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "news.ListedMeasures": {
+                "properties": {
+                    "conversion": {
+                        "anyOf": [
+                            {
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "email": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/news.EmailMeasure"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "links": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/news.LinkTotals"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "newsId": {
+                        "type": "string"
+                    },
+                    "views": {
+                        "anyOf": [
+                            {
+                                "type": "object"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
                     }
                 },
                 "type": "object"
@@ -14268,13 +14421,13 @@
                     "links": {
                         "anyOf": [
                             {
-                                "type": "object"
+                                "$ref": "#/components/schemas/news.LinkMeasure"
                             },
                             {
                                 "type": "null"
                             }
                         ],
-                        "description": "Links, Views and Conversion have no source yet: null."
+                        "description": "Links are the clicks on its short links; null: none goes to it."
                     },
                     "newsId": {
                         "type": "string"
@@ -14287,7 +14440,8 @@
                             {
                                 "type": "null"
                             }
-                        ]
+                        ],
+                        "description": "Views and Conversion have no source yet: null."
                     }
                 },
                 "type": "object"
@@ -14296,7 +14450,7 @@
                 "properties": {
                     "items": {
                         "items": {
-                            "$ref": "#/components/schemas/news.Measures"
+                            "$ref": "#/components/schemas/news.ListedMeasures"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -14636,6 +14790,25 @@
                 },
                 "type": "object"
             },
+            "news.ShortLink": {
+                "properties": {
+                    "alias": {
+                        "example": "bahar-senligi",
+                        "type": "string"
+                    },
+                    "shortUrl": {
+                        "description": "ShortURL is the address people share; a channel's code goes after it.",
+                        "example": "https://skyl.app/bahar-senligi",
+                        "type": "string"
+                    },
+                    "url": {
+                        "description": "URL is where it goes: the News's page, with utm_campaign alone.",
+                        "example": "https://yildizskylab.com/haberler/bahar-senligi?utm_campaign=bahar-senligi",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "news.SiteNews": {
                 "properties": {
                     "kind": {
@@ -14759,6 +14932,18 @@
                     },
                     "people": {
                         "$ref": "#/components/schemas/news.People"
+                    }
+                },
+                "type": "object"
+            },
+            "news.SourceClicks": {
+                "properties": {
+                    "count": {
+                        "type": "integer"
+                    },
+                    "source": {
+                        "example": "instagram",
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -51362,7 +51547,7 @@
         },
         "/news/measures": {
             "get": {
-                "description": "Haber listesinin yanına konacak sayılar: her haber için GET /v1/news/{id}/measures yanıtı, istenen sırada, tekrarlanan kimlik bir kez. Olmayan ya da okunamayan haber yanıtta yer almaz. Null, smallGroup ve 0'ın anlamı tek haberdekiyle aynıdır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haber listesinin yanına konacak sayılar: her haber için GET /v1/news/{id}/measures yanıtı, istenen sırada, tekrarlanan kimlik bir kez. Kırılımlar (links.daily, links.sources) yalnız tek haberin yanıtındadır. Olmayan ya da okunamayan haber yanıtta yer almaz. Null, smallGroup ve 0'ın anlamı tek haberdekiyle aynıdır. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "listNewsMeasures",
                 "parameters": [
                     {
@@ -52763,7 +52948,7 @@
         },
         "/news/{id}/measures": {
             "get": {
-                "description": "Haber yayından sonra ne oldu: e-postası kaç kişiye gitti, kaçı açtı, kaçı bağlantıya tıkladı. Yalnız sayı döner, kişi dönmez. Kaynağı olmayan ya da daha hiç okunmamış bölüm null'dır. Bölümün içinde: alan null ve smallGroup false ise bilinmiyor, null ve smallGroup true ise 10 kişiden az olduğu için verilmiyor, 0 ise gerçekten sıfır. undelivered null her zaman bilinmiyor demektir; kaç kişiye gittiği (recipients, sent) hep verilir. email bütün gönderimlerin toplamıdır (SkyNotify ekranından yapılanlar da), her adres bir kez sayılır; readAt sayının SkyNotify'dan okunduğu andır: yayından sonraki iki gün saatte bir, sonra 90 gün dolana kadar günde bir okunur, son sayı durur. links, views ve conversion bugün hep null. Haberi okuyabilen herkes okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Haber yayından sonra ne oldu: e-postası kaç kişiye gitti, kaçı açtı, kaçı bağlantıya tıkladı. Yalnız sayı döner, kişi dönmez. Kaynağı olmayan ya da daha hiç okunmamış bölüm null'dır. Bölümün içinde: alan null ve smallGroup false ise bilinmiyor, null ve smallGroup true ise 10 kişiden az olduğu için verilmiyor, 0 ise gerçekten sıfır. undelivered null her zaman bilinmiyor demektir; kaç kişiye gittiği (recipients, sent) hep verilir. email bütün gönderimlerin toplamıdır (SkyNotify ekranından yapılanlar da), her adres bir kez sayılır; readAt sayının SkyNotify'dan okunduğu andır: yayından sonraki iki gün saatte bir, sonra 90 gün dolana kadar günde bir okunur, son sayı durur. links haberin sayfasına giden bütün kısa bağlantıların tıklamalarıdır, haberin hiç bağlantısı yoksa null: kişi değil tıklama sayılır, önizleme ve robotlar total'a girmez, automated'dadır. sources içinde 10'dan az tıklamalı kanallar other satırında toplanır, etiketsizler \"\" satırındadır; daily içinde sayısı 10'dan az olan gün null'dır (ilk tıklama gününden başlayarak en çok 90 gün, tıklanmayan gün 0; sonrası yalnız total'dadır). Gösterince az sayı ortaya çıkacaksa daily ya da sources'ın kendisi null olur. views ve conversion bugün hep null. Haberi okuyabilen herkes okur. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNewsMeasures",
                 "parameters": [
                     {
@@ -54107,6 +54292,202 @@
                     }
                 ],
                 "summary": "Üye sürümünü geri gönder",
+                "tags": [
+                    "Haberler"
+                ]
+            }
+        },
+        "/news/{id}/short-link": {
+            "get": {
+                "description": "Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + /ig, /wa, /in, /yt ya da /ma. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.",
+                "operationId": "getNewsShortLink",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.ShortLink"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok ya da okunamıyor; haberin ortak bağlantısı yok (news_no_short_link)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber hiç yayımlanmadı (news_not_published) ya da hiçbir sitede sayfası yok (news_no_page)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable); Retry-After 30"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberin ortak kısa bağlantısını getir",
+                "tags": [
+                    "Haberler"
+                ]
+            },
+            "put": {
+                "description": "Bağlantı varsa onu döner (200), yoksa açar (201). Ad haberin slug'ıdır, alınmışsa -2, -3 … eklenir. Hedef haberin sayfası ve yalnız utm_campaign'dir; kanal bağlantının sonuna eklenen kodla gelir (/ig, /wa, /in, /yt, /ma). Aynı anda gelen iki istek tek bağlantı açar. Kapatılmış bağlantı dönmez, yenisi açılır. Gövde yok. Var olanı haberi okuyabilen herkes alır; açmak için ayrıca kısa bağlantı oluşturma yetkisi (url:create, url:access, ADMIN ya da YK grubu) ve haberin yayında olması gerekir.",
+                "operationId": "ensureNewsShortLink",
+                "parameters": [
+                    {
+                        "description": "Haber kimliği",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.ShortLink"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/news.ShortLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Bağlantı yok ve çağıran kısa bağlantı açamaz (news_short_link_not_allowed)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yok ya da okunamıyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Haber yayında değil (news_not_published) ya da hiçbir sitede sayfası yok (news_no_page)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Keycloak okunamadı (directory_unavailable); Retry-After 30"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Haberin ortak kısa bağlantısını al, yoksa aç",
                 "tags": [
                     "Haberler"
                 ]

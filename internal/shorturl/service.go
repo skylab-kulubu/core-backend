@@ -32,15 +32,22 @@ type Service interface {
 	RenameFormLink(ctx context.Context, p authz.Principal, formID uuid.UUID, alias, suggestion string) (URL, error)
 	FormStats(ctx context.Context, p authz.Principal, formID uuid.UUID) (Stats, error)
 	SyncEventForms(ctx context.Context, eventID uuid.UUID, forms []EventForm) error
+	NewsLink(ctx context.Context, newsID uuid.UUID, target string) (URL, error)
+	OpenNewsLink(ctx context.Context, p authz.Principal, in NewsLinkInput) (link URL, opened bool, err error)
 }
 
 type service struct {
 	store Store
 	authz authz.Authorizer
+	pages NewsPages
 }
 
-func NewService(store Store, az authz.Authorizer) Service {
-	return &service{store: store, authz: az}
+func NewService(store Store, az authz.Authorizer, options ...Option) Service {
+	s := &service{store: store, authz: az}
+	for _, option := range options {
+		option(s)
+	}
+	return s
 }
 
 var aliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -106,7 +113,11 @@ func (s *service) Create(ctx context.Context, p authz.Principal, target, alias s
 	if err == nil {
 		createdBy = &uid
 	}
-	return s.store.Create(ctx, URL{Alias: alias, URL: target, CreatedBy: createdBy})
+	news, err := s.newsAt(ctx, target)
+	if err != nil {
+		return URL{}, err
+	}
+	return s.store.Create(ctx, URL{Alias: alias, URL: target, CreatedBy: createdBy, NewsID: news})
 }
 
 func (s *service) ListMine(ctx context.Context, p authz.Principal) ([]URL, error) {
@@ -157,6 +168,9 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, t
 			return URL{}, err
 		}
 		existing.URL = target
+		if existing.NewsID, err = s.newsAt(ctx, target); err != nil {
+			return URL{}, err
+		}
 	}
 	if renamed {
 		if err := validateAlias(alias); err != nil {

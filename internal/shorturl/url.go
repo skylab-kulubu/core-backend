@@ -31,6 +31,9 @@ type URL struct {
 	CreatedBy  *uuid.UUID `json:"createdBy,omitempty"`
 	FormID     *uuid.UUID `json:"formId,omitempty"`
 	EventID    *uuid.UUID `json:"eventId,omitempty"`
+	// NewsID is the News whose page the link opens; it does not manage the
+	// link.
+	NewsID     *uuid.UUID `json:"-"`
 	Label      string     `json:"label,omitempty"`
 	DisabledAt *time.Time `json:"disabledAt,omitempty"`
 	DisabledBy *uuid.UUID `json:"disabledBy,omitempty"`

@@ -224,6 +224,10 @@ const (
 	CodeRestrictNotAllowed = "news_restrict_not_allowed"
 	CodeArchiveNotAllowed  = "news_archive_not_allowed"
 	CodeDecisionNotAllowed = "news_decision_not_allowed"
+	// The short link's (docs/news-workflow.md "Short link").
+	CodeNoPage              = "news_no_page"
+	CodeNoShortLink         = "news_no_short_link"
+	CodeShortLinkNotAllowed = "news_short_link_not_allowed"
 	// The publisher's (docs/news-workflow.md "Consistency").
 	CodeNotManager           = "news_not_manager"
 	CodePublisherOff         = "news_publisher_off"
