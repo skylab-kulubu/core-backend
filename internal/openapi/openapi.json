@@ -11036,7 +11036,7 @@
             "dashboard.YearMembers": {
                 "properties": {
                     "count": {
-                        "description": "Count is the year's members, those without an account too: the\nmembers number of GET /v1/memberships/years.",
+                        "description": "Count is the year's members, those without an account too: the\nmembers number of GET /v1/memberships/years, which counts a person\nrecorded twice as two until one of the records is cancelled.",
                         "type": "integer"
                     },
                     "label": {
@@ -11056,7 +11056,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "TeamNotMembers are the people in a Team or a management Group who are\nno member of the year; nil when who is in one could not be read."
+                        "description": "TeamNotMembers are the people in a Team or a management Group who are\nno member of the year; nil when who is in one has not been read since\nthe start."
                     }
                 },
                 "type": "object"

@@ -36,8 +36,8 @@ const (
 	PeopleQueryMin = 3
 	PeopleMax      = 10
 
-	// searchAddressTimeout bounds the wait of a people search for the
-	// accounts' addresses, which a cold directory reads from Keycloak.
+	// searchAddressTimeout bounds the wait of Members for the accounts'
+	// addresses, which a cold directory reads from Keycloak.
 	searchAddressTimeout = 2 * time.Second
 )
 
@@ -228,36 +228,17 @@ func (s *Service) People(ctx context.Context, p authz.Principal, query string) (
 	for i, person := range people {
 		ids[i] = person.ID
 	}
-	members, err := s.Store.YearMembers(ctx, year.SeasonID, ids)
-	if err != nil {
-		return nil, err
-	}
 	// A record that waits for the account with an address of theirs counts
-	// too, as Record refuses a second one. When the addresses cannot be read,
-	// or not soon, the answer goes without: Record asks again.
-	addressCtx, cancel := context.WithTimeout(ctx, searchAddressTimeout)
-	addresses, err := s.Addresses.Of(addressCtx, ids...)
-	cancel()
-	if err != nil {
-		s.logf("club membership: people search without the waiting records: %v", err)
-	}
-	waiting, err := s.Store.YearAddresses(ctx, year.SeasonID, slices.Concat(mapValues(addresses)...))
+	// too, as Record refuses a second one. An answer without the addresses is
+	// no harm: Record asks again.
+	members, err := Members{Store: s.Store, Addresses: s.Addresses, Logf: s.Logf}.YearMembers(ctx, year.SeasonID, ids)
 	if err != nil {
 		return nil, err
 	}
 	for i, person := range people {
-		people[i].YearMember = members[person.ID] ||
-			slices.ContainsFunc(addresses[person.ID], func(address string) bool { return waiting[address] })
+		people[i].YearMember = members[person.ID]
 	}
 	return people, nil
-}
-
-func mapValues(m map[uuid.UUID][]string) [][]string {
-	out := make([][]string, 0, len(m))
-	for _, v := range m {
-		out = append(out, v)
-	}
-	return out
 }
 
 // Record writes a payment the caller took or was told of. replayed is true

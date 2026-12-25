@@ -9,7 +9,7 @@ import (
 )
 
 // YearMembers tells who is a member of the club's year today is in
-// (docs/club-membership.md; membership.PostgresStore). ok is false when today
+// (docs/club-membership.md; membership.Members). ok is false when today
 // is in no year.
 type YearMembers interface {
 	MembersToday(ctx context.Context, accounts []uuid.UUID) (members map[uuid.UUID]bool, ok bool, err error)

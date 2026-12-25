@@ -682,17 +682,6 @@ func (s *PostgresStore) YearMembers(ctx context.Context, seasonID uuid.UUID, ids
 	return out, rows.Err()
 }
 
-// MembersToday is which of the accounts are members of the year today is in,
-// in two queries whatever their number; ok is false when today is in no year.
-func (s *PostgresStore) MembersToday(ctx context.Context, ids []uuid.UUID) (members map[uuid.UUID]bool, ok bool, err error) {
-	year, ok, err := s.CurrentYear(ctx)
-	if err != nil || !ok {
-		return nil, false, err
-	}
-	members, err = s.YearMembers(ctx, year.SeasonID, ids)
-	return members, err == nil, err
-}
-
 // AccountAddresses is which of the addresses an account has in core's own
 // rows, as its Primary or School e-mail and verified or not, by the normalised
 // address. An erased account has none.

@@ -20,7 +20,7 @@ const (
 )
 
 // ClubMembership reads the yearly club memberships (docs/club-membership.md):
-// membership.PostgresStore.
+// membership.Members.
 type ClubMembership interface {
 	Years(ctx context.Context) ([]membership.YearSummary, error)
 	YearMembers(ctx context.Context, seasonID uuid.UUID, accounts []uuid.UUID) (map[uuid.UUID]bool, error)
@@ -39,10 +39,12 @@ type YearMembers struct {
 	// Label names the year: "2026–2027".
 	Label string `json:"label" example:"2026–2027"`
 	// Count is the year's members, those without an account too: the
-	// members number of GET /v1/memberships/years.
+	// members number of GET /v1/memberships/years, which counts a person
+	// recorded twice as two until one of the records is cancelled.
 	Count int `json:"count"`
 	// TeamNotMembers are the people in a Team or a management Group who are
-	// no member of the year; nil when who is in one could not be read.
+	// no member of the year; nil when who is in one has not been read since
+	// the start.
 	TeamNotMembers *int `json:"teamNotMembers"`
 }
 

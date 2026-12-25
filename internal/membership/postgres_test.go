@@ -123,7 +123,8 @@ func (c *club) refused(what string, e membership.Entry, want error) {
 // member reports whether the person is a member of the year today is in.
 func (c *club) member(id uuid.UUID) bool {
 	c.t.Helper()
-	members, ok, err := c.store.MembersToday(c.t.Context(), []uuid.UUID{id, uuid.New()})
+	readers := membership.Members{Store: c.store, Addresses: &addressBook{owners: map[string]uuid.UUID{}}}
+	members, ok, err := readers.MembersToday(c.t.Context(), []uuid.UUID{id, uuid.New()})
 	if err != nil {
 		c.t.Fatal(err)
 	}

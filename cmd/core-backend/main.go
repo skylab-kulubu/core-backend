@@ -1652,8 +1652,9 @@ func main() {
 	// Team's list (docs/club-membership.md "Where it shows").
 	var yearMembers identity.YearMembers
 	if authzPolicy.ClubMembership {
-		yearMembers = memberships
-		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = memberships, recipients
+		members := membership.Members{Store: memberships, Addresses: verifiedAddresses{recipients}}
+		yearMembers = members
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = members, recipients
 	}
 	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {

@@ -291,7 +291,7 @@ var yearMemberOperations = []string{
 
 // Every other route's documented answer, however deep, is without the key;
 // that the answers are the documented ones is the sample tests' to check.
-func TestOnlyTwoOperationsAnswerYearMember(t *testing.T) {
+func TestOnlyTheseOperationsAnswerYearMember(t *testing.T) {
 	t.Parallel()
 	doc := map[string]any{}
 	if err := json.Unmarshal(openapi.Document(""), &doc); err != nil {
@@ -434,7 +434,7 @@ func (s yearSweep) want(t *testing.T, routes ...string) {
 // The team workspace's are in TestWorkspaceAnswersNoYearMember, an Event's
 // download in TestEventDownloadHasNoYearMember. Invitations,
 // access requests and reviews, and a form's respondents are not mounted here:
-// TestOnlyTwoOperationsAnswerYearMember is what holds them.
+// TestOnlyTheseOperationsAnswerYearMember is what holds them.
 func TestNoOtherAnswerHasYearMember(t *testing.T) {
 	t.Parallel()
 	e := newYearEnv(t, authz.RoleModeBoth)
@@ -595,7 +595,8 @@ func TestEventDownloadHasNoYearMember(t *testing.T) {
 }
 
 // The marks and the numbers as the club has them: a payment, its
-// cancellation, one without an account, and the day after the year.
+// cancellation, one without an account, one that waits for its account, and
+// the day after the year.
 func TestRosterReadsTheMemberships(t *testing.T) {
 	t.Parallel()
 	const web = "/UYELER/ARGE/WEBLAB"
@@ -612,7 +613,7 @@ func TestRosterReadsTheMemberships(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(counted.Close)
-	years := membership.NewPostgresStore(counted, func() time.Time { return e.now })
+	years := membership.Members{Store: membership.NewPostgresStore(counted, func() time.Time { return e.now }), Addresses: e.directory}
 	deps := memoryDepsDecidedBy(e.dir, identity.Options{TeamAudit: e.audit, Delegation: delegation, YearMembers: years}, az)
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
@@ -688,6 +689,38 @@ func TestRosterReadsTheMemberships(t *testing.T) {
 	record("hesapsiz")
 	want("one without an account", 3, "member")
 
+	// That address turns out to be a Team member's, whom the next pass links:
+	// the list, the number and the people search say so already, alike.
+	searched := func() bool {
+		t.Helper()
+		e.app = recording
+		got := e.send(yk, fiber.MethodGet, "/v1/memberships/people?q=frontMember", "")
+		for _, person := range decode[[]struct {
+			ID         uuid.UUID
+			YearMember bool
+		}](t, got) {
+			if person.ID == e.people["frontMember"] {
+				return person.YearMember
+			}
+		}
+		t.Fatalf("frontMember is not found: %d %s", got.status, got.body)
+		return false
+	}
+	if searched() {
+		t.Error("the search has a cancelled payment for a membership")
+	}
+	e.directory.owners["hesapsiz@posta.test"] = e.people["frontMember"]
+	want("paid and not linked yet", 3, "member", "frontMember")
+	if !searched() {
+		t.Error("the search does not know the payment that waits")
+	}
+	e.directory.err = errors.New("no directory")
+	want("the addresses cannot be read", 3, "member")
+	if searched() {
+		t.Error("the search knows more than the list")
+	}
+	e.directory.err = nil
+
 	// As many queries for 200 people as for these.
 	reads := func() int64 {
 		e.app = app
@@ -703,7 +736,7 @@ func TestRosterReadsTheMemberships(t *testing.T) {
 		t.Errorf("%d queries for the Team, %d with 200 more", few, many)
 	}
 	readTeam()
-	want("many more", 3, "member")
+	want("many more", 3, "member", "frontMember")
 
 	e.at("2028-10-01T00:00:00+03:00")
 	want("after the last year", -1)

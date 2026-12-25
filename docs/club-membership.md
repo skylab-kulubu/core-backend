@@ -86,9 +86,19 @@ people search, an Event's Tickets, the team workspace or its downloads.
 for who may read the memberships, and tells who sets the years that the next
 one is not set ([dashboard-summary.md](dashboard-summary.md)).
 
-Both go by the account: a payment waiting on an address counts for the Team's
-list, and for the number of people in a Team who are no member, only once it is
-linked.
+**Who counts.** The two, and the people search, ask one rule
+(`membership.Members`): an account with a record that stands on it, or with a
+verified address such a record waits for. So the list does not wait for the
+[linking](#linking), but it does for the copy of the verified addresses: a
+person who has just verified the address shows within 5 minutes, and later
+while Keycloak does not answer. Without that copy the waiting records are left
+out, and one line is logged. A person's own membership and their card
+(`GET /v1/users/me/membership`, `GET /v1/users/{id}/memberships`) go by the
+linked records alone, so they follow up to 5 minutes after the list.
+
+The number of members on the home page is the one of the membership page
+([States and numbers](#states-and-numbers)): a person recorded twice is two in
+both until one of the records is cancelled.
 
 ## The year
 
