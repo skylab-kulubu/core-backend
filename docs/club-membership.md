@@ -389,8 +389,7 @@ payments and takes the person out, in `anonymize_core`'s transaction:
   ([account-lifecycle.md](account-lifecycle.md)), an address on the account
   that was never verified among them. So a record without an account that waits
   with such an address is emptied too, whoever paid it. One that waits with an
-  address the account no longer has is not found, and stays until the
-  [retention](#retention) rule takes its name and address;
+  address the account no longer has is not found, and stays;
 - `received_by`, `recorded_by` (with the key's digest) and `cancelled_by`
   become NULL on other people's records, and `membership_updated_by` on the
   years.
@@ -399,22 +398,10 @@ The proof counts `club_memberships`, the records that lost their person.
 
 ## Retention
 
-A person who never opens an account has no erasure of their own. The retention
-sweep ([retention-sweep.md](retention-sweep.md)) empties the name and address
-of a record that was never linked, and writes `person_expired_at`:
-
-| Rule | A record | Period |
-|---|---|---|
-| `club_membership_people` | not cancelled | `ClubMembershipPersonPeriod`, 180 days after the end of the year's last day |
-| `club_membership_cancelled_people` | cancelled | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` |
-
-The year, amount, day and method stay, and the record still counts in its
-year's numbers. It cannot be linked any more. A record on an account lasts as
-long as the account.
-
-The rules only count until `CLUB_MEMBERSHIP_RETENTION=apply` (`dry-run` or
-unset by default). The periods are two constants in
-`internal/retention/rules.go`.
+Nothing empties a record by age: the name and address of a person who never
+opens an account stay until the record is linked ([Linking](#linking)) or an
+[account erasure](#account-erasure) finds its address. A record on an account
+lasts as long as the account. The column `person_expired_at` is not written.
 
 ## Who reads it
 

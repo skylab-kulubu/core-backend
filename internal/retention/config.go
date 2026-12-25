@@ -58,18 +58,11 @@ func ParseMode(raw string) (Mode, error) {
 // NewsEnv holds the News rules' own switch: dry-run (or unset) or apply.
 const NewsEnv = "NEWS_RETENTION"
 
-// ClubMembershipEnv holds the club membership rules' own switch: dry-run (or
-// unset) or apply.
-const ClubMembershipEnv = "CLUB_MEMBERSHIP_RETENTION"
-
 // ReadSwitches reads the switches of the rules that have their own: whether
 // an apply run changes what they find. Unset, they only count, whatever the
 // sweep's mode.
 func (c *Config) ReadSwitches(getenv func(string) string) (err error) {
-	if c.NewsApply, err = applySwitch(getenv, NewsEnv); err != nil {
-		return err
-	}
-	c.ClubMembershipApply, err = applySwitch(getenv, ClubMembershipEnv)
+	c.NewsApply, err = applySwitch(getenv, NewsEnv)
 	return err
 }
 
@@ -96,9 +89,6 @@ type Config struct {
 	MediaRecoveryWindow time.Duration
 	// NewsApply lets an apply run change what the News rules find (NewsEnv).
 	NewsApply bool
-	// ClubMembershipApply lets it change what the club membership rules find
-	// (ClubMembershipEnv).
-	ClubMembershipApply bool
 }
 
 // ConfigFromEnv reads the mode and, unless it is off, the period and the

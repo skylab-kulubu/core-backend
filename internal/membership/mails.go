@@ -178,7 +178,7 @@ type told struct {
 
 // read is record id for its mail of kind, ErrNothingToSend when it is not
 // (or no longer) as cancelled says, or has nobody left to tell: an erased
-// person, an account being erased, a name and address that went by age.
+// person, an account being erased.
 func (n *Mails) read(ctx context.Context, id uuid.UUID, kind mailoutbox.Kind, cancelled bool) (told, error) {
 	var t told
 	err := n.pool.QueryRow(ctx, `
