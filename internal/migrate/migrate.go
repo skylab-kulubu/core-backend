@@ -3591,6 +3591,19 @@ $guard$)
 			SELECT 1 FROM pg_trigger
 			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
 		  )`,
+	// The mail_outbox kind of a published result (docs/competitions.md
+	// "Telling the competitors").
+	20261224910000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
+	// The kind check 20261224910000 widened NOT VALID, validated.
+	20261224911000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
 	// The yearly club membership: the Seasons' settings with their
 	// constraints and guard, the memberships, their keys and triggers.
 	20261224920000: `
@@ -3663,6 +3676,35 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''club_membership_cancelled''%'`,
+	// Several Stages in a Competition: the advancements with their Entrants and
+	// triggers, the Stages' weight and archiving, the composite rule and the
+	// lifecycle record's kinds.
+	20261225200000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_advancements_live_key') IS NOT NULL
+		  AND to_regclass('public.competition_advancements_live_target_key') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_advancements') AND tgname IN ('competition_advancements_append_only',
+					'competition_advancements_require_active_recorder', 'competition_advancements_require_active_revoker')
+				OR tgrelid = to_regclass('public.competition_advancement_entrants') AND tgname = 'competition_advancement_entrants_append_only')
+		  ) = 4
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND (table_name, column_name) IN (('competitions', 'composite'),
+				('competition_stages', 'weight'), ('competition_stages', 'archived_at'), ('competition_results', 'composite'))
+		  ) = 4
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''stage_advanced''%'
+		  )`,
+	// The kind check 20261225200000 widened NOT VALID, validated.
+	20261225200100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''stage_advanced''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

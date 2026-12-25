@@ -1,0 +1,766 @@
+{
+  "manual": {
+    "competition": {
+      "id": "56aee81a-d7d8-5776-839b-746692db5f61",
+      "eventId": "c5ea3068-2d2d-5c0d-9ca4-5d3049d88b61",
+      "ownerTeam": "AGC",
+      "seriesId": null,
+      "scorePresets": [],
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "description": "",
+      "entrantMode": "both",
+      "teamMin": null,
+      "teamMax": null,
+      "status": "running",
+      "stages": [
+        {
+          "id": "5ddd8b53-f33f-5e83-90dd-802e7eda19e2",
+          "competitionId": "56aee81a-d7d8-5776-839b-746692db5f61",
+          "position": 1,
+          "name": "",
+          "strategy": "manual",
+          "config": {},
+          "configVersion": 3,
+          "startsAt": "2026-03-05T15:00:00Z",
+          "endsAt": "2026-03-05T18:00:00Z",
+          "visibility": "frozen",
+          "freezeAt": "2026-03-05T17:00:00Z",
+          "createdAt": "2026-03-05T13:30:00Z",
+          "updatedAt": "2026-03-05T14:30:00Z"
+        }
+      ],
+      "publicResults": true,
+      "latestResult": null,
+      "unpublishedChanges": false,
+      "can": {
+        "publish": false,
+        "attachSeries": false,
+        "assignStaff": false,
+        "archive": false
+      },
+      "createdBy": "3f95e8fd-ad3b-52f0-9f2c-b2e30394b891",
+      "createdAt": "2026-03-05T13:30:00Z",
+      "updatedAt": "2026-03-05T14:30:00Z"
+    },
+    "leaderboard": [
+      {
+        "rank": 1,
+        "entrantId": "b9eb38f9-640e-55f6-9987-af0fef6c9735",
+        "kind": "team",
+        "displayName": "Kara Delik",
+        "members": [
+          {
+            "ticketId": "8f61709a-1f62-57af-84d4-547eee239c54",
+            "ticketType": "GUEST",
+            "displayName": "Can Işık"
+          }
+        ],
+        "score": 60,
+        "rawScore": 60,
+        "tieReopened": false,
+        "entryId": "ad95fdc9-4863-5b04-b9c8-17a23a3e8916"
+      },
+      {
+        "rank": 2,
+        "entrantId": "32823fb7-c397-5991-8b20-2e2f795a1ebb",
+        "kind": "individual",
+        "displayName": "Ada Işık",
+        "members": [
+          {
+            "ticketId": "ab5c351d-ba91-587b-9956-b1b92c0634ad",
+            "ticketType": "GUEST",
+            "displayName": "Ada Işık"
+          }
+        ],
+        "score": 60,
+        "rawScore": 60,
+        "tieReopened": false,
+        "entryId": "ce843c9d-2822-50a0-9bd4-fc43c999b654"
+      },
+      {
+        "rank": 2,
+        "entrantId": "c5727980-9e63-55e6-8e1b-9eb9b9ebc1c2",
+        "kind": "individual",
+        "displayName": "Bora Işık",
+        "members": [
+          {
+            "ticketId": "14023e2e-2e8f-5cd3-845d-3c313221c31c",
+            "ticketType": "GUEST",
+            "displayName": "Bora Işık"
+          }
+        ],
+        "score": 60,
+        "rawScore": 50,
+        "adjustments": 10,
+        "tieReopened": false,
+        "entryId": "e2157228-6978-59bc-a643-4ba5a4b02672"
+      },
+      {
+        "rank": 4,
+        "entrantId": "947e8295-5253-5a02-8b98-7349a89afdd8",
+        "kind": "individual",
+        "displayName": "Derya Işık",
+        "members": [
+          {
+            "ticketId": "aca4d460-e018-5d2d-a4a0-b4d4eea98870",
+            "ticketType": "GUEST",
+            "displayName": "Derya Işık"
+          }
+        ],
+        "score": 30,
+        "rawScore": 30,
+        "tieReopened": false,
+        "entryId": "933e9a4e-4de9-51d2-b626-4deae64088a6"
+      },
+      {
+        "rank": null,
+        "entrantId": "d1b6ab09-34f6-56f1-8272-5436638b5a72",
+        "kind": "individual",
+        "displayName": "Fırat Işık",
+        "members": [
+          {
+            "ticketId": "1625a599-5415-5dd4-958f-684fb02f733d",
+            "ticketType": "GUEST",
+            "displayName": "Fırat Işık"
+          }
+        ],
+        "score": null,
+        "rawScore": null,
+        "tieReopened": false,
+        "entryId": null
+      }
+    ],
+    "public frozen": {
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "event": {
+        "name": "AGC",
+        "startsAt": "2026-03-05T15:00:00Z"
+      },
+      "ownerTeam": {
+        "code": "AGC",
+        "displayName": "AGC"
+      },
+      "state": "frozen",
+      "freezeAt": "2026-03-05T17:00:00Z",
+      "rows": [
+        {
+          "rank": 1,
+          "displayName": "Kara Delik",
+          "score": 60,
+          "awards": [],
+          "teamName": "Kara Delik",
+          "members": [
+            "Can Işık"
+          ]
+        },
+        {
+          "rank": 2,
+          "displayName": "Ada Işık",
+          "score": 60,
+          "awards": []
+        },
+        {
+          "rank": 2,
+          "displayName": "Bora Işık",
+          "score": 60,
+          "awards": []
+        },
+        {
+          "rank": 4,
+          "displayName": "Gizli yarışmacı",
+          "score": 30,
+          "awards": []
+        }
+      ]
+    },
+    "public live": {
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "event": {
+        "name": "AGC",
+        "startsAt": "2026-03-05T15:00:00Z"
+      },
+      "ownerTeam": {
+        "code": "AGC",
+        "displayName": "AGC"
+      },
+      "state": "live",
+      "freezeAt": "2026-03-05T17:00:00Z",
+      "rows": [
+        {
+          "rank": 1,
+          "displayName": "Ada Işık",
+          "score": 60,
+          "awards": []
+        },
+        {
+          "rank": 1,
+          "displayName": "Kara Delik",
+          "score": 60,
+          "awards": [],
+          "teamName": "Kara Delik",
+          "members": [
+            "Can Işık"
+          ]
+        },
+        {
+          "rank": 3,
+          "displayName": "Bora Işık",
+          "score": 50,
+          "awards": []
+        },
+        {
+          "rank": 4,
+          "displayName": "Gizli yarışmacı",
+          "score": 30,
+          "awards": []
+        }
+      ]
+    },
+    "result": {
+      "basedOn": "888da249739c75c1a42fb291205f7bcea067b81df5ad2d6681990b3241050f61",
+      "basedOnAfterFirst": "208645847866e35008edcc998fb482e7b7dfd70d46414e1a120af1ca548b1a35",
+      "nothingNew": true,
+      "rows": [
+        {
+          "position": 1,
+          "rank": 1,
+          "entrantId": "b9eb38f9-640e-55f6-9987-af0fef6c9735",
+          "displayName": "Kara Delik",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "teamName": "Kara Delik",
+          "members": [
+            {
+              "ticketId": "8f61709a-1f62-57af-84d4-547eee239c54",
+              "displayName": "Can Işık",
+              "nameState": "shown",
+              "nameHiddenInSeries": false
+            }
+          ],
+          "score": 60,
+          "rawScore": 60,
+          "awards": [
+            {
+              "id": "5ae87c4e-df46-5e92-b929-10d216bd09b5",
+              "title": "Birincilik"
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "rank": 2,
+          "entrantId": "32823fb7-c397-5991-8b20-2e2f795a1ebb",
+          "displayName": "Ada Işık",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "score": 60,
+          "rawScore": 60,
+          "awards": []
+        },
+        {
+          "position": 3,
+          "rank": 2,
+          "entrantId": "c5727980-9e63-55e6-8e1b-9eb9b9ebc1c2",
+          "displayName": "Bora Işık",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "score": 60,
+          "rawScore": 50,
+          "adjustments": 10,
+          "awards": [
+            {
+              "id": "1f2b44c2-1eb8-5f1d-904d-54716aa787c1",
+              "title": "Jüri özel"
+            }
+          ]
+        },
+        {
+          "position": 4,
+          "rank": 4,
+          "entrantId": "947e8295-5253-5a02-8b98-7349a89afdd8",
+          "displayName": "Gizli yarışmacı",
+          "nameState": "hidden",
+          "nameHiddenInSeries": false,
+          "score": 30,
+          "rawScore": 30,
+          "awards": []
+        }
+      ],
+      "shared": [
+        "32823fb7-c397-5991-8b20-2e2f795a1ebb",
+        "c5727980-9e63-55e6-8e1b-9eb9b9ebc1c2"
+      ],
+      "standingsHash": "02d1462091245deec65673f628208037087fd12a294d0c932f5bc2d7ce92c4d7",
+      "unscored": [
+        "d1b6ab09-34f6-56f1-8272-5436638b5a72"
+      ]
+    },
+    "view frozen": {
+      "state": "frozen",
+      "audience": "everyone",
+      "asOf": "2026-03-05T17:00:00Z"
+    },
+    "view live": {
+      "state": "live",
+      "audience": "everyone",
+      "asOf": null
+    }
+  },
+  "problems": {
+    "competition": {
+      "id": "56aee81a-d7d8-5776-839b-746692db5f61",
+      "eventId": "c5ea3068-2d2d-5c0d-9ca4-5d3049d88b61",
+      "ownerTeam": "AGC",
+      "seriesId": null,
+      "scorePresets": [],
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "description": "",
+      "entrantMode": "both",
+      "teamMin": null,
+      "teamMax": null,
+      "status": "running",
+      "stages": [
+        {
+          "id": "d4c93050-b327-5058-87bc-631f2b33d606",
+          "competitionId": "56aee81a-d7d8-5776-839b-746692db5f61",
+          "position": 1,
+          "name": "",
+          "strategy": "problems",
+          "config": {
+            "preset": "icpc"
+          },
+          "configVersion": 3,
+          "startsAt": "2026-03-05T15:00:00Z",
+          "endsAt": "2026-03-05T18:00:00Z",
+          "visibility": "frozen",
+          "freezeAt": "2026-03-05T17:00:00Z",
+          "createdAt": "2026-03-05T13:30:00Z",
+          "updatedAt": "2026-03-05T14:30:00Z"
+        }
+      ],
+      "publicResults": true,
+      "latestResult": null,
+      "unpublishedChanges": false,
+      "can": {
+        "publish": false,
+        "attachSeries": false,
+        "assignStaff": false,
+        "archive": false
+      },
+      "createdBy": "3f95e8fd-ad3b-52f0-9f2c-b2e30394b891",
+      "createdAt": "2026-03-05T13:30:00Z",
+      "updatedAt": "2026-03-05T14:30:00Z"
+    },
+    "leaderboard": [
+      {
+        "rank": 1,
+        "entrantId": "c5727980-9e63-55e6-8e1b-9eb9b9ebc1c2",
+        "kind": "individual",
+        "displayName": "Bora Işık",
+        "members": [
+          {
+            "ticketId": "14023e2e-2e8f-5cd3-845d-3c313221c31c",
+            "ticketType": "GUEST",
+            "displayName": "Bora Işık"
+          }
+        ],
+        "score": 2,
+        "rawScore": 2,
+        "tieReopened": false,
+        "entryId": null,
+        "penaltyTime": 140,
+        "items": [
+          {
+            "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+            "key": "A",
+            "solved": true,
+            "attempts": 1,
+            "points": 1,
+            "minute": 60,
+            "penaltyTime": 60,
+            "acceptedAt": "2026-03-05T16:00:00Z"
+          },
+          {
+            "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+            "key": "B",
+            "solved": true,
+            "attempts": 1,
+            "points": 1,
+            "minute": 80,
+            "penaltyTime": 80,
+            "acceptedAt": "2026-03-05T16:20:00Z"
+          }
+        ]
+      },
+      {
+        "rank": 2,
+        "entrantId": "32823fb7-c397-5991-8b20-2e2f795a1ebb",
+        "kind": "individual",
+        "displayName": "Ada Işık",
+        "members": [
+          {
+            "ticketId": "ab5c351d-ba91-587b-9956-b1b92c0634ad",
+            "ticketType": "GUEST",
+            "displayName": "Ada Işık"
+          }
+        ],
+        "score": 1,
+        "rawScore": 1,
+        "tieReopened": false,
+        "entryId": null,
+        "penaltyTime": 60,
+        "items": [
+          {
+            "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+            "key": "A",
+            "solved": true,
+            "attempts": 2,
+            "points": 1,
+            "minute": 40,
+            "penaltyTime": 60,
+            "acceptedAt": "2026-03-05T15:40:00Z"
+          },
+          {
+            "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+            "key": "B",
+            "solved": false,
+            "attempts": 0,
+            "points": 0
+          }
+        ]
+      },
+      {
+        "rank": 3,
+        "entrantId": "b9eb38f9-640e-55f6-9987-af0fef6c9735",
+        "kind": "team",
+        "displayName": "Kara Delik",
+        "members": [
+          {
+            "ticketId": "8f61709a-1f62-57af-84d4-547eee239c54",
+            "ticketType": "GUEST",
+            "displayName": "Can Işık"
+          }
+        ],
+        "score": 0,
+        "rawScore": 0,
+        "tieReopened": false,
+        "entryId": null,
+        "penaltyTime": 0,
+        "items": [
+          {
+            "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+            "key": "A",
+            "solved": false,
+            "attempts": 0,
+            "points": 0
+          },
+          {
+            "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+            "key": "B",
+            "solved": false,
+            "attempts": 1,
+            "points": 0
+          }
+        ]
+      },
+      {
+        "rank": null,
+        "entrantId": "947e8295-5253-5a02-8b98-7349a89afdd8",
+        "kind": "individual",
+        "displayName": "Derya Işık",
+        "members": [
+          {
+            "ticketId": "aca4d460-e018-5d2d-a4a0-b4d4eea98870",
+            "ticketType": "GUEST",
+            "displayName": "Derya Işık"
+          }
+        ],
+        "score": null,
+        "rawScore": null,
+        "tieReopened": false,
+        "entryId": null
+      },
+      {
+        "rank": null,
+        "entrantId": "d1b6ab09-34f6-56f1-8272-5436638b5a72",
+        "kind": "individual",
+        "displayName": "Fırat Işık",
+        "members": [
+          {
+            "ticketId": "1625a599-5415-5dd4-958f-684fb02f733d",
+            "ticketType": "GUEST",
+            "displayName": "Fırat Işık"
+          }
+        ],
+        "score": null,
+        "rawScore": null,
+        "tieReopened": false,
+        "entryId": null
+      }
+    ],
+    "public frozen": {
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "event": {
+        "name": "AGC",
+        "startsAt": "2026-03-05T15:00:00Z"
+      },
+      "ownerTeam": {
+        "code": "AGC",
+        "displayName": "AGC"
+      },
+      "state": "frozen",
+      "freezeAt": "2026-03-05T17:00:00Z",
+      "rows": [
+        {
+          "rank": 1,
+          "displayName": "Bora Işık",
+          "score": 2,
+          "awards": [],
+          "solved": 2,
+          "penaltyTime": 140,
+          "items": [
+            {
+              "key": "A",
+              "solved": true
+            },
+            {
+              "key": "B",
+              "solved": true
+            }
+          ]
+        },
+        {
+          "rank": 2,
+          "displayName": "Ada Işık",
+          "score": 1,
+          "awards": [],
+          "solved": 1,
+          "penaltyTime": 60,
+          "items": [
+            {
+              "key": "A",
+              "solved": true
+            },
+            {
+              "key": "B",
+              "solved": false
+            }
+          ]
+        },
+        {
+          "rank": 3,
+          "displayName": "Kara Delik",
+          "score": 0,
+          "awards": [],
+          "teamName": "Kara Delik",
+          "members": [
+            "Can Işık"
+          ],
+          "solved": 0,
+          "penaltyTime": 0,
+          "items": [
+            {
+              "key": "A",
+              "solved": false
+            },
+            {
+              "key": "B",
+              "solved": false
+            }
+          ]
+        }
+      ]
+    },
+    "public live": {
+      "slug": "agc-hafta-1",
+      "name": "AGC Hafta 1",
+      "event": {
+        "name": "AGC",
+        "startsAt": "2026-03-05T15:00:00Z"
+      },
+      "ownerTeam": {
+        "code": "AGC",
+        "displayName": "AGC"
+      },
+      "state": "live",
+      "freezeAt": "2026-03-05T17:00:00Z",
+      "rows": [
+        {
+          "rank": 1,
+          "displayName": "Ada Işık",
+          "score": 1,
+          "awards": [],
+          "solved": 1,
+          "penaltyTime": 60,
+          "items": [
+            {
+              "key": "A",
+              "solved": true
+            },
+            {
+              "key": "B",
+              "solved": false
+            }
+          ]
+        },
+        {
+          "rank": 2,
+          "displayName": "Bora Işık",
+          "score": 1,
+          "awards": [],
+          "solved": 1,
+          "penaltyTime": 60,
+          "items": [
+            {
+              "key": "A",
+              "solved": true
+            },
+            {
+              "key": "B",
+              "solved": false
+            }
+          ]
+        }
+      ]
+    },
+    "result": {
+      "basedOn": "206a92a74d8df3640c37b02b5a16fe7baa25211efbbf9e5aa8535c81be457fd9",
+      "basedOnAfterFirst": "1c88348de9aadcc1ed7cf9d032b0e3be88acd28d4e502ecccd71c55354c6b0c4",
+      "nothingNew": true,
+      "rows": [
+        {
+          "position": 1,
+          "rank": 1,
+          "entrantId": "c5727980-9e63-55e6-8e1b-9eb9b9ebc1c2",
+          "displayName": "Bora Işık",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "score": 2,
+          "rawScore": 2,
+          "penaltyTime": 140,
+          "items": [
+            {
+              "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+              "key": "A",
+              "solved": true,
+              "attempts": 1,
+              "points": 1,
+              "minute": 60,
+              "penaltyTime": 60,
+              "acceptedAt": "2026-03-05T16:00:00Z"
+            },
+            {
+              "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+              "key": "B",
+              "solved": true,
+              "attempts": 1,
+              "points": 1,
+              "minute": 80,
+              "penaltyTime": 80,
+              "acceptedAt": "2026-03-05T16:20:00Z"
+            }
+          ],
+          "awards": [
+            {
+              "id": "5ae87c4e-df46-5e92-b929-10d216bd09b5",
+              "title": "Birincilik"
+            },
+            {
+              "id": "1f2b44c2-1eb8-5f1d-904d-54716aa787c1",
+              "title": "Jüri özel"
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "rank": 2,
+          "entrantId": "32823fb7-c397-5991-8b20-2e2f795a1ebb",
+          "displayName": "Ada Işık",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "score": 1,
+          "rawScore": 1,
+          "penaltyTime": 60,
+          "items": [
+            {
+              "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+              "key": "A",
+              "solved": true,
+              "attempts": 2,
+              "points": 1,
+              "minute": 40,
+              "penaltyTime": 60,
+              "acceptedAt": "2026-03-05T15:40:00Z"
+            },
+            {
+              "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+              "key": "B",
+              "solved": false,
+              "attempts": 0,
+              "points": 0
+            }
+          ],
+          "awards": []
+        },
+        {
+          "position": 3,
+          "rank": 3,
+          "entrantId": "b9eb38f9-640e-55f6-9987-af0fef6c9735",
+          "displayName": "Kara Delik",
+          "nameState": "shown",
+          "nameHiddenInSeries": false,
+          "teamName": "Kara Delik",
+          "members": [
+            {
+              "ticketId": "8f61709a-1f62-57af-84d4-547eee239c54",
+              "displayName": "Can Işık",
+              "nameState": "shown",
+              "nameHiddenInSeries": false
+            }
+          ],
+          "score": 0,
+          "rawScore": 0,
+          "penaltyTime": 0,
+          "items": [
+            {
+              "itemId": "b2ac3b31-14cc-51fc-a8f6-41a24367998d",
+              "key": "A",
+              "solved": false,
+              "attempts": 0,
+              "points": 0
+            },
+            {
+              "itemId": "d34ca195-fee6-59de-a7e7-75b165bf2ea7",
+              "key": "B",
+              "solved": false,
+              "attempts": 1,
+              "points": 0
+            }
+          ],
+          "awards": []
+        }
+      ],
+      "shared": null,
+      "standingsHash": "d86cdb79cad442c01c862b229186191219e0ffa486fd4c0ec002d4287d2a1e91",
+      "unscored": [
+        "947e8295-5253-5a02-8b98-7349a89afdd8",
+        "d1b6ab09-34f6-56f1-8272-5436638b5a72"
+      ]
+    },
+    "view frozen": {
+      "state": "frozen",
+      "audience": "everyone",
+      "asOf": "2026-03-05T17:00:00Z"
+    },
+    "view live": {
+      "state": "live",
+      "audience": "everyone",
+      "asOf": null
+    }
+  }
+}
