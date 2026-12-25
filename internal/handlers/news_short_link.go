@@ -7,7 +7,7 @@ import (
 // ShortLink answers GET /v1/news/{id}/short-link.
 //
 //	@Summary		Haberin ortak kısa bağlantısını getir
-//	@Description	Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + /ig, /wa, /in, /yt ya da /ma. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.
+//	@Description	Haberin sayfasına giden, paylaşan herkesin kullandığı tek kısa bağlantı. Kanal bağlantının sonuna eklenen kodla ayrılır: shortUrl + "/" + channels[].code (ig, wa, in, yt, ma); channels hep aynı sıradadır. Kimin açtığına bakılmaz; haberi okuyabilen herkes görür. Bağlantı açmaz: yoksa 404 news_no_short_link. Kişilerin kendi açtığı bağlantılar burada dönmez ama tıklamaları haberin ölçümüne girer.
 //	@ID				getNewsShortLink
 //	@Tags			Haberler
 //	@Security		keycloak
@@ -53,6 +53,7 @@ func (h *NewsHandler) ShortLink(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"Bağlantı yok ve çağıran kısa bağlantı açamaz (news_short_link_not_allowed)"
 //	@Failure		404	{object}	openapi.Problem	"Haber yok ya da okunamıyor"
 //	@Failure		409	{object}	openapi.Problem	"Haber yayında değil (news_not_published) ya da hiçbir sitede sayfası yok (news_no_page)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"Keycloak okunamadı (directory_unavailable); Retry-After 30"
 //	@Router			/news/{id}/short-link [put]
 func (h *NewsHandler) EnsureShortLink(c fiber.Ctx) error {

@@ -30,10 +30,12 @@ type ShortLink struct {
 	ShortURL string `json:"shortUrl" example:"https://skyl.app/bahar-senligi"`
 	// URL is where it goes: the News's page, with utm_campaign alone.
 	URL string `json:"url" example:"https://yildizskylab.com/haberler/bahar-senligi?utm_campaign=bahar-senligi"`
+	// Channels are the codes that may go after ShortURL, always in this order.
+	Channels []shorturl.Channel `json:"channels"`
 }
 
 func shortLinkOf(u shorturl.URL) ShortLink {
-	return ShortLink{Alias: u.Alias, ShortURL: qr.ShortURL(u.Alias), URL: u.URL}
+	return ShortLink{Alias: u.Alias, ShortURL: qr.ShortURL(u.Alias), URL: u.URL, Channels: shorturl.Channels()}
 }
 
 // ShortLink answers GET /v1/news/{id}/short-link: whoever reads the News

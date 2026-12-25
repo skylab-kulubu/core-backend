@@ -1031,7 +1031,7 @@ address with `utm_campaign=<slug>` alone.
 
 | Route | Who | Answers |
 |---|---|---|
-| `GET /v1/news/{id}/short-link` | whoever reads the News | `{alias, shortUrl, url}`; `404 news_no_short_link` when nobody opened one. Opens nothing |
+| `GET /v1/news/{id}/short-link` | whoever reads the News | `{alias, shortUrl, url, channels}`, `channels` the codes that may go after `shortUrl` as `{code, source}`, always in the same order; `404 news_no_short_link` when nobody opened one. Opens nothing |
 | `PUT /v1/news/{id}/short-link` | the same for the link there is; opening one also takes the right to make short links (`url:create`, `url:access`, ADMIN, YK), else `403 news_short_link_not_allowed` | `200` with the link there is, `201` with the one it opened |
 
 The alias is the News's slug, `-2`, `-3` … after it when the name is taken.

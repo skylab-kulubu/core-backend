@@ -72,9 +72,11 @@ func TestNewsShortLink(t *testing.T) {
 	id := e.livePublished(newsAirlab, fullHaber)
 	slug := e.slugOf(id)
 	page := "https://yildizskylab.com/haberler/" + slug
+	const channels = `"channels":[{"code":"ig","source":"instagram"},{"code":"wa","source":"whatsapp"},{"code":"in","source":"linkedin"},` +
+		`{"code":"yt","source":"youtube"},{"code":"ma","source":"email"}]`
 	want := func(name string, r newsResponse, status int, alias string) {
 		t.Helper()
-		if body := `{"alias":"` + alias + `","shortUrl":"https://skyl.app/` + alias + `","url":"` + page + `?utm_campaign=` + slug + `"}`; r.status != status || string(r.body) != body {
+		if body := `{"alias":"` + alias + `","shortUrl":"https://skyl.app/` + alias + `","url":"` + page + `?utm_campaign=` + slug + `",` + channels + `}`; r.status != status || string(r.body) != body {
 			t.Fatalf("%s: %d %s, want %d %s", name, r.status, r.body, status, body)
 		}
 	}
