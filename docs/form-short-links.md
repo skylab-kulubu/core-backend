@@ -20,6 +20,8 @@ Bound links are never renamed or disabled through the generic
 `/v1/urls/{id}` endpoints; those answer `409` with code `managed` so two places
 cannot fight over one alias. URL moderators can still disable one. Restoring
 a disabled bound link answers `409` when the form got another link meanwhile.
+The shared link of a News (`news_id`) follows the same rule
+([news-workflow.md](news-workflow.md#short-link)).
 
 ## Endpoints
 

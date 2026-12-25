@@ -240,8 +240,12 @@ var nullableProperties = map[string][]string{
 	// (docs/news-workflow.md "E-mail").
 	"news.MailCapabilities": {"yearMembers"},
 	// Not known, not given or not read yet (docs/news-workflow.md "Measures").
-	"news.Measures":     {"email", "links", "views", "conversion"},
-	"news.EmailMeasure": {"undelivered", "tracked", "openers", "clickers"},
+	"news.Measures":       {"email", "links", "views", "conversion"},
+	"news.EmailMeasure":   {"undelivered", "tracked", "openers", "clickers"},
+	"news.ListedMeasures": {"email", "links", "views", "conversion"},
+	"news.LinkMeasure":    {"scans", "daily", "sources"},
+	"news.LinkTotals":     {"scans"},
+	"news.DayClicks":      {"count"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,

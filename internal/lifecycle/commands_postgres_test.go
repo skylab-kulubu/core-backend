@@ -159,7 +159,7 @@ func TestPostgresShortURLDisablePreservesHitHistory(t *testing.T) {
 	ctx := context.Background()
 
 	actorID := ensureLifecycleUser(t, pool, ctx, "url-disable-operator@example.com")
-	store := shorturl.NewPostgresStore(pool)
+	store := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	created, err := store.Create(ctx, shorturl.URL{
 		Alias:     "durable-link",
 		URL:       "https://example.com/durable",

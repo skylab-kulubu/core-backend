@@ -146,6 +146,9 @@ type jobResult struct {
 	Digest  string
 	Written *Version
 	Found   []byte
+	// Shared is where the News's shared short link goes now; empty when no
+	// page of it was written.
+	Shared string
 	// Expected is the version core expected.
 	Expected *int64
 	// Events are the audit rows it writes (sync results, alarms).
@@ -214,6 +217,11 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 			}
 		} else if _, err := tx.Exec(ctx, `UPDATE news SET sync_failing_since = NULL WHERE id = $1`, j.NewsID); err != nil {
 			return err
+		}
+		if r.Shared != "" {
+			if err := followPage(ctx, tx, j.NewsID, r.Shared); err != nil {
+				return err
+			}
 		}
 		for _, e := range r.Events {
 			if err := insertEvent(ctx, tx, e); err != nil {

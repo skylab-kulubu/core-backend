@@ -56,3 +56,9 @@ lines' `correlation_id` is this id. Fiber's `requestid` middleware is gone.
 `/v1/metrics` (internal only) adds `http_server_request_duration_seconds{method,route,status_code}`,
 `http_server_active_requests`, and the Go runtime's and the process's families (`go_*`, `process_*`), beside
 core's own. A request no route serves is labelled `unmatched`.
+
+`skylab_short_link_clicks_lost_total{reason}` counts the clicks on skyl.app that no count has, because the hop does
+not wait for them: `timed_out` when writing one took longer than a second (`shorturl.HitBudget`: many people on one
+link at once, or a lock), `not_written` for any other failure. The person got to the target. It says nothing of the
+link or the person, and no log line goes with it. A steady rise of `timed_out` means that a link's row is too busy or
+held too long.

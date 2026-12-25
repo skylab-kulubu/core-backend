@@ -279,12 +279,7 @@ func (s *Service) compare(ctx context.Context, report *ConsistencyReport, by *Ev
 	}
 	known := map[string]bool{}
 	for _, n := range list {
-		slug := ""
-		if n.Inscribed.PublishedSlug != nil {
-			slug = *n.Inscribed.PublishedSlug
-		} else if n.Slug != nil {
-			slug = *n.Slug
-		}
+		slug := n.recordSlug()
 		if n.Slug != nil {
 			known[*n.Slug] = true
 		}
