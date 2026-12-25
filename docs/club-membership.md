@@ -48,7 +48,10 @@ See [authz-roles.md](authz-roles.md).
 rights. An account's address is masked everywhere, and matched by a search
 only whole. The address typed for a person without an account is whole, and
 matched by its parts, for who records: a mistyped one is found and corrected
-by them. A reader gets it masked. There is no export. The log has one line for
+by them. A reader gets it masked. A people search waits at most 2 seconds for
+the verified addresses: without them it answers all the same, and only does not
+say that a person's record waits with one of their addresses
+(`yearMember: false`); recording the payment asks again and is refused. There is no export. The log has one line for
 a record and one for a cancellation, with ids and nothing of the person or the
 money.
 
@@ -92,8 +95,10 @@ Rules of the settings (`PUT /v1/seasons/{id}/membership`):
   with;
 - every change is a row of the [Team audit record](team-audit.md)
   (`club_membership.year`), a refused one too: the days and the fee before and
-  after, and whether the note changed, not its text. Without the record there
-  is no change (`503 audit_unavailable`);
+  after, and whether the note changed, not its text. The days and the fee
+  before are read under the Season's lock, so of two changes at once the second
+  row begins where the first ended. Without the record there is no change
+  (`503 audit_unavailable`);
 - a Season with a record, a cancelled one too, is not archived
   (`409 season_has_memberships`). A Season whose days another year took while
   it was archived is not restored (`409 membership_year_overlap`).
@@ -125,10 +130,12 @@ address, is refused while the first one stands. The answer holds that record,
 so whoever is about to take the money again sees the day and who recorded it.
 The two are one person when the account has the address verified: a payment for
 an address with such a record on its account is refused as a second one, and so
-is a payment for an account whose verified address waits with a record. This is
-asked before the write, not under its locks: two desks that record one person
-at the same moment, one by the account and one by the address, both get in, and
-the linking marks the second as a duplicate.
+is a payment for an account whose verified address waits with a record. The
+verified addresses are asked from a copy that is up to 5 minutes old, and up to
+15 while Keycloak does not answer. So a person who verified an address within
+that time can be recorded twice, once by the account and once by the address;
+so can one whom two desks record at the same moment. The next pass of the
+linking finds the second and it shows among the duplicates.
 
 **An address that has an account.** A payment for an address that one active
 account has verified is not recorded without the account

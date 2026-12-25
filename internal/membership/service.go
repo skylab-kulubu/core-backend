@@ -7,6 +7,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -34,6 +35,10 @@ const (
 	// the most people it answers with.
 	PeopleQueryMin = 3
 	PeopleMax      = 10
+
+	// searchAddressTimeout bounds the wait of a people search for the
+	// accounts' addresses, which a cold directory reads from Keycloak.
+	searchAddressTimeout = 2 * time.Second
 )
 
 // ErrQueryTooShort is a people search of fewer than PeopleQueryMin letters.
@@ -106,7 +111,9 @@ func (s *Service) Years(ctx context.Context, p authz.Principal) ([]YearSummary, 
 	return years, nil
 }
 
-// SetYear writes a Season's year, recorded in the Team audit record.
+// SetYear writes a Season's year, recorded in the Team audit record: its row
+// is opened under the Season's lock, with the year this change replaces, and
+// without a row there is no change. A Season that is not there has no row.
 func (s *Service) SetYear(ctx context.Context, p authz.Principal, seasonID uuid.UUID, in YearSettings) (Year, YearState, error) {
 	by, err := s.may(p, authz.Update)
 	if err != nil {
@@ -116,23 +123,23 @@ func (s *Service) SetYear(ctx context.Context, p authz.Principal, seasonID uuid.
 		return Year{}, "", err
 	}
 	row := teamaudit.Record{Action: teamaudit.ActionMembershipYear}
-	var note string
-	switch old, err := s.Store.Year(ctx, seasonID); {
-	case err == nil:
-		row.Before, note = yearRecord(seasonID, old.StartsOn, old.EndsOn, old.FeeKurus, false), old.PaymentNote
-	case !errors.Is(err, ErrNotFound):
-		return Year{}, "", err
-	}
-	row.After = yearRecord(seasonID, in.StartsOn, in.EndsOn, in.FeeKurus, in.PaymentNote != note)
 	var known bool
 	if row.Actor, known = teamaudit.ActorFrom(ctx); !known {
 		return Year{}, "", teamaudit.ErrUnavailable
 	}
-	id, err := s.Audit.Begin(ctx, row)
-	if err != nil {
+	id := uuid.Nil
+	_, after, err := s.Store.setYear(ctx, seasonID, in, by, func(old *Year) (err error) {
+		var note string
+		if old != nil {
+			row.Before, note = yearRecord(seasonID, old.StartsOn, old.EndsOn, old.FeeKurus, false), old.PaymentNote
+		}
+		row.After = yearRecord(seasonID, in.StartsOn, in.EndsOn, in.FeeKurus, in.PaymentNote != note)
+		id, err = s.Audit.Begin(ctx, row)
+		return err
+	})
+	if id == uuid.Nil {
 		return Year{}, "", err
 	}
-	_, after, err := s.Store.SetYear(ctx, seasonID, in, by)
 	outcome, code := teamaudit.OutcomeOK, ""
 	if err != nil {
 		if code = refusalCode(err); code == "" {
@@ -226,9 +233,11 @@ func (s *Service) People(ctx context.Context, p authz.Principal, query string) (
 		return nil, err
 	}
 	// A record that waits for the account with an address of theirs counts
-	// too, as Record refuses a second one. When the addresses cannot be read
-	// the answer goes without: Record asks again.
-	addresses, err := s.Addresses.Of(ctx, ids...)
+	// too, as Record refuses a second one. When the addresses cannot be read,
+	// or not soon, the answer goes without: Record asks again.
+	addressCtx, cancel := context.WithTimeout(ctx, searchAddressTimeout)
+	addresses, err := s.Addresses.Of(addressCtx, ids...)
+	cancel()
 	if err != nil {
 		s.logf("club membership: people search without the waiting records: %v", err)
 	}
@@ -271,8 +280,13 @@ func (s *Service) Record(ctx context.Context, p authz.Principal, in Entry) (m Me
 	if m, replayed, err = recorded(ctx, s.Store.pool, in); err != nil || replayed {
 		return m, replayed, err
 	}
-	if err := s.samePerson(ctx, in); err != nil {
-		return Membership{}, false, err
+	if refusal := s.samePerson(ctx, in); refusal != nil {
+		// What refuses it may be what the same request, sent twice, has
+		// written since the look above: then it is a repeated one after all.
+		if m, replayed, err = recorded(ctx, s.Store.pool, in); err != nil || replayed {
+			return m, replayed, err
+		}
+		return Membership{}, false, refusal
 	}
 	return s.Store.Record(ctx, in)
 }
