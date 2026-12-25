@@ -47,7 +47,8 @@ versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
 its down refuses while a version says it, and a code rollback needs none, but one step before core is
 upgraded again (there).
 `20261225300000` adds `news_mail_totals` ([Measures](#measures)),
-`20261225310000` `urls.news_id` and `news_click_days` ([Short link](#short-link)).
+`20261225310000` `urls.news_id` and `news_click_days` ([Short link](#short-link)),
+and `20261225310100` fills both from the links and the clicks there are.
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`

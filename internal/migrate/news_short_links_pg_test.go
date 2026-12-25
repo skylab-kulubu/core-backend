@@ -12,7 +12,10 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 )
 
-const newsShortLinksVersion = "20261225310000"
+const (
+	newsShortLinksVersion         = "20261225310000"
+	newsShortLinksBackfillVersion = "20261225310100"
+)
 
 // The links made before are bound to the News whose page they open, whatever
 // their utm_* say, and their clicks so far are counted as the ones to come:
@@ -136,10 +139,10 @@ func TestNewsShortLinksMigration(t *testing.T) {
 		t.Errorf("counted %v\nwant %v (%v)", got, want, rows.Err())
 	}
 
-	// Its fingerprint records a schema that already has them.
-	exec(`DELETE FROM schema_migrations WHERE version = ` + newsShortLinksVersion)
-	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, newsShortLinksVersion) {
-		t.Fatalf("not recorded by its fingerprint: %v", err)
+	// Their fingerprints record a schema that already has them.
+	exec(`DELETE FROM schema_migrations WHERE version IN (` + newsShortLinksVersion + `, ` + newsShortLinksBackfillVersion + `)`)
+	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, newsShortLinksVersion) || !recorded(t, pool, newsShortLinksBackfillVersion) {
+		t.Fatalf("not recorded by their fingerprints: %v", err)
 	}
 	// The links outlive their News, its counts do not.
 	exec(`DELETE FROM news`)

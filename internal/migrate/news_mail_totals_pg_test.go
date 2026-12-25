@@ -17,7 +17,7 @@ func undoNewsMeasures(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	for _, sql := range []string{
 		readDown(t, newsShortLinksVersion+"_news_short_links.down.sql"),
-		`DELETE FROM schema_migrations WHERE version = ` + newsShortLinksVersion,
+		`DELETE FROM schema_migrations WHERE version IN (` + newsShortLinksVersion + `, ` + newsShortLinksBackfillVersion + `)`,
 		readDown(t, newsMailTotalsVersion+"_news_mail_totals.down.sql"),
 		`DELETE FROM schema_migrations WHERE version = ` + newsMailTotalsVersion,
 	} {
