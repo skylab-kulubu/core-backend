@@ -957,7 +957,12 @@ first: `state` (`waiting`, `pending`, `sent`, `failed`, `cancelled`),
 `audience`, `format` as asked and `sentFormat` as it went, `taskId`, `code`, `counts` (`total`,
 `alreadyReceived`, …) and `delivery`, which core reads from SkyNotify after a
 minute, every five minutes the first day, then hourly for a week or until the
-send is over. `maybeSent` marks a `cancelled` or `failed` one that may have
+send is over. SkyNotify answers a send somebody scheduled there with its time
+still to come (`delivery.status: scheduled`): that one is asked about hourly
+however far its time is, and the day and the week count from when it no longer
+waits. A send cancelled in SkyNotify ends as `cancelled`, one that could not go
+at its time as `failed` (`fire_failed`, the approvers told); as in SkyNotify,
+the audience may then be asked for again. `maybeSent` marks a `cancelled` or `failed` one that may have
 gone all the same: a try got no answer. It is not asked about again.
 
 - `waiting` is one of two, told apart by `createdAt`. Without it the version is
