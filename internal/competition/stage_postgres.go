@@ -59,7 +59,7 @@ func itemsOf(ctx context.Context, q querier, list []Competition) error {
 // queryStage is the Competition's Stage with its Items, whatever its
 // strategy.
 func queryStage(ctx context.Context, q querier, competitionID, stageID uuid.UUID) (Stage, error) {
-	st, err := scanStage(q.QueryRow(ctx, `SELECT `+stageCols+` FROM competition_stages WHERE id = $2 AND competition_id = $1`,
+	st, err := scanStage(q.QueryRow(ctx, `SELECT `+stageCols+` FROM competition_stages WHERE id = $2 AND competition_id = $1 AND archived_at IS NULL`,
 		competitionID, stageID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Stage{}, ErrStageNotFound
@@ -67,23 +67,31 @@ func queryStage(ctx context.Context, q querier, competitionID, stageID uuid.UUID
 	if err != nil {
 		return Stage{}, err
 	}
+	if err := readAdvanced(ctx, q, &st); err != nil {
+		return Stage{}, err
+	}
 	items, err := queryItems(ctx, q, []uuid.UUID{stageID})
 	st.items = items[stageID]
 	return st, err
 }
 
-// takesScores is ErrStageNotManual when the Stage is not scored by typed in
-// scores any more: its strategy changes under the Competition's row, which
-// the caller holds.
-func takesScores(ctx context.Context, tx pgx.Tx, stageID uuid.UUID) error {
-	var strategy string
-	if err := tx.QueryRow(ctx, `SELECT strategy FROM competition_stages WHERE id = $1`, stageID).Scan(&strategy); err != nil {
-		return err
+// takesScores is the Stage with who is in it, and nothing else of it:
+// ErrStageNotManual when it is not scored by typed in scores any more, and
+// ErrUnknownStage when it is archived. Both change under the Competition's
+// row, which the caller holds.
+func takesScores(ctx context.Context, tx pgx.Tx, stageID uuid.UUID) (Stage, error) {
+	st := Stage{ID: stageID}
+	err := tx.QueryRow(ctx, `SELECT strategy, position FROM competition_stages WHERE id = $1 AND archived_at IS NULL`, stageID).Scan(&st.Strategy, &st.Position)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Stage{}, ErrUnknownStage
 	}
-	if strategy != scoring.SourceManual {
-		return ErrStageNotManual
+	if err != nil {
+		return Stage{}, err
 	}
-	return nil
+	if st.Strategy != scoring.SourceManual {
+		return Stage{}, ErrStageNotManual
+	}
+	return st, readAdvanced(ctx, tx, &st)
 }
 
 func (s *PostgresStore) Items(ctx context.Context, competitionID, stageID uuid.UUID) ([]Item, error) {
@@ -106,6 +114,10 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if !allowed(c.Status, scoreStatuses) {
 			return ErrStatus
 		}
+		list := []Competition{c}
+		if err := stagesOf(ctx, tx, list); err != nil {
+			return err
+		}
 		old, err := queryStage(ctx, tx, competitionID, stageID)
 		if err != nil {
 			return err
@@ -116,14 +128,14 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		}
 		st := old
 		st.items = append([]Item{}, old.items...)
-		changed, err := change(c.Status, &st, ledger)
+		changed, err := change(list[0], &st, ledger)
 		if err != nil || len(changed) == 0 {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE competition_stages SET strategy = $2, config = $3, config_version = $4, starts_at = $5, ends_at = $6,
-				visibility = $7, freeze_at = $8, updated_at = now()
-			WHERE id = $1`, stageID, st.Strategy, []byte(st.Config), st.ConfigVersion, st.StartsAt, st.EndsAt, st.Visibility, st.FreezeAt); err != nil {
+				visibility = $7, freeze_at = $8, name = $9, updated_at = now()
+			WHERE id = $1`, stageID, st.Strategy, []byte(st.Config), st.ConfigVersion, st.StartsAt, st.EndsAt, st.Visibility, st.FreezeAt, st.Name); err != nil {
 			return err
 		}
 		if keepsPast(old, st, ledger) {

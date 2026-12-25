@@ -237,7 +237,7 @@ func runFrozenTable(t *testing.T, f fixture) {
 
 	// The organizers' table of a moment is the public one's, with who had no
 	// score then, and says it holds more.
-	asOf, err := f.svc.LeaderboardAt(ctx, agcLeader, c.ID, &at)
+	asOf, err := f.svc.LeaderboardAt(ctx, agcLeader, c.ID, nil, &at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -842,7 +842,7 @@ func runTableAheadOfPublic(t *testing.T, f fixture) {
 	}
 	ahead := func(what string, asOf *time.Time, want bool) {
 		t.Helper()
-		board, err := r.svc.LeaderboardAt(ctx, agcLeader, id, asOf)
+		board, err := r.svc.LeaderboardAt(ctx, agcLeader, id, nil, asOf)
 		if err != nil || board.AheadOfPublic != want {
 			t.Errorf("%s: ahead %t, want %t (%v)", what, board.AheadOfPublic, want, err)
 		}

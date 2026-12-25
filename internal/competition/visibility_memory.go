@@ -20,7 +20,7 @@ func (s *MemoryStore) Past(_ context.Context, competitionID uuid.UUID) (Past, er
 
 // pastOf is Past; the caller holds mu.
 func (s *MemoryStore) pastOf(competitionID uuid.UUID) Past {
-	out := Past{settings: slices.Clone(s.past[competitionID])}
+	out := Past{settings: slices.Clone(s.past[competitionID]), advancements: slices.Clone(s.advancements[competitionID])}
 	for _, e := range s.history[competitionID] {
 		if e.Kind == audit.EntrantStatus {
 			out.statuses = append(out.statuses, pastStatus{entrant: *e.Data.EntrantID, status: e.Data.From, until: e.At})

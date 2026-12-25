@@ -193,30 +193,73 @@ func TestRankReadsTheTieChainAfterTheScore(t *testing.T) {
 	}
 }
 
-// A decision orders only Entrants that are tied, after the chain.
-func TestRankAppliesDecisionsToTiesOnly(t *testing.T) {
+// A decision orders only Entrants that are tied, after the chain, and only
+// while everyone in the tie is one it was about.
+func TestRankAppliesDecisionsToTheirOwnTieOnly(t *testing.T) {
 	t.Parallel()
-	e := ids(4)
-	a, b, c, d := e[0], e[1], e[2], e[3]
-	tied := []Standing{{EntrantID: a, Score: 60}, {EntrantID: b, Score: 60}, {EntrantID: c, Score: 60}, {EntrantID: d, Score: 50}}
+	e := ids(5)
+	a, b, c, d, x := e[0], e[1], e[2], e[3], e[4]
 	over := func(w uuid.UUID, o ...uuid.UUID) TieDecision { return TieDecision{Winner: w, Over: o} }
+	abc := []uuid.UUID{a, b, c}
 	for name, tc := range map[string]struct {
+		tied      []uuid.UUID // at 60; d is at 50 unless it is one of them
 		decisions []TieDecision
-		want      []int
+		want      []int // the ranks of a, b, c, d and x, 0 for who is not in it
+		reopened  bool
+		lapsed    []bool
 	}{
-		"none":                       {nil, []int{1, 1, 1, 4}},
-		"b won":                      {[]TieDecision{over(b, a, c)}, []int{2, 1, 2, 4}},
-		"b won, then c":              {[]TieDecision{over(b, a, c), over(c, a)}, []int{3, 1, 2, 4}},
-		"in any order":               {[]TieDecision{over(c, a), over(b, a, c)}, []int{3, 1, 2, 4}},
-		"through a third":            {[]TieDecision{over(b, c), over(c, a)}, []int{3, 1, 2, 4}},
-		"a later one shares with b":  {[]TieDecision{over(b, a)}, []int{3, 1, 1, 4}},
-		"until b is decided over it": {[]TieDecision{over(b, a), over(b, c)}, []int{2, 1, 2, 4}},
-		"never past another score":   {[]TieDecision{over(d, a, b, c)}, []int{1, 1, 1, 4}},
-		"contradicting ones are off": {[]TieDecision{over(a, b), over(b, c), over(c, a)}, []int{1, 1, 1, 4}},
-		"one not in the standings":   {[]TieDecision{over(uuid.New(), a), over(a, uuid.New())}, []int{1, 1, 1, 4}},
+		"none":  {abc, nil, []int{1, 1, 1, 4, 0}, false, nil},
+		"b won": {abc, []TieDecision{over(b, a, c)}, []int{2, 1, 2, 4, 0}, false, []bool{false}},
+		"b won, then c": {abc, []TieDecision{over(b, a, c), over(c, a)},
+			[]int{3, 1, 2, 4, 0}, false, []bool{false, false}},
+		"never past another score": {abc, []TieDecision{over(d, a, b, c)}, []int{1, 1, 1, 4, 0}, false, []bool{false}},
+		"one not in the standings": {abc, []TieDecision{over(uuid.New(), a), over(a, uuid.New())},
+			[]int{1, 1, 1, 4, 0}, false, []bool{false, false}},
+
+		// Somebody none of them knows is in the tie: everyone is equal.
+		"c came after b won over a": {abc, []TieDecision{over(b, a)}, []int{1, 1, 1, 4, 0}, true, []bool{true}},
+		"x came after two decisions": {[]uuid.UUID{a, b, c, x}, []TieDecision{over(b, a, c), over(c, a)},
+			[]int{1, 1, 1, 5, 1}, true, []bool{true, true}},
+		"x came, and won": {[]uuid.UUID{a, b, c, x}, []TieDecision{over(b, a, c), over(c, a), over(x, a, b, c)},
+			[]int{2, 2, 2, 5, 1}, true, []bool{true, true, false}},
+		"x came, and all is decided again": {[]uuid.UUID{a, b, x}, []TieDecision{over(b, a), over(x, a, b), over(a, b)},
+			[]int{2, 3, 0, 4, 1}, false, []bool{true, false, false}},
+
+		// Somebody is gone: what was decided between the others holds.
+		"a is gone": {[]uuid.UUID{b, c}, []TieDecision{over(b, a, c), over(c, a)}, []int{0, 1, 2, 3, 0}, false, []bool{false, false}},
+		"b is gone": {[]uuid.UUID{a, c}, []TieDecision{over(b, a, c), over(c, a)}, []int{2, 0, 1, 3, 0}, false, []bool{false, false}},
+		"c is gone": {[]uuid.UUID{a, b}, []TieDecision{over(b, a, c), over(c, a)}, []int{2, 1, 0, 3, 0}, false, []bool{false, false}},
+		"b is gone, a and c were never told apart": {[]uuid.UUID{a, c}, []TieDecision{over(b, a, c)}, []int{1, 0, 1, 3, 0}, false, []bool{false}},
+		// d left before c won over a, and is back: b's decision knows it.
+		"d is back": {[]uuid.UUID{a, b, c, d}, []TieDecision{over(b, a, c, d), over(c, a)},
+			[]int{2, 1, 2, 2, 0}, true, []bool{false, true}},
+
+		// A later decision replaces an earlier one, also once its own
+		// newcomer is gone.
+		"decided anew for a": {[]uuid.UUID{a, b}, []TieDecision{over(b, a), over(a, b, c)}, []int{1, 2, 0, 3, 0}, false, []bool{true, false}},
+		"x won and is gone":  {[]uuid.UUID{a, b}, []TieDecision{over(b, a), over(x, a, b)}, []int{1, 1, 0, 3, 0}, true, []bool{true, false}},
+		// b's own decision was revoked: c's did not know b in the tie.
+		"without the first": {abc, []TieDecision{over(c, a)}, []int{1, 1, 1, 4, 0}, true, []bool{true}},
 	} {
-		if got := ranksOf(Rank(tied, nil, tc.decisions), e); !slices.Equal(got, tc.want) {
-			t.Errorf("%s: ranks %v, want %v", name, got, tc.want)
+		var standings []Standing
+		for _, id := range tc.tied {
+			standings = append(standings, Standing{EntrantID: id, Score: 60})
+		}
+		if !slices.Contains(tc.tied, d) {
+			standings = append(standings, Standing{EntrantID: d, Score: 50})
+		}
+		got := Rank(standings, nil, tc.decisions)
+		if ranks := ranksOf(got, e); !slices.Equal(ranks, tc.want) {
+			t.Errorf("%s: ranks %v, want %v", name, ranks, tc.want)
+		}
+		for i, r := range got {
+			shares := slices.ContainsFunc(got, func(o Ranked) bool { return o.EntrantID != r.EntrantID && o.Rank == r.Rank })
+			if r.TieReopened != (tc.reopened && shares) {
+				t.Errorf("%s: row %d reopened %v", name, i, r.TieReopened)
+			}
+		}
+		if lapsed := Lapsed(standings, nil, tc.decisions); !slices.Equal(lapsed, tc.lapsed) {
+			t.Errorf("%s: lapsed %v, want %v", name, lapsed, tc.lapsed)
 		}
 	}
 }

@@ -19,6 +19,8 @@ Commands to SkyNotify stay HTTP with an `Idempotency-Key` (commands go over HTTP
 | `app_role_changed` | somebody gives a person an app role directly, or takes it back, while record notices are on | the change's `team_audit_records` row, due two minutes later | the transaction that writes the row's outcome | `recordnotice.Notices` |
 | `certificate_revoked` | somebody but its owner revokes a certificate while record notices are on | the certificate, due ten minutes later | the revocation's transaction | `recordnotice.Notices` |
 | `competition_entry_added`, `competition_entry_removed` | somebody enters a person in a competition, moves an entry to them or brings it back; somebody takes it out, while record notices are on | the competitor, due two minutes later; undoing the other kind's untried row settles that one instead | the change's transaction | `recordnotice.Notices` |
+| `competition_result_published` | the first version of a Competition's result is published while its notices are on ([competitions.md](competitions.md#telling-the-competitors)) | the Entrant, one row for each in the result, due two minutes later; each of a team's members is told under the row's key and their Ticket | the publication's transaction | `recordnotice.Results` |
+| `club_membership_recorded`, `club_membership_cancelled` | a yearly club membership is recorded, or its mail asked for again; a record is cancelled as a mistake, while their mails are on ([club-membership.md](club-membership.md#mails)) | the `club_memberships` row | the transaction of the record, the request or the cancellation | `membership.Mails` |
 | `team_minutes_published`, `team_poll_opened`, `team_notice_posted` | a meeting's minutes are published, a poll is opened, a Team's notice is written while the stream is on ([team-workspace.md](team-workspace.md#work-notifications)) | the `team_meetings`, `team_polls` or `team_notices` row, due two minutes later | the write's transaction | `workspace.WorkNotices` |
 | `team_task_changed` | the due of a person who still owes a team workspace's task moves | a `team_work_notices` row with the due before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
 | `team_meeting_changed` | a team workspace's meeting its people heard of, or that starts within 24 hours, is called off, on again, or at another time or place | a `team_work_notices` row with the start and place before, due two minutes later | the write's transaction | `workspace.WorkNotices` |
@@ -82,6 +84,16 @@ Migration `20261222140000` adds the kinds of a person's own records at once:
 `skipped`. `guest_items_linked` is the only kind whose ref is a person:
 anonymizing the account deletes its rows. The down migration refuses pending
 rows of these kinds and removes the settled ones.
+
+## Club membership mails
+
+Migration `20261225110000` adds `club_membership_recorded` and
+`club_membership_cancelled`. With `CLUB_MEMBERSHIP_NOTIFICATION` off nothing is
+queued and what still waits is settled `skipped`. A record waiting to be told
+that is cancelled meanwhile settles `skipped`: the cancellation is told alone,
+or not at all while the person has another record in the year.
+The down migration refuses pending rows of these kinds and removes the settled
+ones.
 
 ## Team work notices
 

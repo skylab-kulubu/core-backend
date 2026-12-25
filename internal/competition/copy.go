@@ -12,11 +12,11 @@ import (
 )
 
 // copySourceCols are what a copy takes from its source Competition.
-const copySourceCols = `id, event_id, name, description, entrant_mode, team_min, team_max, public_results`
+const copySourceCols = `id, event_id, name, description, entrant_mode, team_min, team_max, public_results, composite`
 
 func scanCopySource(row pgx.CollectableRow) (Competition, error) {
 	var c Competition
-	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &c.PublicResults)
+	err := row.Scan(&c.ID, &c.EventID, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &c.PublicResults, &c.Composite)
 	return c, err
 }
 
@@ -50,7 +50,9 @@ func CopyForEvent(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift 
 // and its name unless name gives another; each stage keeps its position, name, strategy,
 // config, config version and who sees its table, its dates moved by shift
 // (nil: the copy's stages have no dates, and a table that would freeze is
-// hidden), and its Items but the archived ones. Entrants and their members, submissions, adjustments,
+// hidden), and its Items but the archived ones. How the result is made of
+// several stages, their weights included, is copied too; archived stages are
+// not. Entrants and their members, who advanced, submissions, adjustments,
 // published results and the cancel reason are not copied. by is who copies:
 // the copy's creator when they have an account row, and the actor of its
 // lifecycle record's first row, which names the source.
@@ -78,9 +80,9 @@ func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name
 // Items.
 func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID uuid.UUID, shift func(time.Time) time.Time, by audit.Actor) error {
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO competitions (id, event_id, name, description, entrant_mode, team_min, team_max, status, public_results, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, (SELECT id FROM users WHERE id = $9))`,
-		id, eventID, source.Name, source.Description, source.EntrantMode, source.TeamMin, source.TeamMax, source.PublicResults, by.ID); err != nil {
+		INSERT INTO competitions (id, event_id, name, description, entrant_mode, team_min, team_max, status, public_results, created_by, composite)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, (SELECT id FROM users WHERE id = $9), $10)`,
+		id, eventID, source.Name, source.Description, source.EntrantMode, source.TeamMin, source.TeamMax, source.PublicResults, by.ID, source.Composite); err != nil {
 		return err
 	}
 	if err := audit.Record(ctx, tx, id, audit.CopiedFrom, by,
@@ -88,14 +90,14 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 		return err
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT id, position, name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at
-		FROM competition_stages WHERE competition_id = $1 ORDER BY position`, source.ID)
+		SELECT id, row_number() OVER (ORDER BY position), name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at, weight
+		FROM competition_stages WHERE competition_id = $1 AND archived_at IS NULL ORDER BY position`, source.ID)
 	if err != nil {
 		return err
 	}
 	stages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Stage, error) {
 		var st Stage
-		err := row.Scan(&st.ID, &st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt, &st.Visibility, &st.FreezeAt)
+		err := row.Scan(&st.ID, &st.Position, &st.Name, &st.Strategy, &st.Config, &st.ConfigVersion, &st.StartsAt, &st.EndsAt, &st.Visibility, &st.FreezeAt, &st.Weight)
 		return st, err
 	})
 	if err != nil {
@@ -105,10 +107,10 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 		copiedStage := uuid.New()
 		visibility, freezeAt := copiedVisibility(st, shift)
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			INSERT INTO competition_stages (id, competition_id, position, name, strategy, config, config_version, starts_at, ends_at, visibility, freeze_at, weight)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 			copiedStage, id, st.Position, st.Name, st.Strategy, []byte(st.Config), st.ConfigVersion,
-			moved(st.StartsAt, shift), moved(st.EndsAt, shift), visibility, freezeAt); err != nil {
+			moved(st.StartsAt, shift), moved(st.EndsAt, shift), visibility, freezeAt, st.Weight); err != nil {
 			return err
 		}
 		if err := copyItems(ctx, tx, st.ID, copiedStage); err != nil {
@@ -225,7 +227,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 	copied := Competition{
 		ID: w.ID, EventID: w.EventID, Name: source.Name, Description: source.Description,
 		EntrantMode: source.EntrantMode, TeamMin: source.TeamMin, TeamMax: source.TeamMax, Status: StatusDraft, PublicResults: source.PublicResults,
-		CreatedBy: w.By.ID, CreatedAt: now, UpdatedAt: now, Stages: []Stage{},
+		CreatedBy: w.By.ID, CreatedAt: now, UpdatedAt: now, Stages: []Stage{}, Composite: s.competitions[w.SourceID].Composite,
 	}
 	if w.Name != nil {
 		copied.Name = *w.Name
@@ -237,7 +239,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 		st.StartsAt, st.EndsAt = moved(st.StartsAt, shift), moved(st.EndsAt, shift)
 		st.Visibility, st.FreezeAt = copiedVisibility(st, shift)
 		st.CreatedAt, st.UpdatedAt = now, now
-		st.items = copiedItems(st, now)
+		st.items, st.advanced, st.into = copiedItems(st, now), nil, nil
 		copied.Stages = append(copied.Stages, st)
 	}
 	s.competitions[w.ID] = copied

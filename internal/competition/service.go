@@ -92,6 +92,29 @@ type Service interface {
 	// on SetScore's terms; Revoke takes one back.
 	AddVerdict(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in VerdictInput) (Entry, error)
 
+	// Several Stages (advancement.go, composite.go). A Competition starts with
+	// one.
+	//
+	// AddStage adds a Stage after the ones there are, with nobody in it:
+	// ErrStageOverlap when it would start before one of them ends.
+	AddStage(ctx context.Context, p authz.Principal, id uuid.UUID, in AddStageInput) (Competition, error)
+	// ArchiveStage takes a Stage nobody is advanced to or from out of the
+	// Competition; its ledger rows stay and count nowhere. The first one stays
+	// (ErrFirstStage).
+	ArchiveStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, reason string) (Competition, error)
+	// SetComposite replaces how the result is made of the Stages.
+	SetComposite(ctx context.Context, p authz.Principal, id uuid.UUID, in CompositeInput) (Competition, error)
+	// Advance takes the Entrants that meet the rule to the next Stage, once:
+	// ErrAdvanced until the Advancement there is is taken back.
+	Advance(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in AdvanceInput) (Advancement, error)
+	// RevokeAdvancement takes an Advancement back, whatever the next Stage has
+	// by then: its ledger rows stay, and count again for whoever advances
+	// again. ErrAdvanced while the next Stage has an Advancement of its own.
+	RevokeAdvancement(ctx context.Context, p authz.Principal, id, advancementID uuid.UUID, reason string) (Advancement, error)
+	// Advancements are the Competition's, revoked ones included, the latest
+	// first.
+	Advancements(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Advancement, error)
+
 	// PreviewImport is what ImportResults would write of the file, and
 	// writes nothing; both on SetScore's terms (import.go).
 	PreviewImport(ctx context.Context, p authz.Principal, id uuid.UUID, in ImportInput) (ImportPreview, error)
@@ -113,11 +136,13 @@ type Service interface {
 	// no personal data beyond the name (Candidate).
 	EntrantCandidates(ctx context.Context, p authz.Principal, id uuid.UUID, filter CandidateFilter) ([]Candidate, error)
 	Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error)
-	LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, asOf *time.Time) (Leaderboard, error)
+	// LeaderboardAt is a Stage's Leaderboard, the first one's on nil, at an
+	// earlier moment (Past.at), nil for now.
+	LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.UUID, stageID *uuid.UUID, asOf *time.Time) (Leaderboard, error)
 	// ExportLeaderboard is Leaderboard for a file. The Entrants' e-mail
 	// addresses come only when asked for, to who may read the Event's
 	// Tickets, and the lifecycle record says who took them.
-	ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, withEmail bool) (LeaderboardExport, error)
+	ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, stageID *uuid.UUID, withEmail bool) (LeaderboardExport, error)
 
 	// Awards are the Competition's Awards, archived ones included. The
 	// writes below take a Competition that takes a score; a published
@@ -332,6 +357,7 @@ func (s *service) fetch(ctx context.Context, p authz.Principal, id uuid.UUID, in
 // of is c with what it takes from its Event and the caller.
 func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competition {
 	c.OwnerTeam = ev.OwnerTeam
+	c.markOutside(ev.StartDate, ev.EndDate)
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
 	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
 	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
@@ -361,6 +387,7 @@ func (s *service) answer(ctx context.Context, loaded, got Competition, err error
 		return Competition{}, err
 	}
 	got.OwnerTeam, got.Can = loaded.OwnerTeam, loaded.Can
+	got.markOutside(loaded.eventStarts, loaded.eventEnds)
 	// An archived Series is nowhere to be read, so nothing points to it.
 	if got.seriesArchived {
 		got.SeriesID, got.ScorePresets = nil, []scoring.Points{}
@@ -725,6 +752,9 @@ func (s *service) SetScore(ctx context.Context, p authz.Principal, id uuid.UUID,
 	if !active {
 		return Entry{}, ErrUnknownEntrant
 	}
+	if !stage.has(in.EntrantID) {
+		return Entry{}, ErrNotInStage
+	}
 	if own {
 		return Entry{}, ErrOwnEntrant
 	}
@@ -930,11 +960,11 @@ func (s *service) Entries(ctx context.Context, p authz.Principal, id uuid.UUID) 
 // ledger on every read: ranked Entrants first, then the active ones
 // without a score.
 func (s *service) Leaderboard(ctx context.Context, p authz.Principal, id uuid.UUID) (Leaderboard, error) {
-	return s.LeaderboardAt(ctx, p, id, nil)
+	return s.LeaderboardAt(ctx, p, id, nil, nil)
 }
 
 // table is the Stage's standings as they are shown: the ranked Entrants in
-// their order, then the active ones without a score.
+// their order, then the Stage's active ones without a score.
 func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []LeaderboardRow {
 	live := map[uuid.UUID]uuid.UUID{}
 	for _, row := range l.entries {
@@ -965,7 +995,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, TieReopened: r.TieReopened}
 		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}
@@ -973,7 +1003,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		ranked[e.ID] = true
 	}
 	for _, e := range l.entrants {
-		if e.Status == EntrantActive && !ranked[e.ID] {
+		if e.Status == EntrantActive && stage.has(e.ID) && !ranked[e.ID] {
 			out = append(out, LeaderboardRow{EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Adjustments: adjusted[e.ID]})
 		}
 	}

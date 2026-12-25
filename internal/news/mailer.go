@@ -141,7 +141,13 @@ func (s *Service) tryMail(ctx context.Context, m newsMail) mailResult {
 		return mailResult{state: MailPending, code: code}
 	}
 	audience := mail.NewsSendAudience{Type: "members"}
-	if !m.audience.All {
+	switch {
+	case m.audience.All:
+	case m.audience.YearMembers:
+		// SkyNotify asks core for this year's members: once it is over they
+		// are nobody, and the mail is given up.
+		audience = mail.NewsSendAudience{Type: "year_members", SeasonID: m.audience.SeasonID}
+	default:
 		if len(m.teams) == 0 {
 			c := s.callerOf(systemPrincipal)
 			for _, id := range m.audience.TeamIDs {

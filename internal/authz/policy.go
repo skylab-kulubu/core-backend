@@ -87,6 +87,13 @@ const (
 	// Leaders and members are decided by the news package from what core
 	// reads from Keycloak, never here.
 	TypeNews Type = "NEWS"
+	// TypeMembership is the yearly club memberships (docs/club-membership.md):
+	// Read is the years, the records and their amounts, Create recording a
+	// payment and finding the person it is for, Update a year's settings and
+	// Delete cancelling a record. List is who is a Year member on any Group's
+	// roster; a Team's Leaders have it for the Teams they lead without this
+	// decision. A person's own membership needs none.
+	TypeMembership Type = "MEMBERSHIP"
 )
 
 type Level string
@@ -197,6 +204,10 @@ type Policy struct {
 	// (APP_ASSIGNMENTS, app_assignments.go). Off, TypeAppAssignment allows
 	// nothing.
 	AppAssignments bool
+	// ClubMembership is whether the club membership routes are on
+	// (CLUB_MEMBERSHIP, docs/club-membership.md). Off, TypeMembership allows
+	// nothing.
+	ClubMembership bool
 	// EventMessages is true only while the message routes and worker are on.
 	EventMessages bool
 	// ProblemReportImages is whether problem reports take private screenshots
