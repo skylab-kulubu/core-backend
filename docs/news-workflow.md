@@ -1190,8 +1190,8 @@ is none.
 | Field | What | `null` |
 |---|---|---|
 | `haber`, `duyuru` | the News of each kind | |
-| `sent` | the e-mails that went out; a person is counted again for every News | the row has News and none of them was read yet |
-| `tracked`, `clickers` | the recipients whose clicks are counted, and those of them who clicked: the rate is `clickers / tracked`, never of `sent` | both, when no News of the row has both |
+| `sent` | the e-mails that went out; a person is counted again for every News. While some of the row's News were not read yet it is the sum of those that were, and still grows | the row has News and none of them was read yet |
+| `tracked`, `clickers` | the recipients whose clicks are counted, and those of them who clicked: the rate is `clickers / tracked`, never of `sent`. In both a person is counted again for every News | both, when no News of the row has both |
 | `excluded` | the News left out of the rate for having fewer than ten tracked | |
 | `linkClicks` | the clicks on the short links | |
 | `views`, `applications` | no source yet | always |

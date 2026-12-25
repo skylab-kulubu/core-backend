@@ -53,11 +53,12 @@ type PreviousYear struct {
 type MeasureRow struct {
 	Haber  int64 `json:"haber"`
 	Duyuru int64 `json:"duyuru"`
-	// Sent are the e-mails; a person is counted again for every News. Null:
-	// none of the News was read yet.
+	// Sent are the e-mails; a person is counted again for every News. While
+	// some of the News were not read yet it is what the others add up to; null:
+	// none was read.
 	Sent *int64 `json:"sent"`
-	// Tracked are the recipients Clickers are out of; null together, when no
-	// News here has both.
+	// Tracked are the recipients Clickers are out of, a person counted again
+	// for every News in both; null together, when no News here has both.
 	Tracked  *int64 `json:"tracked"`
 	Clickers *int64 `json:"clickers"`
 	// Excluded are the News left out of both, fewer than ten being tracked.
@@ -206,6 +207,19 @@ func (y measureYear) before(years []measureYear) *measureYear {
 		}
 	}
 	return nil
+}
+
+// span is the time in which the News of y, and of the year before it, were
+// first published. That year may end after y does.
+func (y measureYear) span(years []measureYear) (from, to time.Time) {
+	first, last := y.first, y.last
+	if previous := y.before(years); previous != nil {
+		first = previous.first
+		if previous.last.After(last) {
+			last = previous.last
+		}
+	}
+	return clubMidnight(first), clubMidnight(last.AddDate(0, 0, 1))
 }
 
 // through is the last day of previous that y is compared with: while y runs,
@@ -363,11 +377,7 @@ func (s *Service) MeasuresSummary(ctx context.Context, p authz.Principal, params
 	}
 	var from, to *time.Time
 	if year != nil {
-		first, after := year.first, clubMidnight(year.last.AddDate(0, 0, 1))
-		if previous := year.before(years); previous != nil {
-			first = previous.first
-		}
-		first = clubMidnight(first)
+		first, after := year.span(years)
 		from, to = &first, &after
 	}
 	list, err := s.store.measuredNews(ctx, owners, from, to)

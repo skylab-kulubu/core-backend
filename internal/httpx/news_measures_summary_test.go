@@ -235,6 +235,25 @@ func TestNewsMeasuresSummary(t *testing.T) {
 	wantStatus(t, "off", off.send("yk", fiber.MethodGet, path, "").rawResponse, 404, "")
 }
 
+// A year inside a longer one: the longer one goes on after it, and all of it
+// is the year before.
+func TestNewsMeasuresSummaryAfterALongerYear(t *testing.T) {
+	t.Parallel()
+	e := newNewsEnv(t, news.ModeOn)
+	long, short := uuid.NewString(), uuid.NewString()
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO seasons (id, name, start_date, end_date) VALUES
+		($1, '2025-2026', '2025-09-01', '2026-06-30'), ($2, 'Kış 2026', '2026-01-15', '2026-02-15')`, long, short); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []string{"2025-10-01T12:00:00+03:00", "2026-02-15T23:59:59+03:00", "2026-02-16T00:00:00+03:00", "2026-06-30T23:59:59+03:00", "2026-07-01T00:00:00+03:00"} {
+		e.firstPublished(e.livePublished(newsAirlab, fullHaber), at)
+	}
+	got := e.summary("yk", "?season="+short)
+	if got.Totals.Haber != 1 || got.Previous == nil || got.Previous.Season.ID != long || got.Previous.Through != "2026-06-30" || got.Previous.Totals.Haber != 3 {
+		t.Errorf("the short year: %s, the year before %+v", got.Totals, got.Previous)
+	}
+}
+
 // A thousand News take as many queries as one.
 func TestNewsMeasuresSummaryQueries(t *testing.T) {
 	t.Parallel()

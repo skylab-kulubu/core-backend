@@ -93,6 +93,25 @@ func TestPreviousYearThrough(t *testing.T) {
 	}
 }
 
+// The News are read from the first day of both years to the last of both,
+// whichever ends later.
+func TestYearSpan(t *testing.T) {
+	t.Parallel()
+	years := measureYears([]season.Season{
+		summarySeason("25", "2025-09-01", "2026-06-30"), summarySeason("kış", "2026-01-15", "2026-02-15"), summarySeason("26", "2026-09-01", "2027-06-30"),
+	})
+	for i, want := range []string{
+		"26: 2026-01-15T00:00:00+03:00 2027-07-01T00:00:00+03:00",
+		"kış: 2025-09-01T00:00:00+03:00 2026-07-01T00:00:00+03:00",
+		"25: 2025-09-01T00:00:00+03:00 2026-07-01T00:00:00+03:00",
+	} {
+		from, to := years[i].span(years)
+		if got := years[i].name + ": " + from.Format(time.RFC3339) + " " + to.Format(time.RFC3339); got != want {
+			t.Errorf("%s, want %s", got, want)
+		}
+	}
+}
+
 // The answer as the panel gets it: the first and the last moment of the year,
 // the months, the News left out for being few, the ones never read, the
 // ranking.

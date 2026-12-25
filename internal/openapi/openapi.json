@@ -14440,7 +14440,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Sent are the e-mails; a person is counted again for every News. Null:\nnone of the News was read yet."
+                        "description": "Sent are the e-mails; a person is counted again for every News. While\nsome of the News were not read yet it is what the others add up to; null:\nnone was read."
                     },
                     "tracked": {
                         "anyOf": [
@@ -14451,7 +14451,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Tracked are the recipients Clickers are out of; null together, when no\nNews here has both."
+                        "description": "Tracked are the recipients Clickers are out of, a person counted again\nfor every News in both; null together, when no News here has both."
                     },
                     "views": {
                         "anyOf": [
@@ -14664,7 +14664,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Sent are the e-mails; a person is counted again for every News. Null:\nnone of the News was read yet."
+                        "description": "Sent are the e-mails; a person is counted again for every News. While\nsome of the News were not read yet it is what the others add up to; null:\nnone was read."
                     },
                     "tracked": {
                         "anyOf": [
@@ -14675,7 +14675,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Tracked are the recipients Clickers are out of; null together, when no\nNews here has both."
+                        "description": "Tracked are the recipients Clickers are out of, a person counted again\nfor every News in both; null together, when no News here has both."
                     },
                     "views": {
                         "anyOf": [
@@ -15405,7 +15405,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Sent are the e-mails; a person is counted again for every News. Null:\nnone of the News was read yet."
+                        "description": "Sent are the e-mails; a person is counted again for every News. While\nsome of the News were not read yet it is what the others add up to; null:\nnone was read."
                     },
                     "tracked": {
                         "anyOf": [
@@ -15416,7 +15416,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Tracked are the recipients Clickers are out of; null together, when no\nNews here has both."
+                        "description": "Tracked are the recipients Clickers are out of, a person counted again\nfor every News in both; null together, when no News here has both."
                     },
                     "views": {
                         "anyOf": [
@@ -52059,7 +52059,7 @@
         },
         "/news/measures/summary": {
             "get": {
-                "description": "Bir yılda ilk kez yayımlanan haberlerin toplamı, ekiplere ve aylara göre kırılımı ve en çok tıklanan 10 haber. Yıl, haberin ilk yayımlandığı günün (İstanbul) hangi yılın başlangıcıyla bitişi arasına düştüğüdür; haberde seçilen ilgili yıl okunmaz, iki yıla düşen haber başlangıcı geç olandadır. Sonradan yeniden yayımlanan haber ilk yılında kalır, kaldırılmış haber sayılmayı sürdürür. season verilmezse içinde olunan yıl, yoksa en son biten; none hiçbir yıla düşmeyenler (yanıtta season null, byMonth boş). Sayılar haberlerin bugünkü sonucudur: sent giden e-posta (aynı kişi her haberde yeniden sayılır), clickers tracked içinden postadaki bağlantıya tıklayan, linkClicks kısa bağlantı tıklaması. Oran clickers / tracked'dır. Takip edilen alıcısı 10'dan az olan haber tracked ve clickers'a girmez, excluded'da sayılır. tracked ve clickers null: orana giren haber yok; sent null: hiçbirinin postası daha okunmadı. previous başlangıcı ondan önce olan en yakın yıldır: yıl sürerken onun aynı sayıda günü, değilse tamamı; through sayılan son gün. byTeam haberin sahip ekibidir, alt ekip üste toplanmaz; ownerTeamId null ekipsiz haberlerdir. byMonth haberin ilk yayımlandığı aydır. views ve applications bugün hep null. YK, ADMIN, DK bütün haberleri, Leader kendi ve alt ekiplerininkini görür. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
+                "description": "Bir yılda ilk kez yayımlanan haberlerin toplamı, ekiplere ve aylara göre kırılımı ve en çok tıklanan 10 haber. Yıl, haberin ilk yayımlandığı günün (İstanbul) hangi yılın başlangıcıyla bitişi arasına düştüğüdür; haberde seçilen ilgili yıl okunmaz, iki yıla düşen haber başlangıcı geç olandadır. Sonradan yeniden yayımlanan haber ilk yılında kalır, kaldırılmış haber sayılmayı sürdürür. season verilmezse içinde olunan yıl, yoksa en son biten; none hiçbir yıla düşmeyenler (yanıtta season null, byMonth boş). Sayılar haberlerin bugünkü sonucudur: sent giden e-posta, clickers tracked içinden postadaki bağlantıya tıklayan, linkClicks kısa bağlantı tıklaması. sent, tracked ve clickers kişi sayısı değildir: aynı kişi her haberde yeniden sayılır. Bazı haberlerin postası daha okunmadıysa sent yalnız okunanların toplamıdır. Oran clickers / tracked'dır. Takip edilen alıcısı 10'dan az olan haber tracked ve clickers'a girmez, excluded'da sayılır. tracked ve clickers null: orana giren haber yok; sent null: hiçbirinin postası daha okunmadı. previous başlangıcı ondan önce olan en yakın yıldır: yıl sürerken onun aynı sayıda günü, değilse tamamı; through sayılan son gün. byTeam haberin sahip ekibidir, alt ekip üste toplanmaz; ownerTeamId null ekipsiz haberlerdir. byMonth haberin ilk yayımlandığı aydır. views ve applications bugün hep null. YK, ADMIN, DK bütün haberleri, Leader kendi ve alt ekiplerininkini görür. NEWS_WORKFLOW kapalıyken bütün haber rotaları 404.",
                 "operationId": "getNewsMeasuresSummary",
                 "parameters": [
                     {
