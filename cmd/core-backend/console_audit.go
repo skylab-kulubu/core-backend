@@ -73,9 +73,10 @@ func consoleAuditFromEnv(getenv func(string) string) (consoleAuditConfig, error)
 // later, it reads from that moment on.
 //
 // membership is the membership mail and the privilege notice, terms the
-// management membership terms, roles the privilege notice of role mappings.
+// management membership terms, roles the privilege notice of role mappings,
+// accounts the account security notices, nil when they are not told.
 func startConsoleAudit(ctx context.Context, cfg consoleAuditConfig, dir identity.Directory, pool *pgxpool.Pool, audit teamaudit.ConsoleRecorder,
-	membership, terms identity.MembershipNotifier, roles identity.GroupRolesNotifier, logf func(string, ...any)) (interface{ Prometheus() string }, <-chan struct{}) {
+	membership, terms identity.MembershipNotifier, roles identity.GroupRolesNotifier, accounts consoleaudit.AccountNotices, logf func(string, ...any)) (interface{ Prometheus() string }, <-chan struct{}) {
 	off := make(chan struct{})
 	close(off)
 	if !cfg.On {
@@ -89,7 +90,7 @@ func startConsoleAudit(ctx context.Context, cfg consoleAuditConfig, dir identity
 	}
 	svc, err := consoleaudit.NewService(consoleaudit.Config{
 		Source: source, Store: consoleaudit.NewPostgresStore(pool), Audit: audit,
-		Membership: membership, Terms: terms, Roles: roles, AutomationClients: cfg.AutomationClients,
+		Membership: membership, Terms: terms, Roles: roles, Accounts: accounts, AutomationClients: cfg.AutomationClients,
 		Interval: cfg.Interval, Logf: logf,
 	})
 	if err != nil {
@@ -100,6 +101,6 @@ func startConsoleAudit(ctx context.Context, cfg consoleAuditConfig, dir identity
 	if len(cfg.AutomationClients) > 0 {
 		automation = fmt.Sprintf("%d client(s) recorded as keycloak:reconcile, no mail", len(cfg.AutomationClients))
 	}
-	logf("keycloak console audit: on (every %s; %s; automation %s)", cfg.Interval, strings.Join(consoleaudit.ResourceTypes, ","), automation)
+	logf("keycloak console audit: on (every %s; %s; automation %s)", cfg.Interval, strings.Join(svc.ResourceTypes(), ","), automation)
 	return svc, svc.Run(ctx)
 }

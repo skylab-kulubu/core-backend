@@ -45,7 +45,7 @@ func audienceError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "audience_invalid")
 	}
 	obslog.Printf(c.Context(), log.Default(), "news audience: %v", err)
-	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+	return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 }
 
 type audienceBody struct {

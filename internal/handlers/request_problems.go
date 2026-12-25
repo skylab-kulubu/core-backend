@@ -21,3 +21,8 @@ func badBody(c fiber.Ctx) error {
 func badQuery(c fiber.Ctx, param string) error {
 	return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "invalid_query", fiber.Map{"param": param})
 }
+
+// missingField answers a body that left out a field it needs.
+func missingField(c fiber.Ctx, field string) error {
+	return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "field_required", fiber.Map{"field": field})
+}

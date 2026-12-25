@@ -145,7 +145,8 @@ func membershipLogKind(kind MembershipKind) string {
 	return string(kind) + "_membership"
 }
 
-// MembershipRecipient is whom a membership Notification goes to: their
+// MembershipRecipient is whom a membership Notification (a privilege notice's
+// and a management term's too) goes to: their
 // subject, and the address and name core read. Without an address the Email
 // is empty and the Notification reaches their inbox alone.
 type MembershipRecipient struct {
@@ -160,18 +161,24 @@ type MembershipRecipient struct {
 // once. The key leaves the type out: a Group moved between two tries can
 // change it. It reports what SkyNotify answered as Membership does.
 func (s *SkyNotify) MembershipNotification(ctx context.Context, kind MembershipKind, change uuid.UUID, to MembershipRecipient, vars map[string]string) error {
-	key := s.MembershipTemplateKey(kind)
-	if key == "" {
+	return s.notifyMember(ctx, membershipLogKind(kind), s.MembershipTemplateKey(kind), "membership", change, to, vars)
+}
+
+// notifyMember posts one queued row, named id, to one person as a
+// Notification of type typ: source and id are the source it names and its
+// Idempotency-Key, "core:<source>:<id>:v1", the same on every try.
+func (s *SkyNotify) notifyMember(ctx context.Context, logKind, typ, source string, id uuid.UUID, to MembershipRecipient, vars map[string]string) error {
+	if typ == "" {
 		return ErrTemplateUnconfigured
 	}
 	variables := make(map[string]any, len(vars))
 	for name, value := range vars {
 		variables[name] = value
 	}
-	return s.notify(ctx, membershipLogKind(kind), "core:membership:"+change.String()+":v1", Notification{
-		Type:       key,
+	return s.notify(ctx, logKind, "core:"+source+":"+id.String()+":v1", Notification{
+		Type:       typ,
 		Recipients: []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: to.FullName}},
 		Variables:  variables,
-		Source:     &NotificationSource{Kind: "membership", Ref: change.String()},
+		Source:     &NotificationSource{Kind: source, Ref: id.String()},
 	})
 }

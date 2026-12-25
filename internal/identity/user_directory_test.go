@@ -213,7 +213,7 @@ func TestService_UserDirectoryRefusesBeforeItReads(t *testing.T) {
 	ctx := context.Background()
 	// No users:read: 403 whatever the query, a broken one too; the Forms
 	// seat search has no counterpart here.
-	for _, q := range []identity.UserDirectoryQuery{{Page: 1}, {Page: 0, Malformed: true}} {
+	for _, q := range []identity.UserDirectoryQuery{{Page: 1}, {Page: 0, Malformed: "page"}} {
 		if _, err := svc.UserDirectory(ctx, member(), q); !errors.Is(err, identity.ErrForbidden) {
 			t.Fatalf("member %+v err = %v", q, err)
 		}
@@ -228,7 +228,7 @@ func TestService_UserDirectoryRefusesBeforeItReads(t *testing.T) {
 	if got, err := svc.UserDirectory(ctx, privileged(), identity.UserDirectoryQuery{Page: identity.DirectoryMaxPage, Size: 100}); err != nil || len(got.Items) != 0 {
 		t.Fatalf("last page: %+v, %v", got, err)
 	}
-	for _, q := range []identity.UserDirectoryQuery{{Page: 0}, {Page: 1, Malformed: true}, {Page: 1, Filter: "everyone"}} {
+	for _, q := range []identity.UserDirectoryQuery{{Page: 0}, {Page: 1, Malformed: "size"}, {Page: 1, Filter: "everyone"}} {
 		if _, err := svc.UserDirectory(ctx, privileged(), q); !errors.Is(err, identity.ErrInvalid) {
 			t.Fatalf("%+v err = %v", q, err)
 		}

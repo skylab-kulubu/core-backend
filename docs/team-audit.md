@@ -1,7 +1,7 @@
 # Team audit record
 
-Every change core makes to a Keycloak Group through its routes is written to
-`team_audit_records` (migration `20261012121000`, package
+Every change core makes to a Keycloak Group, or to a person's direct client
+roles, through its routes is written to `team_audit_records` (migration `20261012121000`, package
 `internal/teamaudit`, [ADR 0065](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0065-team-leaders-manage-their-subtree-through-core.md)): who changed which Group, when, and how.
 Keycloak's own admin events show every such change as made by
 `service-account-core`; this record names the person.
@@ -19,11 +19,14 @@ Keycloak's own admin events show every such change as made by
 | `POST /v1/groups` | `team.create` | the new Group (its id once Keycloak answers) | after: path, parent id, code |
 | `PATCH /v1/groups/:groupId` with a new name | `team.code` | the Group | code and path; the attributes that differ |
 | `PATCH /v1/groups/:groupId` otherwise | `group.attributes` | the Group | the attributes that differ |
+| `PATCH /v1/groups/:groupId/profile` ([team-delegation.md](team-delegation.md#team-profile)) | `team.profile` | the Team | the attributes that differ: names, descriptions, and the logo as its Media id |
 | `POST /v1/groups/:groupId/members` | `member.add` | the Group | none; `target_user_id` is the person. An add to a Privileged Group of someone not YTÜ-linked: after `{"unverifiedAck": true\|false}` (below) |
 | `DELETE /v1/groups/:groupId/members/:userId` | `member.remove` | the Group the membership is removed from: through a parent roster, the Source group the person sits in | none; `target_user_id` is the person |
 | `PUT /v1/groups/:groupId/client-roles` | `group.roles` | the Group | the role mappings before and after, as `client:role` |
 | `POST /v1/apps/:clientId/assignments` ([app-assignments.md](app-assignments.md)) | `app.assign` | the Group, or none for a person (`target_user_id`, empty `group_path`) | after: the Group's id and path, `client`, `role` |
 | `DELETE /v1/apps/:clientId/assignments` | `app.unassign` | as `app.assign` | as `app.assign` |
+| `POST /v1/users/:id/client-roles` | `user.roles` | none (empty `group_path`); `target_user_id` is the person or service account | after: `roles`, the role given, as `client:role`; no before. With `RECORD_NOTIFICATION=on` the person is told ([record-notices.md](record-notices.md#app-roles)). A role rule's refusal (`direct_role_not_allowed`, `keycloak_admin_role`) is a `denied` row; a role already held directly writes none |
+| `DELETE /v1/users/:id/client-roles` | `user.roles` | as above | before: `roles`, the role taken; no after. A role not held directly writes none |
 | `POST /v1/management-memberships/:termId/extend` ([management-membership-terms.md](management-membership-terms.md)) | `membership.term.extend` | the term's Group | before and after: `endsAt`; `target_user_id` is the holder |
 | `POST /v1/management-memberships/:termId/handover` | `membership.term.handover` | the term's Group | before: the holder's `endsAt`; after: the successor's `endsAt`, `successorId` and `handover` (`immediate` or `at_term_end`); `target_user_id` is the holder. The add and the removal it makes write their own `member.add` and `member.remove` rows |
 | the daily term job | `membership.term.expired` | the term's Group | after: `endsAt`; `target_user_id` is the holder; actor `system` (below) |
@@ -37,6 +40,7 @@ Keycloak's own admin events show every such change as made by
 | `POST /v1/events/:eventId/attendee-imports/preview` | `ticket.import.preview` | the Event's team | as `ticket.import`, the counts the import would make |
 | `POST /v1/events/:eventId/entries/walk-in` ([walk-in.md](walk-in.md)) | `ticket.walk_in` | the Event's team | after `eventId` and `ticketId` of the Ticket written; never a name, an e-mail or a phone number. A Walk-in that found the Ticket writes no row. A door staff member who is not a Leader is recorded `door_staff` (migration `20261127220000`) |
 | `POST /v1/events/:eventId/exports` ([attendee-export.md](attendee-export.md)) | `ticket.export` | the Event's team | after: `eventId` and `export`: the `report`, the `format`, `selected` (the rows the panel showed), a session report's `sessionId` and the file's `rows`; never a row's content; no target person |
+| `GET /v1/workspaces/:groupId/exports/:file` ([team-workspace.md](team-workspace.md#report)), `GET /v1/club/workspaces.csv` | `workspace.export` | the report's scope: the Team, or the Sub-team; the club's overview: `/UYELER` | after: `export`: the `report` (`attendance`, `tasks` or `club`), the `format` and the file's `rows`; never a row's content; no target person (migration `20261222200000`) |
 | `POST /v1/events/:id/raffles` ([raffle.md](raffle.md)) | `raffle.draw` | the Event's team | after: `eventId` and `raffle`: its `id`, `eligible`, `winners`, `alternates`; on a `failed` row (fewer eligible than winners) no `raffle`; never a name, an address nor a criterion's value |
 | `POST /v1/events/:id/raffles/:raffleId/forfeits` | `raffle.forfeit` | the Event's team | as `raffle.draw`, with the `forfeited` and the `promoted` positions; never the reason |
 | `POST /v1/events/:id/respondents/tickets` ([form-respondents.md](form-respondents.md#send)) | `ticket.import` | the Event's team | as an import's: `eventId` and the counts of the Unticketed respondents sent (`rows`, `created`, `waitlisted`, `full`, `existing`, `members`, `guests`, `mail` true); for `all: true` the rows selected (the job's counts are on the job); never a name or an address |
@@ -50,8 +54,10 @@ group grants it (the nearest one at or above the Group). A Leader's Sub-team cre
 ([team-delegation.md](team-delegation.md#team-structure)) carry
 it too. So do a Leader's `leader.add` and `leader.remove`
 ([team-delegation.md](team-delegation.md#leaders)) and `team.move`.
-`team.profile` is reserved for a later change.
-Reads are not recorded. A change made in Keycloak's own console is recorded
+A Leader's `team.profile` ([team-delegation.md](team-delegation.md#team-profile))
+is one of theirs as well.
+Reads are not recorded, but for a download that takes people's records out
+of the panel (`ticket.export`, `workspace.export`). A change made in Keycloak's own console is recorded
 once `KEYCLOAK_CONSOLE_AUDIT` is on: core reads it back from Keycloak's admin
 events, within a minute, as a finished row with `via` `console` and basis
 `console` ([console-audit.md](console-audit.md)). Off (the default), core does
@@ -66,8 +72,8 @@ another way carries it (migration `20261123200000`):
 |---|---|---|
 | `invitation` | the `member.add` of an accepted Invitation | the person who sent the Invitation |
 | `access_request` | the `member.add` of an approved Access request | the person who approved it |
-| `access_review` | a removal an Access review decided (`member.remove`, `app.unassign`) | the person who decided it |
-| `console` | a change made in Keycloak's console, outside core ([console-audit.md](console-audit.md)); the row also carries the Keycloak admin event's id (`keycloak_event_id`, once each) and the actions `user.roles`, `keycloak.client` and `keycloak.role` come only this way | whoever Keycloak names (basis `console`; `client` `keycloak:reconcile`, `keycloak:master` or `keycloak:realm`) |
+| `access_review` | a removal an Access review decided (`member.remove`, `app.unassign`) | the person who decided it; `client` is `system:access-review` when the review carried it out as it closed, the panel's when they asked for it before ([access-reviews.md](access-reviews.md#taking-people-out)) |
+| `console` | a change made in Keycloak's console, outside core ([console-audit.md](console-audit.md)); the row also carries the Keycloak admin event's id (`keycloak_event_id`, once each) and the actions `keycloak.client` and `keycloak.role` come only this way (a `user.roles` row without a `via` was made through core) | whoever Keycloak names (basis `console`; `client` `keycloak:reconcile`, `keycloak:master` or `keycloak:realm`) |
 
 The actor and the basis are always those of the person who made or decided
 the change, as for a direct one; `via` only says how it came. Every row
@@ -121,7 +127,7 @@ lock of a create and a rename: when two people change the same Group's
 attributes, members or roles at the same moment, a row's `before` may
 already be out of date.
 
-## Unverified account (grup-yonetimi 07)
+## Unverified account
 
 Adding a person who is not YTÜ-linked (`users.ytu_linked`, CONTEXT
 "YTÜ-linked"; a person core has no account of is not) to a Privileged root
@@ -199,6 +205,9 @@ delegation off (the route is Privileged's as before), a Group id Keycloak
 does not know, a person who is no active account (404) and a write over
 the minute's budget (429), which reads nothing. A denied row that cannot
 be written is logged and the request is still refused.
+
+A rule that refuses an app assignment or a direct role to a Privileged caller
+writes a `denied` row too, on the `privileged` basis, with the rule's code.
 
 ## Who sees it
 

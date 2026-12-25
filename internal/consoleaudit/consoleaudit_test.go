@@ -115,14 +115,43 @@ func (n *notifier) GroupRolesChanged(_ context.Context, c identity.GroupRolesCha
 	n.roles = append(n.roles, c)
 }
 
+// accounts records what a person would be told, once an event. It fails
+// while err is set, or for the events of stuck.
+type accounts struct {
+	told  []string
+	err   error
+	stuck []string
+	// asked, when set, is called for each event of stuck.
+	asked func()
+}
+
+func (a *accounts) ConsoleChanged(_ context.Context, event string, person uuid.UUID, change identity.AccountChange, at time.Time) (bool, error) {
+	if a.err != nil {
+		return false, a.err
+	}
+	if slices.Contains(a.stuck, event) {
+		if a.asked != nil {
+			a.asked()
+		}
+		return false, errors.New("keycloak does not answer for this account")
+	}
+	if slices.ContainsFunc(a.told, func(told string) bool { return strings.HasPrefix(told, event+" ") }) {
+		return true, nil
+	}
+	a.told = append(a.told, fmt.Sprint(event, " ", person, " ", change, " ", at.Format(time.RFC3339)))
+	return false, nil
+}
+
 type fixture struct {
 	src   *source
 	store *consoleaudit.MemoryStore
 	audit *teamaudit.Memory
 	note  *notifier
 	terms *notifier
-	// automation is the setting the service is made with.
+	// automation and accounts are the settings the service is made with;
+	// accounts nil is off.
 	automation []string
+	accounts   *accounts
 	svc        *consoleaudit.Service
 	now        time.Time
 	logs       []string
@@ -136,12 +165,16 @@ const configClient = "5b0e3c1a-1111-4222-8333-944455556666"
 // no event.
 func (f *fixture) restart(t *testing.T) {
 	t.Helper()
-	svc, err := consoleaudit.NewService(consoleaudit.Config{
+	cfg := consoleaudit.Config{
 		Source: f.src, Store: f.store, Audit: f.audit, Membership: f.note, Terms: f.terms, Roles: f.note,
 		AutomationClients: f.automation,
 		Now:               func() time.Time { return f.now },
 		Logf:              func(format string, args ...any) { f.logs = append(f.logs, fmt.Sprintf(format, args...)) },
-	})
+	}
+	if f.accounts != nil {
+		cfg.Accounts = f.accounts
+	}
+	svc, err := consoleaudit.NewService(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +291,303 @@ func TestCoresOwnWritesAndFailedEventsAreSkipped(t *testing.T) {
 	for _, want := range []string{`outcome="skipped_self"} 1`, `outcome="skipped_error"} 1`} {
 		if !strings.Contains(metrics, want) {
 			t.Fatalf("missing %s in\n%s", want, metrics)
+		}
+	}
+}
+
+// setAccounts turns the notice of a person's password and credentials on or
+// off, as a restart with another setting does.
+func (f *fixture) setAccounts(t *testing.T, a *accounts) {
+	t.Helper()
+	f.accounts = a
+	f.restart(t)
+	f.pass(t)
+}
+
+// passwordReset is an administrator's reset of person's password, now.
+func (f *fixture) passwordReset(id string) {
+	f.src.add(event(id, f.now, "USER", "ACTION", "users/"+person.String()+"/reset-password", "", admin, masterRealm))
+}
+
+func (f *fixture) wantTold(t *testing.T, a *accounts, want ...string) {
+	t.Helper()
+	var ids []string
+	for _, told := range a.told {
+		ids = append(ids, strings.Fields(told)[0])
+	}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("told %q, want %q", a.told, want)
+	}
+}
+
+func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{}
+	f.setAccounts(t, a)
+	at, who := f.now.Add(time.Second), "users/"+person.String()
+	credential := "/credentials/99999999-0000-0000-0000-000000000009"
+	add := func(id, op, path, credentialType string, author uuid.UUID) {
+		e := event(id, at, "USER", op, path, "", author, clubRealm)
+		e.CredentialType = credentialType
+		f.src.add(e)
+	}
+	add("password", "ACTION", who+"/reset-password", "", admin)
+	add("passkey", "ACTION", who+credential, "webauthn-passwordless", admin)
+	add("codes", "ACTION", who+credential, "recovery-authn-codes", admin)
+	add("unsaid", "ACTION", who+credential, "", admin)
+	// The rest of an account's events are not of its credentials.
+	add("mail", "ACTION", who+"/execute-actions-email", "", admin)
+	add("logout", "ACTION", who+"/logout", "", admin)
+	add("name", "UPDATE", who, "", admin)
+	add("label", "ACTION", who+credential+"/userLabel", "", admin)
+	add("changed", "UPDATE", who+credential, "", admin)
+	add("nobody", "ACTION", "users/profile/reset-password", "", admin)
+	// core's own write told the person already.
+	add("own", "ACTION", who+"/reset-password", "", self)
+	failed := event("failed", at, "USER", "ACTION", who+"/reset-password", "", admin, clubRealm)
+	failed.Error = "unknown_error"
+	f.src.add(failed)
+	// A reconciler never changes a password: one that does is told.
+	reconciler := event("reconciler", at, "USER", "ACTION", who+"/reset-password", "", admin, clubRealm)
+	reconciler.AuthClientID = configClient
+	f.src.add(reconciler)
+	f.pass(t)
+	f.pass(t)
+
+	want := map[string]identity.AccountChange{
+		"password": identity.AccountChangePassword, "passkey": identity.AccountChangePasskeyRemoved,
+		"codes": identity.AccountChangeCredentialRemoved, "unsaid": identity.AccountChangeCredentialRemoved,
+		"reconciler": identity.AccountChangePassword,
+	}
+	if len(a.told) != len(want) {
+		t.Fatalf("told %q", a.told)
+	}
+	for _, told := range a.told {
+		id := strings.Fields(told)[0]
+		if told != fmt.Sprint(id, " ", person, " ", want[id], " ", at.Format(time.RFC3339)) {
+			t.Errorf("told %q", told)
+		}
+	}
+	if rows := f.audit.Rows(); len(rows) != 0 {
+		t.Errorf("rows %+v", rows)
+	}
+	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 5`) || !strings.Contains(metrics, `outcome="unsupported"} 6`) {
+		t.Error(metrics)
+	}
+	for _, line := range f.logs {
+		if strings.Contains(line, person.String()) {
+			t.Errorf("a log line names the person: %q", line)
+		}
+	}
+}
+
+// What happened before the notice was turned on is not told, however long
+// the reader has stood still, nor what happened while it was off.
+func TestOldAccountChangesAreNotTold(t *testing.T) {
+	f := newFixture(t)
+	f.passwordReset("never-on")
+	f.now = f.now.Add(6 * time.Hour)
+	f.passwordReset("just-before")
+	f.pass(t)
+	if types := f.svc.ResourceTypes(); slices.Contains(types, "USER") {
+		t.Fatalf("off, it reads %v", types)
+	}
+
+	a := &accounts{}
+	f.setAccounts(t, a)
+	f.wantTold(t, a)
+	// A restart does not move the moment it was turned on.
+	f.passwordReset("on")
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "on")
+
+	f.setAccounts(t, nil)
+	f.passwordReset("off")
+	f.pass(t)
+	f.setAccounts(t, a)
+	f.passwordReset("on-again")
+	f.pass(t)
+	f.wantTold(t, a, "on", "on-again")
+}
+
+// The moment it is turned on is kept before Keycloak is read.
+func TestTurnedOnWhileKeycloakIsDown(t *testing.T) {
+	f := newFixture(t)
+	f.accounts = &accounts{}
+	f.restart(t)
+	f.src.failAll = true
+	f.now = f.now.Add(time.Minute)
+	if err := f.svc.Pass(context.Background()); err == nil {
+		t.Fatal("a pass without Keycloak")
+	}
+	f.now = f.now.Add(time.Minute)
+	f.passwordReset("meanwhile")
+	f.src.failAll = false
+	f.pass(t)
+	f.wantTold(t, f.accounts, "meanwhile")
+}
+
+func TestAPersonWhoCannotBeToldIsReadAgain(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{}
+	f.setAccounts(t, a)
+	f.passwordReset("e1")
+	a.err = errors.New("no database")
+	f.now = f.now.Add(time.Minute)
+	if err := f.svc.Pass(context.Background()); err == nil {
+		t.Fatal("the pass went on")
+	}
+	a.err = nil
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "e1")
+	// The next process reads it once more.
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "e1")
+	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 0`) || !strings.Contains(metrics, `outcome="duplicate"} 1`) {
+		t.Error(metrics)
+	}
+}
+
+// ykMember is an administrator's addition of person to YK, now.
+func (f *fixture) ykMember(id string) {
+	f.src.add(event(id, f.now, "GROUP_MEMBERSHIP", "CREATE", "users/"+person.String()+"/groups/"+ykID, `{"id":"`+ykID+`","name":"YK","path":"/UYELER/YK"}`, admin, masterRealm))
+}
+
+// failingPass is a pass a minute later that must fail.
+func (f *fixture) failingPass(t *testing.T) {
+	t.Helper()
+	f.now = f.now.Add(time.Minute)
+	if err := f.svc.Pass(context.Background()); err == nil {
+		t.Fatal("the pass did not say that a person waits")
+	}
+}
+
+func (f *fixture) wantRecorded(t *testing.T, n int) {
+	t.Helper()
+	if rows := f.audit.Rows(); len(rows) != n || len(f.note.members) != n {
+		t.Fatalf("rows %d, notices %d, want %d", len(rows), len(f.note.members), n)
+	}
+}
+
+// A person who cannot be told holds back nothing but themselves: not the
+// record, not the privilege notice, not the next person. They are told when
+// they can be, by another process too.
+func TestAPersonWhoCannotBeToldDoesNotStopTheRecord(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"stuck"}}
+	f.setAccounts(t, a)
+	f.passwordReset("stuck")
+	f.ykMember("yk-1")
+	f.passwordReset("next")
+	f.failingPass(t)
+	f.wantRecorded(t, 1)
+	f.wantTold(t, a, "next")
+	for range 60 {
+		f.failingPass(t)
+	}
+	f.ykMember("yk-2")
+	f.failingPass(t)
+	f.restart(t)
+	f.failingPass(t)
+	f.wantRecorded(t, 2)
+	f.wantTold(t, a, "next")
+
+	a.stuck = nil
+	f.restart(t)
+	f.pass(t)
+	f.wantTold(t, a, "next", "stuck")
+	f.wantRecorded(t, 2)
+	// Nobody waits: the cursor is at the last event again.
+	if c, _, err := f.store.Load(t.Context()); err != nil || c.Time != f.src.events[len(f.src.events)-1].Time {
+		t.Fatalf("cursor %+v, %v", c, err)
+	}
+}
+
+// Whoever waits is told though the admin events cannot be read.
+func TestAPersonWhoWaitsIsToldWhileTheEventsCannotBeRead(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"stuck"}}
+	f.setAccounts(t, a)
+	f.passwordReset("stuck")
+	f.failingPass(t)
+	a.stuck, f.src.failAll = nil, true
+	f.failingPass(t)
+	f.wantTold(t, a, "stuck")
+}
+
+// People whose accounts take up the whole pass do not come first in every
+// pass: the ones behind them are told in the next.
+func TestAPassUsedUpGoesOnWithWhoeverWasNotReached(t *testing.T) {
+	f := newFixture(t)
+	a := &accounts{stuck: []string{"s1", "s2", "s3", "s4"}}
+	f.setAccounts(t, a)
+	for _, id := range append(slices.Clone(a.stuck), "next") {
+		f.passwordReset(id)
+	}
+	for range 2 {
+		ctx, cancel := context.WithCancel(t.Context())
+		asked := 0
+		a.asked = func() {
+			if asked++; asked == len(a.stuck) {
+				cancel()
+			}
+		}
+		f.now = f.now.Add(time.Minute)
+		if err := f.svc.Pass(ctx); err == nil {
+			t.Fatal("the pass did not say that people wait")
+		}
+		cancel()
+	}
+	f.wantTold(t, a, "next")
+}
+
+// More account events than a pass reads, after a person who waits or within
+// the overlap, do not keep the reader from what comes after them.
+func TestMoreAccountEventsThanAPassReads(t *testing.T) {
+	const many = 2*consoleaudit.MaxPages*consoleaudit.PageSize + 50
+	for name, tc := range map[string]struct {
+		apart time.Duration
+		stuck bool
+	}{
+		"within the overlap":   {apart: time.Millisecond},
+		"while a person waits": {apart: 10 * time.Second, stuck: true},
+		"both":                 {apart: time.Millisecond, stuck: true},
+	} {
+		for _, restart := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, restart %t", name, restart), func(t *testing.T) {
+				f := newFixture(t)
+				a := &accounts{}
+				f.setAccounts(t, a)
+				if tc.stuck {
+					a.stuck = []string{"stuck"}
+					f.passwordReset("stuck")
+				}
+				for i := range many {
+					f.now = f.now.Add(tc.apart)
+					f.src.add(event(fmt.Sprint("login-", i), f.now, "USER", "UPDATE", "users/"+person.String(), "", admin, clubRealm))
+				}
+				f.ykMember("yk")
+				pass := f.pass
+				if tc.stuck {
+					pass = f.failingPass
+				}
+				pass(t)
+				if restart {
+					f.restart(t)
+				}
+				for range 3 {
+					pass(t)
+				}
+				f.wantRecorded(t, 1)
+				reads := f.src.reads
+				pass(t)
+				if tc.apart > time.Second && f.src.reads != reads+1 {
+					t.Fatalf("a quiet pass read %d pages", f.src.reads-reads)
+				}
+			})
 		}
 	}
 }

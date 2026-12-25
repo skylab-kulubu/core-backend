@@ -84,21 +84,19 @@ type formQuestionsAnswer struct {
 	Questions  []formsfeed.Question `json:"questions"`
 	Suggestion mappingJSON          `json:"suggestion"`
 } //	@name	FormQuestions
-// ids reads the route's Event and form.
-func (h *FormMappingHandler) ids(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.UUID, error) {
-	p, err := caller(c)
-	if err != nil {
-		return authz.Principal{}, uuid.Nil, uuid.Nil, eventError(c, err)
+// ids reads the caller and the route's Event and form. When ok is false the
+// refusal is written and the route returns err, which is nil once it is.
+func (h *FormMappingHandler) ids(c fiber.Ctx) (p authz.Principal, eventID, formID uuid.UUID, ok bool, err error) {
+	if p, err = caller(c); err != nil {
+		return authz.Principal{}, uuid.Nil, uuid.Nil, false, eventError(c, err)
 	}
-	eventID, err := uuid.Parse(c.Params("id"))
-	if err != nil {
-		return authz.Principal{}, uuid.Nil, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+	if eventID, err = uuid.Parse(c.Params("id")); err != nil {
+		return authz.Principal{}, uuid.Nil, uuid.Nil, false, badID(c, "id")
 	}
-	formID, err := uuid.Parse(c.Params("formId"))
-	if err != nil || formID == uuid.Nil {
-		return authz.Principal{}, uuid.Nil, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+	if formID, err = uuid.Parse(c.Params("formId")); err != nil || formID == uuid.Nil {
+		return authz.Principal{}, uuid.Nil, uuid.Nil, false, badID(c, "formId")
 	}
-	return p, eventID, formID, nil
+	return p, eventID, formID, true, nil
 }
 
 // Questions is GET /v1/events/{id}/forms/{formId}/questions: 200 {formId,
@@ -122,8 +120,8 @@ func (h *FormMappingHandler) ids(c fiber.Ctx) (authz.Principal, uuid.UUID, uuid.
 //	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/questions [get]
 func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
-	p, eventID, formID, err := h.ids(c)
-	if err != nil {
+	p, eventID, formID, ok, err := h.ids(c)
+	if !ok {
 		return err
 	}
 	got, err := h.mappings.Questions(c.Context(), p, eventID, formID)
@@ -155,8 +153,8 @@ func (h *FormMappingHandler) Questions(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [get]
 func (h *FormMappingHandler) Get(c fiber.Ctx) error {
-	p, eventID, formID, err := h.ids(c)
-	if err != nil {
+	p, eventID, formID, ok, err := h.ids(c)
+	if !ok {
 		return err
 	}
 	m, err := h.mappings.Get(c.Context(), p, eventID, formID)
@@ -192,13 +190,13 @@ func (h *FormMappingHandler) Get(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [put]
 func (h *FormMappingHandler) Put(c fiber.Ctx) error {
-	p, eventID, formID, err := h.ids(c)
-	if err != nil {
+	p, eventID, formID, ok, err := h.ids(c)
+	if !ok {
 		return err
 	}
 	var body mappingJSON
 	if err := json.Unmarshal(c.Body(), &body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	saved, created, err := h.mappings.Put(c.Context(), p, formsfeed.Mapping{
 		EventID: eventID, FormID: formID,
@@ -235,8 +233,8 @@ func (h *FormMappingHandler) Put(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"EVENTS_FORMS_ENABLED kapalı (forms_pull_off) ya da Forms okunamadı (forms_unavailable)"
 //	@Router			/events/{id}/forms/{formId}/mapping [delete]
 func (h *FormMappingHandler) Delete(c fiber.Ctx) error {
-	p, eventID, formID, err := h.ids(c)
-	if err != nil {
+	p, eventID, formID, ok, err := h.ids(c)
+	if !ok {
 		return err
 	}
 	err = h.mappings.Delete(c.Context(), p, eventID, formID)

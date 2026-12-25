@@ -258,7 +258,7 @@ func (g *GuestApply) HideFromEdge(c fiber.Ctx) error {
 		return c.Next()
 	}
 	if rejected, _ := c.Locals(middlewares.LocalsBearerRejected).(bool); rejected {
-		return fiber.ErrUnauthorized
+		return middlewares.TokenRejected()
 	}
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.SendStatus(fiber.StatusNotFound)

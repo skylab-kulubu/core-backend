@@ -14,7 +14,9 @@ import (
 // left open two hours past their end are closed (those still open a day
 // past it, with the rows they have), every published task whose due is
 // ahead opens the assignments of who joined its scope and marks who left,
-// and the wrong code records an hour old go. A run inserts only the days
+// the polls past their date are closed and their counts written, the
+// notices told two months ago are forgotten (these two with the switch off
+// too), and the wrong code records an hour old go. A run inserts only the days
 // that have no meeting
 // yet and closes only what is still open: replicas running it at once
 // change nothing twice.
@@ -41,9 +43,19 @@ func (s *Service) Maintain(ctx context.Context, interval time.Duration) <-chan s
 	return done
 }
 
-// RunOnce makes every series' meetings to come. A series whose Team cannot
-// be read, or whose workspace is closed now, is left for the next run.
+// RunOnce is one run of the job. A series whose Team cannot be read, or
+// whose workspace is closed now, is left for the next run.
 func (s *Service) RunOnce(ctx context.Context) {
+	// Whatever the switch says and became of the poll's Team: who gave which
+	// vote is kept until 30 days after the close.
+	if closed, err := s.store.CloseDuePolls(ctx, s.now().UTC()); err != nil {
+		s.logf("team workspace: poll job: %v", err)
+	} else if closed > 0 {
+		s.logf("team workspace: poll job closed %d polls at their date", closed)
+	}
+	if err := s.store.PruneWorkNotices(ctx, s.now().UTC()); err != nil {
+		s.logf("team workspace: work notice cleanup: %v", err)
+	}
 	if !s.config.Enabled() {
 		return
 	}

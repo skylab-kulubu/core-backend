@@ -18,11 +18,17 @@ func TestKeycloakAdminEvents(t *testing.T) {
 	f.answers["GET /admin-events"] = accountAnswer{200, `[{"id":"e1","time":1764061200000,"realmId":"r1",
 		"authDetails":{"realmId":"master","clientId":"c-uuid","userId":"u-1","ipAddress":"203.0.113.9"},
 		"operationType":"CREATE","resourceType":"GROUP_MEMBERSHIP","resourcePath":"users/u-2/groups/g-1",
-		"representation":"{\"id\":\"g-1\",\"path\":\"/UYELER/YK\"}","details":{"username":"ada"}}]`}
+		"representation":"{\"id\":\"g-1\",\"path\":\"/UYELER/YK\"}","details":{"username":"ada"}},
+		{"id":"e2","time":1764061201000,"operationType":"ACTION","resourceType":"USER","resourcePath":"users/u-2/credentials/c-1",
+		"representation":"{\"email\":\"ada\"}",
+		"details":{"credential_id":"c-1","credential_type":"webauthn-passwordless","credential_user_label":"ada'nın telefonu"}}]`}
 	k := f.serve(t)
 	events, err := k.AdminEvents(context.Background(), 1764061199000, 200, []string{"GROUP_MEMBERSHIP", "CLIENT"})
-	if err != nil || len(events) != 1 {
+	if err != nil || len(events) != 2 {
 		t.Fatalf("events %+v %v", events, err)
+	}
+	if e := events[1]; e.CredentialType != "webauthn-passwordless" || e.Representation != "" {
+		t.Fatalf("a removed credential %+v", e)
 	}
 	e := events[0]
 	if e.ID != "e1" || e.AuthRealmID != "master" || e.AuthClientID != "c-uuid" || e.AuthUserID != "u-1" || e.RealmID != "r1" || e.ResourcePath != "users/u-2/groups/g-1" ||

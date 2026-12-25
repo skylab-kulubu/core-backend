@@ -52,12 +52,12 @@ func groupOverage(groups GroupResolver, logger *log.Logger) fiber.Handler {
 		case errors.Is(err, identity.ErrNotFound):
 			logGroupOverage(logger, c, "unknown_subject", 0, nil)
 			c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
-			return fiber.ErrUnauthorized
+			return refuse(fiber.ErrUnauthorized, CodeTokenSubjectUnknown)
 		case err != nil:
 			logGroupOverage(logger, c, "unavailable", 0, err)
 			c.Set(fiber.HeaderCacheControl, "no-store")
 			c.Set(fiber.HeaderRetryAfter, "1")
-			return fiber.ErrServiceUnavailable
+			return refuse(fiber.ErrServiceUnavailable, CodeGroupsUnavailable)
 		}
 		if !cached {
 			logGroupOverage(logger, c, "fetched", len(paths), nil)

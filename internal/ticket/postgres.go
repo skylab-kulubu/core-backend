@@ -33,6 +33,9 @@ type PostgresStore struct {
 	// statement that writes the day's Venue entry and the Check-in.
 	mailWelcome  atomic.Bool
 	mailRecorded atomic.Bool
+	// mailSummary is whether the worker plans the day's summary
+	// (NotifyAttendanceSummary).
+	mailSummary atomic.Bool
 }
 
 // AttendanceMailDelay is how long after the scan a door's mail is due

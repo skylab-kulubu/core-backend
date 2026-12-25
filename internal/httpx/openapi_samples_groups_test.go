@@ -51,6 +51,11 @@ func TestOpenAPISampleGroupsPrivileged(t *testing.T) {
 	call(fiber.MethodPatch, robotlab, `{"name":"ROBOLAB","attributes":{"display_name_tr":"Robot Lab"}}`, fiber.StatusOK, "/groups/{groupId}")
 	call(fiber.MethodPut, weblab+"/settings", `{"competitionManagers":"members"}`, fiber.StatusOK, "/groups/{groupId}/settings")
 	call(fiber.MethodPut, weblab+"/settings", `{"membersManageCompetitors":true}`, fiber.StatusBadRequest, "/groups/{groupId}/settings")
+	profile := weblab + "/profile"
+	call(fiber.MethodPatch, profile, `{"displayNameTr":"Web Lab","descriptionEn":null,"logoMediaId":"`+e.logo("yk", nil).String()+`"}`, fiber.StatusOK, "/groups/{groupId}/profile")
+	call(fiber.MethodPatch, profile, `{"public_listing":"true"}`, fiber.StatusBadRequest, "/groups/{groupId}/profile")
+	call(fiber.MethodPatch, profile, `{"displayNameTr":"<b>"}`, fiber.StatusBadRequest, "/groups/{groupId}/profile")
+	call(fiber.MethodPatch, profile, `{"logoMediaId":"`+e.logo("member", nil).String()+`"}`, fiber.StatusUnprocessableEntity, "/groups/{groupId}/profile")
 
 	sub := call(fiber.MethodPost, weblab+"/children", `{"code":"WEBAPI","displayNameTr":"Web API"}`, fiber.StatusCreated, "/groups/{groupId}/children")
 	webapi := "/v1/groups/" + groupsSampleCreated(t, sub)

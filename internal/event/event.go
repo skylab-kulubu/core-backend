@@ -47,13 +47,15 @@ type Event struct {
 	// but who an operator adds. Nil on a write keeps the stored one (on for
 	// a new Event); the store always answers it. Waitlist reads it.
 	WaitlistEnabled *bool `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail are the organizer's
-	// switches for the door's mails (docs/attendance-mail.md): "hoş geldin"
-	// on the day's first entry, "katılımın alındı" on each Session
-	// Check-in. Nil on a write keeps the stored one (on for a new Event);
+	// AttendanceWelcomeMail, AttendanceRecordedMail and
+	// AttendanceSummaryMail are the organizer's switches for the door's
+	// mails (docs/attendance-mail.md): "hoş geldin" on the day's first
+	// entry, "katılımın alındı" on each Session Check-in, "günün özeti"
+	// once the day's last Session is over. Nil on a write keeps the stored one (on for a new Event);
 	// the store always answers them.
 	AttendanceWelcomeMail  *bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail *bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  *bool `json:"attendanceSummaryMail"`
 	// FormResponsesAutoTicket is the organizer's "Otomatik bilet gönder"
 	// (docs/form-respondents.md): on, an accepted answer to the Event's form
 	// writes its Ticket as before; off, it is kept as an Unticketed
@@ -110,7 +112,7 @@ type Event struct {
 	CancelledBy  *uuid.UUID `json:"-"`
 	CancelReason string     `json:"cancelReason,omitempty"`
 	// CancelNotifiedAt is when the current cancellation's mail to the
-	// Ticket holders was queued (ticket 14): undoing it offers to tell them
+	// Ticket holders was queued: undoing it offers to tell them
 	// again.
 	CancelNotifiedAt *time.Time `json:"cancelNotifiedAt,omitempty"`
 	// CopiedFromEventID is the Event this one was copied from.
@@ -120,15 +122,13 @@ type Event struct {
 	// FeedbackMode is where the Event asks for feedback; FeedbackFormURL
 	// and FeedbackFormAlias are its feedback form and the short link alias
 	// it gives it, a form whose answers write no Ticket; FeedbackAutoSend
-	// mails the form when the Event ends (etkinlik geri bildirim formu,
-	// ticket 02; docs/event-feedback.md).
+	// mails the form when the Event ends (docs/event-feedback.md).
 	FeedbackMode      FeedbackMode `json:"feedbackMode"`
 	FeedbackFormURL   string       `json:"feedbackFormUrl,omitempty"`
 	FeedbackFormAlias string       `json:"feedbackFormAlias,omitempty"`
 	FeedbackAutoSend  bool         `json:"feedbackAutoSend"`
 	// RegistrationClosed is applying closed by hand, RegistrationClosesAt
-	// the deadline: Registration closure, apart from the status (ADR 0066
-	// addendum, ticket 12).
+	// the deadline: Registration closure, apart from the status.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt,omitempty"`
 	// RegistrationClosedAt is when applying was closed by hand: set when
@@ -185,6 +185,10 @@ type Event struct {
 	CoOrganizersView   []CoOrganizerTeam `json:"coOrganizers,omitempty"`
 	CoOrganizerIDsView []uuid.UUID       `json:"coOrganizerIds,omitempty"`
 	CoOrganizerTeams   []string          `json:"coOrganizerTeams,omitempty"`
+	// CompetitionStaffIDs are the staff of the one Competition a decision is
+	// on (AuthzResource): the competition package sets them on its own copy
+	// of the Event, no store does, so no other decision sees them.
+	CompetitionStaffIDs []uuid.UUID `json:"-"`
 	// CoOrganizerNames names CoOrganizerTeams as the site shows them
 	// (organizer.CoNames): "WEBLAB · Web Geliştirme, ARTLAB"; left out for
 	// none.
@@ -199,7 +203,7 @@ type Event struct {
 	UpdatedAt  time.Time  `json:"updatedAt"`
 
 	// Files and Videos are the Event's files and videos, in their
-	// organizers' order (media redesign ticket 22). Only an Event's detail
+	// organizers' order. Only an Event's detail
 	// carries them: a list leaves them out (nil, omitzero) and answers
 	// FileCount and VideoCount alone, which count the items anyone can see
 	// (those that can be served, media.ServableSQL).
@@ -349,8 +353,7 @@ type Session struct {
 	CertificateRequired bool `json:"certificateRequired"`
 	// FeedbackFormURL and FeedbackFormAlias are the Session's own feedback
 	// form and its short link alias, used in the per_session mode;
-	// FeedbackAutoSend mails it when the Session ends (etkinlik geri
-	// bildirim formu, ticket 03; docs/event-feedback.md).
+	// FeedbackAutoSend mails it when the Session ends (docs/event-feedback.md).
 	FeedbackFormURL   string     `json:"feedbackFormUrl,omitempty"`
 	FeedbackFormAlias string     `json:"feedbackFormAlias,omitempty"`
 	FeedbackAutoSend  bool       `json:"feedbackAutoSend"`

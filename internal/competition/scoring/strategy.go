@@ -1,24 +1,61 @@
 package scoring
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// Sources of a ledger row (spec §5.5). An import's source is "import:<batch>".
+// Sources of a ledger row (spec §5.5), beside an import's (SourceImport).
 const (
 	// SourceManual is a score an organizer typed in.
 	SourceManual = "manual"
 	// SourceNative is a submission made on the platform (tickets 16, 19).
 	SourceNative = "native"
+
+	importPrefix = "import:"
 )
 
-// ErrInvalidConfig is a Stage setting the strategy does not accept.
+// SourceImport is the source of the rows an import wrote.
+func SourceImport(id uuid.UUID) string { return importPrefix + id.String() }
+
+// IsImport reports whether source is an import's.
+func IsImport(source string) bool { return strings.HasPrefix(source, importPrefix) }
+
+// Verdict is what became of a submission to an Item.
+type Verdict string
+
+const (
+	Accepted Verdict = "accepted"
+	Rejected Verdict = "rejected"
+	// CompileError is a submission that never ran.
+	CompileError Verdict = "compile_error"
+)
+
+// Valid reports whether v is one of the verdicts.
+func (v Verdict) Valid() bool { return v == Accepted || v == Rejected || v == CompileError }
+
+// ErrInvalidConfig is a setting the strategy does not accept; a SettingError
+// says which.
 var ErrInvalidConfig = errors.New("scoring: invalid strategy config")
+
+// SettingError is ErrInvalidConfig with the names of the settings at fault,
+// none when the setting is no object at all.
+type SettingError struct {
+	Fields []string
+}
+
+func (e *SettingError) Error() string {
+	return ErrInvalidConfig.Error() + ": " + strings.Join(e.Fields, ", ")
+}
+
+func (e *SettingError) Is(target error) bool { return target == ErrInvalidConfig }
 
 // Entry is one ledger row a strategy reads: never a revoked one, the caller
 // leaves those out.
@@ -27,16 +64,49 @@ type Entry struct {
 	Source     string
 	Value      Points
 	OccurredAt time.Time
+	// ExternalRank is the place the source of an imported score gave it, 0
+	// without one.
+	ExternalRank int
+	// ItemID and Verdict are a verdict's, which has no Value; a score has
+	// neither.
+	ItemID  uuid.UUID
+	Verdict Verdict
+	// Subtasks is what a rejected submission got from each subtask of the
+	// Item, in their order; none when nobody said, and that is nothing.
+	Subtasks []Points
+}
+
+// Item is a question of a Stage: what a verdict is on.
+type Item struct {
+	ID  uuid.UUID
+	Key string
+	// Config is its setting, as ValidateItem accepted it.
+	Config json.RawMessage
+}
+
+// Adjustment is a penalty or a bonus of an Entrant: never a revoked one, as
+// with Entry. Value is what it adds, negative for a penalty.
+type Adjustment struct {
+	EntrantID  uuid.UUID
+	Value      Points
+	OccurredAt time.Time
 }
 
 // Input is a Stage's ledger at one moment.
 type Input struct {
 	// Config is the Stage's strategy setting, as Validate accepted it.
 	Config json.RawMessage
+	// StartsAt is when the Stage begins, zero when nobody said.
+	StartsAt time.Time
+	// Items are the Stage's, in their order, the archived ones left out: a
+	// row on another one never counts.
+	Items []Item
 	// Entrants are the active Entrants; a row of anyone else never counts.
 	Entrants []uuid.UUID
 	// Entries are the Stage's rows that are not revoked.
 	Entries []Entry
+	// Adjustments are the Stage's penalties and bonuses, not revoked.
+	Adjustments []Adjustment
 	// AsOf leaves out every row that occurred after it. Zero leaves out
 	// nothing.
 	AsOf time.Time
@@ -46,25 +116,115 @@ type Input struct {
 type Standing struct {
 	EntrantID uuid.UUID
 	Score     Points
-	// TieKeys break equal scores in order, the lower one ranking first.
-	// Equal score and equal keys share a rank.
-	TieKeys []int64
+	// TieKeys are the strategy's values for the rules of a tie chain, the
+	// lower one ranking first.
+	TieKeys map[TieRule]int64
+	// PenaltyTime is the minutes the solved Items took and their rejected
+	// submissions cost, PenaltySeconds the same where the rules count
+	// seconds: the last solved Item's time and those submissions'. At most
+	// one is there.
+	PenaltyTime    *int64
+	PenaltySeconds *int64
+	// Items are the Entrant's results on every Item of the Stage, in the
+	// Items' order; none for a strategy without Items.
+	Items []ItemResult
+}
+
+// ItemResult is what an Entrant did on one Item.
+type ItemResult struct {
+	ItemID uuid.UUID `json:"itemId"`
+	// Key is the Item's at that moment.
+	Key    string `json:"key" example:"A"`
+	Solved bool   `json:"solved" example:"true"`
+	// Attempts are the submissions that count: the accepted one and the
+	// rejected ones before it, or every rejected one without it. Every one
+	// that ran counts where each subtask gives its best.
+	Attempts int `json:"attempts" example:"2"`
+	// Points is what the Item gave.
+	Points Points `json:"points" swaggertype:"number" example:"100"`
+	// Subtasks is what each subtask gave, in their order; absent where the
+	// rules have none.
+	Subtasks []Points `json:"subtasks,omitempty"`
+	// Minute is the whole minutes from the Stage's start to the accepted
+	// submission, rounded down; absent without one, or without a start.
+	Minute *int64 `json:"minute,omitempty" example:"47"`
+	// PenaltyTime is the solved Item's share of the row's penaltyTime, in
+	// minutes: Minute and what the rejected submissions before it cost.
+	// Absent where the row has none or its penalty is no sum over the Items.
+	PenaltyTime *int64 `json:"penaltyTime,omitempty" example:"67"`
+	// AcceptedAt is when the first accepted submission was made.
+	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
+}
+
+// Preset is a ready setting of a strategy, for its form to start from.
+type Preset struct {
+	Key    string
+	Title  string
+	Config json.RawMessage
+	// ItemSchema is the JSON Schema of an Item's setting by this preset; nil
+	// for a strategy without Items.
+	ItemSchema json.RawMessage
+	// NeedsStart is whether the Stage must have its start by it.
+	NeedsStart bool
+}
+
+// Description is what a strategy tells a form about itself.
+type Description struct {
+	Title   string
+	Presets []Preset
+	// ConfigSchema is the JSON Schema of a Stage's setting, ItemSchema of an
+	// Item's by any preset; nil for a strategy without Items.
+	ConfigSchema json.RawMessage
+	ItemSchema   json.RawMessage
 }
 
 // Strategy computes a Stage's standings from its ledger. A new kind of
-// scoring is a new Strategy here and a line in registry; there are no
-// runtime plugins (ADR-0068).
+// scoring is a new Strategy here, registered in init; there are no runtime
+// plugins (ADR-0068).
 type Strategy interface {
 	Key() string
-	// Validate checks a Stage's setting before it is saved.
+	Describe() Description
+	// Validate checks a Stage's setting before it is saved (SettingError).
 	Validate(config json.RawMessage) error
+	// TieChain is what breaks equal scores under a setting Validate
+	// accepted.
+	TieChain(config json.RawMessage) ([]TieRule, error)
 	// Standings is pure: the same Input gives the same standings, whatever
 	// the order of its slices. It ranks nothing; Rank does.
 	Standings(in Input) ([]Standing, error)
 }
 
-var registry = map[string]Strategy{
-	SourceManual: Manual{},
+// ItemStrategy is a Strategy that scores the verdicts on the Stage's Items.
+type ItemStrategy interface {
+	Strategy
+	// ValidateItem checks an Item's setting in a Stage of that config
+	// (SettingError).
+	ValidateItem(config, item json.RawMessage) error
+	// ValidSubtasks reports whether a submission to an Item of that setting
+	// can have got these scores from its subtasks; none is always fine.
+	ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool
+	// TakesSubtasks is whether a rejected submission counts by its subtasks'
+	// scores under a setting Validate accepted.
+	TakesSubtasks(config json.RawMessage) bool
+	// NeedsStart is whether the standings under a setting Validate accepted
+	// are counted from the Stage's start.
+	NeedsStart(config json.RawMessage) bool
+}
+
+var registry = map[string]Strategy{}
+
+func init() {
+	Register(Manual{})
+	Register(Problems{})
+}
+
+// Register adds a strategy under its key. Two with one key is a mistake in
+// the code: it panics.
+func Register(s Strategy) {
+	if _, ok := registry[s.Key()]; ok {
+		panic("scoring: strategy " + s.Key() + " registered twice")
+	}
+	registry[s.Key()] = s
 }
 
 // Lookup is the strategy with key.
@@ -89,49 +249,53 @@ type Ranked struct {
 	Rank int
 }
 
-// Rank orders standings by score (highest first), then by their tie keys,
-// and gives equal score and keys the same rank: 1, 1, 3 (standard
-// competition ranking, as core and the Java era did). Entrants that share a
-// rank are listed by id, so the order never depends on the input's.
-func Rank(standings []Standing) []Ranked {
-	out := make([]Ranked, len(standings))
-	for i, s := range standings {
-		out[i] = Ranked{Standing: s}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if c := compare(out[i].Standing, out[j].Standing); c != 0 {
-			return c < 0
-		}
-		return out[i].EntrantID.String() < out[j].EntrantID.String()
+// Rank orders standings by score (highest first), then by the Stage's tie
+// chain, then by the organizers' decisions, and gives what is still equal
+// the same rank: 1, 1, 3 (standard competition ranking, as core and the Java
+// era did). Entrants that share a rank are listed by id, so the order never
+// depends on the input's.
+func Rank(standings []Standing, chain []TieRule, decisions []TieDecision) []Ranked {
+	sorted := slices.Clone(standings)
+	slices.SortFunc(sorted, func(a, b Standing) int {
+		return cmp.Or(compare(a, b, chain), strings.Compare(a.EntrantID.String(), b.EntrantID.String()))
 	})
-	for i := range out {
-		if i > 0 && compare(out[i].Standing, out[i-1].Standing) == 0 {
-			out[i].Rank = out[i-1].Rank
-			continue
+	out := make([]Ranked, 0, len(sorted))
+	for start := 0; start < len(sorted); {
+		end := start + 1
+		for end < len(sorted) && compare(sorted[start], sorted[end], chain) == 0 {
+			end++
 		}
-		out[i].Rank = i + 1
+		run := make([]uuid.UUID, 0, end-start)
+		for _, s := range sorted[start:end] {
+			run = append(run, s.EntrantID)
+		}
+		places := decide(run, decisions)
+		tied := make([]int, len(run))
+		for i := range tied {
+			tied[i] = i
+		}
+		slices.SortStableFunc(tied, func(a, b int) int { return cmp.Compare(places[a], places[b]) })
+		for n, i := range tied {
+			rank := start + n + 1
+			if n > 0 && places[i] == places[tied[n-1]] {
+				rank = out[len(out)-1].Rank
+			}
+			out = append(out, Ranked{Standing: sorted[start+i], Rank: rank})
+		}
+		start = end
 	}
 	return out
 }
 
-// compare is negative when a ranks before b, zero when they share a rank.
-func compare(a, b Standing) int {
-	if a.Score != b.Score {
-		if a.Score > b.Score {
-			return -1
-		}
-		return 1
+// compare is negative when a ranks before b by score and chain, zero when
+// they are tied.
+func compare(a, b Standing, chain []TieRule) int {
+	if c := cmp.Compare(b.Score, a.Score); c != 0 {
+		return c
 	}
-	for i := 0; i < len(a.TieKeys) || i < len(b.TieKeys); i++ {
-		switch {
-		case i >= len(a.TieKeys):
-			return 1
-		case i >= len(b.TieKeys):
-			return -1
-		case a.TieKeys[i] < b.TieKeys[i]:
-			return -1
-		case a.TieKeys[i] > b.TieKeys[i]:
-			return 1
+	for _, rule := range chain {
+		if c := cmp.Compare(a.TieKeys[rule], b.TieKeys[rule]); c != 0 {
+			return c
 		}
 	}
 	return 0

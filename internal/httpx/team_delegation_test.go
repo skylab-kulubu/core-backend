@@ -16,9 +16,11 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
@@ -72,10 +74,15 @@ type delegationEnv struct {
 	dir    *identity.Memory
 	users  *user.MemoryStore
 	audit  *teamaudit.Memory
+	media  *media.MemoryStore   // what POST /v1/media stores and the Team logos link
 	ids    map[string]string    // Group path → id
 	people map[string]uuid.UUID // name → subject
 	tree   *countingTree        // with delegationSetup.teamTree
 	codes  *teamcode.MemoryLedger
+	// accounts and rows are what withInvitations reads the invited by.
+	accounts *identity.MemoryAccounts
+	rows     *user.PostgresStore
+	pool     *pgxpool.Pool
 	// ownerReadsDown fails the problem report register's owner reads.
 	ownerReadsDown bool
 }
@@ -133,7 +140,8 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	t.Helper()
 	e := &delegationEnv{
 		t: t, keys: testauth.New(t), dir: identity.NewMemory(), users: user.NewMemoryStore(), audit: teamaudit.NewMemory(), heard: &heardChanges{},
-		ids: map[string]string{}, people: map[string]uuid.UUID{},
+		media: media.NewMemoryStore(),
+		ids:   map[string]string{}, people: map[string]uuid.UUID{},
 	}
 	for _, g := range delegationGroups {
 		g.ID = uuid.NewString()
@@ -171,7 +179,8 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	}
 	az := authz.NewAuthorizer(policy)
 	e.codes = teamcode.NewMemoryLedger()
-	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard}
+	options := identity.Options{TeamCodes: e.codes, TeamAudit: e.audit, Membership: e.heard,
+		TeamLogos: media.NewTeamLogos(e.media, media.Addresses{Base: logoCDN})}
 	options.NewsWorkflow = setup.newsWorkflow
 	if setup.problemReports {
 		apps, err := identity.LoadProblemReportApps(ownerReads{e})
@@ -200,6 +209,7 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	deps.Identity = identity.NewServiceWithOptions(identity.AuditedDirectory(e.dir, e.audit, nil), e.users, az, options)
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
+	deps.Media = media.NewServiceWithOptions(e.media, media.NewMemoryBlob(), az, logoCDN, media.ServiceOptions{})
 	e.app = httpx.New(deps)
 	return e
 }
@@ -294,7 +304,10 @@ func wantStatus(t *testing.T, name string, got rawResponse, status int, code str
 		t.Errorf("%s: status %d (%s), want %d", name, got.status, got.body, status)
 		return
 	}
-	if code != "" || status == fiber.StatusForbidden {
+	if code == "" && status == fiber.StatusForbidden {
+		code = "forbidden" // the status's own code: no other reason
+	}
+	if code != "" {
 		if have, _ := got.problem()["code"].(string); have != code {
 			t.Errorf("%s: code %q (%s), want %q", name, have, got.body, code)
 		}

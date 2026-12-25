@@ -206,3 +206,29 @@ func TestPostgresStoreReclaimsAnExpiredLease(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Every kind of a Team's work is sent, each row at its own due: one still to
+// come waits.
+func TestWorkerSendsTheTeamWorkKinds(t *testing.T) {
+	pool := migrated(t)
+	ctx := t.Context()
+	d := &fakeDeliverer{}
+	deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
+	for _, kind := range mailoutbox.TeamWorkKinds {
+		deliverers[kind] = d
+		refs, dues := []uuid.UUID{uuid.New(), uuid.New()}, []time.Time{time.Now().Add(-time.Hour), time.Now().Add(24 * time.Hour)}
+		if n, err := mailoutbox.EnqueueEach(ctx, pool, kind, refs, dues); err != nil || n != 2 {
+			t.Fatalf("%s: %d written, %v", kind, n, err)
+		}
+	}
+	if _, err := mailoutbox.EnqueueEach(ctx, pool, mailoutbox.KindTeamPollClosing, []uuid.UUID{uuid.New()}, nil); err == nil {
+		t.Fatal("a ref without a due")
+	}
+	w := mailoutbox.NewWorker(mailoutbox.NewPostgresStore(pool), deliverers, t.Logf)
+	if _, err := w.Pass(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.refs) != len(mailoutbox.TeamWorkKinds) || count(t, pool, `done_at IS NULL`) != len(mailoutbox.TeamWorkKinds) {
+		t.Fatalf("%d sent, %d wait", len(d.refs), count(t, pool, `done_at IS NULL`))
+	}
+}

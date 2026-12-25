@@ -251,7 +251,7 @@ func TestPersonalProblemReportsErrors(t *testing.T) {
 		{"POST", problemreport.ErrUnavailable, 503, "problem_report_unavailable"},
 		{"GET", problemreport.ErrUnavailable, 503, "problem_report_unavailable"},
 		{"POST", problemreport.ErrForbidden, 403, "problem_report_forbidden"},
-		{"GET", errors.New("private row details"), 500, ""},
+		{"GET", errors.New("private row details"), 500, "internal_error"},
 	} {
 		s.err = tc.err
 		path, body := "/problem-reports", reportBody

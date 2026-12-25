@@ -183,8 +183,8 @@ func TestStoreQueuesWithTheScan(t *testing.T) {
 // fixedMail records the mails and answers nil.
 type fixedMail struct{ sent []sent }
 
-func (f *fixedMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, _ *time.Time) error {
-	f.sent = append(f.sent, sent{typ, key, holder, vars})
+func (f *fixedMail) AttendanceMail(_ context.Context, typ, key string, holder mail.TicketHolder, vars map[string]any, _ mail.NotificationSource, expires *time.Time) error {
+	f.sent = append(f.sent, sent{typ, key, holder, vars, expires})
 	return nil
 }
 

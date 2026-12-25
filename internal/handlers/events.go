@@ -45,10 +45,12 @@ type eventBody struct {
 	Capacity                int    `json:"capacity"`
 	// WaitlistEnabled on create; none is on (docs/event-capacity.md).
 	WaitlistEnabled *bool `json:"waitlistEnabled"`
-	// AttendanceWelcomeMail and AttendanceRecordedMail on create; none is
-	// on (docs/attendance-mail.md).
+	// AttendanceWelcomeMail, AttendanceRecordedMail and
+	// AttendanceSummaryMail on create; none is on
+	// (docs/attendance-mail.md).
 	AttendanceWelcomeMail  *bool `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail *bool `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail  *bool `json:"attendanceSummaryMail"`
 	// FormResponsesAutoTicket on create; none is on
 	// (docs/form-respondents.md).
 	FormResponsesAutoTicket *bool `json:"formResponsesAutoTicket"`
@@ -87,7 +89,7 @@ type eventBody struct {
 	// (docs/certificate-rule.md).
 	AttendanceAutoFinalize *bool        `json:"attendanceAutoFinalize"`
 	DoorStaffIDs           *[]uuid.UUID `json:"doorStaffIds"`
-	// Registration closure on create (ticket 12); none is open.
+	// Registration closure on create; none is open.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt"`
 	// The Event's feedback on create (etkinlik geri bildirim formu, ticket
@@ -118,6 +120,7 @@ type eventPatchRequest struct {
 	WaitlistEnabled         *bool                 `json:"waitlistEnabled"`
 	AttendanceWelcomeMail   *bool                 `json:"attendanceWelcomeMail"`
 	AttendanceRecordedMail  *bool                 `json:"attendanceRecordedMail"`
+	AttendanceSummaryMail   *bool                 `json:"attendanceSummaryMail"`
 	FormResponsesAutoTicket *bool                 `json:"formResponsesAutoTicket"`
 	AttendeeNote            *string               `json:"attendeeNote"`
 	TicketNote              *string               `json:"ticketNote"`
@@ -205,7 +208,7 @@ func eventError(c fiber.Ctx, err error) error {
 	case errors.As(err, &invalid):
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", invalid.Code, fiber.Map(invalid.Fields))
 	case errors.Is(err, event.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "event_invalid")
 	default:
 		return err
 	}
@@ -244,6 +247,7 @@ func (b eventBody) asEvent() event.Event {
 
 		AttendanceWelcomeMail:   b.AttendanceWelcomeMail,
 		AttendanceRecordedMail:  b.AttendanceRecordedMail,
+		AttendanceSummaryMail:   b.AttendanceSummaryMail,
 		FormResponsesAutoTicket: b.FormResponsesAutoTicket,
 		AttendeeNote:            b.AttendeeNote,
 		TicketNote:              b.TicketNote,
@@ -373,11 +377,11 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 func (h *EventHandler) List(c fiber.Ctx) error {
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	drafts, err := draftsQuery(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "drafts")
 	}
 	owner := c.Query("ownerTeam")
 	activeOnly := c.Query("active") == "true"
@@ -473,7 +477,7 @@ func (h *EventHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.Restore(c.Context(), p, id)
 	if err != nil {
@@ -507,7 +511,7 @@ func (h *EventHandler) Places(c fiber.Ctx) error {
 	limit := 0
 	if raw := c.Query("limit"); raw != "" {
 		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "limit")
 		}
 	}
 	places, err := h.svc.Places(c.Context(), p, strings.TrimSpace(c.Query("ownerTeam")), limit)
@@ -557,7 +561,7 @@ func (h *EventHandler) ListActive(c fiber.Ctx) error {
 func (h *EventHandler) Get(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	p := callerOrNil(c)
 	ev, err := h.svc.Get(c.Context(), p, id)
@@ -571,7 +575,7 @@ func (h *EventHandler) Get(c fiber.Ctx) error {
 type publishBody struct {
 	// NotifyTicketHolders queues the "your ticket is ready" Notification
 	// (event.ticket-created) of the Tickets written while the Event was a
-	// draft (K3). A body without it mails nobody: an
+	// draft. A body without it mails nobody: an
 	// older client (sky-app) does not start a mail.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventPublishRequest
@@ -599,7 +603,7 @@ func (h *EventHandler) Publish(c fiber.Ctx) error {
 	var body publishBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := c.Bind().Body(&body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	return h.statusChange(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) (event.Event, error) {
@@ -634,7 +638,7 @@ func (h *EventHandler) Unpublish(c fiber.Ctx) error {
 type cancelBody struct {
 	Reason string `json:"reason"`
 	// NotifyTicketHolders queues the cancellation mail to the Ticket
-	// holders (ADR 0066 addendum 2026-10-19; ticket 14). A body without it
+	// holders. A body without it
 	// mails nobody: an older client does not start a mail.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventCancelRequest
@@ -684,7 +688,7 @@ func (h *EventHandler) Cancel(c fiber.Ctx) error {
 // uncancelBody is the body of POST /v1/events/{id}/uncancel, optional.
 type uncancelBody struct {
 	// NotifyTicketHolders queues the mail that the Event is back to whom
-	// the cancellation mail reached (ticket 14); without a cancellation
+	// the cancellation mail reached; without a cancellation
 	// mail it does nothing.
 	NotifyTicketHolders bool `json:"notifyTicketHolders"`
 } //	@name	EventUncancelRequest
@@ -744,7 +748,7 @@ type copyBody struct {
 	// neither.
 	IncludeExternalRegistration bool `json:"includeExternalRegistration"`
 	IncludeAttendeeNote         bool `json:"includeAttendeeNote"`
-	// OwnerTeam is the copy's Owner team (ticket 16); none is the
+	// OwnerTeam is the copy's Owner team; none is the
 	// source's.
 	OwnerTeam string `json:"ownerTeam"`
 	// IncludeCoOrganizerPeople copies the source's Co-organizer people
@@ -826,7 +830,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	changed, err := change(c.Context(), p, id)
 	if err != nil {
@@ -838,7 +842,7 @@ func (h *EventHandler) statusChange(c fiber.Ctx, change func(ctx context.Context
 // Create is POST /v1/events.
 //
 //	@Summary		Etkinlik oluştur
-//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Yeni etkinlik. name ve location zorunlu; status draft ya da published (gönderilmezse published). Gönderilmezse waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve feedbackAutoSend açık, attendanceAutoFinalize kapalı. ownerTeam bir ekibin kodudur (GET /owner-teams listesindekiler); boş ya da yönetim kökünün adı (YK, DK, ADMIN) kulübün kendi etkinliğidir; lider grubu, yönetim kökünün altındaki grup (ör. BASKAN) ya da bilinmeyen kod 400 event_owner_team_invalid. Ortak düzenleyiciler burada yazılmaz (PUT /events/{id}/organizers). Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) yazar; başkasınınki yok sayılır. Formun Forms'ta ekibinde olmayan 403 forms_access_denied; form başka bir etkinlikte ya da oturumda kullanılıyorsa 409 form_in_use (formId, görebilene etkinliği). Yetki: Owner team'de etkinlik oluşturabilen: event:manage (ya da ADMIN, YK grubu), ekibin Lideri ya da Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) üye. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				createEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -873,7 +877,7 @@ func (h *EventHandler) Create(c fiber.Ctx) error {
 // Update is PUT /v1/events/{id} (and PATCH under its other name, Patch).
 //
 //	@Summary		Etkinliği güncelle
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PATCH /events/{id} ile aynı.
 //	@ID				updateEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -915,7 +919,7 @@ func (h *EventHandler) Update(c fiber.Ctx) error {
 // Patch is PATCH /v1/events/{id}: Update under its other name.
 //
 //	@Summary		Etkinliği güncelle (PATCH)
-//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.
+//	@Description	Yalnız gövdede gönderilen alanları yazar, gönderilmeyen saklı değerini korur; null (metinde "" de) boş olabilen alanı temizler. name, location ve ownerTeam boşaltılamaz; ranked, registrationClosed, feedbackMode, feedbackAutoSend, attendanceAutoFinalize, waitlistEnabled, attendanceWelcomeMail, attendanceRecordedMail, attendanceSummaryMail, formResponsesAutoTicket ve notifyTicketHolders null olamaz. id, status ve active okunmaz: durum yalnız kendi uçlarıyla değişir. cancelReason yalnız iptal edilmiş etkinlikte yazılır. notifyTicketHolders false ise yayımlanmış etkinliğin başlangıç, bitiş ya da yer değişikliği bilet sahiplerine bildirilmez; gönderilmezse bildirilir. Owner team'i değiştirmek için iki ekipte de düzenleme yetkisi gerekir; etkinliğin görselleri, dosyaları ve videoları yeni ekibin kitaplığına uymalı. Kapı görevlilerini yalnız atayabilen (event:manage ya da Owner team'in Lideri) değiştirir; başkasınınki yok sayılır. Ortak düzenleyici kişi haklarının bitişini ileri alamaz (co_organizer_person_dates). Yetki: event:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz. PUT /events/{id} ile aynı.
 //	@ID				patchEvent
 //	@Tags			Etkinlikler
 //	@Security		keycloak
@@ -959,7 +963,7 @@ func (h *EventHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return eventError(c, err)
@@ -1027,11 +1031,11 @@ func (h *EventHandler) eventMediaChange(c fiber.Ctx, change func(p authz.Princip
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var ids []uuid.UUID
 	if err := c.Bind().Body(&ids); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := change(p, id, ids)
 	if err != nil {
@@ -1227,12 +1231,15 @@ type posterBody struct {
 //	@Failure		422	{object}	openapi.Problem	"Media bu rol için yüklenmemiş (media_purpose_mismatch) ya da bağlanamaz: yok, arşivde, süresi dolmuş ya da kişinin değil (media_not_linkable); mediaId ve role ile"
 //	@Router			/events/{id}/videos/{mediaId}/poster [put]
 func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
-	return h.videoPosterChange(c, func() (*uuid.UUID, bool) {
+	return h.videoPosterChange(c, func() (*uuid.UUID, error) {
 		var body posterBody
-		if err := c.Bind().Body(&body); err != nil || body.PosterID == nil {
-			return nil, false
+		if err := c.Bind().Body(&body); err != nil {
+			return nil, &event.InvalidError{Code: "invalid_body"}
 		}
-		return body.PosterID, true
+		if body.PosterID == nil {
+			return nil, &event.InvalidError{Code: "field_required", Fields: map[string]any{"field": "posterId"}}
+		}
+		return body.PosterID, nil
 	})
 }
 
@@ -1255,27 +1262,27 @@ func (h *EventHandler) SetVideoPoster(c fiber.Ctx) error {
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/events/{id}/videos/{mediaId}/poster [delete]
 func (h *EventHandler) ClearVideoPoster(c fiber.Ctx) error {
-	return h.videoPosterChange(c, func() (*uuid.UUID, bool) { return nil, true })
+	return h.videoPosterChange(c, func() (*uuid.UUID, error) { return nil, nil })
 }
 
 // videoPosterChange gives the video the path names the poster the request
 // names (nil clears it), and answers the Event.
-func (h *EventHandler) videoPosterChange(c fiber.Ctx, poster func() (*uuid.UUID, bool)) error {
+func (h *EventHandler) videoPosterChange(c fiber.Ctx, poster func() (*uuid.UUID, error)) error {
 	p, err := caller(c)
 	if err != nil {
 		return eventError(c, err)
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	videoID, err := uuid.Parse(c.Params("mediaId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "mediaId")
 	}
-	posterID, ok := poster()
-	if !ok {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	posterID, err := poster()
+	if err != nil {
+		return eventError(c, err)
 	}
 	updated, err := h.svc.SetVideoPoster(c.Context(), p, id, videoID, posterID)
 	if err != nil {

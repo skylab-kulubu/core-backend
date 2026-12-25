@@ -1,0 +1,90 @@
+name: Inscribed
+
+# The News collection of a real inscribed, the image production runs
+# (docs/ci.md): only core's publisher writes it, and it holds only what is
+# published. Its own workflow, not a job of Checks: it is not a required
+# check, and a release does not wait for it. The tokens and the key that
+# signs them are made in the run.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/inscribed.yml'
+      - 'db/migrations/*news*'
+      - 'go.mod'
+      - 'internal/httpx/news_*'
+      - 'internal/news/**'
+      - 'internal/testinscribed/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/inscribed.yml'
+      - 'db/migrations/*news*'
+      - 'go.mod'
+      - 'internal/httpx/news_*'
+      - 'internal/news/**'
+      - 'internal/testinscribed/**'
+  schedule:
+    # Every night at 02:47 UTC, on main.
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: inscribed-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  inscribed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # As production, and as Checks' shards.
+      CORE_TEST_POSTGRES_IMAGE: postgres:18-alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # In the background, while Go builds.
+      - name: Start fetching the images
+        run: |
+          inscribed=$(sed -n 's/^\tImage   = "\(.*\)"$/\1/p' internal/testinscribed/inscribed.go)
+          test -n "$inscribed"
+          for image in "$inscribed" "$CORE_TEST_POSTGRES_IMAGE" redis:7-alpine; do
+            nohup docker pull --quiet "$image" >/dev/null 2>&1 &
+          done
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The caches Checks' lint saves on main.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-${{ runner.os }}-
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: go-build-${{ runner.os }}-
+
+      - name: The tests against inscribed
+        run: |
+          set -o pipefail
+          go test -race -count=1 -timeout 10m -tags inscribedit -v -run '^TestInscribed' ./internal/httpx/ | tee "$RUNNER_TEMP/inscribed.log"
+          # Run, not skipped for want of a container.
+          grep -q '^--- PASS: TestInscribedRefusesEveryoneButThePublisher' "$RUNNER_TEMP/inscribed.log"
+          grep -q '^--- PASS: TestInscribedShowsOnlyWhatIsPublished' "$RUNNER_TEMP/inscribed.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/inscribed.log"; then exit 1; fi
+
+      # The tests remove their own; this is for a run that was cut short.
+      - if: always()
+        run: docker ps -aq --filter name=core- | xargs -r docker rm -f -v

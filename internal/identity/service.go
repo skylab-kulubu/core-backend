@@ -29,6 +29,10 @@ type Service interface {
 	Members(ctx context.Context, p authz.Principal, groupRef string) ([]GroupMember, error)
 	AddMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	RemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
+	// RemoveDirectMember is RemoveMember for a person who is in the Group
+	// itself; one who is only in a Group under it, or in none of them, is
+	// ErrNotFound and nothing is written.
+	RemoveDirectMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error
 	ListUsers(ctx context.Context, p authz.Principal, q string, seat ...ClientRole) ([]Person, error)
 	// UserDirectory is a page of the people core holds (GET
 	// /v1/users/directory), under ListUsers's read rule.
@@ -57,10 +61,22 @@ type Service interface {
 	// /v1/groups/{id}/settings): its manager (a Leader of it or of a Team
 	// above, delegation on) or Privileged.
 	SetTeamSettings(ctx context.Context, p authz.Principal, groupRef string, change TeamSettingsChange) (TeamSettings, error)
+	// SetTeamProfile writes a Team's names, short description and logo
+	// (PATCH /v1/groups/{id}/profile), decided as SetTeamSettings is.
+	SetTeamProfile(ctx context.Context, p authz.Principal, groupRef string, change TeamProfileChange) (TeamProfile, error)
 	// MembershipWriteDecision is whether the caller may change the Group's
 	// membership, as AddMember decides, without writing
 	// (membership_decision.go).
 	MembershipWriteDecision(ctx context.Context, p authz.Principal, groupRef string) (MembershipDecision, error)
+	// GroupProtected is whether the Group, or one above it, is a Protected
+	// group, read from Keycloak now.
+	GroupProtected(ctx context.Context, groupID string) (bool, error)
+	// MembershipAccessTo is MembershipWriteDecision for a list: what p may
+	// do with each Group's membership, from what core keeps.
+	MembershipAccessTo(ctx context.Context, p authz.Principal, groupIDs []string) (map[string]MembershipAccess, error)
+	// CheckLeaderAdd is what a Leader who manages the Group would be refused
+	// with for adding userID, without a write, a denied row or their budget.
+	CheckLeaderAdd(ctx context.Context, groupID string, userID uuid.UUID) error
 	// PrincipalFor is a person's authority now, read from Keycloak instead
 	// of a token, for a decision made when they are not the caller
 	// (principal_for.go). Fail-closed: no active account is ErrForbidden, a
@@ -118,6 +134,7 @@ type service struct {
 	delegation            *TeamDelegation
 	audit                 teamaudit.Writer
 	directUserRoles       bool
+	roleNotices           bool
 	adminGroups           KeycloakAdminGroups
 	memberSeats           bool
 	seats                 *seatCache
@@ -130,6 +147,7 @@ type service struct {
 	teamWorkspace         func(code string) bool
 	newsWorkflow          bool
 	problemReportApps     *ProblemReportApps
+	logos                 *media.TeamLogos
 	clock                 func() time.Time
 }
 
@@ -177,13 +195,19 @@ type Options struct {
 	// Privileged's alone, as before.
 	Delegation *TeamDelegation
 	// TeamAudit receives the denied rows of delegated writes (the changes
-	// themselves are recorded by AuditedDirectory). Nil records none.
+	// themselves are recorded by AuditedDirectory) and the rows of a role
+	// given to, or taken from, a person directly. Nil records none and
+	// refuses a direct role change (teamaudit.ErrUnavailable).
 	TeamAudit teamaudit.Writer
 	// DirectUserRoles lets a client role be given to a person directly
 	// (DIRECT_USER_ROLES=on). Off, the default, a role
 	// reaches a person only through a Group; a client's service account
 	// still takes one. Taking a role off a person is always allowed.
 	DirectUserRoles bool
+	// RoleNotices is whether people are told of their direct role changes
+	// (RECORD_NOTIFICATION). On, the person's roles in effect are read
+	// before a role is given to them (givingRole).
+	RoleNotices bool
 	// AdminGroups reads whether a Group holds a Keycloak administration
 	// role (realm-management): core changes no membership there. Nil reads
 	// nothing and refuses nothing (memory setups).
@@ -225,9 +249,9 @@ type Options struct {
 	TeamPage *TeamPageVisibility
 	// TeamWorkspace reports whether the top Team of code has its team
 	// workspace open (TEAM_WORKSPACE, workspace.Config.Opens): only such a
-	// Team's settings take and answer the workspace's two
-	// (meetingLateMinutes, absenceNoticeExcused; docs/team-workspace.md
-	// "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
+	// Team's settings take and answer the workspace's
+	// (meetingLateMinutes, absenceNoticeExcused, memberResources;
+	// docs/team-workspace.md "Team settings"). Nil opens none, as TEAM_WORKSPACE=off.
 	TeamWorkspace func(code string) bool
 	// NewsWorkflow is whether the News routes are on (NEWS_WORKFLOW,
 	// docs/news-workflow.md): only then do the Team settings take and
@@ -237,6 +261,9 @@ type Options struct {
 	// ProblemReportApps enables the report access setting on owner Teams.
 	// Nil while PROBLEM_REPORTS is off.
 	ProblemReportApps *ProblemReportApps
+	// TeamLogos links the logos of Teams (docs/team-delegation.md "Team
+	// profile"). Nil takes and shows none (memory setups).
+	TeamLogos *media.TeamLogos
 }
 
 // MembershipNotifier hears of membership changes made through the service.
@@ -317,6 +344,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		delegation:            options.Delegation,
 		audit:                 options.TeamAudit,
 		directUserRoles:       options.DirectUserRoles,
+		roleNotices:           options.RoleNotices,
 		adminGroups:           options.AdminGroups,
 		userSync:              options.UserSync,
 		memberSeats:           !options.NoMemberSeatSearch,
@@ -330,6 +358,7 @@ func NewServiceWithOptions(dir Directory, users user.Store, az authz.Authorizer,
 		teamWorkspace:         options.TeamWorkspace,
 		newsWorkflow:          options.NewsWorkflow,
 		problemReportApps:     options.ProblemReportApps,
+		logos:                 options.TeamLogos,
 		clock:                 options.Now,
 	}
 	if shared, ok := options.GroupCache.(*SharedGroupCache); ok {
@@ -409,7 +438,7 @@ func (s *service) CreateGroup(ctx context.Context, p authz.Principal, parentRef,
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return Group{}, ErrInvalid
+		return Group{}, fieldRequired("name")
 	}
 	parentPath := ""
 	if parentRef != "" {
@@ -462,6 +491,9 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
 		return Group{}, err
 	}
+	if err := checkAttributes(attrs); err != nil {
+		return Group{}, err
+	}
 	g, err := s.dir.GetGroup(ctx, groupRef)
 	if err != nil {
 		return Group{}, err
@@ -477,12 +509,7 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		// settings write or a rename that ran meanwhile is read again by
 		// id inside the lock and not written back over. No name is sent:
 		// the one Keycloak has stays.
-		return s.lockedAttributes(ctx, g.ID, func(fresh Group) Group {
-			if attrs != nil {
-				fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
-			}
-			return fresh
-		})
+		return s.lockedAttributes(ctx, p, g.ID, attrs)
 	}
 	// A new name is a new path for the Group and everything under it;
 	// forgotten even when the write fails: it may have reached Keycloak.
@@ -496,10 +523,12 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 		if err != nil {
 			return err
 		}
-		if attrs != nil {
-			fresh.Attributes = preserveReportAccess(fresh.Attributes, attrs)
-		}
-		updated, err = s.renameGroup(ctx, records, fresh, name)
+		next := groupAttributes(fresh, attrs)
+		updated, err = s.withLogo(ctx, p, fresh, next, func() (Group, error) {
+			renamed := fresh
+			renamed.Attributes = next
+			return s.renameGroup(ctx, records, renamed, name)
+		})
 		return err
 	})
 	if err != nil {
@@ -508,22 +537,35 @@ func (s *service) UpdateGroup(ctx context.Context, p authz.Principal, groupRef, 
 	return updated, nil
 }
 
-// lockedAttributes writes the attributes change makes of the Group id,
-// read again inside the Team code lock: no core write of the Group can land
+// groupAttributes are the attributes a Group update with attrs leaves fresh
+// with: attrs as a whole but for the report access setting, or fresh's own
+// when the update sends none.
+func groupAttributes(fresh Group, attrs map[string]string) map[string]string {
+	if attrs == nil {
+		return fresh.Attributes
+	}
+	return preserveReportAccess(fresh.Attributes, attrs)
+}
+
+// lockedAttributes writes attrs (groupAttributes) to the Group id, read
+// again inside the Team code lock: no core write of the Group can land
 // between the read and the write. No name is sent, so the one Keycloak has
 // stays. A lock the database cannot give is teamcode.ErrUnavailable (503
 // audit_unavailable): the write was not made, as when the Team audit record
 // cannot open its row, which this write needs anyway.
-func (s *service) lockedAttributes(ctx context.Context, id string, change func(Group) Group) (Group, error) {
+func (s *service) lockedAttributes(ctx context.Context, p authz.Principal, id string, attrs map[string]string) (Group, error) {
 	var updated Group
 	err := s.codes.Locked(ctx, func(ctx context.Context, _ teamcode.Records) error {
 		fresh, err := s.dir.GetGroup(ctx, id)
 		if err != nil {
 			return err
 		}
-		g := change(fresh)
-		g.Name = ""
-		updated, err = s.dir.UpdateGroup(ctx, g)
+		next := groupAttributes(fresh, attrs)
+		updated, err = s.withLogo(ctx, p, fresh, next, func() (Group, error) {
+			g := fresh
+			g.Name, g.Attributes = "", next
+			return s.dir.UpdateGroup(ctx, g)
+		})
 		return err
 	})
 	if err != nil {
@@ -690,8 +732,18 @@ func (s *service) addNotification(ctx context.Context, groupRef string, userID u
 }
 
 func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+	return s.removeMember(ctx, p, groupRef, userID, false)
+}
+
+func (s *service) RemoveDirectMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID) error {
+	return s.removeMember(ctx, p, groupRef, userID, true)
+}
+
+// removeMember takes userID out of the Group they are on groupRef's roster
+// by; direct, only out of groupRef itself.
+func (s *service) removeMember(ctx context.Context, p authz.Principal, groupRef string, userID uuid.UUID, direct bool) error {
 	if err := s.allow(p, authz.TypeGroup, authz.Update); err != nil {
-		return s.delegatedRemoveMember(ctx, p, groupRef, userID)
+		return s.delegatedRemoveMember(ctx, p, groupRef, userID, direct)
 	}
 	defer s.forgetGroups(userID)
 	g, err := s.dir.GetGroup(ctx, groupRef)
@@ -701,6 +753,9 @@ func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef 
 	hits, err := s.memberHits(ctx, g)
 	if err != nil {
 		return err
+	}
+	if direct && !onRosterOf(hits, g, userID) {
+		return ErrNotFound
 	}
 	for _, h := range hits {
 		if h.person.ID == userID {
@@ -721,6 +776,11 @@ func (s *service) RemoveMember(ctx context.Context, p authz.Principal, groupRef 
 		return err
 	}
 	return s.dir.RemoveMember(ctx, g.ID, userID)
+}
+
+// onRosterOf reports whether userID is directly in g by hits, g's roster.
+func onRosterOf(hits []memberHit, g Group, userID uuid.UUID) bool {
+	return slices.ContainsFunc(hits, func(h memberHit) bool { return h.person.ID == userID && h.source.ID == g.ID })
 }
 
 // RemoveMemberAsSystem takes userID out of the Group groupRef for one of
@@ -1265,34 +1325,124 @@ func roleDiff(before, after []ClientRole) (added, removed []ClientRole) {
 	return added, removed
 }
 
+// AddUserExtraRole gives the role to the person directly, with a user.roles
+// row in the Team audit record. A role rule's refusal is a denied row.
 func (s *service) AddUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
-	if role.ClientID == "" || role.Role == "" {
-		return ErrInvalid
+	if err := namedRole(role); err != nil {
+		return err
 	}
 	person, err := s.dir.GetUser(ctx, id)
 	if err != nil {
 		return err
 	}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		After: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
 	if !s.directUserRoles && !person.ServiceAccount {
+		s.denyApp(ctx, r, teamaudit.BasisPrivileged, CodeDirectRoleNotAllowed)
 		return directRoleRefused()
 	}
 	if err := s.noKeycloakAdminRole(ctx, []ClientRole{role}); err != nil {
+		var rule *RoleRuleError
+		if errors.As(err, &rule) {
+			s.denyApp(ctx, r, teamaudit.BasisPrivileged, rule.Code)
+		}
 		return err
 	}
-	return s.dir.AddUserExtraRole(ctx, id, role)
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && held {
+		return nil
+	}
+	ctx = roleChangeOf(s.givingRole(ctx, id, role), person)
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.AddUserExtraRole(ctx, id, role) })
 }
 
+// RemoveUserExtraRole takes the role off the person, with its user.roles
+// row. A role the person's Groups carry stays.
 func (s *service) RemoveUserExtraRole(ctx context.Context, p authz.Principal, id uuid.UUID, role ClientRole) error {
 	if err := s.allow(p, authz.TypeUser, authz.Update); err != nil {
 		return err
 	}
-	if role.ClientID == "" || role.Role == "" {
-		return ErrInvalid
+	if err := namedRole(role); err != nil {
+		return err
 	}
-	return s.dir.RemoveUserExtraRole(ctx, id, role)
+	if held, err := s.holdsDirectly(ctx, id, role); err == nil && !held {
+		// A role or client Keycloak does not know keeps its refusal below.
+		if _, err := s.dir.RoleProtection(ctx, role); err == nil {
+			return nil
+		}
+	}
+	r := teamaudit.Record{
+		Action: teamaudit.ActionUserRoles, TargetUserID: id,
+		Before: &teamaudit.State{Roles: roleNames([]ClientRole{role})},
+	}
+	// Unread, the account is taken for a person: the write is what matters.
+	person, _ := s.dir.GetUser(ctx, id)
+	ctx = roleChangeOf(ctx, person)
+	return s.writeUserRoles(ctx, r, func() error { return s.dir.RemoveUserExtraRole(ctx, id, role) })
+}
+
+// holdsDirectly reports whether the person holds role directly. The two
+// writes above skip a change that is already so, with no row; when it
+// cannot be read they write as if it were not.
+func (s *service) holdsDirectly(ctx context.Context, id uuid.UUID, role ClientRole) (bool, error) {
+	roles, err := s.dir.UserExtraRoles(ctx, id)
+	return slices.Contains(roles, role), err
+}
+
+// givingRole is the ctx to give the person id role directly with: a role they
+// hold in effect already, through a Group say, is no news to them
+// (docs/record-notices.md). Unreadable, they are told: one notice too many
+// is better than none. With the notices off nothing is read. A role taken
+// needs no reading here: it is settled when the notice is sent.
+func (s *service) givingRole(ctx context.Context, id uuid.UUID, role ClientRole) context.Context {
+	if !s.roleNotices {
+		return ctx
+	}
+	if held, _ := HoldsInEffect(ctx, s.dir, id, role); held {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	return ctx
+}
+
+// roleChangeOf is the ctx to change the person's direct roles with: a service
+// account is told nothing.
+func roleChangeOf(ctx context.Context, person Person) context.Context {
+	if person.ServiceAccount || strings.HasPrefix(person.Username, serviceAccountPrefix) {
+		return teamaudit.WithoutNotice(ctx)
+	}
+	return ctx
+}
+
+// EffectiveRoles reads the client roles a person holds in effect (Directory).
+type EffectiveRoles interface {
+	EffectiveClientRoles(ctx context.Context, userID uuid.UUID, clientID string) ([]string, error)
+}
+
+// HoldsInEffect reports whether the person holds role in effect, by any way
+// Keycloak knows (directly, through Groups, the default roles, composites)
+// or through skyforms:*. It is read now, not from a cache.
+func HoldsInEffect(ctx context.Context, roles EffectiveRoles, id uuid.UUID, role ClientRole) (bool, error) {
+	names, err := roles.EffectiveClientRoles(ctx, id, role.ClientID)
+	return err == nil && holdsSeat(names, role.Role), err
+}
+
+// writeUserRoles makes the direct role change with its row in the Team
+// audit record: no row, no change. AuditedDirectory does not record these
+// two writes: the app assignments make them too, under rows of their own.
+// What core keeps of role holders is dropped as writeApp drops it.
+func (s *service) writeUserRoles(ctx context.Context, r teamaudit.Record, do func() error) error {
+	if s.audit == nil {
+		return teamaudit.ErrUnavailable
+	}
+	defer s.forgetAllElsewhere()
+	defer s.delegation.ForgetAll()
+	defer s.seats.forget()
+	defer s.appStats.forget()
+	return recordWrite(ctx, s.audit, log.Printf, r, func() (*teamaudit.State, error) { return nil, do() })
 }
 
 func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) (Person, error) {
@@ -1300,7 +1450,7 @@ func (s *service) CreateUser(ctx context.Context, p authz.Principal, in Person) 
 		return Person{}, err
 	}
 	if in.Email == "" {
-		return Person{}, ErrInvalid
+		return Person{}, fieldRequired("email")
 	}
 	created, err := s.dir.CreateUser(ctx, in)
 	if err != nil {
@@ -1385,16 +1535,21 @@ func (s *service) ListPublicTeams(ctx context.Context) ([]PublicTeam, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]PublicTeam, 0)
+	listed := make([]Group, 0)
 	for _, g := range groups {
-		if !attrTrue(g.Attributes, "public_listing") {
-			continue
+		if attrTrue(g.Attributes, "public_listing") {
+			listed = append(listed, g)
 		}
+	}
+	logos := s.teamLogos(ctx, listed...)
+	out := make([]PublicTeam, 0, len(listed))
+	for _, g := range listed {
 		out = append(out, PublicTeam{
 			ID:          g.ID,
 			Team:        g.Name,
 			Path:        g.Path,
 			DisplayName: displayName(g),
+			TeamLogo:    logos[g.ID],
 		})
 	}
 	return out, nil
@@ -1687,6 +1842,7 @@ func (s *service) buildRoster(ctx context.Context, g Group, people []Person, lea
 		Team:        g.Name,
 		DisplayName: displayName(g),
 		Description: description(g),
+		TeamLogo:    s.teamLogos(ctx, g)[g.ID],
 		Count:       len(members),
 		Members:     members,
 	}, nil

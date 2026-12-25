@@ -14,6 +14,8 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/middlewares"
+	"github.com/skylab-kulubu/core-backend/internal/optional"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -105,7 +107,18 @@ type teamSettingsBody struct {
 	NewsMemberAuthoring  *string `json:"newsMemberAuthoring" enums:"leaders,members"`
 	MeetingLateMinutes   *int    `json:"meetingLateMinutes" minimum:"0" maximum:"240"`
 	AbsenceNoticeExcused *bool   `json:"absenceNoticeExcused"`
+	MemberResources      *bool   `json:"memberResources"`
 } //	@name	TeamSettingsChange
+
+// teamProfileBody is PATCH /v1/groups/{groupId}/profile's body, for the
+// document: a field left out keeps its value, null or "" clears it.
+type teamProfileBody struct {
+	DisplayNameTr *string    `json:"displayNameTr" maxLength:"64" example:"Web Laboratuvarı"`
+	DisplayNameEn *string    `json:"displayNameEn" maxLength:"64" example:"Web Lab"`
+	DescriptionTr *string    `json:"descriptionTr" maxLength:"255" example:"Kulübün web ürünlerini geliştirir."`
+	DescriptionEn *string    `json:"descriptionEn" maxLength:"255" example:"Builds the club's web products."`
+	LogoMediaID   *uuid.UUID `json:"logoMediaId"`
+} //	@name	TeamProfileChange
 
 type createUserBody struct {
 	Email     string `json:"email" validate:"required" example:"ayse@example.com"`
@@ -188,12 +201,27 @@ func optionalCaller(c fiber.Ctx) authz.Principal {
 }
 
 func identityError(c fiber.Ctx, err error) error {
+	if handled, answer := linkProblem(c, err); handled {
+		return answer
+	}
+	var profile *identity.TeamProfileError
+	var attribute *identity.GroupAttributeError
 	var deletion *identity.GroupDeleteError
 	var name *teamcode.Error
 	var refused *identity.DelegationError
 	var rule *identity.RoleRuleError
 	var structure *identity.TeamStructureError
+	var invalid *identity.InvalidError
 	switch {
+	case errors.As(err, &profile):
+		fields := fiber.Map{"field": profile.Field, "reason": profile.Reason}
+		if profile.Max > 0 {
+			fields["max"] = profile.Max
+		}
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "A profile text cannot be stored.", "team_profile_invalid", fields)
+	case errors.As(err, &attribute):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "An attribute value is too long to store.", "group_attribute_too_long",
+			fiber.Map{"attribute": attribute.Attribute, "max": identity.MaxGroupAttribute})
 	case errors.As(err, &deletion):
 		if deletion.Status == fiber.StatusServiceUnavailable {
 			c.Set(fiber.HeaderCacheControl, "no-store")
@@ -225,13 +253,19 @@ func identityError(c fiber.Ctx, err error) error {
 	case errors.Is(err, identity.ErrAccountErasureDisabled), errors.Is(err, identity.ErrAccountAccessUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "1")
-		return problem(c, fiber.StatusServiceUnavailable, "Service Unavailable")
+		code := "account_access_unavailable"
+		if errors.Is(err, identity.ErrAccountErasureDisabled) {
+			code = "account_erasure_disabled"
+		}
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", code)
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", invalid.Code, invalid.Fields)
 	case errors.Is(err, identity.ErrInvalid), errors.Is(err, user.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "identity_invalid")
 	case errors.Is(err, user.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "user_conflict")
 	case errors.Is(err, user.ErrAccountBlocked):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", middlewares.CodeAccountBlocked)
 	case errors.Is(err, user.ErrYTUManaged):
 		// Admins do not override the YTÜ values either: the person's next
 		// YTÜ login would silently put them back.
@@ -386,7 +420,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 		ParentID string `json:"parentId"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateGroup(auditContext(c, p), p, body.ParentID, body.Name)
 	if err != nil {
@@ -398,7 +432,7 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 // UpdateGroup answers PATCH /v1/groups/{groupId} {name, attributes}.
 //
 //	@Summary		Grubu değiştir
-//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
+//	@Description	Grubun adını ve özniteliklerini yazar. attributes verilirse team_problem_report_access dışındaki özniteliklerin yerine geçer. Verilmezse öznitelikler kalır. Bir öznitelik değeri en çok 255 karakterdir (400 group_attribute_too_long; attribute, max). Sorun bildirimlerine erişim yalnız ekip ayarlarından değiştirilir. logo_media_id değişiyorsa yeni logo çağıranın kendi yüklediği kare bir team_logo Medyası olmalıdır (422 media_not_linkable, media_purpose_mismatch, media_not_square); verilmezse logo kalkar. Yeni ad Ekip kodu kuralından geçer (422 invalid_name, reserved_name; 409 name_taken, privileged_root) ve eski kod emekli edilir; aynı ad (boşluk ve harf büyüklüğü dışında) yeniden adlandırma sayılmaz. core kayıtları (etkinlik, sertifika, sertifika şablonu ve eşleşmesi, etkinlik ortak düzenleyeni, sertifika yazı tipi) ya da sorun bildirimi uygulama kaydı eski kodu anıyorsa ad değişmez: 409 code_in_use (records alanında kayıt türleri), ekip olmayan gruplarda da. Yalnız harf büyüklüğü değişiyorsa kod aynı kalır ve bu sorulmaz. Grubun client rollerini izin verilmeyen bir yere taşıyacak ad 409 role_placement (reason alanında neden). Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken Lider grubu adı 422 reserved_name. Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu ve global:read değiştiremez); Lider bu rotayı kullanmaz.
 //	@ID				updateGroup
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -407,13 +441,13 @@ func (h *IdentityHandler) CreateGroup(c fiber.Ctx) error {
 //	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
 //	@Param			body	body	groupUpdateBody	true	"Yeni ad ve öznitelikler"
 //	@Success		200	{object}	identity.Group
-//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da Keycloak değişikliği reddetti"
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı, bir öznitelik değeri uzun (group_attribute_too_long; attribute, max) ya da Keycloak değişikliği reddetti"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"groups:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Grup yok"
 //	@Failure		409	{object}	openapi.Problem	"Ad kullanımda (name_taken), Privileged kök (privileged_root), eski kod kayıtlarda (code_in_use; records) ya da rol yerleşimi (role_placement; reason)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
-//	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name)"
+//	@Failure		422	{object}	openapi.Problem	"Ad Ekip kodu değil (invalid_name) ya da ayrılmış (reserved_name) ya da logo bağlanamaz (media_not_linkable, media_purpose_mismatch, media_not_square; mediaId, role)"
 //	@Failure		503	{object}	openapi.Problem	"Denetim kaydı ya da Ekip kodu kilidi açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/groups/{groupId} [patch]
 func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
@@ -426,7 +460,7 @@ func (h *IdentityHandler) UpdateGroup(c fiber.Ctx) error {
 		Attributes map[string]string `json:"attributes"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.UpdateGroup(auditContext(c, p), p, c.Params("groupId"), body.Name, body.Attributes)
 	if err != nil {
@@ -499,7 +533,7 @@ func (h *IdentityHandler) CreateSubTeam(c fiber.Ctx) error {
 		DisplayNameEn string `json:"displayNameEn"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateSubTeam(auditContext(c, p), p, c.Params("groupId"), identity.NewSubTeam{
 		Code: body.Code, DisplayNameTr: body.DisplayNameTr, DisplayNameEn: body.DisplayNameEn,
@@ -542,7 +576,7 @@ func (h *IdentityHandler) ChangeTeamCode(c fiber.Ctx) error {
 		Code string `json:"code"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.ChangeTeamCode(auditContext(c, p), p, c.Params("groupId"), body.Code)
 	if err != nil {
@@ -611,8 +645,11 @@ func (h *IdentityHandler) AddTeamLeader(c fiber.Ctx) error {
 		UserID uuid.UUID `json:"userId"`
 		Kind   string    `json:"kind"`
 	}
-	if err := c.Bind().Body(&body); err != nil || body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.UserID == uuid.Nil {
+		return missingField(c, "userId")
 	}
 	if err := h.svc.AddTeamLeader(auditContext(c, p), p, c.Params("groupId"), body.UserID, body.Kind); err != nil {
 		return identityError(c, err)
@@ -648,7 +685,7 @@ func (h *IdentityHandler) RemoveTeamLeader(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	removal, err := h.svc.RemoveTeamLeader(auditContext(c, p), p, c.Params("groupId"), userID)
 	if err != nil {
@@ -688,7 +725,7 @@ func (h *IdentityHandler) MoveTeam(c fiber.Ctx) error {
 		ParentID string `json:"parentId"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	moved, err := h.svc.MoveTeam(auditContext(c, p), p, c.Params("groupId"), body.ParentID)
 	if err != nil {
@@ -790,7 +827,7 @@ func (h *IdentityHandler) ManagedGroups(c fiber.Ctx) error {
 // the retired membersManageCompetitors (2026-11-23).
 //
 //	@Summary		Ekibin ayarlarını yaz
-//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240) ve absenceNoticeExcused ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@Description	Ekibin kendi ayarlarını grubun özniteliklerine yazar. Verilmeyen alan kalır; en az biri verilir; bilinmeyen alan ya da değer 400 (Privileged'ın öznitelikleri public_listing, public_leaders, team_door_scan ve emekli membersManageCompetitors burada yazılmaz). competitionManagers yarışmaları kimin yönettiğini (leaders ya da members), newsMemberAuthoring ekibin haberlerini kimin yazdığını (NEWS_WORKFLOW açıkken; kapalıyken yanıtta yok) söyler. problemReportAccess yalnız PROBLEM_REPORTS açıkken uygulamanın sahibi ekipte alınır. İstekte verilmezse kayıtlı seçim korunur ve bu alan yanıtta yer almaz. leaders (varsayılan) lider ve koordinatörlere, members tüm ekibe sorun bildirimlerini okuma, yanıtlama ve kapatma yetkisi verir. Başka bir ekip veya kapalı özellik için bu alanı içeren istek 400 döner. Sahip ekip o an okunamazsa hiçbir şey yazılmaz ve 503 problem_report_unavailable döner. meetingLateMinutes (0–240), absenceNoticeExcused ve memberResources (üyeler kaynak ekleyebilir mi) ekip çalışma alanınındır: yalnız çalışma alanı açık üst ekipte alınır ve döner; başka yerde yok sayılır ve yalnız onları değiştiren istek 400. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
 //	@ID				setTeamSettings
 //	@Tags			Gruplar
 //	@Security		keycloak
@@ -819,23 +856,91 @@ func (h *IdentityHandler) SetTeamSettings(c fiber.Ctx) error {
 		NewsMemberAuthoring  *string            `json:"newsMemberAuthoring"`
 		MeetingLateMinutes   *int               `json:"meetingLateMinutes"`
 		AbsenceNoticeExcused *bool              `json:"absenceNoticeExcused"`
+		MemberResources      *bool              `json:"memberResources"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
-		body.ProblemReportAccess.value == nil && body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		return badBody(c)
+	}
+	if body.ProblemReportAccess.value == nil && body.CompetitionManagers == nil && body.NewsMemberAuthoring == nil && body.MeetingLateMinutes == nil && body.AbsenceNoticeExcused == nil &&
+		body.MemberResources == nil {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "team_settings_empty")
 	}
 	settings, err := h.svc.SetTeamSettings(auditContext(c, p), p, c.Params("groupId"), identity.TeamSettingsChange{
 		ProblemReportAccess: body.ProblemReportAccess.value,
 		CompetitionManagers: body.CompetitionManagers, NewsMemberAuthoring: body.NewsMemberAuthoring,
 		MeetingLateMinutes:   body.MeetingLateMinutes,
 		AbsenceNoticeExcused: body.AbsenceNoticeExcused,
+		MemberResources:      body.MemberResources,
 	})
 	if err != nil {
 		return identityError(c, err)
 	}
 	return c.JSON(settings)
+}
+
+// SetTeamProfile answers PATCH /v1/groups/{id}/profile: a Team's names,
+// short description and logo, written by its manager or Privileged
+// (docs/team-delegation.md "Team profile"). A field left out keeps its
+// value, null or "" clears it; at least one is given, and an unknown one is
+// 400: no other attribute of the Group is written here.
+//
+//	@Summary		Ekibin profilini yaz
+//	@Description	Ekibin görünen adını, kısa açıklamasını ve logosunu grubun özniteliklerine yazar. Verilmeyen alan kalır; null ya da boş metin alanı boşaltır (logoMediaId null logoyu kaldırır); en az bir alan verilir; bilinmeyen alan 400 (public_listing, public_leaders ve team_door_scan gibi Privileged'ın öznitelikleri burada yazılmaz ve değişmez). Ad en çok 64, açıklama en çok 255 karakterdir; baştaki ve sondaki boşluk atılır; bugünkü değerle aynı gönderilen metin denetlenmez, olduğu gibi kalır; satır sonu, denetim karakteri ve < > alınmaz (400 team_profile_invalid; field, reason too_long ya da invalid_characters, max). Logo önce POST /media ile team_logo amacıyla yüklenir (kare PNG ya da WebP, en çok 1 MiB); yalnız çağıranın kendi yüklediği logo bağlanır, Privileged için de (başkasınınki, olmayan, silinen ya da süresi geçen Medya 422 media_not_linkable; başka amaçla yüklenen 422 media_purpose_mismatch; kare olmayan 422 media_not_square). Ekibin bugünkü logosu, kim yüklediyse, yeniden gönderilebilir. Bırakılan logo hiçbir yerde kullanılmıyorsa 30 gün sonra silinir. Yalnız ekip (Lider grubu, alan, kök 400). Değişiklik Ekip denetim kaydına team.profile olarak eski ve yeni değerleriyle (logo için Medya kimliğiyle) yazılır; kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Hiçbir şeyi değiştirmeyen istek yazmaz ve kayıt bırakmaz. Yetki: groups:manage (Privileged okuyucu yazamaz); Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken ekibin Lideri ya da üst ekibin Lideri de yazar; korunan grup yalnız Privileged'ın (403 protected_group). Lider yazması: kişi başına dakikada 60 ve aynı anda bir yazma (429 rate_limited, Retry-After); koruma doğrulanamazsa 503 protection_unverified; reddedilen istek de Ekip denetim kaydına denied satırı olarak yazılır.
+//	@ID				setTeamProfile
+//	@Tags			Gruplar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			groupId	path	string	true	"Grubun Keycloak kimliği (Privileged kişi grubun adını da verebilir; Lider yalnız kimlikle)"
+//	@Param			body	body	teamProfileBody	true	"Değişecek alanlar"
+//	@Success		200	{object}	identity.TeamProfile
+//	@Failure		400	{object}	openapi.Problem	"Gövde okunamadı ya da alan bilinmiyor (invalid_body), hiçbir alan verilmedi, grup ekip değil ya da metin saklanamaz (team_profile_invalid; field, reason, max)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403	{object}	openapi.Problem	"Profil yazma yetkisi yok ya da korunan grup (protected_group)"
+//	@Failure		404	{object}	openapi.Problem	"Grup yok"
+//	@Failure		409	{object}	openapi.Problem	"Ağaç uyuşmuyor (group_tree_mismatch)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		422	{object}	openapi.Problem	"Logo bağlanamaz (media_not_linkable, media_purpose_mismatch, media_not_square; mediaId, role)"
+//	@Failure		429	{object}	openapi.Problem	"Lider yazma bütçesi aşıldı (rate_limited)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı (audit_unavailable) ya da koruma doğrulanamadı (protection_unverified)"
+//	@Router			/groups/{groupId}/profile [patch]
+func (h *IdentityHandler) SetTeamProfile(c fiber.Ctx) error {
+	p, err := caller(c)
+	if err != nil {
+		return identityError(c, err)
+	}
+	var body struct {
+		DisplayNameTr optional.Field[string]    `json:"displayNameTr"`
+		DisplayNameEn optional.Field[string]    `json:"displayNameEn"`
+		DescriptionTr optional.Field[string]    `json:"descriptionTr"`
+		DescriptionEn optional.Field[string]    `json:"descriptionEn"`
+		LogoMediaID   optional.Field[uuid.UUID] `json:"logoMediaId"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(c.Body()))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "invalid_body")
+	}
+	profile, err := h.svc.SetTeamProfile(auditContext(c, p), p, c.Params("groupId"), identity.TeamProfileChange{
+		DisplayNameTr: sent(body.DisplayNameTr), DisplayNameEn: sent(body.DisplayNameEn),
+		DescriptionTr: sent(body.DescriptionTr), DescriptionEn: sent(body.DescriptionEn),
+		LogoMediaID: sent(body.LogoMediaID),
+	})
+	if err != nil {
+		return identityError(c, err)
+	}
+	return c.JSON(profile)
+}
+
+// sent is the field's value when the body has it (the zero value for null),
+// nil when it does not.
+func sent[T any](f optional.Field[T]) *T {
+	if !f.Set {
+		return nil
+	}
+	return &f.Value
 }
 
 // MemberCandidates answers GET /v1/groups/{id}/member-candidates?q=.
@@ -894,7 +999,7 @@ func (h *IdentityHandler) MemberCheck(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	check, err := h.svc.MemberCheck(c.Context(), p, c.Params("groupId"), userID)
 	if err != nil {
@@ -933,10 +1038,10 @@ func (h *IdentityHandler) AddMember(c fiber.Ctx) error {
 	}
 	var body addMemberBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return missingField(c, "userId")
 	}
 	ctx := identity.WithUnverifiedAck(auditContext(c, p), body.UnverifiedAck)
 	if err := h.svc.AddMember(ctx, p, c.Params("groupId"), body.UserID); err != nil {
@@ -973,7 +1078,7 @@ func (h *IdentityHandler) RemoveMember(c fiber.Ctx) error {
 	}
 	userID, err := uuid.Parse(c.Params("userId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "userId")
 	}
 	if err := h.svc.RemoveMember(auditContext(c, p), p, c.Params("groupId"), userID); err != nil {
 		return identityError(c, err)
@@ -1029,7 +1134,7 @@ func (h *IdentityHandler) ListUsers(c fiber.Ctx) error {
 	var seat []identity.ClientRole
 	if role := strings.TrimSpace(c.Query("role")); role != "" {
 		if !strings.HasPrefix(role, "skyforms:") {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "role")
 		}
 		seat = []identity.ClientRole{{ClientID: "forms", Role: role}}
 	}
@@ -1073,7 +1178,9 @@ func (h *IdentityHandler) UserDirectory(c fiber.Ctx) error {
 		}
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			q.Malformed = true
+			if q.Malformed == "" {
+				q.Malformed = key
+			}
 			return
 		}
 		*into = n
@@ -1114,7 +1221,7 @@ func (h *IdentityHandler) GetUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	card, err := h.svc.GetUser(c.Context(), p, id)
 	if err != nil {
@@ -1152,7 +1259,7 @@ func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body struct {
 		FirstName  *string `json:"firstName"`
@@ -1164,7 +1271,7 @@ func (h *IdentityHandler) PatchUser(c fiber.Ctx) error {
 		Phone      *string `json:"phone"`
 	}
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if h.accounts != nil {
 		// Keycloak first: tokens, mail and the Account center read the
@@ -1248,7 +1355,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 	}
 	var roles []identity.ClientRole
 	if err := c.Bind().Body(&roles); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if err := h.svc.SetGroupClientRoles(auditContext(c, p), p, c.Params("groupId"), roles); err != nil {
 		return identityError(c, err)
@@ -1259,7 +1366,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 // AddUserExtraRole answers POST /v1/users/{id}/client-roles {clientId, role}.
 //
 //	@Summary		Kişiye client rolü ver
-//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Yetki: users:manage.
+//	@Description	Kişiye bir client rolünü doğrudan verir. DIRECT_USER_ROLES kapalıyken (varsayılan) doğrudan rol yalnız servis hesabına verilir; bir kişiye 403 direct_role_not_allowed (rol, onu taşıyan gruba üye yaparak verilir). Keycloak yönetim rolü ya da onu taşıyan rol verilmez (403 keycloak_admin_role). Her değişiklik ve kuralın reddettiği her istek Ekip denetim kaydına yazılır (user.roles); zaten taşınan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				addUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1273,6 +1380,7 @@ func (h *IdentityHandler) SetGroupClientRoles(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok, kişiye doğrudan rol kapalı (direct_role_not_allowed) ya da Keycloak yönetim rolü (keycloak_admin_role)"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/client-roles [post]
 func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1281,13 +1389,13 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var role identity.ClientRole
 	if err := c.Bind().Body(&role); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
-	if err := h.svc.AddUserExtraRole(c.Context(), p, id, role); err != nil {
+	if err := h.svc.AddUserExtraRole(auditContext(c, p), p, id, role); err != nil {
 		return identityError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -1296,7 +1404,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 // RemoveUserExtraRole answers DELETE /v1/users/{id}/client-roles?clientId=&role=.
 //
 //	@Summary		Kişiden client rolünü al
-//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Yetki: users:manage.
+//	@Description	Kişinin doğrudan taşıdığı client rolünü kaldırır; gruplarından gelen rol kalır. Ekip denetim kaydına yazılır (user.roles); taşınmayan rol satır bırakmaz (204); kayıt açılamazsa değişiklik yapılmaz (503 audit_unavailable). Yetki: users:manage.
 //	@ID				removeUserClientRole
 //	@Tags			Kişiler
 //	@Security		keycloak
@@ -1310,6 +1418,7 @@ func (h *IdentityHandler) AddUserExtraRole(c fiber.Ctx) error {
 //	@Failure		403	{object}	openapi.Problem	"users:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Kişi, client ya da rol yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		503	{object}	openapi.Problem	"Denetim kaydı açılamadı; değişiklik yapılmadı (audit_unavailable)"
 //	@Router			/users/{id}/client-roles [delete]
 func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	p, err := caller(c)
@@ -1318,10 +1427,10 @@ func (h *IdentityHandler) RemoveUserExtraRole(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	role := identity.ClientRole{ClientID: c.Query("clientId"), Role: c.Query("role")}
-	if err := h.svc.RemoveUserExtraRole(c.Context(), p, id, role); err != nil {
+	if err := h.svc.RemoveUserExtraRole(auditContext(c, p), p, id, role); err != nil {
 		return identityError(c, err)
 	}
 	return c.SendStatus(fiber.StatusNoContent)
@@ -1351,7 +1460,7 @@ func (h *IdentityHandler) CreateUser(c fiber.Ctx) error {
 	}
 	var body createUserBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateUser(c.Context(), p, identity.Person{
 		Email:     body.Email,
@@ -1389,7 +1498,7 @@ func (h *IdentityHandler) DeleteUser(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.DeleteUser(c.Context(), p, id); err != nil {
 		return accountProblem(c, err)
@@ -1420,7 +1529,7 @@ func (h *IdentityHandler) LogoutAllSessions(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.LogoutAllSessions(c.Context(), p, id); err != nil {
 		return identityError(c, err)

@@ -257,7 +257,7 @@ func (s *service) PublishTemplate(ctx context.Context, p authz.Principal, id uui
 		Serial:        "ÖRNEK-2026",
 		EventDates:    "19.09.2026 – 20.09.2026",
 		IssueDate:     time.Now().Format("02.01.2006"),
-	}
+	}.withAwardSamples()
 	versionID := uuid.New()
 	manifest, err := s.snapshotVersionAssets(ctx, versionID, item.DraftLayout)
 	if err != nil {
@@ -328,6 +328,7 @@ func (s *service) PreviewTemplate(ctx context.Context, p authz.Principal, id uui
 	if sample.IssueDate == "" {
 		sample.IssueDate = time.Now().Format("02.01.2006")
 	}
+	sample = sample.withAwardSamples()
 	return s.renderLayoutPDF(ctx, item.DraftLayout, sample, s.verifyURL(sample.Serial), s.decrypted(s.assets))
 }
 
@@ -425,13 +426,26 @@ func (s *service) ListBindings(ctx context.Context, p authz.Principal) ([]Bindin
 }
 
 func (s *service) resolveForEvent(ctx context.Context, ev event.Event) (ResolvedTemplate, error) {
-	if s.templates == nil {
-		return ResolvedTemplate{}, ErrInvalid
-	}
-	candidates := []struct{ scope, key, source string }{
+	return s.resolve(ctx, eventCandidates(ev), nil)
+}
+
+// templateCandidate is one binding a certificate's template is looked for
+// in, and the source it is then named as.
+type templateCandidate struct{ scope, key, source string }
+
+func eventCandidates(ev event.Event) []templateCandidate {
+	return []templateCandidate{
 		{ScopeEvent, ev.ID.String(), SourceEvent},
 		{ScopeOwnerTeam, normalizeTeam(ev.OwnerTeam), SourceOwnerTeam},
 		{ScopeClub, "SKY_LAB", SourceClubDefault},
+	}
+}
+
+// resolve is the published template of the first candidate that is bound
+// and, when serves is not nil, whose layout serves; ErrNotFound for none.
+func (s *service) resolve(ctx context.Context, candidates []templateCandidate, serves func(Layout) bool) (ResolvedTemplate, error) {
+	if s.templates == nil {
+		return ResolvedTemplate{}, ErrInvalid
 	}
 	for _, candidate := range candidates {
 		if candidate.scope == ScopeOwnerTeam && candidate.key == "" {
@@ -451,6 +465,9 @@ func (s *service) resolveForEvent(ctx context.Context, ev event.Event) (Resolved
 		version, err := s.templates.LatestVersion(ctx, item.ID)
 		if err != nil {
 			return ResolvedTemplate{}, err
+		}
+		if serves != nil && !serves(version.Layout) {
+			continue
 		}
 		return ResolvedTemplate{Template: item, Version: version, Source: candidate.source}, nil
 	}
@@ -517,8 +534,12 @@ func (s *service) SetBinding(ctx context.Context, p authz.Principal, in Binding)
 	if !s.canAssign(p, owner, ev) {
 		return Binding{}, ErrForbidden
 	}
-	if _, err := s.templates.LatestVersion(ctx, item.ID); err != nil {
+	version, err := s.templates.LatestVersion(ctx, item.ID)
+	if err != nil {
 		return Binding{}, err
+	}
+	if (in.Scope == ScopeCompetition || in.Scope == ScopeAward) && !version.Layout.printsAward() {
+		return Binding{}, invalid(CodeTemplateAwardMissing)
 	}
 	in.ID = uuid.New()
 	in.ScopeKey = key
@@ -580,6 +601,23 @@ func (s *service) bindingScope(ctx context.Context, p authz.Principal, scope, ke
 			return "", "", nil, err
 		}
 		return ev.OwnerTeam, id.String(), &ev, nil
+	case ScopeCompetition, ScopeAward:
+		// The rule of the Competition's Event.
+		id, err := uuid.Parse(key)
+		if err != nil || s.awards == nil {
+			return "", "", nil, ErrInvalid
+		}
+		competitionID := id
+		if scope == ScopeAward {
+			if competitionID, err = s.awards.CompetitionOfAward(ctx, id); err != nil {
+				return "", "", nil, err
+			}
+		}
+		_, ev, err := s.awardCompetition(ctx, p, competitionID)
+		if err != nil {
+			return "", "", nil, err
+		}
+		return ev.OwnerTeam, id.String(), &ev, nil
 	default:
 		return "", "", nil, ErrInvalid
 	}
@@ -609,7 +647,11 @@ func checkTemplateDraft(in TemplateDraft) error {
 }
 
 func validScope(scope string) bool {
-	return scope == ScopeClub || scope == ScopeOwnerTeam || scope == ScopeEvent
+	switch scope {
+	case ScopeClub, ScopeOwnerTeam, ScopeEvent, ScopeCompetition, ScopeAward:
+		return true
+	}
+	return false
 }
 
 func principalUUID(p authz.Principal) uuid.UUID {

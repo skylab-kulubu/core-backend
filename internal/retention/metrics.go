@@ -300,13 +300,17 @@ func (m *Metrics) attentionOf(s *snapshot, staleFrom time.Time, now time.Time) [
 		alarms[rule.Name] = rule.Kind == KindAudit && rule.Alarm
 	}
 	for _, r := range s.latestRules {
+		// An apply run counts a rule its own switch holds (Rule.CountOnly).
+		counted := false
 		switch RuleStatus(r.status) {
+		case RuleDryRun, RuleWouldRefuseLarge:
+			counted = true
 		case RuleFailed:
 			out = append(out, Attention{Reason: AttentionRuleFailed, Rule: r.rule})
 		case RuleRefusedLarge:
 			out = append(out, Attention{Reason: AttentionRefusedLarge, Rule: r.rule})
 		}
-		if r.overdue > 0 && ((Kind(r.kind) == KindSweep && s.latestMode == ModeApply) || (Kind(r.kind) == KindAudit && alarms[r.rule])) {
+		if r.overdue > 0 && ((Kind(r.kind) == KindSweep && s.latestMode == ModeApply && !counted) || (Kind(r.kind) == KindAudit && alarms[r.rule])) {
 			out = append(out, Attention{Reason: AttentionOverdue, Rule: r.rule})
 		}
 	}

@@ -101,7 +101,8 @@ func NewKeycloak(cfg KeycloakConfig) *Keycloak {
 	// timeout of its own.
 	gc.RestyClient().SetTimeout(timeout)
 	// Each call carries the request's traceparent and X-Request-Id
-	// (docs/observability.md).
+	// (docs/observability.md), but for the reads no one request owns: the
+	// token's and the shared one of the realm's Groups.
 	gc.RestyClient().SetTransport(obs.Transport(gc.RestyClient().GetClient().Transport))
 	k := &Keycloak{
 		timeout:         timeout,
@@ -240,7 +241,7 @@ func mapKCErr(err error) error {
 			return ErrNotFound
 		}
 		if api.Code == 409 {
-			return ErrInvalid
+			return conflictInKeycloak()
 		}
 	}
 	var val gocloak.APIError
@@ -249,7 +250,7 @@ func mapKCErr(err error) error {
 			return ErrNotFound
 		}
 		if val.Code == 409 {
-			return ErrInvalid
+			return conflictInKeycloak()
 		}
 	}
 	return err
@@ -346,7 +347,7 @@ func (k *Keycloak) children(ctx context.Context, token, groupID string) ([]*gocl
 			if resp.StatusCode() == 404 {
 				return nil, ErrNotFound
 			}
-			return nil, errors.New("identity: keycloak children failed")
+			return nil, fmt.Errorf("identity: keycloak children failed with status %d", resp.StatusCode())
 		}
 		out = append(out, page...)
 		if len(page) < pageSize {
@@ -1136,7 +1137,7 @@ func (k *Keycloak) DisableUser(ctx context.Context, id uuid.UUID) error {
 	case resp.StatusCode() == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode() == http.StatusConflict:
-		return ErrInvalid
+		return conflictInKeycloak()
 	default:
 		return fmt.Errorf("identity: keycloak disable user failed with status %d", resp.StatusCode())
 	}
@@ -1833,7 +1834,7 @@ func (k *Keycloak) lookupRole(ctx context.Context, token, clientID, name string)
 			return *r, nil
 		}
 	}
-	return gocloak.Role{}, ErrInvalid
+	return gocloak.Role{}, invalid("role_unknown")
 }
 
 func (k *Keycloak) clientUUID(ctx context.Context, token, clientID string) (string, error) {
@@ -1923,7 +1924,7 @@ func (k *Keycloak) WriteSkyNumber(ctx context.Context, userID uuid.UUID, skyNumb
 	case resp.StatusCode() == http.StatusNotFound:
 		return ErrNotFound
 	case resp.StatusCode() == http.StatusConflict:
-		return ErrInvalid
+		return conflictInKeycloak()
 	default:
 		return fmt.Errorf("identity: keycloak sky number write failed with status %d", resp.StatusCode())
 	}

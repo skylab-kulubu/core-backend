@@ -49,7 +49,7 @@ func (in MeetingInput) applyTo(base Meeting) (Meeting, error) {
 		out.EndsAt = in.EndsAt.UTC().Truncate(time.Minute)
 	case in.DurationMinutes != nil:
 		if *in.DurationMinutes < MinDuration || *in.DurationMinutes > MaxDuration {
-			return Meeting{}, ErrInvalid
+			return Meeting{}, invalid("durationMinutes")
 		}
 		out.EndsAt = out.StartsAt.Add(time.Duration(*in.DurationMinutes) * time.Minute)
 	case in.StartsAt != nil && duration > 0:
@@ -69,10 +69,18 @@ func (in MeetingInput) applyTo(base Meeting) (Meeting, error) {
 	}
 	length := out.EndsAt.Sub(out.StartsAt)
 	switch {
-	case !validTitle(out.Title), out.StartsAt.IsZero(), length < MinDuration*time.Minute, length > MaxDuration*time.Minute,
-		utf8.RuneCountInString(out.Location) > MaxLocation, !validOnlineURL(out.OnlineURL),
-		utf8.RuneCountInString(out.Agenda) > MaxAgenda:
-		return Meeting{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Meeting{}, invalid("title")
+	case out.StartsAt.IsZero():
+		return Meeting{}, invalid("startsAt")
+	case length < MinDuration*time.Minute, length > MaxDuration*time.Minute:
+		return Meeting{}, invalid("endsAt")
+	case utf8.RuneCountInString(out.Location) > MaxLocation:
+		return Meeting{}, invalid("location")
+	case !validOnlineURL(out.OnlineURL):
+		return Meeting{}, invalid("onlineUrl")
+	case utf8.RuneCountInString(out.Agenda) > MaxAgenda:
+		return Meeting{}, invalid("agenda")
 	}
 	return out, nil
 }
@@ -185,8 +193,11 @@ func (s *Service) CreateMeeting(ctx context.Context, p authz.Principal, groupID 
 	if !a.Manage {
 		return MeetingView{}, ErrForbidden
 	}
-	if in.StartsAt == nil || in.EndsAt == nil && in.DurationMinutes == nil {
-		return MeetingView{}, ErrInvalid
+	if in.StartsAt == nil {
+		return MeetingView{}, invalid("startsAt")
+	}
+	if in.EndsAt == nil && in.DurationMinutes == nil {
+		return MeetingView{}, invalid("endsAt")
 	}
 	now := s.now().UTC()
 	m, err := in.applyTo(Meeting{
@@ -337,6 +348,13 @@ func (s *Service) setCancelled(ctx context.Context, p authz.Principal, groupID s
 	return viewOf(updated, a), nil
 }
 
+// seasonOpens and seasonCloses are when a Season's first and last day begin
+// and end by Istanbul's clock: its dates are kept as UTC midnights, three
+// hours into the day. One Season closes the moment the next day's opens.
+func seasonOpens(first time.Time) time.Time { return dayOf(first) }
+
+func seasonCloses(last time.Time) time.Time { return dayOf(last).AddDate(0, 0, 1) }
+
 // seasonFor is the Season at falls in (from its start to the end of its
 // last day), else the one active Season, else none.
 func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
@@ -345,7 +363,7 @@ func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
 		if item.ArchivedAt != nil {
 			continue
 		}
-		if item.StartDate != nil && !at.Before(*item.StartDate) && (item.EndDate == nil || at.Before(item.EndDate.Add(24*time.Hour))) {
+		if item.StartDate != nil && !at.Before(seasonOpens(*item.StartDate)) && (item.EndDate == nil || at.Before(seasonCloses(*item.EndDate))) {
 			id := item.ID
 			return &id
 		}
@@ -365,7 +383,7 @@ func seasonFor(seasons []season.Season, at time.Time) *uuid.UUID {
 func activeSeasonEnd(seasons []season.Season, now time.Time) *time.Time {
 	var found []season.Season
 	for _, item := range seasons {
-		if item.Active && item.ArchivedAt == nil && item.EndDate != nil && !item.EndDate.Add(24*time.Hour).Before(now) {
+		if item.Active && item.ArchivedAt == nil && item.EndDate != nil && now.Before(seasonCloses(*item.EndDate)) {
 			found = append(found, item)
 		}
 	}

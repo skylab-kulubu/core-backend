@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Nerzal/gocloak/v13"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"golang.org/x/sync/singleflight"
@@ -162,8 +166,11 @@ type TeamDelegationOptions struct {
 	TTL        time.Duration
 	FailureTTL time.Duration
 	Timeout    time.Duration
-	Now        func() time.Time
-	Logf       func(string, ...any)
+	// Base ends the read of the realm's Groups that no one request owns
+	// (allGroups) when core stops; nil is only that read's own limit.
+	Base context.Context
+	Now  func() time.Time
+	Logf func(string, ...any)
 }
 
 // The variables that tune team delegation's limits (SPEC §4.5). Unset is
@@ -221,11 +228,12 @@ type TeamDelegation struct {
 	writes  map[uuid.UUID]writeWindow
 	finds   map[uuid.UUID]writeWindow
 	running map[uuid.UUID]bool
-	// The team workspace's reads (workspace.go): Groups by id and people's
-	// direct Groups.
+	// The team workspace's reads (workspace.go): Groups by id, people's
+	// direct Groups, each scope's people, the club's Teams.
 	workspaceGroups      map[string]workspaceGroupEntry
 	workspaceMemberships map[uuid.UUID]workspaceMembershipEntry
 	workspaceScopes      map[string]workspaceScopeEntry
+	workspaceClub        workspaceClubEntry
 	// canaryUntil is when the last canary that passed stops counting.
 	canaryUntil time.Time
 	// generation counts Forget and ForgetAll: a read keeps its answer only
@@ -233,6 +241,10 @@ type TeamDelegation struct {
 	// read that began before it (review of #332, D1).
 	generation uint64
 	flights    singleflight.Group
+	// groupsFailed is the last logged cause of a failed read of the realm's
+	// Groups, groupsFailedAt when.
+	groupsFailed   string
+	groupsFailedAt time.Time
 	// unclassified counts the protection reads that found a client role
 	// nobody has classified ("client:role", at most maxUnclassifiedLabels
 	// of them, the rest as "other"): served on /v1/metrics.
@@ -299,6 +311,9 @@ func NewTeamDelegation(policy authz.Policy, dir Directory, reads TeamReads, opti
 	}
 	if options.Timeout <= 0 {
 		options.Timeout = defaultDelegationTimeout
+	}
+	if options.Base == nil {
+		options.Base = context.Background()
 	}
 	if options.Now == nil {
 		options.Now = time.Now
@@ -399,6 +414,7 @@ func (d *TeamDelegation) ForgetAll() {
 	clear(d.workspaceGroups)
 	clear(d.workspaceMemberships)
 	clear(d.workspaceScopes)
+	d.workspaceClub = workspaceClubEntry{}
 	d.names = namesEntry{}
 	d.generation++
 }
@@ -584,45 +600,56 @@ func (d *TeamDelegation) leaderGroupsIn(ctx context.Context, groups []Group) ([]
 // A chain whose ids and paths disagree is CodeGroupTreeMismatch, logged;
 // an id Keycloak does not know is ErrNotFound.
 func (d *TeamDelegation) target(ctx context.Context, id string, fresh bool) (authz.ManagedGroup, Group, error) {
+	out, chain, err := d.targetChain(ctx, id, fresh)
+	if err != nil {
+		return out, Group{}, err
+	}
+	return out, chain[0], nil
+}
+
+// targetChain is target with every Group it read: the Group and those above
+// it, nearest first.
+func (d *TeamDelegation) targetChain(ctx context.Context, id string, fresh bool) (authz.ManagedGroup, []Group, error) {
 	g, parent, err := d.reads.GroupNode(ctx, id)
 	if err != nil {
-		return authz.ManagedGroup{}, Group{}, err
+		return authz.ManagedGroup{}, nil, err
 	}
-	out := authz.ManagedGroup{Group: nodeOf(g, parent)}
+	out, chain := authz.ManagedGroup{Group: nodeOf(g, parent)}, []Group{g}
 	for next := parent; next != ""; {
 		if len(out.Ancestors) == maxGroupDepth {
-			return d.mismatch(out)
+			return out, nil, d.mismatch(out)
 		}
 		above, aboveParent, err := d.reads.GroupNode(ctx, next)
 		if errors.Is(err, ErrNotFound) {
 			// Gone between two reads: the tree changed under us.
-			return d.mismatch(out)
+			return out, nil, d.mismatch(out)
 		}
 		if err != nil {
-			return authz.ManagedGroup{}, Group{}, err
+			return authz.ManagedGroup{}, nil, err
 		}
-		out.Ancestors = append(out.Ancestors, nodeOf(above, aboveParent))
+		out.Ancestors, chain = append(out.Ancestors, nodeOf(above, aboveParent)), append(chain, above)
 		next = aboveParent
 	}
 	if !authz.ChainHolds(out.Group, out.Ancestors) {
-		return d.mismatch(out)
+		return out, nil, d.mismatch(out)
 	}
 	ids := []string{out.Group.ID}
 	for _, a := range out.Ancestors {
 		ids = append(ids, a.ID)
 	}
 	if out.Protected, err = d.protected(ctx, ids, fresh); err != nil {
-		return authz.ManagedGroup{}, Group{}, err
+		return authz.ManagedGroup{}, nil, err
 	}
-	return out, g, nil
+	return out, chain, nil
 }
 
-// mismatch refuses g with CodeGroupTreeMismatch and logs it. g, as far as
-// it was read, comes back with the error: the denied row names the Group.
-func (d *TeamDelegation) mismatch(g authz.ManagedGroup) (authz.ManagedGroup, Group, error) {
+// mismatch refuses g with CodeGroupTreeMismatch and logs it. targetChain
+// returns g, as far as it was read, with the error: the denied row names the
+// Group.
+func (d *TeamDelegation) mismatch(g authz.ManagedGroup) error {
 	// Ids and the depth only: a name that broke the path may be anything.
 	d.options.Logf("team delegation: group %s: ancestors by id and by path disagree (%d read)", g.Group.ID, len(g.Ancestors))
-	return g, Group{}, refusedWith(http.StatusConflict, CodeGroupTreeMismatch)
+	return refusedWith(http.StatusConflict, CodeGroupTreeMismatch)
 }
 
 func nodeOf(g Group, parent string) authz.GroupNode {
@@ -671,29 +698,123 @@ func (d *TeamDelegation) protected(ctx context.Context, ids []string, fresh bool
 // Groups are kept TTL: core's own creates and renames keep names unique,
 // so only a change made in Keycloak's console is seen late.
 func (d *TeamDelegation) nameClash(ctx context.Context, g authz.ManagedGroup) (string, error) {
-	d.mu.Lock()
-	entry := d.names
-	d.mu.Unlock()
-	if entry.groups == nil || !d.options.Now().Before(entry.expires) {
-		generation := d.current()
-		groups, err := d.dir.ListGroups(ctx)
-		if err != nil {
-			return "", err
-		}
-		entry = namesEntry{groups: groups, expires: d.options.Now().Add(d.options.TTL)}
-		d.keep(generation, func() { d.names = entry })
+	groups, err := d.allGroups(ctx)
+	if err != nil {
+		return "", err
 	}
 	for _, node := range append([]authz.GroupNode{g.Group}, g.Ancestors...) {
 		if slices.Contains(d.policy.LeaderSubgroups, node.Name) {
 			continue
 		}
-		for _, other := range entry.groups {
+		for _, other := range groups {
 			if other.ID != node.ID && strings.EqualFold(strings.TrimSpace(other.Name), strings.TrimSpace(node.Name)) {
 				return node.Name, nil
 			}
 		}
 	}
 	return "", nil
+}
+
+// groupsReadTimeout is how long the one read of the realm's Groups may take.
+const groupsReadTimeout = time.Minute
+
+// allGroups are the realm's Groups, kept TTL from the start of their read.
+// Requests that need them meanwhile share one read, which none of them owns:
+// ctx bounds the caller's wait alone, so a read slower than one request is
+// kept for the next. A failed read goes to those who waited for it and is not
+// kept. The result is shared; do not change it.
+func (d *TeamDelegation) allGroups(ctx context.Context) ([]Group, error) {
+	groups, generation := d.keptGroups()
+	if groups != nil {
+		return groups, nil
+	}
+	// The generation in the key: a request after Forget starts its own read.
+	read := d.flights.DoChan("groups@"+strconv.FormatUint(generation, 10), func() (any, error) {
+		return d.readGroups(generation)
+	})
+	select {
+	case got := <-read:
+		if got.Err != nil {
+			return nil, got.Err
+		}
+		return got.Val.([]Group), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// keptGroups are the kept Groups, nil without them, and d's generation.
+func (d *TeamDelegation) keptGroups() ([]Group, uint64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.names.groups != nil && d.options.Now().Before(d.names.expires) {
+		return d.names.groups, d.generation
+	}
+	return nil, d.generation
+}
+
+// readGroups reads the realm's Groups once for everyone waiting, until
+// groupsReadTimeout or the end of the options' Base.
+func (d *TeamDelegation) readGroups(generation uint64) (groups []Group, err error) {
+	// It runs in a goroutine of singleflight's, where a panic would end the
+	// process.
+	start := d.options.Now()
+	defer func() {
+		if r := recover(); r != nil {
+			groups, err = nil, fmt.Errorf("the read of the realm's groups panicked: %v", r)
+			// The value may hold anything; the stack names the place.
+			reason := fmt.Sprintf("a panic (%T)", r)
+			if fault, ok := r.(runtime.Error); ok {
+				reason = "a panic: " + fault.Error()
+			}
+			d.logGroupsFailure(start, reason, "\n"+string(debug.Stack()))
+		}
+	}()
+	// A read that ended since the caller looked.
+	if kept, now := d.keptGroups(); kept != nil && now == generation {
+		return kept, nil
+	}
+	ctx, cancel := context.WithTimeout(d.options.Base, groupsReadTimeout)
+	defer cancel()
+	if groups, err = d.dir.ListGroups(ctx); err != nil {
+		// Its callers may have left, so the cause is logged here; core
+		// stopping is none.
+		if d.options.Base.Err() == nil {
+			d.logGroupsFailure(start, groupsFailure(err), "")
+		}
+		return nil, err
+	}
+	d.keep(generation, func() { d.names = namesEntry{groups: groups, expires: start.Add(d.options.TTL)} })
+	return groups, nil
+}
+
+// groupsFailureLogEvery is how often one cause of failed reads of the realm's
+// Groups is logged.
+const groupsFailureLogEvery = time.Minute
+
+func (d *TeamDelegation) logGroupsFailure(start time.Time, reason, stack string) {
+	now := d.options.Now()
+	d.mu.Lock()
+	seen := d.groupsFailed == reason && now.Sub(d.groupsFailedAt) < groupsFailureLogEvery
+	if !seen {
+		d.groupsFailed, d.groupsFailedAt = reason, now
+	}
+	d.mu.Unlock()
+	if !seen {
+		d.options.Logf("WARN identity: reading the realm's groups failed after %s: %s%s", now.Sub(start).Round(time.Millisecond), reason, stack)
+	}
+}
+
+var webAddress = regexp.MustCompile(`https?://[^\s"]+`)
+
+// groupsFailure is err for the log: Keycloak's status without what it wrote,
+// or the error without the addresses it asked.
+func groupsFailure(err error) string {
+	var api *gocloak.APIError
+	if errors.As(err, &api) && api != nil && api.Code != 0 {
+		return "keycloak answered " + strconv.Itoa(api.Code)
+	}
+	return webAddress.ReplaceAllString(err.Error(), "<address>")
 }
 
 // ManagedTeam is a Team the caller is a Leader of (capabilities'

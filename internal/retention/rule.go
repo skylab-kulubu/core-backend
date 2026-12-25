@@ -7,7 +7,7 @@ import (
 
 // RuleSetVersion changes whenever a rule is added, removed or changes its
 // version. A run records it.
-const RuleSetVersion = 20
+const RuleSetVersion = 36
 
 // Kind is what a rule does.
 type Kind string
@@ -63,6 +63,9 @@ type Rule struct {
 	// NotApplicable, when set, says why the rule has nothing to do in this
 	// configuration. Such a rule runs no query.
 	NotApplicable string
+	// CountOnly, when set, says which switch keeps the rule from changing
+	// anything: an apply run, the command's included, counts it as a dry run.
+	CountOnly string
 
 	alias string
 	// key identifies a row of Table for a batch: a primary key column, or

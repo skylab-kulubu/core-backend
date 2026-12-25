@@ -22,7 +22,8 @@ depends on it.
 roles the panel assigns and the ones its add drawer selects first (SkyNotify's
 `skynotify:access` + `skynotify:templates:read`, "send for approval"). The roles
 are exactly core's app roles (`authz.AppRoles`, [team-delegation.md](team-delegation.md#role-classes));
-`TestAppCatalogueIsAppRoles` fails when the two lists differ. This file is a copy of
+`TestAppCatalogueIsAppRoles` fails when the two lists differ. `roleLabels` names each
+role in the notice to a person ([record-notices.md](record-notices.md)). `apps` is a copy of
 the apps of e-skylab-keycloak's `config/app-assignments.json`.
 
 "Assignment required" is enforced by each app through its own seat role
@@ -146,11 +147,16 @@ core keeps of role holders and protection: the seat search's minute (Forms'
 people picker), team delegation's protection reads and the list's
 Group counts. A person given Forms' seat is found by the picker at once.
 
+## Telling the person
+
+With `RECORD_NOTIFICATION=on` a person given an app role directly, or losing
+one, is told by inbox and e-mail, unless they changed it themself or a Group of
+theirs gives them the role anyway
+([record-notices.md](record-notices.md#app-roles)). A Group's app role tells
+its members nothing.
+
 ## Not here
 
-- The assignment mail to a person: `club.role-membership` speaks of a
-  Privileged Group's management rights; an app assignment needs its own
-  template variables (app, role) in SkyNotify. A follow-up.
 - "Assignment required" and the role definitions: in code.
 - Access reviews: no review engine. YK looks at each app's people and Team
   assignments at the end of a season; the "people only"

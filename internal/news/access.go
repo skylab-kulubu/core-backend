@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -18,6 +19,7 @@ type Directory interface {
 	WorkspaceManagesVia(ctx context.Context, userID uuid.UUID, g identity.WorkspaceGroup) (string, error)
 	WorkspaceMemberships(ctx context.Context, userID uuid.UUID) ([]identity.Group, error)
 	PersonTeams(ctx context.Context, userID uuid.UUID) ([]identity.PersonTeam, error)
+	TeamWithCode(ctx context.Context, code string) (string, error)
 }
 
 // Access is what the caller may do with one News (spec §6.1). It is the
@@ -84,7 +86,13 @@ type caller struct {
 	groups                   []identity.Group
 	groupsRead               bool
 	teams                    map[uuid.UUID]teamEntry
-	access                   map[uuid.UUID]TeamAccess
+	// sites are the Teams of the surfaces read (siteTeam), by key.
+	sites map[string]teamEntry
+	// outcomesSpent is how long outcomes read for the request, outcomesDown
+	// that a read failed: it does not try again.
+	outcomesSpent time.Duration
+	outcomesDown  bool
+	access        map[uuid.UUID]TeamAccess
 }
 
 type teamEntry struct {
@@ -93,7 +101,7 @@ type teamEntry struct {
 }
 
 func (s *Service) callerOf(p authz.Principal) *caller {
-	c := &caller{p: p, dir: s.dir, teams: map[uuid.UUID]teamEntry{}, access: map[uuid.UUID]TeamAccess{}}
+	c := &caller{p: p, dir: s.dir, teams: map[uuid.UUID]teamEntry{}, sites: map[string]teamEntry{}, access: map[uuid.UUID]TeamAccess{}}
 	id, err := uuid.Parse(p.ID)
 	c.person = err == nil && !p.ServiceAccount && p.Product == ""
 	if !c.person {

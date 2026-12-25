@@ -110,8 +110,8 @@ type MediaItem struct {
 	// item, which only the Event's organizers see.
 	ScanResult media.ScanResult `json:"scanResult,omitempty"`
 	// Poster is a video's poster image: the one its organizers uploaded
-	// (media redesign ticket 24) while it can be served, else the frame core
-	// took of the video (ticket 25) while that can be served. A file has
+	// while it can be served, else the frame core
+	// took of the video while that can be served. A file has
 	// none, and neither has a video without either.
 	Poster *Poster `json:"poster,omitempty"`
 

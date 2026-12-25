@@ -41,12 +41,17 @@ type Options struct {
 	// publisher; nil: Media, when it answers them (MediaLookup), else no
 	// Media is written.
 	Addresses MediaAddresses
-	// Notifier sends the notices through Notify (ticket 13); nil logs and
+	// Revalidate are the hooks of the surfaces whose sites are told about a
+	// change (RevalidateHooksFromEnv); none tells no site.
+	Revalidate map[string]RevalidateHook
+	// Notifier sends the notices through Notify (newsnotice.Sender); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
 	// Names reads the names of the people an answer names (its people):
 	// AccountNames over core's accounts; nil names no one ({}).
 	Names Names
+	// PrivilegedRoots are the policy's; none is the default ones.
+	PrivilegedRoots []string
 	// Logf writes the scheduler's lines; nil is log.Printf.
 	Logf func(string, ...any)
 	Now  func() time.Time
@@ -65,14 +70,20 @@ type Service struct {
 	outbox    Outbox
 	inscribed Inscribed
 	addresses MediaAddresses
-	notifier  Notifier
-	names     Names
-	logf      func(string, ...any)
-	metrics   *metrics
-	now       func() time.Time
+	// revalidate: the surfaces' hooks by key.
+	revalidate map[string]RevalidateHook
+	notifier   Notifier
+	names      Names
+	// privilegedRoots: for who sees a hidden Team (seesTeam).
+	privilegedRoots []string
+	logf            func(string, ...any)
+	metrics         *metrics
+	now             func() time.Time
 	// nightSeen is the last night (its date) whose consistency check this
 	// core ran or found taken.
 	nightSeen atomic.Value
+	// mail sends the News e-mails; nil: off (SendMailWith).
+	mail *Mail
 }
 
 // NewService wires a Service; a nil Now is time.Now.
@@ -98,8 +109,8 @@ func NewService(o Options) (*Service, error) {
 		o.Logf = log.Printf
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
-		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, notifier: o.Notifier,
-		names: o.Names, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
+		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, revalidate: o.Revalidate, notifier: o.Notifier,
+		names: o.Names, privilegedRoots: o.PrivilegedRoots, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.
@@ -168,6 +179,12 @@ type View struct {
 	// take off, an older version's included. Only for whoever removes
 	// (can.removeMedia).
 	Media []LinkedMediaRef `json:"media,omitempty"`
+	// EmailSends are the News's e-mails, the latest first: on GET only, as is
+	// can.withdrawEmail.
+	EmailSends []EmailSend `json:"emailSends,omitempty"`
+	// EmailTeams name the Teams of the e-mails' audiences, by id. A Team
+	// Keycloak no longer has, or could not be read, is not in it.
+	EmailTeams map[uuid.UUID]*TeamRef `json:"emailTeams,omitempty"`
 }
 
 func stateOf(n News) string {
@@ -275,7 +292,7 @@ func (s *Service) create(ctx context.Context, p authz.Principal, in CreateInput,
 		end := start.Add(DefaultAnnouncementLife).Truncate(time.Second)
 		content.ExpiresAt = &end
 	}
-	content, warnings, err := check{s: s, c: c, kind: in.Kind, owner: owner, now: now, history: history}.validate(ctx, content)
+	content, warnings, err := check{s: s, c: c, kind: in.Kind, basis: a.Basis, owner: owner, now: now, history: history}.validate(ctx, content)
 	if err != nil {
 		return View{}, err
 	}
@@ -320,6 +337,9 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 	if err != nil {
 		return View{}, err
 	}
+	if err := s.outcomes(ctx, c, n); err != nil {
+		return View{}, err
+	}
 	v, err := s.view(ctx, c, n, a)
 	if err != nil {
 		return View{}, err
@@ -328,7 +348,12 @@ func (s *Service) Get(ctx context.Context, p authz.Principal, id uuid.UUID) (Vie
 		return View{}, err
 	}
 	v.LastDecided = n.removed.shown(v.LastDecided)
-	return s.named(ctx, v)
+	if v.EmailSends, err = s.store.mails(ctx, s.store.pool, id); err != nil {
+		return View{}, err
+	}
+	waits, sending := takeable(v.EmailSends)
+	v.Can["withdrawEmail"] = v.Can["restrict"] && waits && !sending
+	return s.answered(ctx, c, v)
 }
 
 // writable refuses a caller who reads n but may not write it.
@@ -374,6 +399,10 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		if v.State != StateDraft {
 			base.ChangeNote = ""
 		}
+		if v.State == StateLive {
+			// Its e-mail was that version's: another is asked for anew.
+			base.Email = nil
+		}
 	}
 	next, err := applyPatch(base, patch)
 	if err != nil {
@@ -390,7 +419,7 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 		}
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
-	next, warnings, err := check{s: s, c: c, kind: n.Kind, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
+	next, warnings, err := check{s: s, c: c, kind: n.Kind, basis: a.Basis, owner: owner, news: &n.ID, before: base, now: now, removed: n.removed.addresses,
 		history: Imported(n)}.validate(ctx, next)
 	if err != nil {
 		return View{}, err
@@ -408,12 +437,15 @@ func (s *Service) PatchDraft(ctx context.Context, p authz.Principal, id uuid.UUI
 	case err != nil:
 		return View{}, err
 	}
+	if err := s.outcomes(ctx, c, saved); err != nil {
+		return View{}, err
+	}
 	v, err := s.view(ctx, c, saved, a)
 	if err != nil {
 		return View{}, err
 	}
 	v.Warnings = warnings
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // applyPatch merges patch (RFC 7396) over base and reads the result back
@@ -504,7 +536,7 @@ func (s *Service) Trash(ctx context.Context, p authz.Principal, id uuid.UUID, re
 	if err != nil {
 		return View{}, err
 	}
-	return s.named(ctx, v)
+	return s.answered(ctx, c, v)
 }
 
 // The lists' views (GET /v1/news?view=).
@@ -586,6 +618,12 @@ type PendingSummary struct {
 	SubmittedAt      *time.Time `json:"submittedAt,omitempty"`
 	LeaderReviewedBy *uuid.UUID `json:"leaderReviewedBy,omitempty"`
 	LeaderReviewedAt *time.Time `json:"leaderReviewedAt,omitempty"`
+	// SurfaceRequests are the other Teams' sites it asks for.
+	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
+	// SurfaceOutcomes are what YK's approval would do now with each of its
+	// surfaces: only while it waits for YK (in_review), and left out when the
+	// Teams could not be read from Keycloak.
+	SurfaceOutcomes []SurfaceOutcome `json:"surfaceOutcomes,omitempty"`
 }
 
 func pendingSummaryOf(v *Version) *PendingSummary {
@@ -598,7 +636,8 @@ func pendingSummaryOf(v *Version) *PendingSummary {
 	}
 	return &PendingSummary{ID: v.ID, Number: v.Number, State: v.State, Title: v.Title, Surfaces: surfaces,
 		EmailRequested: v.Email != nil && v.Email.Requested, ChangeNote: v.ChangeNote, SubmittedBy: v.SubmittedBy,
-		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt}
+		SubmittedAt: v.SubmittedAt, LeaderReviewedBy: v.LeaderReviewedBy, LeaderReviewedAt: v.LeaderReviewedAt,
+		SurfaceRequests: v.SurfaceRequests, SurfaceOutcomes: v.SurfaceOutcomes}
 }
 
 var states = []string{StateDraft, StateLeaderReview, StateInReview, StateApproved, StateLive, StateSuperseded, StateReturned,
@@ -674,6 +713,9 @@ func (s *Service) List(ctx context.Context, p authz.Principal, params ListParams
 		if !a.Read {
 			continue
 		}
+		if err := s.outcomes(ctx, c, n); err != nil {
+			return Page{}, err
+		}
 		v, err := s.view(ctx, c, n, a)
 		if err != nil {
 			return Page{}, err
@@ -698,6 +740,9 @@ func pagePeople(items []Summary) []*uuid.UUID {
 		out = append(out, item.CreatedBy)
 		if item.Pending != nil {
 			out = append(out, item.Pending.SubmittedBy, item.Pending.LeaderReviewedBy)
+			for _, r := range item.Pending.SurfaceRequests {
+				out = append(out, r.DecidedBy)
+			}
 		}
 	}
 	return out

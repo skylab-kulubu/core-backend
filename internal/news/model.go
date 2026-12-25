@@ -97,6 +97,13 @@ const (
 	// EventReapplied: YK re-applied core's state over inscribed's (the
 	// consistency check).
 	EventReapplied = "reapplied"
+	// The e-mail's (sync holds SkyNotify's task and its answer): it went, it
+	// was given up, it was taken back before it went; a test went to the
+	// person who asked.
+	EventEmailSent      = "email_sent"
+	EventEmailFailed    = "email_failed"
+	EventEmailCancelled = "email_cancelled"
+	EventEmailTest      = "email_test"
 )
 
 // The bases of a change: what the actor's right rested on (news_events).
@@ -267,14 +274,14 @@ type SEO struct {
 }
 
 // EmailAudience is who a "publish and e-mail" request asks for: every
-// member, or the members of some Teams (ticket 12 resolves and checks it).
+// member, or the members of some Teams (mail.go says who may choose which).
 type EmailAudience struct {
 	All     bool        `json:"all"`
 	TeamIDs []uuid.UUID `json:"teamIds,omitempty"`
 }
 
 // Email is a version's "publish and e-mail" request (spec §9.5): part of
-// the version, approved with it (ticket 09), sent by Notify (ticket 12).
+// the version, approved with it, sent by Notify once inscribed has it.
 type Email struct {
 	Requested bool          `json:"requested"`
 	Audience  EmailAudience `json:"audience"`
@@ -298,7 +305,7 @@ type Content struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	Body    string `json:"body"`
-	// BodyImages are the news_image Media the body shows (ticket 11): an
+	// BodyImages are the news_image Media the body shows: an
 	// img stays in the body only when its address is one of the version's
 	// own images, and these link those the cover and the gallery do not.
 	// A write keeps only those the cleaned body still shows.
@@ -336,6 +343,9 @@ type Workflow struct {
 	SelfApproved     bool       `json:"selfApproved"`
 	ApprovedSurfaces []string   `json:"approvedSurfaces,omitempty"`
 	ApprovedEmail    *Email     `json:"approvedEmail,omitempty"`
+	// LeaderEmail is the request as the Leader passed a member's version on,
+	// with the audience they chose; nil: the version's own.
+	LeaderEmail *Email `json:"leaderEmail,omitempty"`
 	// Approval is how the version may go out: ApprovalApproved (YK) or
 	// ApprovalRestricted (a narrowing of the live version
 	// RestrictedFrom); empty, it may not.
@@ -372,6 +382,16 @@ type Version struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 	Content
 	Workflow
+	// SurfaceRequests are the other Teams' sites the version asks for and
+	// their answers (sites.go): on the version waiting only.
+	SurfaceRequests []SurfaceRequest `json:"surfaceRequests,omitempty"`
+	// SurfaceOutcomes are what YK's approval would do now with each surface
+	// of the version, in its order: on the version waiting for YK (in_review)
+	// only, and left out when the Teams could not be read from Keycloak.
+	SurfaceOutcomes []SurfaceOutcome `json:"surfaceOutcomes,omitempty"`
+	// sentByManager: news:manage submitted the version waiting for YK, which
+	// targets every site without asking (withRequests).
+	sentByManager bool
 }
 
 // InscribedState is the record's side in inscribed (ticket 10): its slug

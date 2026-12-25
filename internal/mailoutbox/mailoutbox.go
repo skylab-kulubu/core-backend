@@ -61,7 +61,47 @@ const (
 	// (docs/account-security-notices.md); the row's ref is an
 	// account_security_notices row.
 	KindSecurityNotice Kind = "security_notice"
+	// KindGuestItemsLinked tells a person that guest Tickets and
+	// certificates were linked to their account (docs/record-notices.md);
+	// the row's ref is the account.
+	KindGuestItemsLinked Kind = "guest_items_linked"
+	// KindAppRoleChanged tells a person that somebody gave them an app role
+	// or took it back; the row's ref is the Team audit row.
+	KindAppRoleChanged Kind = "app_role_changed"
+	// KindCertificateRevoked tells a certificate's person that somebody
+	// revoked it; the row's ref is the certificate.
+	KindCertificateRevoked Kind = "certificate_revoked"
+	// KindCompetitionEntryAdded and KindCompetitionEntryRemoved tell a person
+	// that somebody entered them in a competition or took them out; the row's
+	// ref is the competitor.
+	KindCompetitionEntryAdded   Kind = "competition_entry_added"
+	KindCompetitionEntryRemoved Kind = "competition_entry_removed"
+
+	// What a Team's people are told of its work (docs/team-workspace.md
+	// "Work notifications"). The ref of a meeting's minutes, a poll opened
+	// and a notice written is that record; every other's is a
+	// team_work_notices row, which names what it is about and the time it
+	// stands for. All are written due later and say what holds then.
+	KindTeamMeetingReminder  Kind = "team_meeting_reminder"
+	KindTeamMeetingChanged   Kind = "team_meeting_changed"
+	KindTeamMinutesPublished Kind = "team_minutes_published"
+	KindTeamTaskDueSoon      Kind = "team_task_due_soon"
+	KindTeamTaskChanged      Kind = "team_task_changed"
+	KindTeamPollOpened       Kind = "team_poll_opened"
+	KindTeamPollClosing      Kind = "team_poll_closing"
+	KindTeamNoticePosted     Kind = "team_notice_posted"
+	KindTeamWeeklyDigest     Kind = "team_weekly_digest"
+	KindTeamStatusReminder   Kind = "team_status_reminder"
 )
+
+// TeamWorkKinds are the kinds of a Team's work.
+var TeamWorkKinds = []Kind{KindTeamMeetingReminder, KindTeamMeetingChanged, KindTeamMinutesPublished, KindTeamTaskDueSoon, KindTeamTaskChanged,
+	KindTeamPollOpened, KindTeamPollClosing, KindTeamNoticePosted, KindTeamWeeklyDigest, KindTeamStatusReminder}
+
+// RecordNoticeDelay is how long a notice of a person's own record waits
+// (docs/record-notices.md), so that what one pass links is one notice and
+// what is put right at once is none.
+const RecordNoticeDelay = 2 * time.Minute
 
 // ProblemReportedSpacing is the least time between two team notices of the
 // same app and team (problemreport.TeamNoticeInterval). Purge keeps a tried
@@ -130,9 +170,9 @@ var ErrLeaseLost = errors.New("mailoutbox: lease lost")
 // ErrSuperseded: the row was replaced while it was being sent (Replace).
 var ErrSuperseded = errors.New("mailoutbox: row superseded")
 
-// noAnswer is the code of a try SkyNotify did not answer: it may have taken
+// NoAnswer is the code of a try SkyNotify did not answer: it may have taken
 // the mail, or still be working on it.
-const noAnswer = "skynotify_unreachable"
+const NoAnswer = "skynotify_unreachable"
 
 // Deliverer sends one kind's mail for ref under key. It returns nil once
 // SkyNotify took it, ErrNothingToSend when nothing is owed any more,
@@ -187,6 +227,19 @@ func ReplaceAfter(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, wait
 	return err
 }
 
+// Cancel settles the waiting row of kind for ref as skipped, code superseded,
+// and answers whether there was one. A row tried before may have been sent
+// and is left as it is.
+func Cancel(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE mail_outbox SET done_at = now(), outcome = 'skipped', error_code = 'superseded'
+		WHERE kind = $1 AND ref_id = $2 AND done_at IS NULL AND attempts = 0`, string(kind), ref)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // EnqueueAfter is Enqueue for each of refs in one statement, due wait from
 // the database's now. It answers how many rows it wrote.
 func EnqueueAfter(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, wait time.Duration) (int64, error) {
@@ -213,6 +266,25 @@ func EnqueueAt(ctx context.Context, tx Execer, kind Kind, ref uuid.UUID, due tim
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// EnqueueEach is EnqueueAt for each of refs in one statement, the row of
+// refs[i] due at dues[i]. It answers how many rows it wrote.
+func EnqueueEach(ctx context.Context, tx Execer, kind Kind, refs []uuid.UUID, dues []time.Time) (int64, error) {
+	if len(refs) != len(dues) {
+		return 0, errors.New("mailoutbox: a due for each ref")
+	}
+	if len(refs) == 0 {
+		return 0, nil
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO mail_outbox (id, kind, ref_id, next_attempt_at)
+		SELECT gen_random_uuid(), $1, r.id, r.due FROM unnest($2::uuid[], $3::timestamptz[]) AS r(id, due)
+		ON CONFLICT DO NOTHING`, string(kind), refs, dues)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // Row is a claimed row.
@@ -265,7 +337,8 @@ type Worker struct {
 // takes a line with no address, name or variable.
 func NewWorker(store Store, deliverers map[Kind]Deliverer, logf func(string, ...any)) *Worker {
 	w := &Worker{store: store, deliverers: map[Kind]Deliverer{}, logf: logf, kick: make(chan struct{}, 1)}
-	for _, kind := range []Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice} {
+	kinds := append([]Kind{KindConsentConfirmation, KindCertificateAutoFinalized, KindProblemAnswered, KindProblemReported, KindTaskAssigned, KindTaskReviewed, KindSecurityNotice, KindGuestItemsLinked, KindAppRoleChanged, KindCertificateRevoked, KindCompetitionEntryAdded, KindCompetitionEntryRemoved}, TeamWorkKinds...)
+	for _, kind := range kinds {
 		if d, ok := deliverers[kind]; ok && d != nil {
 			w.deliverers[kind] = d
 			w.kinds = append(w.kinds, kind)
@@ -400,7 +473,7 @@ func (w *Worker) deliver(ctx context.Context, row Row) (Outcome, string, time.Du
 	}
 	code := "failed"
 	if errors.As(err, &refused) {
-		code = noAnswer
+		code = NoAnswer
 		if refused.Status != 0 {
 			code = "skynotify_" + strconv.Itoa(refused.Status)
 		}

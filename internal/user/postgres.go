@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"strings"
@@ -555,9 +556,9 @@ func (s *PostgresStore) AnonymizeAccount(ctx context.Context, id uuid.UUID, at t
 const FormRespondentsErasedCount = "form_respondents_deleted"
 
 // AnonymizeAccountCounted is AnonymizeAccount answering the counts the
-// completion proof keeps for anonymize_core (FormRespondentsErasedCount):
-// numbers only, never an address. A person anonymized already answers
-// none.
+// completion proof keeps for anonymize_core (FormRespondentsErasedCount and
+// News's, news_erasure.go): numbers only, never an address. A person
+// anonymized already answers none.
 func (s *PostgresStore) AnonymizeAccountCounted(ctx context.Context, id uuid.UUID, at time.Time, emails []string) (map[string]int64, error) {
 	counts := map[string]int64{}
 	err := s.anonymizeAccount(ctx, id, at, emails, counts)
@@ -578,6 +579,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		LOCK TABLE events, event_images, users, certificate_templates, certificate_template_versions
 		IN SHARE ROW EXCLUSIVE MODE
 	`); err != nil {
+		return err
+	}
+
+	if err := lockNews(ctx, tx, id); err != nil {
 		return err
 	}
 
@@ -614,6 +619,25 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		if _, err := tx.Exec(ctx, `UPDATE event_message_sends
             SET pending_hash=NULL,pending_email_off=NULL,pending_attempt=NULL
             WHERE ticket_id=ANY($1::uuid[]) AND pending_hash IS NOT NULL`, tickets); err != nil {
+			return err
+		}
+		// The published competition results lose the person's name in every
+		// version; the place and score stay (docs/competitions.md "Result
+		// publication"). Before the Tickets lose their owner and address, and
+		// with them held: a publication holds them too, so no name lands
+		// after this. A team's name is not the person's; theirs among its
+		// members is.
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_result_rows SET display_name = NULL, name_state = 'erased'
+			WHERE name_state = 'shown' AND entrant_id IN (
+				SELECT e.id FROM competition_entrants e
+				JOIN competition_entrant_members m ON m.entrant_id = e.id
+				WHERE e.kind = 'individual' AND m.ticket_id = ANY($1::uuid[]))`, tickets); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_result_members SET display_name = NULL, name_state = 'erased'
+			WHERE name_state = 'shown' AND ticket_id = ANY($1::uuid[])`, tickets); err != nil {
 			return err
 		}
 	}
@@ -716,6 +740,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE event_raffles SET drawn_by = NULL WHERE drawn_by = $1`,
 		`UPDATE event_raffle_entries SET forfeited_by = NULL WHERE forfeited_by = $1`,
 		`UPDATE event_raffle_entries SET promoted_by = NULL WHERE promoted_by = $1`,
+		// Who made or revoked an attendance display link is forgotten; the
+		// link stays its Event's (docs/attendance-display.md).
+		`UPDATE attendance_displays SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE attendance_displays SET revoked_by = NULL WHERE revoked_by = $1`,
 		// An organizer's form pulls and send-all jobs (docs/form-respondents.md)
 		// forget who asked.
 		`UPDATE form_pulls SET requested_by = NULL WHERE requested_by = $1`,
@@ -727,11 +755,23 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// guard, so clearing one does not check the other again.
 		`UPDATE competitions SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE competitions SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE competition_series SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE competition_series SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE competition_audit_events SET actor_id = NULL WHERE actor_id = $1`,
+		`UPDATE competition_results SET published_by = NULL WHERE published_by = $1`,
 		`UPDATE competition_entrants SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE competition_entrants SET status_changed_by = NULL WHERE status_changed_by = $1`,
 		`UPDATE competition_submissions SET recorded_by = NULL WHERE recorded_by = $1`,
 		`UPDATE competition_submissions SET revoked_by = NULL WHERE revoked_by = $1`,
+		`UPDATE competition_imports SET recorded_by = NULL WHERE recorded_by = $1`,
+		`UPDATE competition_imports SET revoked_by = NULL WHERE revoked_by = $1`,
 		`UPDATE competition_adjustments SET recorded_by = NULL WHERE recorded_by = $1`,
 		`UPDATE competition_adjustments SET revoked_by = NULL WHERE revoked_by = $1`,
+		// Their assignments as a Competition's staff go; one they made or
+		// took back forgets who did (docs/competitions.md "Staff").
+		`DELETE FROM competition_staff WHERE user_id = $1`,
+		`UPDATE competition_staff SET granted_by = NULL WHERE granted_by = $1`,
+		`UPDATE competition_staff SET revoked_by = NULL WHERE revoked_by = $1`,
 		// Team membership mails not sent yet: none goes to the person, and
 		// none names them as the one who made the change.
 		`DELETE FROM team_membership_mails WHERE subject_id = $1`,
@@ -739,8 +779,19 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// Privilege notices not sent yet: none goes to the person, and none
 		// names them as the one changed or the one who made the change.
 		`DELETE FROM privilege_notice_mails WHERE recipient_id = $1`,
+		`DELETE FROM mail_outbox WHERE kind = 'guest_items_linked' AND ref_id = $1`,
 		`UPDATE privilege_notice_mails SET subject_id = NULL WHERE subject_id = $1`,
 		`UPDATE privilege_notice_mails SET actor_id = NULL WHERE actor_id = $1`,
+		// Access reviews (docs/access-reviews.md): what was asked about the
+		// person goes; an answer they gave to someone else's item stays
+		// without them, as does a review they started. The review's row
+		// before its items and those by id, as accessreview.PostgresStore
+		// locks them.
+		`UPDATE access_reviews SET created_by = NULL WHERE created_by = $1`,
+		`SELECT id FROM access_review_items WHERE user_id = $1 OR decided_by = $1 ORDER BY id FOR UPDATE`,
+		`DELETE FROM access_review_items WHERE user_id = $1`,
+		`UPDATE access_review_items SET decided_by = NULL WHERE decided_by = $1`,
+		`DELETE FROM access_review_mails WHERE recipient_id = $1`,
 		// Management membership terms (docs/management-membership-terms.md):
 		// the person's terms and the mails that go to them or name them go;
 		// a term they granted forgets who granted it.
@@ -768,6 +819,12 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_meetings SET archived_by = NULL WHERE archived_by = $1`,
 		`UPDATE team_meetings SET opened_by = NULL WHERE opened_by = $1`,
 		`UPDATE team_meetings SET closed_by = NULL WHERE closed_by = $1`,
+		`UPDATE team_meeting_minutes SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_meeting_minutes SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_meeting_minutes SET published_by = NULL WHERE published_by = $1`,
+		`UPDATE team_meeting_minutes SET corrected_by = NULL WHERE corrected_by = $1`,
+		`UPDATE team_meeting_minutes SET chair_id = NULL WHERE chair_id = $1`,
+		`DELETE FROM team_action_item_requests WHERE user_id = $1`,
 		// Team tasks (docs/team-workspace.md "Tasks"): the person's
 		// submissions (their files' links with them: the Media are
 		// detached, and their uploads purged by erase_profile_media), the
@@ -784,6 +841,40 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE team_tasks SET created_by = NULL WHERE created_by = $1`,
 		`UPDATE team_tasks SET updated_by = NULL WHERE updated_by = $1`,
 		`UPDATE team_tasks SET archived_by = NULL WHERE archived_by = $1`,
+		// Team polls (docs/team-workspace.md "Polls"): the person's votes
+		// go, and with them their part in an open poll's counts; a closed
+		// poll keeps its totals. Options and polls forget who wrote them.
+		`DELETE FROM team_poll_votes WHERE user_id = $1`,
+		`UPDATE team_poll_options SET proposed_by = NULL WHERE proposed_by = $1`,
+		`UPDATE team_poll_options SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_polls SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_polls SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_polls SET closed_by = NULL WHERE closed_by = $1`,
+		`UPDATE team_polls SET archived_by = NULL WHERE archived_by = $1`,
+		// The learning path and the resource library (docs/team-workspace.md
+		// "Learning", "Resources"): what the person completed goes; the
+		// courses, modules and resources, files too, are the Team's and
+		// stay, without who wrote or added them.
+		`DELETE FROM team_module_progress WHERE user_id = $1`,
+		`UPDATE team_courses SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_courses SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_courses SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_course_modules SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_course_modules SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_course_modules SET archived_by = NULL WHERE archived_by = $1`,
+		`UPDATE team_resources SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_resources SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_resources SET archived_by = NULL WHERE archived_by = $1`,
+		// A Team's status updates stay, without who wrote them.
+		`UPDATE team_status_updates SET written_by = NULL WHERE written_by = $1`,
+		// A Team's notices too: they are the Team's.
+		`UPDATE team_notices SET created_by = NULL WHERE created_by = $1`,
+		`UPDATE team_notices SET updated_by = NULL WHERE updated_by = $1`,
+		`UPDATE team_notices SET archived_by = NULL WHERE archived_by = $1`,
+		// A News e-mail forgets who approved and who asked for it
+		// (docs/news-workflow.md "E-mail"); one not sent yet still goes.
+		`UPDATE news_mail_outbox SET approved_by = NULL WHERE approved_by = $1`,
+		`UPDATE news_mail_outbox SET requested_by = NULL WHERE requested_by = $1`,
 		// Remove a person's reports, including their device details and
 		// replies. Other people's reports forget who answered them.
 		`DELETE FROM problem_reports WHERE reporter_id = $1`,
@@ -794,11 +885,38 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		// (docs/account-security-notices.md).
 		`DELETE FROM account_security_notices WHERE user_id = $1`,
 		`DELETE FROM account_security_addresses WHERE user_id = $1`,
+		// Team invitations (docs/team-invitations.md): those the person sent
+		// and that still wait end, their addresses with them; every
+		// invitation forgets them as its inviter and as the one who joined.
+		`UPDATE team_invitations SET status = 'void', finished_at = now(), email = NULL, decline_digests = '{}',
+			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
+		WHERE inviter_id = $1 AND status = 'pending'`,
+		`UPDATE team_invitations SET inviter_id = NULL WHERE inviter_id = $1`,
+		`UPDATE team_invitations SET accepted_user_id = NULL WHERE accepted_user_id = $1`,
+		// Access requests (docs/access-requests.md): the person's own go,
+		// with their mails; those they decided forget them, and no mail to
+		// them stays. Their turn goes before their mails, the order the
+		// worker holds them in.
+		`DELETE FROM access_request_approvers WHERE recipient_id = $1`,
+		`DELETE FROM access_requests WHERE requester_id = $1`,
+		`UPDATE access_requests SET decided_by = NULL WHERE decided_by = $1`,
+		`DELETE FROM access_request_mails WHERE recipient_id = $1`,
+		`UPDATE access_request_mails SET found = array_remove(found, $1) WHERE $1 = ANY (found)`,
+	}
+	if err := clearTeamStatusNotes(ctx, tx, id, addresses); err != nil {
+		return err
+	}
+	// Before the News e-mails: a transition holds the News, then its rows.
+	if err := eraseNews(ctx, tx, id, counts); err != nil {
+		return err
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement, id); err != nil {
 			return err
 		}
+	}
+	if err := clearTeamTexts(ctx, tx, id, addresses, at, counts); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE users SET
@@ -910,6 +1028,26 @@ func clearGuestData(ctx context.Context, tx pgx.Tx, addresses []string, at time.
 	`, emails, at); err != nil {
 		return err
 	}
+	// Team invitations waiting for one of the addresses end, as declined so
+	// that whoever sent them does not learn of the erasure (one past its last
+	// day has already read as expired), and the counts
+	// kept of the addresses go (docs/team-invitations.md).
+	if _, err := tx.Exec(ctx, `
+		UPDATE team_invitations SET status = CASE WHEN expires_at < $2 THEN 'expired' ELSE 'declined' END, finished_at = $2, email = NULL, decline_digests = '{}',
+			mail_queued_at = NULL, mail_next_attempt_at = NULL, mail_claimed_at = NULL
+		WHERE status = 'pending' AND email = ANY($1)
+	`, emails, at); err != nil {
+		return err
+	}
+	digests := make([][]byte, 0, len(emails))
+	for _, address := range emails {
+		digests = append(digests, InvitationCountDigest(address))
+	}
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM team_invitation_address_counts WHERE email_sha256 = ANY($1::bytea[])
+	`, digests); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `
 		UPDATE certificates
 		SET recipient_email = ''
@@ -936,6 +1074,19 @@ func (s *PostgresStore) HardPurgeAccount(ctx context.Context, id uuid.UUID) erro
 		return ErrNotFound
 	}
 	return nil
+}
+
+// InvitationCountDigest is what team_invitation_address_counts keeps of a
+// normalised address: the SHA-256 of it without a "+tag", since every tag of
+// a mailbox reaches the same person. An erasure deletes by the same digest.
+func InvitationCountDigest(address string) []byte {
+	if at := strings.LastIndexByte(address, '@'); at > 0 {
+		if tag := strings.IndexByte(address[:at], '+'); tag > 0 {
+			address = address[:tag] + address[at:]
+		}
+	}
+	digest := sha256.Sum256([]byte(address))
+	return digest[:]
 }
 
 // normalizedAddresses are the addresses trimmed and in lower case, each

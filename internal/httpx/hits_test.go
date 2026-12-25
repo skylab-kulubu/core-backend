@@ -265,7 +265,7 @@ func TestBareRootSendsOnlyABrowserToTheSite(t *testing.T) {
 			t.Fatalf("%s browser: %d %v", method, resp.StatusCode, resp.Header)
 		}
 	}
-	const problem = `{"detail":"Not Found","instance":"/","status":404,"title":"Not Found","type":"about:blank"}`
+	const problem = `{"code":"not_found","detail":"Not Found","instance":"/","status":404,"title":"Not Found","type":"about:blank"}`
 	for _, accept := range []string{"", "*/*", "application/json", "application/json, text/html"} {
 		for _, method := range []string{fiber.MethodGet, fiber.MethodHead} {
 			req := httptest.NewRequest(method, "/", nil)

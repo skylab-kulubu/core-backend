@@ -32,6 +32,13 @@ var (
 	ErrSkyNumberContended = fmt.Errorf("%w: every Sky number tried was taken meanwhile", ErrConflict)
 )
 
+// InvalidError is an ErrInvalid that names the profile field to fix, as the
+// API's body calls it.
+type InvalidError struct{ Field string }
+
+func (e *InvalidError) Error() string { return "user invalid: " + e.Field }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
 type Store interface {
 	Get(ctx context.Context, id uuid.UUID) (User, error)
 	Upsert(ctx context.Context, u User) (User, bool, error)

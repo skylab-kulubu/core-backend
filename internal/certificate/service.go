@@ -66,6 +66,11 @@ type Options struct {
 	// (CERTIFICATE_NOTIFICATION; docs/certificate-mail.md). It needs a
 	// Mailer that is a CertificateNotifier.
 	MailNotification bool
+	// AwardMail sends the Award certificates' mails
+	// (AWARD_CERTIFICATE_NOTIFICATION; docs/award-certificates.md); off,
+	// they wait in the queue. It needs a Mailer that is an
+	// AwardCertificateMailer.
+	AwardMail bool
 	// PDFTools is core's internal PDF service (PDF_TOOLS_URL): it places a
 	// PDF background with a placement, reads a PDF asset's page and draws
 	// its preview. Nil leaves those off (503 pdf_tools_unavailable); a
@@ -116,6 +121,8 @@ type service struct {
 	uploads          AssetUploader
 	fonts            FontStore
 	ownerTeams       *ownerteam.Rule
+	awards           AwardStore
+	awardMailOn      bool
 }
 
 // NewService preserves the original synchronous contract for existing embedders.
@@ -165,7 +172,9 @@ func NewServiceWithOptions(store Store, tickets ticket.Store, events event.Store
 	if opts.Attendance == nil {
 		opts.Attendance = memoryAttendance{events: events, tickets: tickets, certs: store, jobs: opts.Jobs, users: users}
 	}
+	awards, _ := store.(AwardStore)
 	return &service{
+		awards: awards, awardMailOn: opts.AwardMail,
 		store: store, tickets: tickets, events: events, users: users, authz: az,
 		render: render, mail: mail, apiOrigin: apiOrigin, verifyOrigin: verifyOrigin, pageOrigin: pageOrigin,
 		templates: opts.Templates, jobs: opts.Jobs, artifacts: opts.Artifacts,
@@ -457,7 +466,8 @@ func (s *service) Revoke(ctx context.Context, p authz.Principal, serial string) 
 	if !s.authz.Allow(p, s.certificateResource(ctx, c), authz.Revoke) {
 		return ErrForbidden
 	}
-	_, err = s.store.Revoke(ctx, serial)
+	by, _ := uuid.Parse(p.ID)
+	_, err = s.store.Revoke(ctx, serial, by)
 	return err
 }
 
@@ -472,7 +482,7 @@ func (s *service) Verify(ctx context.Context, serial string) (PublicCertificate,
 		status = "revoked"
 		pdfURL = ""
 	}
-	return PublicCertificate{Serial: c.Serial, RecipientName: c.RecipientName, EventName: c.EventName, OwnerTeam: c.OwnerTeam, OrganizerName: organizer.Name(c.OwnerTeam), CoOrganizerNames: coOrganizerNames(c), Status: status, VerifyURL: c.VerifyURL, PDFURL: pdfURL, IssuedAt: c.IssuedAt, RevokedAt: c.RevokedAt, Attendance: publicAttendance(c.Attendance)}, nil
+	return PublicCertificate{Serial: c.Serial, Kind: c.kind(), Award: c.publicAward(), RecipientName: c.RecipientName, EventName: c.EventName, OwnerTeam: c.OwnerTeam, OrganizerName: organizer.Name(c.OwnerTeam), CoOrganizerNames: coOrganizerNames(c), Status: status, VerifyURL: c.VerifyURL, PDFURL: pdfURL, IssuedAt: c.IssuedAt, RevokedAt: c.RevokedAt, Attendance: publicAttendance(c.Attendance)}, nil
 }
 
 func (s *service) PDF(ctx context.Context, serial string) ([]byte, error) {
@@ -509,10 +519,14 @@ func (s *service) Mine(ctx context.Context, p authz.Principal) ([]MineCertificat
 			status = "revoked"
 			pdfURL = ""
 		}
+		title, text := c.EventName, c.RecipientName+" · "+c.EventName
+		if c.Award != nil {
+			title, text = c.Award.Title, c.RecipientName+" · "+c.Award.CompetitionName
+		}
 		out = append(out, MineCertificate{
-			ID: c.ID, Serial: c.Serial, Event: MineCertificateEvent{ID: c.EventID, Name: c.EventName, OwnerTeam: c.OwnerTeam, OrganizerName: organizer.Name(c.OwnerTeam)},
+			ID: c.ID, Serial: c.Serial, Kind: c.kind(), Award: c.publicAward(), Event: MineCertificateEvent{ID: c.EventID, Name: c.EventName, OwnerTeam: c.OwnerTeam, OrganizerName: organizer.Name(c.OwnerTeam)},
 			Status: status, IssuedAt: c.IssuedAt, RevokedAt: c.RevokedAt, PDFURL: pdfURL, VerifyURL: c.VerifyURL,
-			Share: ShareInfo{Title: c.EventName + " sertifikası", Text: c.RecipientName + " · " + c.EventName, URL: c.VerifyURL},
+			Share: ShareInfo{Title: title + " sertifikası", Text: text, URL: c.VerifyURL},
 		})
 	}
 	return out, nil

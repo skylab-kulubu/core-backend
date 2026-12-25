@@ -203,6 +203,7 @@ func TestWorkerRetriesUncertainExternalEffectWithoutRepeatingCompletedSteps(t *t
 
 	now := request.NextAttemptAt.Add(time.Minute)
 	confirmDeletionProjection(t, store, request, now)
+	forgotten := 0
 	identity := &uncertainIdentity{}
 	worker := account.NewWorkerWithConfiguredWaits(store, identity, account.WorkerConfig{
 		ContactConsents:          consentsErased{},
@@ -211,7 +212,7 @@ func TestWorkerRetriesUncertainExternalEffectWithoutRepeatingCompletedSteps(t *t
 		AppPreferences:           appPreferencesErased{},
 		Services:                 erasedServices(),
 		Now:                      func() time.Time { return now }, Lease: time.Minute, RetryDelay: 0, MaxAttempts: 3,
-		AccessBlocker: &accountBlockWriter{},
+		AccessBlocker: &accountBlockWriter{}, Anonymized: func() { forgotten++ },
 	}, noAccountMedia{})
 
 	worked, err := worker.RunOnce(ctx)
@@ -243,6 +244,9 @@ func TestWorkerRetriesUncertainExternalEffectWithoutRepeatingCompletedSteps(t *t
 	}
 	if tombstone.AccountState != user.AccountAnonymized || tombstone.Email != "" || tombstone.FirstName != "" {
 		t.Fatalf("tombstone: %+v", tombstone)
+	}
+	if forgotten != 1 {
+		t.Fatalf("kept answers dropped %d times, want once", forgotten)
 	}
 	if identity.disableCalls != 1 || identity.logoutCalls != 2 || identity.deleteCalls != 1 {
 		t.Fatalf("identity calls disable=%d logout=%d delete=%d", identity.disableCalls, identity.logoutCalls, identity.deleteCalls)

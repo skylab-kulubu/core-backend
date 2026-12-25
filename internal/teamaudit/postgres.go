@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 )
 
 // beginTimeout bounds opening a row: a database that does not answer turns
@@ -24,7 +26,15 @@ const finishTimeout = 5 * time.Second
 type Postgres struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
+	// tell: a person's own app role change queues their notice
+	// (NotifyAppRoles).
+	tell bool
 }
+
+// NotifyAppRoles sets whether a person is told that somebody else gave them
+// an app role or took it back, as an app assignment or directly
+// (docs/record-notices.md). A console change (RecordConsole) tells nobody.
+func (p *Postgres) NotifyAppRoles(on bool) { p.tell = on }
 
 // NewPostgres is a writer over pool.
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -129,18 +139,76 @@ func (p *Postgres) Finish(ctx context.Context, id uuid.UUID, outcome Outcome, er
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
-	tag, err := p.pool.Exec(ctx, `
-		UPDATE team_audit_records
-		SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
-		WHERE id = $1 AND outcome = 'pending'`,
-		id, string(outcome), nullText(errorCode), encoded, groupID)
+	err = pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		var othersRole bool
+		if err := tx.QueryRow(ctx, `
+			UPDATE team_audit_records
+			SET outcome = $2, error_code = $3, after = COALESCE($4, after), group_id = COALESCE(group_id, $5)
+			WHERE id = $1 AND outcome = 'pending'
+			RETURNING action IN ('app.assign', 'app.unassign', 'user.roles')
+				AND target_user_id IS NOT NULL AND target_user_id <> actor_id`,
+			id, string(outcome), nullText(errorCode), encoded, groupID).Scan(&othersRole); err != nil {
+			return err
+		}
+		if !p.tell || !othersRole || outcome != OutcomeOK || !NoticeFrom(ctx) {
+			return nil
+		}
+		return tellAppRole(ctx, tx, id)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotPending
+	}
 	if err != nil {
 		return errors.New("teamaudit: finish: " + dbErrorCode(err))
 	}
-	if tag.RowsAffected() != 1 {
-		return ErrNotPending
-	}
 	return nil
+}
+
+// RoleKeySQL is the role, as "client:role", that the person's row r of an app
+// assignment or of a direct role change is about, and RoleGivenSQL whether
+// the row gave it. Core writes one role a row; a console row may name more
+// (RoleNamedSQL).
+const (
+	RoleKeySQL = `COALESCE((r.after->>'client') || ':' || (r.after->>'role'), r.after->'roles'->>0, r.before->'roles'->>0)`
+
+	RoleGivenSQL = `(r.action = 'app.assign' OR r.action = 'user.roles' AND r.after->'roles'->>0 IS NOT NULL)`
+)
+
+// RoleNamedSQL is whether the row alias gave or took the role key (an SQL
+// expression).
+func RoleNamedSQL(alias, key string) string {
+	return strings.NewReplacer("{r}", alias, "{key}", key).Replace(`({r}.action IN ('app.assign', 'app.unassign')
+		AND ({r}.after->>'client') || ':' || ({r}.after->>'role') = {key}
+		OR {r}.action = 'user.roles'
+			AND (COALESCE({r}.after->'roles' ? {key}, false) OR COALESCE({r}.before->'roles' ? {key}, false)))`)
+}
+
+// tellAppRole queues the notice of app role change id. A change that undoes
+// the one before it, not told yet, takes that notice back instead: the person
+// learns of neither.
+func tellAppRole(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var before uuid.UUID
+	err := tx.QueryRow(ctx, `
+		WITH role_rows AS (
+			SELECT r.id, r.target_user_id, r.occurred_at, `+RoleKeySQL+` AS role, `+RoleGivenSQL+` AS given
+			FROM team_audit_records r
+			WHERE r.target_user_id = (SELECT target_user_id FROM team_audit_records WHERE id = $2)
+			  AND r.action IN ('app.assign', 'app.unassign', 'user.roles'))
+		SELECT was.id FROM mail_outbox m
+		JOIN role_rows was ON was.id = m.ref_id
+		JOIN role_rows this ON this.id = $2
+		WHERE m.kind = $1 AND m.done_at IS NULL AND was.role = this.role AND was.given <> this.given
+		ORDER BY was.occurred_at DESC LIMIT 1`, string(mailoutbox.KindAppRoleChanged), id).Scan(&before)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if undone, err := mailoutbox.Cancel(ctx, tx, mailoutbox.KindAppRoleChanged, before); err != nil || undone {
+			return err
+		}
+	}
+	_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindAppRoleChanged, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
+	return err
 }
 
 // readTimeout bounds a read of the app rows.
@@ -164,7 +232,7 @@ func (p *Postgres) LatestAppRows(ctx context.Context, client string) ([]Row, err
 		SELECT DISTINCT ON (COALESCE(group_id::text, target_user_id::text), after->>'role') `+appColumns+`
 		FROM team_audit_records
 		WHERE action IN ('app.assign', 'app.unassign') AND outcome = 'ok' AND after->>'client' = $1
-		ORDER BY COALESCE(group_id::text, target_user_id::text), after->>'role', occurred_at DESC, id DESC`, client)
+		ORDER BY COALESCE(group_id::text, target_user_id::text), after->>'role', occurred_at DESC, (action = 'app.assign') DESC, id DESC`, client)
 }
 
 func (p *Postgres) appRows(ctx context.Context, query string, args ...any) ([]Row, error) {

@@ -4,7 +4,9 @@ Core sends two mails through SkyNotify: the welcome mail a new account receives
 and the certificate mail that follows an issued certificate. Both are posted to
 `/v1/mail_tasks/single`; an account's certificate mail goes as a Notification
 once `CERTIFICATE_NOTIFICATION=on`, so it lands in the inbox too
-([certificate-mail.md](certificate-mail.md#to-the-inbox)). The certificate mail goes through core's queue,
+([certificate-mail.md](certificate-mail.md#to-the-inbox)). An Award
+certificate has a mail of its own
+([award-certificates.md](award-certificates.md#the-mail)). The certificate mail goes through core's queue,
 which reads SkyNotify's answer and tries again under one Idempotency-Key
 ([certificate-mail.md](certificate-mail.md)); it never fails the issuance
 that produced it. The welcome
@@ -27,6 +29,10 @@ A send carries exactly one addressing:
   without core being redeployed.
 - `template_id` — the template's UUID. It stops matching the moment the row is
   archived or replaced, which is the failure this page exists for.
+
+A key, a Notification type's too, is 3 to 64 lowercase letters, digits, `.` and
+`-`, with a letter or a digit at both ends: SkyNotify refuses any other, `_`
+included. A test holds every key in the code to it.
 
 The key wins whenever it is set, and the id is then not sent at all. SkyNotify
 stops looking at the key as soon as an id is present, so a body holding both
@@ -67,7 +73,8 @@ of losing it. Each is addressed by key alone,
 `SKYNOTIFY_TEAM_MEMBERSHIP_TEMPLATE_KEY`, `SKYNOTIFY_ROLE_MEMBERSHIP_TEMPLATE_KEY`
 and `SKYNOTIFY_GROUP_MEMBERSHIP_TEMPLATE_KEY` (unset: the key above; empty: that
 kind off). Each goes as a Notification once `MEMBERSHIP_NOTIFICATION=on`, so it
-lands in the inbox too. See
+lands in the inbox too; so do the privilege notice and the management term
+mails (`club.management-term`). See
 [team-membership-mail.md](team-membership-mail.md#to-the-inbox).
 
 A fifth, the privilege notice `club.privilege-change`, rides the same worker
@@ -113,6 +120,29 @@ assigned to a person, their submission returned, or accepted. They are
 optional types: every recipient carries `allowed_channels`. See
 [team-workspace.md](team-workspace.md#task-notifications).
 
+`team.task.due-soon`, `team.task.changed`, `team.meeting.reminder`,
+`team.meeting.changed`,
+`team.meeting.minutes-published`, `team.poll.opened`, `team.poll.closing`,
+`team.notice.posted`, `team.leader.weekly-digest` and `team.status.reminder`
+go the same way, each off until its stream's setting is on. A request with a
+variable missing would lose its inbox item, so every variable of a type
+always goes. See [team-workspace.md](team-workspace.md#work-notifications).
+
+The News workflow's ten `news.*` types go the same way, off until
+`NEWS_NOTIFICATION=on`: a version waiting for a Leader or an approver, the
+decision and the publication to its submitter, and the publisher's or an e-mail's trouble to
+the approvers. See [news-workflow.md](news-workflow.md#notices).
+
+`core.guest-items-linked` goes to the inbox alone, off until
+`RECORD_NOTIFICATION=on`: guest Tickets and certificates linked to a person's
+account. `club.app-role` goes by the same setting to the person an app role was
+given to or taken from, as an app assignment or directly, and
+`core.certificate-revoked` to a revoked
+certificate's owner, by its template key to a guest's address; its `AwardName`
+is empty for a participation certificate. `competition.entry-added` and
+`competition.entry-removed` go to a person somebody else entered in a
+competition or took out. See [record-notices.md](record-notices.md).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most
@@ -128,6 +158,12 @@ the scan, at most `ATTENDANCE_MAIL_PER_MINUTE` (20) mails a minute.
 `SKYNOTIFY_ATTENDANCE_RECORDED_TEMPLATE_KEY` address them (unset: the keys
 above; empty: that kind off). See [attendance-mail.md](attendance-mail.md).
 
+`event.attendance-day-summary` goes from the same queue, off until
+`ATTENDANCE_SUMMARY_MAIL=on` as well: half an hour (`ATTENDANCE_SUMMARY_DELAY`)
+after a day's last Session, once a day, to whoever checked in to a Session that
+day. `SKYNOTIFY_ATTENDANCE_SUMMARY_TEMPLATE_KEY` addresses it (unset: the key
+above; empty: off).
+
 A ninth, `club.management-term`, rides a queue of its own the same way: the
 warning 14 days and 1 day before a YK, DK or Team Leader membership's term
 ends (to the holder and those over them), the list of terms marked expired
@@ -135,6 +171,18 @@ that day and the weekly summary (both to ADMIN). One template; its `Notice`
 variable says which. `SKYNOTIFY_MANAGEMENT_TERM_TEMPLATE_KEY` addresses it
 (unset: the key above; empty: off). See
 [management-membership-terms.md](management-membership-terms.md#mails).
+
+`club.team-invitation` goes to an address invited to a Team, account or not,
+by `POST /v1/mail_tasks/single` from a queue of its own.
+`SKYNOTIFY_TEAM_INVITATION_TEMPLATE_KEY` addresses it (unset: the key above;
+empty with `TEAM_INVITATIONS=on` stops core). See
+[team-invitations.md](team-invitations.md#the-mail).
+
+`club.access-request` tells a Team's approvers of a request to join it, and
+the person of a denial or the end, the same way.
+`SKYNOTIFY_ACCESS_REQUEST_TEMPLATE_KEY` addresses it (unset: the key above;
+empty with `ACCESS_REQUESTS=on` stops core). See
+[access-requests.md](access-requests.md#mails).
 
 The feedback mails (`core.feedback-request`, `core.feedback-reminder`) go the
 same way to a member once `FEEDBACK_NOTIFICATION=on`: a Notification whose
@@ -162,6 +210,7 @@ no setting of its own that turns it off. See
 | --- | --- | --- |
 | `SKYNOTIFY_WELCOME_TEMPLATE_KEY` | `core.welcome` | welcome mail falls back to its id |
 | `SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY` | `core.certificate` | certificate mail falls back to its id |
+| `SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY` | `core.award-certificate` | an Award certificate's mail is `failed`, `mail_unconfigured` ([award-certificates.md](award-certificates.md#the-mail)) |
 | `SKYNOTIFY_WELCOME_TEMPLATE_ID` | no id addressing | no id addressing |
 | `SKYNOTIFY_CERTIFICATE_TEMPLATE_ID` | no id addressing | no id addressing |
 

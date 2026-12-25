@@ -311,8 +311,10 @@ type Mail struct {
 var (
 	// ErrNotFound: no such term, or one that has ended.
 	ErrNotFound = errors.New("membershipterm: not found")
-	// ErrInvalid: an end that is not a date, or not in the future.
+	// ErrInvalid: a hand over to nobody new, or in no known mode.
 	ErrInvalid = errors.New("membershipterm: invalid")
+	// ErrEndsAtInvalid: an end that is not a date, or not in the future.
+	ErrEndsAtInvalid = fmt.Errorf("%w: end", ErrInvalid)
 	// ErrOff: the mode is not apply.
 	ErrOff = errors.New("membershipterm: off")
 )
@@ -363,7 +365,7 @@ func EndOfDay(t time.Time) time.Time {
 func ParseDay(raw string) (time.Time, error) {
 	day, err := time.ParseInLocation(time.DateOnly, strings.TrimSpace(raw), istanbul)
 	if err != nil {
-		return time.Time{}, ErrInvalid
+		return time.Time{}, ErrEndsAtInvalid
 	}
 	return EndOfDay(day), nil
 }

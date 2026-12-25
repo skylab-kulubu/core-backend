@@ -2,11 +2,11 @@
 // password, a passkey, an authenticator app or an e-mail address, whether
 // they changed it or an administrator did (docs/account-security-notices.md).
 //
-// A change reaches it one of three ways: a credential event of Keycloak's
+// A change reaches it one of four ways: a credential event of Keycloak's
 // (CredentialChanged), the user sync's comparison of the addresses
-// (TellAddressChanges) and core's own administrator writes (AccountChanged).
-// Each queues a mail_outbox row of kind security_notice, which DeliverMail
-// sends.
+// (TellAddressChanges), core's own administrator writes (AccountChanged) and
+// an administrator's in Keycloak's console (ConsoleChanged). Each queues a
+// mail_outbox row of kind security_notice, which DeliverMail sends.
 package securitynotice
 
 import (
@@ -25,6 +25,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
+	"github.com/skylab-kulubu/skykit-go/events"
 )
 
 const (
@@ -46,14 +47,17 @@ type Notices struct {
 	pool      *pgxpool.Pool
 	directory Directory
 	sky       *mail.SkyNotify
+	on        bool
 	logf      func(string, ...any)
 	now       func() time.Time
 	istanbul  *time.Location
 	counters
 }
 
-// New needs everything it takes; the error says what is missing.
-func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, logf func(string, ...any)) (*Notices, error) {
+// New needs everything it takes; the error says what is missing. on is
+// whether changes are told; off, the notices queued before are still sent.
+// Only the metrics read it: the caller does not register what tells.
+func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, on bool, logf func(string, ...any)) (*Notices, error) {
 	switch {
 	case pool == nil:
 		return nil, errors.New("no database")
@@ -66,7 +70,7 @@ func New(pool *pgxpool.Pool, directory Directory, sky *mail.SkyNotify, logf func
 	if err != nil {
 		return nil, err
 	}
-	return &Notices{pool: pool, directory: directory, sky: sky, logf: logf, now: time.Now, istanbul: istanbul}, nil
+	return &Notices{pool: pool, directory: directory, sky: sky, on: on, logf: logf, now: time.Now, istanbul: istanbul}, nil
 }
 
 // credentialChanges are what a credential event is told as, by the
@@ -90,15 +94,36 @@ func (n *Notices) CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.
 		n.notTold(otherCredential)
 		return nil
 	}
-	now := n.now()
 	if at.IsZero() {
-		at = now
+		at = n.now()
 	}
-	if now.Sub(at) > maxAge {
+	return n.queueFound(ctx, tx, notice{person: person, change: what, at: at})
+}
+
+// The admin events ConsoleChanged has told, in consumed_events.
+const (
+	consoleConsumer = "core.console-audit"
+	consoleSource   = "/keycloak/admin-events"
+)
+
+// ConsoleChanged queues what an administrator changed on person's account in
+// Keycloak's console, by the admin event of at with that id. The same event
+// again changes nothing, whichever core reads it, and is answered true. No
+// error names the person.
+func (n *Notices) ConsoleChanged(ctx context.Context, event string, person uuid.UUID, what identity.AccountChange, at time.Time) (again bool, err error) {
+	return events.NewPostgres(n.pool).Consume(ctx, consoleConsumer, consoleSource, event, func(tx pgx.Tx) error {
+		return n.queueFound(ctx, tx, notice{person: person, change: change(what), at: at})
+	})
+}
+
+// queueFound queues w, a change Keycloak told of after it was made, unless it
+// is too old, belongs to a sign-up or is nobody's.
+func (n *Notices) queueFound(ctx context.Context, tx pgx.Tx, w notice) error {
+	if n.now().Sub(w.at) > maxAge {
 		n.notTold(tooOld)
 		return nil
 	}
-	account, err := n.directory.AccountUser(ctx, person)
+	account, err := n.directory.AccountUser(ctx, w.person)
 	switch {
 	case errors.Is(err, identity.ErrNotFound):
 		n.notTold(noAccount)
@@ -108,11 +133,11 @@ func (n *Notices) CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.
 	case account.ServiceAccount:
 		n.notTold(noAccount)
 		return nil
-	case signingUp(account.CreatedAt, at):
+	case signingUp(account.CreatedAt, w.at):
 		n.notTold(signUp)
 		return nil
 	}
-	return n.queue(ctx, tx, notice{person: person, change: what, at: at})
+	return n.queue(ctx, tx, w)
 }
 
 // signingUp reports whether a change of at belongs to the sign-up of an
@@ -122,9 +147,9 @@ func signingUp(created *time.Time, at time.Time) bool {
 }
 
 // AccountChanged queues what an administrator changed on person's account
-// through core, after the change is made. With addresses it also records
-// them, so that the comparison finds nothing to tell. It does not follow the
-// request's end: the change is made.
+// through core, after the change is made. With addresses it also records the
+// ones they changed, so that the comparison does not tell them again. It does
+// not follow the request's end: the change is made.
 func (n *Notices) AccountChanged(ctx context.Context, person uuid.UUID, what identity.AccountChange, addresses *identity.AddressChange) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
@@ -137,10 +162,29 @@ func (n *Notices) AccountChanged(ctx context.Context, person uuid.UUID, what ide
 			return nil
 		}
 		before, after := recordOf(person, addresses.Before), recordOf(person, addresses.After)
+		recorded, err := n.recorded(ctx, tx, person, before)
+		if err != nil {
+			return err
+		}
 		if err := n.queuePrevious(ctx, tx, person, before, after, now); err != nil {
 			return err
 		}
-		return n.record(ctx, tx, person, after)
+		// Keycloak may already have held a change of the person's own that
+		// the comparison has not told: the address before that one is told
+		// here, and what the administrator left alone stays as recorded, for
+		// the comparison to tell.
+		if before.primary != after.primary {
+			if recorded.primary != "" && recorded.primary != before.primary {
+				if err := n.queuePrevious(ctx, tx, person, recorded, after, now); err != nil {
+					return err
+				}
+			}
+			recorded.primary = after.primary
+		}
+		if before.personalDigest != after.personalDigest {
+			recorded.personalDigest = after.personalDigest
+		}
+		return n.record(ctx, tx, person, recorded)
 	})
 	if err != nil {
 		n.notTold(notQueued)

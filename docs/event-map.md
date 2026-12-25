@@ -154,8 +154,8 @@ the maps' Media attachments go (the maps can be drawn again).
   it runs, and a changed file under the same address would be read with
   the old directory. Keep the file as Protomaps writes it: its metadata's
   `attribution` and the data are what ODbL asks to pass on. Maps already
-  drawn stay as they are; a moved point is drawn from the new file. (A
-  wizard under `ops/wizards/` in the hub does these steps.)
+  drawn stay as they are; a moved point is drawn from the new file. (An
+  operator script does these steps.)
 - **Checking a file:** `core-backend map-check -url <address> [-point
   lat,lng]`, run in the core container, draws the map at YTÜ Davutpaşa (or
   the point) from the file and prints a JSON report: zooms, bounds, the
