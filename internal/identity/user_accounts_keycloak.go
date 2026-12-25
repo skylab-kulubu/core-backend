@@ -293,6 +293,42 @@ func (k *Keycloak) LoginEvents(ctx context.Context, id uuid.UUID, limit int) ([]
 	return out, nil
 }
 
+// maxOwnPasswordEvents bounds the credential events PasswordSetByPerson reads:
+// more than a person makes in its few seconds.
+const maxOwnPasswordEvents = 20
+
+// PasswordSetByPerson reports whether id set their own password between from
+// and to, both inclusive (view-events): Keycloak keeps an UPDATE_CREDENTIAL of
+// it. Nothing but its time and the credential's type is read.
+func (k *Keycloak) PasswordSetByPerson(ctx context.Context, id uuid.UUID, from, to time.Time) (bool, error) {
+	query := url.Values{
+		"user": {id.String()}, "type": {"UPDATE_CREDENTIAL"}, "dateFrom": {strconv.FormatInt(from.UnixMilli(), 10)},
+		"direction": {"asc"}, "first": {"0"}, "max": {strconv.Itoa(maxOwnPasswordEvents)},
+	}
+	var rows []struct {
+		Time    int64 `json:"time"`
+		Details struct {
+			CredentialType string `json:"credential_type"`
+		} `json:"details"`
+	}
+	status, _, err := k.adminCall(ctx, "credential event read", http.MethodGet, "/events", query, nil, &rows)
+	if err != nil {
+		return false, err
+	}
+	if status == http.StatusForbidden || status == http.StatusUnauthorized {
+		return false, ErrEventsUnavailable
+	}
+	if err := statusError("credential event read", status); err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if row.Details.CredentialType == "password" && row.Time >= from.UnixMilli() && row.Time <= to.UnixMilli() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 var safeCodePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // safeCode is code when it is a plain identifier (an error or message key),
