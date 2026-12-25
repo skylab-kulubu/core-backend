@@ -46,6 +46,7 @@ notice kind `mail_failed` ([E-mail](#e-mail)). `20261224900000` adds the
 versions' `others_wrote` ([Retention and erasure](#retention-and-erasure));
 its down refuses while a version says it, and a code rollback needs none, but one step before core is
 upgraded again (there).
+`20261225300000` adds `news_mail_totals` ([Measures](#measures)).
 
 The version states are `draft` (the one being written), `leader_review` (a
 member's, before the Team's Leaders), `in_review` (before YK), `approved`
@@ -1016,6 +1017,61 @@ and a row that ended goes three years later
 `email_failed`, `email_cancelled` (the scheduler's and publisher's as
 `system`; `sync.maybeSent` when it may have gone), `email_test`.
 
+## Measures
+
+What came of a News after its publication, in counts: never a person, an
+address or a link. Whoever reads the News reads them.
+
+| Route | What |
+|---|---|
+| `GET /v1/news/{id}/measures` | `{newsId, email, links, views, conversion}`; `404` as `GET /v1/news/{id}` |
+| `GET /v1/news/measures?ids=` | `{items}`: the same for at most 100 News, ids separated by commas, in the order asked for, each once. One that is not there or not readable is left out. No id, more than 100 or something else than an id: `400 invalid_query` (`param: ids`) |
+
+How to read an answer, in every section:
+
+| Answer | Means |
+|---|---|
+| a section `null` | no source, or never read |
+| a count `null`, `smallGroup: false` | not known |
+| a count `null`, `smallGroup: true` | fewer than ten, not given |
+| `0` | really none |
+
+`links`, `views` and `conversion` have no source yet: `null`.
+
+**The rule of ten** (`internal/smallgroup`, the one place it is written). What
+fewer than ten people did is not given, nor anything it could be worked out
+from by subtraction:
+
+- How many a News went to (`recipients`, `sent`, `undelivered`) is always
+  given: it is the News's own number, not a part of it.
+- Fewer than ten tracked recipients: `tracked`, `openers` and `clickers` are
+  neither given nor kept (`small_group`).
+- A breakdown's rows of fewer than ten are added up in `other`. When `other`
+  is fewer than ten too, the smallest row left joins it; with no row left
+  beside it, the breakdown is not given.
+- Counts over time keep their places: a withheld one is `null`, and when the
+  withheld ones add up to fewer than ten, the smallest of the others is
+  withheld with them.
+
+**`email`** is every e-mail of the News together, those sent on SkyNotify's
+own screen too, each address once: `sends` (`0`: never e-mailed),
+`recipients`, `sent`, `undelivered` (`null`: not known), `tracked` (the
+recipients whose opens and clicks are counted), `openers`, `clickers`,
+`smallGroup` and `readAt`. Core reads it from SkyNotify (`GET
+/v1/news_sends?slug=`, with the service account and role the sends go with)
+into `news_mail_totals`, one row per News: every hour in the first two days
+after a publication, then daily until 90 days, for every News inscribed has.
+A change that is published starts the days again.
+
+SkyNotify deletes the opens and clicks 90 days after a mail and then answers
+`null`; the last counts stay here. While it does not answer (down, or without
+the route) every count and `readAt` stay as they were, and a News it never
+answered about has `email: null`. `NEWS_MAIL=off` stops the reading, not the
+answer.
+
+**Rolling back.** The release before neither reads nor writes the table. Down
+loses the counts; SkyNotify gives them again for a News of the last 90 days.
+
 ## Notices
 
 Written with the transition in `news_notices` (kind, News, version,
@@ -1120,6 +1176,7 @@ What goes by itself, and when:
 | a Media no version links any more | 7 days | the Media purge ([Media](#media)) |
 | `news_events` | three years | `news_events_age` |
 | `news_mail_outbox`, once ended | three years | `news_mail_outbox_age` |
+| `news_mail_totals` ([Measures](#measures)) | with their News: no person in them | |
 | `news_surface_pins`, once ended | 30 days; at the next pin on the same site | `news_surface_pins_ended`; the pin |
 | `news_surface_requests`, `news_media_removals` | with their version, their News | |
 | `news_notices`, once done | 30 days | the scheduler |
