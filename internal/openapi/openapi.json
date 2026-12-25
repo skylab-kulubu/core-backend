@@ -2622,6 +2622,14 @@
                 },
                 "type": "object"
             },
+            "CompetitionStageSubmissionSettings": {
+                "properties": {
+                    "settings": {
+                        "$ref": "#/components/schemas/competition.SubmissionSettings"
+                    }
+                },
+                "type": "object"
+            },
             "CompetitionStageWeight": {
                 "properties": {
                     "stageId": {
@@ -10491,6 +10499,84 @@
                 },
                 "type": "object"
             },
+            "competition.SubmissionSettings": {
+                "properties": {
+                    "acceptsFiles": {
+                        "type": "boolean"
+                    },
+                    "acceptsLinks": {
+                        "type": "boolean"
+                    },
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "fileTypes": {
+                        "example": [
+                            "application/zip"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "maxFileMib": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "maxFiles": {
+                        "description": "MaxFiles, MaxFileMiB and FileTypes say something only with\nAcceptsFiles.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "opensAt": {
+                        "description": "OpensAt is null when it takes them as soon as the Competition is open.",
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionSettingsInput": {
+                "properties": {
+                    "acceptsFiles": {
+                        "type": "boolean"
+                    },
+                    "acceptsLinks": {
+                        "type": "boolean"
+                    },
+                    "basedOn": {
+                        "type": "string"
+                    },
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "fileTypes": {
+                        "example": [
+                            "application/zip"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "maxFileMib": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "maxFiles": {
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "opensAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.TableView": {
                 "properties": {
                     "asOf": {
@@ -14296,6 +14382,7 @@
                     "certificate_font",
                     "team_submission",
                     "team_resource",
+                    "competition_submission",
                     "problem_report_image",
                     "news_cover",
                     "news_gallery",
@@ -14322,6 +14409,7 @@
                     "RoleCertificateFont",
                     "RoleTeamSubmission",
                     "RoleTeamResource",
+                    "RoleCompetitionSubmission",
                     "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
@@ -35126,6 +35214,214 @@
                 ]
             }
         },
+        "/competitions/{id}/stages/{stageId}/submission-settings": {
+            "get": {
+                "description": "Aşamanın ne teslim aldığı ve ne zamana kadar. settings null ise aşama teslim almıyor. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı okuyabilen düzenleyiciler.",
+                "operationId": "getCompetitionSubmissionSettings",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageSubmissionSettings"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın teslim ayarını al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "put": {
+                "description": "Aşamanın teslim almasını açar ya da ayarını değiştirir; gövde ayarın tamamıdır. closesAt zorunlu; opensAt null ise yarışma açılır açılmaz teslim alınır. acceptsFiles true iken maxFiles (1–10), maxFileMib (1–50) ve fileTypes (application/pdf, image/jpeg, image/png, application/zip ve Word ile PowerPoint'in docx, pptx türleri) zorunludur. basedOn okunan ayarın updatedAt değeridir, ayar yokken null; ayar o arada değiştiyse 409 stage_changed. Son teslimi ileri almak kapanmış teslimi yeniden açar. Değişiklik yarışmanın geçmişine eski ve yeni değeriyle yazılır. Yarışmanın kendisinde yarışan düzenleyici değiştiremez. Yarışmayı kopyalamak bu ayarı kopyalamaz. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionSubmissionSettings",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/competition.SubmissionSettingsInput",
+                                "description": "Ayarın tamamı"
+                            }
+                        }
+                    },
+                    "description": "Ayarın tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageSubmissionSettings"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, ayar geçersiz (competition_invalid; reason: submission_window_invalid, submission_takes_nothing, submission_max_files_invalid, submission_max_file_size_invalid, submission_file_types_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ayar o arada değişti (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın teslim ayarını yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/stages/{stageId}/verdicts": {
             "post": {
                 "description": "Bir yarışmacının bir soruya yaptığı gönderimin sonucunu deftere ekler: accepted, rejected ya da compile_error. IOI kuralında kısmi puan alan gönderim rejected yazılır ve subtasks her alt görevden aldığı puanı sırasıyla taşır; hepsinden tam puan alan accepted'dır. occurredAt gönderimin yapıldığı andır (verilmezse şimdi) ve aşamanın startsAt ile endsAt'i arasında olmalıdır, ikisi de dahil. Aşamanın endsAt'i yoksa ya da yarışma kapandıysa zorunludur; 5 dakikadan ileri bir zaman kabul edilmez. Satırlar hangi sırayla yazılırsa yazılsın sıralama aynıdır; sıra occurredAt'ten okunur. Yanlış satır düzenlenmez, geri çekilir (POST …/entries/{entryId}/revoke) ve doğrusu yazılır. Aynı Idempotency-Key ve içerikle ikinci istek yeni satır yazmaz, ilk satırı döner; içerik farklıysa 409 idempotency_conflict. Kimse üyesi olduğu yarışmacının gönderimini yazamaz (403 own_entrant). Yarışma iptal edilmişse 409 competition_status; kapalı yarışmaya yazılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -52074,7 +52370,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), team_logo (PNG, WebP; 1 MiB; her kişi; kare olması ekibe bağlanırken aranır), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) ve team_resource (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), team_logo (PNG, WebP; 1 MiB; her kişi; kare olması ekibe bağlanırken aranır), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) ve team_resource (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; competition_submission (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; COMPETITION_SUBMISSIONS açıkken kişi) yarışma teslimidir, özel ve taramalıdır; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {

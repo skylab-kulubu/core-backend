@@ -23,6 +23,26 @@ something was handed in; a code rollback needs none.
 The person and actor columns follow the account lifecycle guard
 ([account-lifecycle.md](account-lifecycle.md)).
 
+## Turning it on
+
+`COMPETITION_SUBMISSIONS` is `off` (default) or `on`; any other value stops
+startup. Off, the routes below answer 404 and nobody uploads a
+`competition_submission`. Erasure and retention run either way, so it can be
+turned off again without leaving anything behind. Links need nothing else. Files
+need private Media and the malware scanner, as every private purpose does.
+
+## Routes
+
+All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
+
+| Route | Who | What |
+|---|---|---|
+| `GET submission-settings` | whoever reads the Competition as an organizer | the settings, or `null` |
+| `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
+
+Copying a Competition leaves the settings out: a close is a moment of its own
+Event.
+
 ## Account erasure
 
 `anonymize_core` empties the links, files and reason of every version

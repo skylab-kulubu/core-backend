@@ -408,6 +408,11 @@ func main() {
 	authzPolicy.EventMessages = messagesOn
 	// A task's submission file is uploaded only while a workspace is open.
 	authzPolicy.TeamWorkspace = workspaceConfig.Enabled()
+	// So is a file an Entrant hands in, while they are taken.
+	if authzPolicy.CompetitionSubmissions, err = onOff(os.Getenv, "COMPETITION_SUBMISSIONS"); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition submissions: %s (COMPETITION_SUBMISSIONS)", onOffWord(authzPolicy.CompetitionSubmissions))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
@@ -1720,6 +1725,13 @@ func main() {
 		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
 	log.Printf("team workspace: %s (%s), notices %s (%s)", workspaceConfig, workspace.ModeEnv, onOffWord(workspaceConfig.Notices), workspace.NoticesEnv)
+	// What the Entrants hand in for a Stage (docs/competition-submissions.md).
+	var competitionSubmissions *competition.Submissions
+	if authzPolicy.CompetitionSubmissions {
+		purpose, _ := mediaPurposes.Lookup(media.PurposeCompetitionSubmission)
+		competitionSubmissions = competition.NewSubmissions(competitions, events, az, competition.NewPostgresSubmissions(pool),
+			competition.SubmissionMedia{Types: purpose.Types})
+	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	var workNotices *workspace.NoticeJob
@@ -1992,6 +2004,7 @@ func main() {
 		URLs:                   urlSvc,
 		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults)),
 		PublicCompetitions:     publicResults,
+		CompetitionSubmissions: competitionSubmissions,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,
