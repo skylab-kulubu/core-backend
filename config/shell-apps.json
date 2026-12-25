@@ -32,7 +32,8 @@
         "production": "https://notify.yildizskylab.com",
         "sandbox": "https://sandbox-notify.yildizskylab.com"
       },
-      "access": { "client": "skynotify", "roles": ["skynotify:access"], "leaders": true }
+      "access": { "client": "skynotify", "roles": ["skynotify:access"], "leaders": true },
+      "module": { "prefix": "/notify", "contract": 1 }
     },
     {
       "id": "mail",
