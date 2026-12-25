@@ -628,16 +628,18 @@ func TestTheYearsNumbersAndTheList(t *testing.T) {
 		q    membership.ListQuery
 		want []string
 	}{
-		"every record":        {membership.ListQuery{}, []string{"cancelled", "duplicate", "unlinked", "erased", "member"}},
-		"the members":         {membership.ListQuery{State: membership.StateActive}, []string{"duplicate", "unlinked", "member"}},
-		"without an account":  {membership.ListQuery{State: membership.StateUnlinked}, []string{"duplicate", "unlinked"}},
-		"repeating another":   {membership.ListQuery{State: membership.StateDuplicate}, []string{"duplicate"}},
-		"the cancelled":       {membership.ListQuery{State: membership.StateCancelled}, []string{"cancelled"}},
-		"a name, other case":  {membership.ListQuery{Query: " ISIL  yilmaz "}, []string{"duplicate", "member"}},
-		"a name, other marks": {membership.ListQuery{Query: "sule cagri"}, []string{"unlinked"}},
-		"an address":          {membership.ListQuery{Query: "KISISEL@"}, []string{"duplicate"}},
-		"no wildcard":         {membership.ListQuery{Query: "%"}, []string{}},
-		"another year":        {membership.ListQuery{SeasonID: other}, []string{}},
+		"every record":                            {membership.ListQuery{}, []string{"cancelled", "duplicate", "unlinked", "erased", "member"}},
+		"the members":                             {membership.ListQuery{State: membership.StateActive}, []string{"duplicate", "unlinked", "member"}},
+		"without an account":                      {membership.ListQuery{State: membership.StateUnlinked}, []string{"duplicate", "unlinked"}},
+		"repeating another":                       {membership.ListQuery{State: membership.StateDuplicate}, []string{"duplicate"}},
+		"the cancelled":                           {membership.ListQuery{State: membership.StateCancelled}, []string{"cancelled"}},
+		"a name, other case":                      {membership.ListQuery{Query: " ISIL  yilmaz "}, []string{"duplicate", "member"}},
+		"a name, other marks":                     {membership.ListQuery{Query: "sule cagri"}, []string{"unlinked"}},
+		"a part of an address without an account": {membership.ListQuery{Query: "KISISEL@"}, []string{"duplicate"}},
+		"an account's address, whole":             {membership.ListQuery{Query: "ISIL@example.test"}, []string{"member"}},
+		"a part of an account's address":          {membership.ListQuery{Query: "isil@"}, []string{}},
+		"no wildcard":                             {membership.ListQuery{Query: "%"}, []string{}},
+		"another year":                            {membership.ListQuery{SeasonID: other}, []string{}},
 	} {
 		if got, total := list(want.q); !slices.Equal(got, want.want) || total != len(want.want) {
 			t.Errorf("%s: %v of %d, want %v", name, got, total, want.want)

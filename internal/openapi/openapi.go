@@ -100,6 +100,9 @@ package openapi
 //	@tag.name			Dönemler
 //	@tag.description	Dönemler ve etkinliklerin döneme bağlanması.
 
+//	@tag.name			Kulüp üyeliği
+//	@tag.description	Yıllık kulüp üyeliği: yılın ayarı, ödeme işleme, liste, iptal ve kişinin üyelikleri. CLUB_MEMBERSHIP kapalıyken 404.
+
 //	@tag.name			Yarışmalar
 //	@tag.description	Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.
 
