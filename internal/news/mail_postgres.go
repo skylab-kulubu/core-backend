@@ -30,7 +30,7 @@ type EmailSend struct {
 	Format     string `json:"format"`
 	SentFormat string `json:"sentFormat,omitempty"`
 	// TaskID is the send in SkyNotify; Code why it failed, or why the last try
-	// did.
+	// did; result_unknown on a sent one: core could not learn how it went.
 	TaskID *uuid.UUID `json:"taskId,omitempty"`
 	Code   string     `json:"code,omitempty"`
 	// MaybeSent: cancelled or failed, though a try got no answer: SkyNotify
@@ -396,28 +396,96 @@ func (s *PostgresStore) finishMail(ctx context.Context, m newsMail, now time.Tim
 	return held, err
 }
 
+// mailCheck is a claimed send to ask about.
+type mailCheck struct {
+	id, task uuid.UUID
+	// status is what SkyNotify last said; since is when the send was on its
+	// way: handed over or, had it waited for its time, first seen not to.
+	status string
+	since  time.Time
+}
+
 // claimMailCheck takes the send to ask about next, no other core asking.
-func (s *PostgresStore) claimMailCheck(ctx context.Context, now time.Time) (id, task uuid.UUID, done time.Time, err error) {
-	err = s.pool.QueryRow(ctx, `UPDATE news_mail_outbox SET check_at = $2 WHERE id = (
+func (s *PostgresStore) claimMailCheck(ctx context.Context, now time.Time) (mailCheck, error) {
+	var m mailCheck
+	err := s.pool.QueryRow(ctx, `UPDATE news_mail_outbox SET check_at = $2 WHERE id = (
 			SELECT id FROM news_mail_outbox WHERE check_at <= $1 ORDER BY check_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-		RETURNING id, task_id, done_at`, now, now.Add(mailCheckEarly)).Scan(&id, &task, &done)
+		RETURNING id, task_id, COALESCE(delivery_status, ''), COALESCE((recipients ->> 'since')::timestamptz, done_at)`,
+		now, now.Add(mailCheckEarly)).Scan(&m.id, &m.task, &m.status, &m.since)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
 	}
-	return id, task, done, err
+	return m, err
 }
 
-func (s *PostgresStore) nextMailCheck(ctx context.Context, id uuid.UUID, at *time.Time) error {
-	_, err := s.pool.Exec(ctx, `UPDATE news_mail_outbox SET check_at = $2 WHERE id = $1`, id, at)
+// unknownCode is mailUnknown for a send of status not asked about again
+// though it has no outcome yet, else nothing.
+func unknownCode(status string, next *time.Time) string {
+	if next == nil && !sendOver(status) {
+		return mailUnknown
+	}
+	return ""
+}
+
+// nextMailCheck is for a check that learnt nothing: asked again at at, or no
+// more.
+func (s *PostgresStore) nextMailCheck(ctx context.Context, m mailCheck, at *time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE news_mail_outbox SET check_at = $2, last_code = COALESCE(NULLIF($3, ''), last_code) WHERE id = $1`,
+		m.id, at, unknownCode(m.status, at))
 	return err
 }
 
-func (s *PostgresStore) saveDelivery(ctx context.Context, id uuid.UUID, d EmailDelivery, next *time.Time) error {
-	raw, err := json.Marshal(d)
+// saveDelivery records how a send stands. One cancelled before its time, or
+// that could not go at it, reached nobody: its row ends too, with its audit
+// row, and the audience is free for a new version. reason is the code of one that
+// could not go.
+func (s *PostgresStore) saveDelivery(ctx context.Context, m mailCheck, d EmailDelivery, reason string, next *time.Time) error {
+	raw, err := json.Marshal(struct {
+		EmailDelivery
+		Since time.Time `json:"since"`
+	}{d, m.since})
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE news_mail_outbox SET delivery_status = $2, recipients = $3::jsonb, checked_at = $4, check_at = $5
-		WHERE id = $1`, id, d.Status, raw, d.CheckedAt, next)
-	return err
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// The record before its row, as the transitions lock them.
+		var owner *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT owner_team_group_id FROM news WHERE id = (SELECT news_id FROM news_mail_outbox WHERE id = $1)
+			FOR SHARE`, m.id).Scan(&owner); errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE news_mail_outbox SET delivery_status = $2, recipients = $3::jsonb, checked_at = $4, check_at = $5,
+			last_code = COALESCE(NULLIF($6, ''), last_code) WHERE id = $1`, m.id, d.Status, raw, d.CheckedAt, next, unknownCode(d.Status, next)); err != nil {
+			return err
+		}
+		state, kind, code := MailCancelled, EventEmailCancelled, ""
+		switch d.Status {
+		case notifyCancelled:
+		case notifyFireFailed:
+			state, kind, code = MailFailed, EventEmailFailed, reason
+		default:
+			return nil
+		}
+		ev := Event{ID: uuid.New(), OwnerTeamID: owner, Kind: kind, OccurredAt: d.CheckedAt, ActorBasis: BasisSystem, Source: SourceSystem,
+			Sync: map[string]any{"taskId": m.task.String()}}
+		err := tx.QueryRow(ctx, `UPDATE news_mail_outbox SET state = $2, last_code = COALESCE(NULLIF($3, ''), last_code), unanswered = false
+			WHERE id = $1 AND state = 'sent' RETURNING news_id, version_id, version_number`, m.id, state, code).
+			Scan(&ev.NewsID, &ev.VersionID, &ev.VersionNumber)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if state == MailFailed {
+			ev.Sync["code"] = code
+			if err := insertNotice(ctx, tx, Notice{ID: uuid.New(), Kind: NoticeMailFailed, NewsID: ev.NewsID, VersionID: ev.VersionID,
+				VersionNumber: ev.VersionNumber, Audience: AudienceApprovers, Decision: code, CreatedAt: d.CheckedAt, DueAt: d.CheckedAt}); err != nil {
+				return err
+			}
+		}
+		return insertEvent(ctx, tx, ev)
+	})
 }

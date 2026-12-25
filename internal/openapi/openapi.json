@@ -15092,7 +15092,7 @@
                         "type": "string"
                     },
                     "taskId": {
-                        "description": "TaskID is the send in SkyNotify; Code why it failed, or why the last try\ndid.",
+                        "description": "TaskID is the send in SkyNotify; Code why it failed, or why the last try\ndid; result_unknown on a sent one: core could not learn how it went.",
                         "type": "string"
                     },
                     "versionNumber": {
