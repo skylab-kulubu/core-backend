@@ -1,10 +1,11 @@
 # Account security notices
 
-A person is told when their password, a passkey, an authenticator app, a linked
-sign-in account or an e-mail address changes, whether they changed it or an
-administrator did. The notice is a Notification of SkyNotify's, so it comes by
-e-mail and lands in the inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the
-only sign of a change the person did not make, so neither can be turned off.
+A person is told when their password, a passkey, an authenticator app or an
+e-mail address changes, whether they changed it or an administrator did, and when
+they link or remove a sign-in account or an administrator removes one on the
+person card. The notice is a Notification of SkyNotify's, so it comes by e-mail
+and lands in the inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the only
+sign of a change the person did not make, so neither can be turned off.
 
 Off until `SECURITY_NOTIFICATION=on`. Unset or `off`, no change is told; another
 value stops core. Code: `internal/securitynotice`.
@@ -225,7 +226,8 @@ means Keycloak or SkyNotify is not configured; the startup log says which.
 Turning it off stops new notices; the queued ones still go. Before an older
 image, wait for `skylab_outbox_pending{outbox="mail_outbox"}` to reach 0: an
 older core leaves the rows waiting, and the down migration refuses while one
-does.
+does. A core that has the notices but not the sign-in account ones settles a
+waiting one of theirs without sending it.
 
 Off, `account_security_addresses` keeps its rows and nothing updates them: back
 on within a day, the first comparison still tells what changed in between. To
