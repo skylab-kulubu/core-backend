@@ -21,6 +21,10 @@ func NewCompetitionSubmissionHandler(svc *competition.Submissions) *CompetitionS
 }
 
 var submissionInputDetails = map[competition.InvalidReason]string{
+	competition.ErrSubmissionEmpty:    "Teslim için en az bir bağlantı ekleyin.",
+	competition.ErrTooManyLinks:       fmt.Sprintf("En fazla %d bağlantı ekleyin.", competition.MaxSubmissionLinks),
+	competition.ErrLinkInvalid:        fmt.Sprintf("Bağlantı https:// ile başlamalı, boşluk ve kullanıcı adı içermemeli, en fazla %d karakter olmalı.", competition.MaxSubmissionLinkRunes),
+	competition.ErrLinksNotTaken:      "Bu aşamada bağlantı teslim edilmiyor.",
 	competition.ErrSubmissionWindow:   "Son teslim zamanını girin. Açılış, son teslimden önce olmalı.",
 	competition.ErrSubmissionTakes:    "Bağlantı ya da dosyadan en az birini seçin.",
 	competition.ErrSubmissionFiles:    fmt.Sprintf("Dosya sayısı 1–%d arasında olmalı.", competition.MaxSubmissionFiles),
@@ -28,9 +32,21 @@ var submissionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrSubmissionTypes:    "Dosya türlerini listeden seçin, en az bir tür gerekir.",
 }
 
+var submitRefusalDetails = map[competition.SubmitRefusal]string{
+	competition.RefusedStatus:       "Yarışma şu an teslim almıyor.",
+	competition.RefusedNotTaken:     "Bu aşamada teslim alınmıyor.",
+	competition.RefusedNotOpen:      "Teslim henüz açılmadı.",
+	competition.RefusedClosed:       "Son teslim zamanı geçti.",
+	competition.RefusedDisqualified: "Tesliminiz yarışma dışı bırakıldı, yeniden teslim edemezsiniz.",
+	competition.RefusedLimit:        fmt.Sprintf("Bu aşama için en fazla %d kez teslim edebilirsiniz.", competition.MaxSubmissionVersions),
+}
+
 func submissionError(c fiber.Ctx, err error) error {
+	var refusal competition.SubmitRefusal
 	var reason competition.InvalidReason
 	switch {
+	case errors.As(err, &refusal):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", submitRefusalDetails[refusal], string(refusal))
 	case errors.As(err, &reason) && submissionInputDetails[reason] != "":
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", submissionInputDetails[reason], "competition_invalid", fiber.Map{"reason": string(reason)})
 	case errors.Is(err, competition.ErrCompetesHere):
@@ -119,5 +135,64 @@ func (h *CompetitionSubmissionHandler) SetSettings(c fiber.Ctx) error {
 	return h.onStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
 		settings, err := h.svc.SetSettings(c.Context(), p, id, stageID, in)
 		return stageSubmissionSettings{&settings}, fiber.StatusOK, err
+	})
+}
+
+// Mine is GET /v1/competitions/{id}/stages/{stageId}/submissions/mine.
+//
+//	@Summary		Kendi teslimlerimi al
+//	@Description	Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) teslimleri, son sürüm önce, ve aşamanın ne aldığı. canSubmit şu an teslim edilip edilemeyeceği; edilemiyorsa submitRefusal nedenidir ve teslim aynı kodla 409 alır: competition_status (yarışma açık ya da sürüyor değil), submissions_not_taken (aşama teslim almıyor), submission_not_open, submission_closed (son teslim geçti), submission_disqualified, submission_limit (20 sürüm). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
+//	@ID				listMyCompetitionSubmissions
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			stageId	path		string	true	"Aşama"	format(uuid)
+//	@Success		200		{object}	competition.MySubmissions
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz (invalid_id)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+//	@Router			/competitions/{id}/stages/{stageId}/submissions/mine [get]
+func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
+	return h.onStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
+		mine, err := h.svc.Mine(c.Context(), p, id, stageID)
+		return mine, fiber.StatusOK, err
+	})
+}
+
+// Submit is POST /v1/competitions/{id}/stages/{stageId}/submissions.
+//
+//	@Summary		Aşamanın görevini teslim et
+//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez). Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
+//	@ID				submitToCompetitionStage
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string						true	"Yarışma"	format(uuid)
+//	@Param			stageId	path		string						true	"Aşama"	format(uuid)
+//	@Param			body	body		competition.SubmissionInput	true	"Bağlantılar"
+//	@Success		201		{object}	competition.StageSubmission
+//	@Success		200		{object}	competition.StageSubmission	"Son sürümün aynısı; yeni sürüm yazılmadı"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi"
+//	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+//	@Failure		409		{object}	openapi.Problem	"Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/stages/{stageId}/submissions [post]
+func (h *CompetitionSubmissionHandler) Submit(c fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	var in competition.SubmissionInput
+	if err := decodeStrict(c.Body(), &in); err != nil {
+		return badBody(c)
+	}
+	return h.onStage(c, func(p authz.Principal, id, stageID uuid.UUID) (any, int, error) {
+		submission, created, err := h.svc.Submit(c.Context(), p, id, stageID, in)
+		if created {
+			return submission, fiber.StatusCreated, err
+		}
+		return submission, fiber.StatusOK, err
 	})
 }

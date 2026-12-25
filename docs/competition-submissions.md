@@ -39,6 +39,32 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 |---|---|---|
 | `GET submission-settings` | whoever reads the Competition as an organizer | the settings, or `null` |
 | `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
+| `GET submissions/mine` | the Entrant's own people | the settings, whether they may hand in now and why not, and every version, the last one first |
+| `POST submissions` | the Entrant's own people | a new version |
+
+An Entrant's own people are the person, or whoever is in the team now, by their
+own active Ticket. Everyone else gets the same 404 as for a Competition that does
+not exist: another Entrant, an organizer, whoever withdrew, was disqualified or
+left the team, and in a later Stage whoever did not advance. Nothing says that a
+Stage or a version is there but not theirs. A guest's Ticket has no account, so a
+guest hands nothing in.
+
+## Handing in
+
+- **The close is read as the row is written.** The submission holds the
+  Competition's row shared, then the Entrant's, and only then asks the database
+  for the time. A change of the settings, the status, the teams or who is in the
+  Stage takes the Competition's row, so it is either before the submission or
+  after it. The caller's clock is never asked.
+- **After the close an Entrant hands in nothing** (409 `submission_closed`), not
+  even late. An organizer may move `closesAt`; the history keeps from when to
+  when.
+- **Again is a version.** While the Stage is open any of the team sends another,
+  up to 20. The same from the same person as the last version is that version
+  again (200, nothing written), also after the close: their first answer got
+  lost.
+- **Links** are text. `https` with a host, no user name, no space or invisible
+  character, 500 characters, 5 of them. Core never opens, checks or previews one.
 
 Copying a Competition leaves the settings out: a close is a moment of its own
 Event.

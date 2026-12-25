@@ -1635,6 +1635,8 @@ func New(deps Deps) *fiber.App {
 		submissions := handlers.NewCompetitionSubmissionHandler(deps.CompetitionSubmissions)
 		app.Get("/v1/competitions/:id/stages/:stageId/submission-settings", submissions.Settings)
 		app.Put("/v1/competitions/:id/stages/:stageId/submission-settings", body16K, submissions.SetSettings)
+		app.Get("/v1/competitions/:id/stages/:stageId/submissions/mine", submissions.Mine)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)
