@@ -41,3 +41,13 @@ name.
 
 It holds the person's Competitions while it runs, as whoever hands something in
 holds the same row shared, so nothing of theirs lands afterwards.
+
+## Retention
+
+A year after the Event the sweep empties what was handed in
+([retention-sweep.md](retention-sweep.md), `competition_submission_files` and
+`competition_submission_content`): files, links, reasons and who. The versions
+stay as counts. The last version of an Entrant with an award in the last
+published result is the Club archive's and stays; their earlier versions go. An
+Event with no date is counted and left. Both rules run whether or not the
+feature is on.
