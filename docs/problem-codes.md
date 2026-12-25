@@ -616,6 +616,7 @@ and [news-workflow.md](news-workflow.md).
 | 409 | `audience_year_not_set` | `POST /v1/audiences/resolve` | today is in no membership year |
 | 409 | `audience_year_changed` | the same | `seasonId` is not today's year |
 | 503 | `audience_year_members_off` | the same | `CLUB_MEMBERSHIP` is off |
+| 503 | `audience_year_members_unavailable` | the same | the year or its members' records could not be read. Retry-After gives 30 seconds |
 | 409 | `news_email_year_unavailable` (`field: email`) | a News's draft, submission, approval, count and test | there is no year to e-mail the members of |
 | 409 | `news_email_year_changed` (`field: email`) | the same | the audience's year is not today's: choose it again |
 

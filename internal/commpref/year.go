@@ -3,6 +3,7 @@ package commpref
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/google/uuid"
@@ -23,6 +24,9 @@ var (
 	ErrYearNotSet = errors.New("communication preference: no membership year today")
 	// ErrYearChanged: the year asked for is not today's.
 	ErrYearChanged = errors.New("communication preference: another membership year")
+	// ErrYearMembersUnavailable: the year or its members' records cannot be
+	// read now.
+	ErrYearMembersUnavailable = errors.New("communication preference: year members unavailable")
 )
 
 // YearMembership is what is read of the club memberships
@@ -74,7 +78,7 @@ func (a *Audience) CurrentYear(ctx context.Context) (AudienceYear, error) {
 	}
 	year, ok, err := a.years.CurrentYear(ctx)
 	if err != nil {
-		return AudienceYear{}, err
+		return AudienceYear{}, fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
 	}
 	if !ok {
 		return AudienceYear{}, ErrYearNotSet
@@ -93,7 +97,7 @@ func (a *Audience) yearAudience(ctx context.Context, asked uuid.UUID) (year Audi
 	}
 	ids, others, err := a.years.YearAccounts(ctx, year.SeasonID)
 	if err != nil {
-		return AudienceYear{}, nil, nil, err
+		return AudienceYear{}, nil, nil, fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
 	}
 	accounts = make(map[uuid.UUID]bool, len(ids))
 	for _, id := range ids {
@@ -189,8 +193,11 @@ func (r *Recipients) markYearMembers(ctx context.Context, index *addressIndex, q
 		return nil
 	}
 	year, ok, err := r.years.CurrentYear(ctx)
-	if err != nil || !ok {
-		return err
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
+	}
+	if !ok {
+		return nil
 	}
 	var addresses []string
 	for i, q := range queries {
@@ -201,11 +208,11 @@ func (r *Recipients) markYearMembers(ctx context.Context, index *addressIndex, q
 	}
 	accounts, err := r.years.YearMembers(ctx, year.SeasonID, ids)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
 	}
 	unlinked, err := r.years.YearAddresses(ctx, year.SeasonID, addresses)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
 	}
 	// The directory may be older than the account that has the address: core's
 	// own rows are asked too.
@@ -218,7 +225,7 @@ func (r *Recipients) markYearMembers(ctx context.Context, index *addressIndex, q
 	taken := map[string]bool{}
 	if len(unmatched) > 0 {
 		if taken, err = r.years.AccountAddresses(ctx, unmatched); err != nil {
-			return err
+			return fmt.Errorf("%w: %v", ErrYearMembersUnavailable, err)
 		}
 	}
 	for i, q := range queries {

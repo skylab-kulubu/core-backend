@@ -8139,7 +8139,7 @@
                         "type": "integer"
                     },
                     "noAccount": {
-                        "description": "NoAccount: a Year member without an account yet whom the asker did not\nask for (AudienceRequest.WithoutAccount), on AudienceYearMembers alone.\nA record that repeats another is not counted.",
+                        "description": "NoAccount: a Year member without an account yet whom the mail does not\nreach. When the asker did not ask for them\n(AudienceRequest.WithoutAccount), all of them, on AudienceYearMembers\nalone; when it did, only those whose record has no address any more.",
                         "type": "integer"
                     },
                     "noEmail": {
@@ -25042,7 +25042,7 @@
         },
         "/audiences/resolve": {
             "post": {
-                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members kayıtlı herkes, aidat ödesin ödemesin (teams boş), type=year_members bugünün üyelik yılının üyeleri, type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). withoutAccount=true, members ve year_members kitlesine bugünün üyelik yılının henüz hesabı olmayan üyelerini kayıtlarındaki adresle katar: bu alıcılarda userId ve unsubscribeUrl yoktur, kapatma bağlantısını soran verir; sayıları counts.withoutAccount. Adresi bir hesabın doğrulanmış adresi olan üye hesabıyla alır. Alan yoksa hesabı olmayan kimse dönmez. Alıcılar sayfa sayfa gelir: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). year_members yılını seasonId ile söyler; yalnız sayı sorulurken boş bırakılabilir ve cevap bugünün yılını year ile verir. O yıl artık bugünün yılı değilse 409 audience_year_changed, bugün hiçbir üyelik yılında değilse 409 audience_year_not_set: başka kitle dönmez. skipped.noAccount o yılın hesabı olmayan ve withoutAccount istenmediği için dönmeyen üyeleridir. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
+                "description": "SkyNotify bir Haber gönderiminin kime gideceğini sorar (docs/news-audience.md): type=members kayıtlı herkes, aidat ödesin ödemesin (teams boş), type=year_members bugünün üyelik yılının üyeleri, type=teams adı geçen ekipler (Group yolu ya da kimliği, en çok 32) ve onları izleyenler. newsKind duyuru ya da haber; visibility kaydın kime açık olduğu (boşsa herkes; uyeler ve ekipler yalnız NEWS_AUDIENCE_PRIVATE_VISIBILITY açıkken, ekipler visibilityTeams ister). withoutAccount=true, members ve year_members kitlesine bugünün üyelik yılının henüz hesabı olmayan üyelerini kayıtlarındaki adresle katar: bu alıcılarda userId ve unsubscribeUrl yoktur, kapatma bağlantısını soran verir; sayıları counts.withoutAccount. Adresi bir hesabın doğrulanmış adresi olan üye hesabıyla alır. Alan yoksa hesabı olmayan kimse dönmez. Alıcılar sayfa sayfa gelir: after=next ile next null olana dek sorulur. Her alıcıda Primary e-posta, ad, girdiği kategoriler, neden satırı ve abonelikten çıkış bağlantısı; counts bütün kitlenin sayıları, skipped dışarıda kalanlar nedenleriyle. countOnly=true yalnız sayıları verir (items ve next yok). year_members yılını seasonId ile söyler; yalnız sayı sorulurken boş bırakılabilir ve cevap bugünün yılını year ile verir. O yıl artık bugünün yılı değilse 409 audience_year_changed, bugün hiçbir üyelik yılında değilse 409 audience_year_not_set: başka kitle dönmez. skipped.noAccount postanın ulaşmadığı hesabı olmayan üyelerdir: withoutAccount istenmediyse year_members için o yılınkilerin hepsi, istendiyse yalnız kaydında artık adres olmayanlar. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 audience_resolve_rate_limited (Retry-After). Kişinin token'ı rolü taşısa da 403 alır.",
                 "operationId": "resolveAudience",
                 "parameters": [
                     {
@@ -25175,7 +25175,7 @@
                                 }
                             }
                         },
-                        "description": "Duyuru tercihleri kapalı (audience_unavailable), üyelik yılı kapalı (audience_year_members_off) ya da kişi dizini cevap vermiyor (audience_directory_unavailable)"
+                        "description": "Duyuru tercihleri kapalı (audience_unavailable), üyelik yılı kapalı (audience_year_members_off), üyelik kayıtları okunamıyor (audience_year_members_unavailable; Retry-After 30) ya da kişi dizini cevap vermiyor (audience_directory_unavailable; Retry-After 30)"
                     }
                 },
                 "security": [

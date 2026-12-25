@@ -202,9 +202,11 @@ func TestAudienceWithoutAccountOnce(t *testing.T) {
 	years := f.withYear("front")
 	f.withoutAccounts(years)
 	years.others = []membership.WithoutAccount{{ID: uuid.New(), Name: "Elif Bir", Email: " ELIF@example.test"}, {ID: uuid.New()}}
-	page := f.resolve(asking(everyone()))
-	if got := addressed(page); len(got) != 2 || page.Counts.WithoutAccount != 2 || page.Skipped.NoAccount != 1 {
-		t.Fatalf("%v %+v %+v", got, page.Counts, page.Skipped)
+	for _, req := range []AudienceRequest{everyone(), yearMembers(thisYear)} {
+		page := f.resolve(asking(req))
+		if got := addressed(page); len(got) != 2 || page.Counts.WithoutAccount != 2 || page.Skipped.NoAccount != 1 {
+			t.Errorf("%s: %v %+v %+v", req.Type, got, page.Counts, page.Skipped)
+		}
 	}
 }
 
@@ -233,13 +235,12 @@ func TestAudienceWithoutAccountIsOfToday(t *testing.T) {
 // Whose the addresses are cannot be read, or who paid: the question is
 // refused, never answered without them or with a guess.
 func TestAudienceWithoutAccountUnreadIsRefused(t *testing.T) {
-	down := errors.New("postgres is down")
 	for name, tc := range map[string]struct {
 		change func(*fakeAddressBook, *fakeYears)
 		want   error
 	}{
 		"Keycloak": {func(b *fakeAddressBook, _ *fakeYears) { b.failLinks = true }, ErrAddressDirectoryUnavailable},
-		"the year": {func(_ *fakeAddressBook, y *fakeYears) { y.fail = down }, down},
+		"the year": {func(_ *fakeAddressBook, y *fakeYears) { y.fail = errors.New("postgres is down") }, ErrYearMembersUnavailable},
 	} {
 		for _, req := range []AudienceRequest{everyone(), yearMembers(thisYear)} {
 			f := newAudienceFixture(t, false)

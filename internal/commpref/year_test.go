@@ -146,7 +146,6 @@ func TestAudienceMembersDoNotDependOnTheYear(t *testing.T) {
 // everyone, to another year's members or to nobody in silence.
 func TestAudienceYearMembersAreRefusedNotWidened(t *testing.T) {
 	ctx := context.Background()
-	down := errors.New("postgres is down")
 	for name, tc := range map[string]struct {
 		change func(f *audienceFixture, y *fakeYears)
 		req    AudienceRequest
@@ -155,7 +154,7 @@ func TestAudienceYearMembersAreRefusedNotWidened(t *testing.T) {
 		"off":               {func(f *audienceFixture, _ *fakeYears) { f.audience.SetYearMembership(nil) }, yearMembers(thisYear), ErrYearMembersOff},
 		"no year":           {func(_ *audienceFixture, y *fakeYears) { y.today = uuid.Nil }, yearMembers(thisYear), ErrYearNotSet},
 		"the year is over":  {func(_ *audienceFixture, y *fakeYears) { y.today = nextYear }, yearMembers(thisYear), ErrYearChanged},
-		"unread":            {func(_ *audienceFixture, y *fakeYears) { y.fail = down }, yearMembers(thisYear), down},
+		"unread":            {func(_ *audienceFixture, y *fakeYears) { y.fail = errors.New("postgres is down") }, yearMembers(thisYear), ErrYearMembersUnavailable},
 		"no year named":     {nil, yearMembers(uuid.Nil), ErrInvalid},
 		"with teams":        {nil, AudienceRequest{Type: AudienceYearMembers, SeasonID: thisYear, Teams: []string{"g-front"}, Kind: KindAnnouncement}, ErrInvalid},
 		"members of a year": {nil, AudienceRequest{Type: AudienceMembers, SeasonID: thisYear, Kind: KindAnnouncement}, ErrInvalid},
@@ -308,10 +307,9 @@ func TestRecipientsYearMemberIsReadNow(t *testing.T) {
 // "yes" a mail nobody consented to.
 func TestRecipientsYearUnreadFailsTheQuestion(t *testing.T) {
 	f := newRecipientsFixture(t)
-	down := errors.New("postgres is down")
-	f.recipients.SetYearMembership(&fakeYears{today: thisYear, fail: down})
+	f.recipients.SetYearMembership(&fakeYears{today: thisYear, fail: errors.New("postgres is down")})
 	for _, q := range []RecipientQuery{email("personal@example.test"), email("elif@example.test")} {
-		if out, err := f.recipients.Resolve(context.Background(), ChannelEmail, Club(KindAnnouncement), []RecipientQuery{q}); !errors.Is(err, down) || out != nil {
+		if out, err := f.recipients.Resolve(context.Background(), ChannelEmail, Club(KindAnnouncement), []RecipientQuery{q}); !errors.Is(err, ErrYearMembersUnavailable) || out != nil {
 			t.Fatalf("%+v = %+v, %v", q, out, err)
 		}
 	}

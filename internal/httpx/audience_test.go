@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -138,6 +139,13 @@ func TestAudienceRouteWithoutAccount(t *testing.T) {
 				t.Errorf("not asked (%q): %d %v %s", query, got.status, err, got.raw)
 			}
 		}
+		// The records cannot be read now: whoever asked asks again.
+		year.fail = errors.New("postgres is down")
+		if got := ask("?withoutAccount=true"); got.status != fiber.StatusServiceUnavailable || got.header.Get("Retry-After") != "30" ||
+			!strings.Contains(string(got.raw), `"code":"audience_year_members_unavailable"`) || strings.Contains(string(got.raw), "counts") {
+			t.Errorf("unread: %d %v %s", got.status, got.header, got.raw)
+		}
+		year.fail = nil
 		if got := ask("?withoutAccount=evet"); got.status != fiber.StatusBadRequest || !strings.Contains(string(got.raw), "audience_invalid") {
 			t.Errorf("not a yes or no: %d %s", got.status, got.raw)
 		}

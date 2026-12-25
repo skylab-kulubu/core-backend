@@ -211,9 +211,10 @@ type AudienceSkipped struct {
 	// DuplicateEmail: another recipient (the lower user id) has the same
 	// address, lower-cased.
 	DuplicateEmail int `json:"duplicateEmail"`
-	// NoAccount: a Year member without an account yet whom the asker did not
-	// ask for (AudienceRequest.WithoutAccount), on AudienceYearMembers alone.
-	// A record that repeats another is not counted.
+	// NoAccount: a Year member without an account yet whom the mail does not
+	// reach. When the asker did not ask for them
+	// (AudienceRequest.WithoutAccount), all of them, on AudienceYearMembers
+	// alone; when it did, only those whose record has no address any more.
 	NoAccount int `json:"noAccount"`
 }
 

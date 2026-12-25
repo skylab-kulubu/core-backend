@@ -158,6 +158,7 @@ checks the address too before sending a News send.
 | 409 | `audience_year_not_set` | `year_members` while today is in no membership year |
 | 409 | `audience_year_changed` | `seasonId` is not today's year |
 | 503 | `audience_year_members_off` | `year_members` while `CLUB_MEMBERSHIP` is off |
+| 503 | `audience_year_members_unavailable` (`Retry-After: 30`) | with `year_members` or `withoutAccount`, the year or its members' records could not be read; ask again |
 | 403 | `audience_service_only` | a person's token |
 | 403 | `audience_role_missing` | a service account without `audience:read` |
 | 503 | `audience_unavailable` | no link key set (`COMMUNICATION_PREFERENCE_KEY` or a newer version): no link can be signed |
@@ -238,8 +239,13 @@ goes on without them. Whose the address is follows the
 | two records have it | mailed once |
 | emptied by the [retention](club-membership.md#retention) | nobody; `noAccount` |
 
+An address that is one account's verified Primary e-mail is that account's even
+when another account has it verified as its school or personal address: the mail
+goes to the same mailbox. The recipient question answers `ambiguous` there.
+
 A cancelled, erased or past record is not read. When the records or the address
-directory cannot be read the audience is refused, never answered without them.
+directory cannot be read the audience is refused (`503`), never answered without
+them.
 The panel's count asks with it as well.
 
 SkyNotify learns `year_members` before core offers it to anyone. Until then a
