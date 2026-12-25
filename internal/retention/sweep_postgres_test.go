@@ -350,6 +350,9 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["competition_result_member_names"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// competition_staff has its own test (competition_staff_postgres_test.go).
 	want["competition_staff"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// So have the competition submissions' (competition_submissions_postgres_test.go).
+	want["competition_submission_files"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_submission_content"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// form_respondents has its own test (form_respondents_postgres_test.go).
 	want["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
@@ -408,6 +411,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["competition_result_names"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["competition_result_member_names"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["competition_staff"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_submission_files"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_submission_content"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
