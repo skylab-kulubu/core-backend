@@ -8,7 +8,7 @@
 // team_audit_records (via console), written once per event; a new row of a
 // Privileged Group's membership or of a Group's role mappings goes to the
 // privilege notice and the membership mail, as the same change made in the
-// panel does. A person's password reset or credential removed there is told
+// panel does. A person's password set or credential removed there is told
 // to them (Config.Accounts) and is no row. Nothing is undone: the console
 // stays the emergency door, and this is its detection.
 package consoleaudit
@@ -60,6 +60,20 @@ const (
 	// cursor older than RetentionWarn may have missed some.
 	Retention     = 30 * 24 * time.Hour
 	RetentionWarn = 29 * 24 * time.Hour
+	// PasswordWindow is how long before an account's update its password may
+	// have been set to be that update's. Keycloak stamps both within the one
+	// request, by the same clock. An update is looked at once it is this old:
+	// what else happened to the password at that moment is known by then.
+	PasswordWindow = 10 * time.Second
+	// MaxPasswordChecks is how many people's passwords one pass looks at for
+	// their accounts' updates, each once however many updates they have; the
+	// next pass goes on with the others. MaxFailedChecks is how many of those
+	// reads may fail before the pass leaves the rest to the next one.
+	MaxPasswordChecks = 200
+	MaxFailedChecks   = 3
+	// maxCheckAge is the oldest update looked at: an older change is not told
+	// (securitynotice).
+	maxCheckAge = 24 * time.Hour
 	// maxCursorIDs bounds the ids kept for the cursor's millisecond.
 	maxCursorIDs = 1000
 	// passTimeout bounds one pass.
@@ -77,7 +91,14 @@ type Source interface {
 	ClientInfoOf(ctx context.Context, clientID string) (identity.ClientInfo, error)
 	// GetGroup reads a Group by id, for its path.
 	GetGroup(ctx context.Context, idOrPath string) (identity.Group, error)
+	// AccountCredentials are a person's credentials, for when their password
+	// was set; PasswordSetByPerson is whether they set it themselves between
+	// from and to.
+	AccountCredentials(ctx context.Context, id uuid.UUID) ([]identity.AccountCredential, error)
+	PasswordSetByPerson(ctx context.Context, id uuid.UUID, from, to time.Time) (bool, error)
 }
+
+var _ Source = (*identity.Keycloak)(nil)
 
 // Cursor is where the reader stands: the newest event time it has read
 // (epoch milliseconds) and the ids it has read at that time.
@@ -134,7 +155,7 @@ type Config struct {
 	Membership identity.MembershipNotifier
 	Terms      identity.MembershipNotifier
 	Roles      identity.GroupRolesNotifier
-	// Accounts tells a person of their password reset and of a credential of
+	// Accounts tells a person of their password set and of a credential of
 	// theirs removed; nil when that is off, and their events are not read.
 	// Only what comes after it was turned on is told.
 	Accounts AccountNotices
@@ -156,6 +177,16 @@ type accountNotice struct {
 	person uuid.UUID
 	change identity.AccountChange
 	at     int64
+	// update is an account's update: told only if it set the password.
+	update bool
+}
+
+// passwordEvent is an event that may have set a person's password: a reset,
+// or an update of their account.
+type passwordEvent struct {
+	id    string
+	at    int64
+	reset bool
 }
 
 // Service reads the console's changes.
@@ -177,12 +208,16 @@ type Service struct {
 	// from read.
 	read    Cursor
 	waiting []accountNotice
+	// passwords are the password events of each person that recent holds,
+	// core's own resets too.
+	passwords map[uuid.UUID][]passwordEvent
 
 	mu      sync.Mutex
 	events  map[string]int
 	passes  map[string]int
 	gaps    int
 	direct  int
+	updates int
 	lastOK  time.Time
 	lagSecs float64
 }
@@ -209,7 +244,7 @@ func NewService(cfg Config) (*Service, error) {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	return &Service{cfg: cfg, recent: map[string]int64{}, events: map[string]int{}, passes: map[string]int{}}, nil
+	return &Service{cfg: cfg, recent: map[string]int64{}, passwords: map[uuid.UUID][]passwordEvent{}, events: map[string]int{}, passes: map[string]int{}}, nil
 }
 
 // Outcomes of one event (skylab_console_audit_events_total).
@@ -221,6 +256,7 @@ const (
 	outcomeSkippedError  = "skipped_error"
 	outcomeUnsupported   = "unsupported"
 	outcomeWriteFailed   = "write_failed"
+	outcomeUnchecked     = "unchecked"
 	passOK, passFailed   = "ok", "failed"
 	passLocked           = "locked"
 	clientConsoleMaster  = "keycloak:master"
@@ -232,7 +268,8 @@ const (
 
 // Pass reads what Keycloak has from the cursor on, at most MaxPages pages of
 // new events, and then tells the people whose accounts changed. It fails while
-// one of them cannot be told; what it read is recorded all the same.
+// one of them cannot be told; what it read is recorded all the same. An
+// account's update whose password cannot be read only waits.
 // The first pass sets the cursor to now: what came before is not read.
 func (s *Service) Pass(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, passTimeout)
@@ -322,7 +359,10 @@ func (s *Service) save(ctx context.Context) error {
 
 // readEvents handles the events from s.read on.
 func (s *Service) readEvents(ctx context.Context) error {
-	from := max(0, s.read.Time-Overlap.Milliseconds())
+	// Read PasswordWindow further back than the overlap: the overlap's first
+	// update of an account may follow the event that set the password.
+	overlap := s.read.Time - Overlap.Milliseconds()
+	from := max(0, overlap-PasswordWindow.Milliseconds())
 	handled := map[string]bool{}
 	for pages := 0; pages < MaxPages; {
 		events, err := s.cfg.Source.AdminEvents(ctx, from, PageSize, s.ResourceTypes())
@@ -339,7 +379,7 @@ func (s *Service) readEvents(ctx context.Context) error {
 				continue
 			}
 			fresh = true
-			if err := s.handle(ctx, e); err != nil {
+			if err := s.handle(ctx, e, overlap); err != nil {
 				// The cursor stays at or before e: the next pass reads it
 				// again.
 				return errors.Join(err, s.save(ctx))
@@ -365,24 +405,52 @@ func (s *Service) readEvents(ctx context.Context) error {
 		}
 		from = next
 	}
-	// What the overlap can no longer reach is forgotten.
+	s.forget()
+	return nil
+}
+
+// forget drops what the overlap can no longer reach, but for the password
+// events of a person whose update waits.
+func (s *Service) forget() {
+	before := s.read.Time - 2*Overlap.Milliseconds()
 	for id, at := range s.recent {
-		if at < s.read.Time-2*Overlap.Milliseconds() {
+		if at < before {
 			delete(s.recent, id)
 		}
 	}
-	return nil
+	waits := map[uuid.UUID]bool{}
+	for _, w := range s.waiting {
+		if w.update {
+			waits[w.person] = true
+		}
+	}
+	for person, events := range s.passwords {
+		if waits[person] {
+			continue
+		}
+		events = slices.DeleteFunc(events, func(e passwordEvent) bool { return e.at < before })
+		if len(events) == 0 {
+			delete(s.passwords, person)
+			continue
+		}
+		s.passwords[person] = events
+	}
 }
 
 // handle writes e's row and, for a new one, tells the notifiers. An error
 // is a row that could not be written: the reading stops before e. What a
-// person is to be told waits for tellAccounts.
-func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
+// person is to be told waits for tellAccounts. An account's update from before
+// overlap was looked at already: it only says what may have set a password.
+func (s *Service) handle(ctx context.Context, e identity.AdminEvent, overlap int64) error {
+	own := e.AuthUserID != "" && e.AuthUserID == s.self.String()
+	if e.Error == "" && e.ResourceType == accountResource {
+		s.notePassword(e, own)
+	}
 	switch {
 	case e.Error != "":
 		s.countEvent(outcomeSkippedError)
 		return nil
-	case e.AuthUserID != "" && e.AuthUserID == s.self.String():
+	case own:
 		// core's own write: its row names the person already.
 		s.countEvent(outcomeSkippedSelf)
 		return nil
@@ -392,7 +460,12 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 			s.countEvent(outcomeUnsupported)
 			return nil
 		}
-		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time})
+		update := e.OperationType == "UPDATE"
+		if update && e.Time < overlap {
+			s.countEvent(outcomeDuplicate)
+			return nil
+		}
+		s.waiting = append(s.waiting, accountNotice{event: e.ID, person: person, change: change, at: e.Time, update: update})
 		return nil
 	}
 	actor, err := uuid.Parse(e.AuthUserID)
@@ -430,56 +503,203 @@ func (s *Service) handle(ctx context.Context, e identity.AdminEvent) error {
 	return nil
 }
 
-// tellAccounts tells the people whose password was reset or whose credential
+// notePassword keeps e when it may have set a person's password. core's own
+// updates of an account never do.
+func (s *Service) notePassword(e identity.AdminEvent, own bool) {
+	person, change, ok := accountChange(e)
+	reset := e.OperationType == "ACTION"
+	if !ok || change != identity.AccountChangePassword || (own && !reset) {
+		return
+	}
+	s.passwords[person] = append(s.passwords[person], passwordEvent{id: e.ID, at: e.Time, reset: reset})
+}
+
+// tellAccounts tells the people whose password was set or whose credential
 // was removed. One who cannot be told keeps waiting, and nobody else does for
 // them. A reconciler's change is told as anybody's: none touches a person's
 // credentials, so one that does is not its work.
 func (s *Service) tellAccounts(ctx context.Context) error {
 	if len(s.waiting) == 0 {
+		s.count(func() { s.updates = 0 })
 		return nil
 	}
-	var failed error
-	var left []accountNotice
+	// unread is a password's time that could not be read: the update waits,
+	// and the pass is no failed one for it.
+	var failed, unread error
+	// left could not be told, later is not looked at in this pass, rest was
+	// not reached.
+	var left, later, rest []accountNotice
+	checks := passwordChecks{times: map[uuid.UUID]time.Time{}}
+	unchecked := 0
 	for i, w := range s.waiting {
-		again, err := s.cfg.Accounts.ConsoleChanged(ctx, w.event, w.person, w.change, time.UnixMilli(w.at).UTC())
+		answer, err := told, error(nil)
+		if w.update {
+			answer, err = s.checkUpdate(ctx, w, &checks)
+		}
 		switch {
 		case err != nil:
-			s.countEvent(outcomeWriteFailed)
-			if failed == nil {
-				failed = err
+			if unread == nil {
+				unread = err
 			}
 			left = append(left, w)
-		case again:
-			s.countEvent(outcomeDuplicate)
+		case answer == askLater:
+			later = append(later, w)
+		case answer == tooLate:
+			s.countEvent(outcomeUnchecked)
+			unchecked++
+		case answer == notTold:
+			s.countEvent(outcomeUnsupported)
 		default:
-			s.countEvent(outcomeAccountNotice)
+			again, tellErr := s.cfg.Accounts.ConsoleChanged(ctx, w.event, w.person, w.change, time.UnixMilli(w.at).UTC())
+			switch {
+			case tellErr != nil:
+				s.countEvent(outcomeWriteFailed)
+				if failed == nil {
+					failed = tellErr
+				}
+				left = append(left, w)
+			case again:
+				s.countEvent(outcomeDuplicate)
+			default:
+				s.countEvent(outcomeAccountNotice)
+			}
 		}
-		if rest := s.waiting[i+1:]; ctx.Err() != nil && len(rest) > 0 {
-			// Whoever was not reached comes first in the next pass: the ones
-			// that took this one's time would take that one's too.
-			left = append(slices.Clone(rest), left...)
+		if ctx.Err() != nil {
+			rest = s.waiting[i+1:]
 			failed = ctx.Err()
 			break
 		}
 	}
-	s.waiting = left
+	if unchecked > 0 {
+		s.cfg.Logf("keycloak console audit: WARN %d update(s) of an account were not looked at within %s; if one set a password, its person is not told", unchecked, maxCheckAge)
+	}
+	// Whoever was not reached comes first in the next pass, and whoever failed
+	// last: the ones that took this one's time would take that one's too.
+	s.waiting = slices.Concat(rest, later, left)
+	waiting := 0
+	for _, w := range s.waiting {
+		if w.update {
+			waiting++
+		}
+	}
+	s.count(func() { s.updates = waiting })
+	if unread != nil {
+		s.cfg.Logf("keycloak console audit: WARN %d update(s) of an account wait to be looked at: %v", waiting, unread)
+	}
 	if failed != nil {
-		failed = fmt.Errorf("consoleaudit: account notice, %d waiting: %w", len(left), failed)
+		failed = fmt.Errorf("consoleaudit: account notice, %d waiting: %w", len(s.waiting), failed)
 	}
 	return errors.Join(failed, s.save(ctx))
 }
 
+// answer is what checkUpdate says of an account's update.
+type answer int
+
+const (
+	// told: it set the password.
+	told answer = iota
+	notTold
+	// askLater: the next pass looks at it.
+	askLater
+	// tooLate: it was not looked at within maxCheckAge.
+	tooLate
+)
+
+// passwordChecks are one pass's reads of when people's passwords were set:
+// zero for a person without one.
+type passwordChecks struct {
+	times  map[uuid.UUID]time.Time
+	failed int
+}
+
+// checkUpdate reports whether the account's update w set the password, by when
+// the password was set. The first event since then is the one that set it, so
+// one password is told once; the person's own change is told as theirs.
+func (s *Service) checkUpdate(ctx context.Context, w accountNotice, checks *passwordChecks) (answer, error) {
+	switch age := s.cfg.Now().Sub(time.UnixMilli(w.at)); {
+	case age > maxCheckAge:
+		return tooLate, nil
+	case age < PasswordWindow:
+		return askLater, nil
+	}
+	set, read := checks.times[w.person]
+	if !read {
+		if checks.failed >= MaxFailedChecks || len(checks.times) >= MaxPasswordChecks {
+			return askLater, nil
+		}
+		var err error
+		if set, err = s.passwordTime(ctx, w.person); err != nil {
+			checks.failed++
+			return askLater, err
+		}
+		checks.times[w.person] = set
+	}
+	if set.IsZero() || !s.setPassword(w, set.UnixMilli()) {
+		return notTold, nil
+	}
+	if checks.failed >= MaxFailedChecks {
+		return askLater, nil
+	}
+	own, err := s.cfg.Source.PasswordSetByPerson(ctx, w.person, set, set.Add(PasswordWindow))
+	switch {
+	case err != nil:
+		checks.failed++
+		return askLater, fmt.Errorf("the person's own changes could not be read: %w", err)
+	case own:
+		return notTold, nil
+	}
+	return told, nil
+}
+
+// passwordTime is when person's password was set; zero without one, or without
+// the account.
+func (s *Service) passwordTime(ctx context.Context, person uuid.UUID) (time.Time, error) {
+	credentials, err := s.cfg.Source.AccountCredentials(ctx, person)
+	if errors.Is(err, identity.ErrNotFound) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("the credentials could not be read: %w", err)
+	}
+	for _, c := range credentials {
+		if c.Type == "password" && c.CreatedAt != nil {
+			return *c.CreatedAt, nil
+		}
+	}
+	return time.Time{}, nil
+}
+
+// setPassword reports whether the password set at that millisecond is w's: set
+// within PasswordWindow before it, with no other event of the person's in
+// between that may have set it.
+func (s *Service) setPassword(w accountNotice, set int64) bool {
+	if set > w.at || w.at-set > PasswordWindow.Milliseconds() {
+		return false
+	}
+	return !slices.ContainsFunc(s.passwords[w.person], func(e passwordEvent) bool {
+		if e.at < set {
+			return false
+		}
+		return e.at < w.at || (e.at == w.at && (e.reset || e.id < w.event))
+	})
+}
+
 // accountChange is whose account e changed and how: users/{user}/reset-password
-// or users/{user}/credentials/{credential}, both of an ACTION. False: another
-// event of an account.
+// or users/{user}/credentials/{credential}, both of an ACTION, or an UPDATE of
+// users/{user}, which is a password's change if it set one (checkUpdate).
+// False: another event of an account.
 func accountChange(e identity.AdminEvent) (uuid.UUID, identity.AccountChange, bool) {
 	parts := strings.Split(strings.Trim(e.ResourcePath, "/"), "/")
-	if e.OperationType != "ACTION" || len(parts) < 3 || parts[0] != "users" {
+	if len(parts) < 2 || parts[0] != "users" {
 		return uuid.Nil, "", false
 	}
 	person, err := uuid.Parse(parts[1])
 	switch {
 	case err != nil:
+		return uuid.Nil, "", false
+	case e.OperationType == "UPDATE" && len(parts) == 2:
+		return person, identity.AccountChangePassword, true
+	case e.OperationType != "ACTION":
 		return uuid.Nil, "", false
 	case len(parts) == 3 && parts[2] == "reset-password":
 		return person, identity.AccountChangePassword, true
@@ -850,7 +1070,7 @@ func (s *Service) countPass(outcome string)  { s.count(func() { s.passes[outcome
 
 // eventOutcomes and passOutcomes are every label the metrics carry.
 var (
-	eventOutcomes = []string{outcomeRecorded, outcomeAccountNotice, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed}
+	eventOutcomes = []string{outcomeRecorded, outcomeAccountNotice, outcomeDuplicate, outcomeSkippedSelf, outcomeSkippedError, outcomeUnsupported, outcomeWriteFailed, outcomeUnchecked}
 	passOutcomes  = []string{passOK, passFailed, passLocked}
 )
 
@@ -870,6 +1090,7 @@ func (s *Service) Prometheus() string {
 	}
 	fmt.Fprintf(&b, "# HELP skylab_console_audit_gap_total Passes that found the cursor older than Keycloak keeps events.\n# TYPE skylab_console_audit_gap_total counter\nskylab_console_audit_gap_total %d\n", s.gaps)
 	fmt.Fprintf(&b, "# HELP skylab_console_audit_direct_user_roles_total Roles mapped to or unmapped from a person directly in the console.\n# TYPE skylab_console_audit_direct_user_roles_total counter\nskylab_console_audit_direct_user_roles_total %d\n", s.direct)
+	fmt.Fprintf(&b, "# HELP skylab_console_audit_updates_waiting Updates of an account not looked at yet for a password they set, or not told.\n# TYPE skylab_console_audit_updates_waiting gauge\nskylab_console_audit_updates_waiting %d\n", s.updates)
 	last := 0.0
 	if !s.lastOK.IsZero() {
 		last = float64(s.lastOK.Unix())

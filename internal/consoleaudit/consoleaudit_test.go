@@ -38,6 +38,34 @@ type source struct {
 	reads   int
 	failAll bool
 	groups  map[string]identity.Group
+
+	// passwords is when each person's password was set, own the ones they set
+	// themselves. checked is whose credentials were read, in order; checkErr
+	// fails those reads, for the people of unread only when it has any.
+	passwords map[uuid.UUID]time.Time
+	own       map[uuid.UUID]time.Time
+	checked   []uuid.UUID
+	checkErr  error
+	unread    []uuid.UUID
+	ownErr    error
+}
+
+func (s *source) AccountCredentials(_ context.Context, id uuid.UUID) ([]identity.AccountCredential, error) {
+	s.checked = append(s.checked, id)
+	if s.checkErr != nil && (len(s.unread) == 0 || slices.Contains(s.unread, id)) {
+		return nil, s.checkErr
+	}
+	added := start
+	out := []identity.AccountCredential{{Type: "webauthn-passwordless", CreatedAt: &added}}
+	if at, ok := s.passwords[id]; ok {
+		out = append(out, identity.AccountCredential{Type: "password", CreatedAt: &at})
+	}
+	return out, nil
+}
+
+func (s *source) PasswordSetByPerson(_ context.Context, id uuid.UUID, from, to time.Time) (bool, error) {
+	at, ok := s.own[id]
+	return ok && !at.Before(from) && !at.After(to), s.ownErr
 }
 
 func (s *source) AdminEvents(_ context.Context, from int64, max int, types []string) ([]identity.AdminEvent, error) {

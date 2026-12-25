@@ -32,7 +32,7 @@ name or an administrator's.
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
-| a password reset or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
+| a password set or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
 
 The administrator's title is one constant, checked by a test: the template
 words its advice by this title.
@@ -81,7 +81,8 @@ the person's change of it.
 publish. The console audit ([console-audit.md](console-audit.md)) reads it back
 within its interval (a minute): a `USER` `ACTION` on
 `users/{id}/reset-password`, or on `users/{id}/credentials/{credential}` for one
-removed. It also finds what a script or another service did through Keycloak's
+removed, or a `USER` `UPDATE` of `users/{id}` that set the password
+([console-audit.md](console-audit.md#an-accounts-update)). It also finds what a script or another service did through Keycloak's
 Admin REST API. core's own writes are left out there, by their author.
 
 - The event names the type of the removed credential since Keycloak 26.7. Without
@@ -96,6 +97,8 @@ Admin REST API. core's own writes are left out there, by their author.
   what the last 24 hours brought is told once they are on again. For it not to be,
   turn `SECURITY_NOTIFICATION` off first and leave `KEYCLOAK_CONSOLE_AUDIT` on for
   at least one more pass.
+- One password set is one notice: the person's own change is told as theirs, and not
+  again for an update of the account at the same moment.
 - core reads the event's path, author and that type. The new password is not in
   the event; neither the key's name nor the person's data in it is read, and no log
   line or record names the person.
