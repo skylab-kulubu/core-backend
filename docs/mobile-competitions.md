@@ -57,6 +57,11 @@ ranks. `version` grows when a published result is corrected. While `result` is
 `null` say that there is no published result; the only other score to show is
 the table's, below.
 
+The first version may come with a notification, `competition.result-published`
+([competitions.md](competitions.md#telling-the-competitors)): it says that the
+result is out, not what it is. Read this list again when the person opens it.
+A guest, who has no account, gets an e-mail instead.
+
 ## The table
 
 `GET /v1/competitions/{id}/me/leaderboard`, `{id}` from `competition.id` above,

@@ -143,6 +143,11 @@ is empty for a participation certificate. `competition.entry-added` and
 `competition.entry-removed` go to a person somebody else entered in a
 competition or took out. See [record-notices.md](record-notices.md).
 
+`competition.result-published` goes to the people in a published Competition
+result, by its template key to a guest's address, off until
+`COMPETITION_RESULT_NOTIFICATION=on`. It never carries a place or a score. See
+[competitions.md](competitions.md#telling-the-competitors).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most
