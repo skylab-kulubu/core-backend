@@ -37,19 +37,40 @@ const (
 	mailBatch  = 100
 	// How SkyNotify's sending goes is asked every few minutes the first day,
 	// then hourly for a week; one that ended is asked for an hour more, while
-	// mails may still come back.
+	// mails may still come back. One that waits for its time there is asked
+	// hourly, and all this counts from when it no longer does.
 	mailCheckFirst  = time.Minute
 	mailCheckEarly  = 5 * time.Minute
 	mailCheckLate   = time.Hour
 	mailCheckFor    = 7 * 24 * time.Hour
 	mailCheckSettle = time.Hour
 	mailCheckBudget = 20 * time.Second
+	// mailPausedFor is how long a send paused there is asked about, hourly: one
+	// paused this long is as good as forgotten.
+	mailPausedFor = 90 * 24 * time.Hour
 )
 
 // The codes of a mail core itself gave up (SkyNotify's are its own).
 const (
 	mailExpired  = "expired"
 	mailTeamGone = "team_gone"
+	// mailUnknown is a mail SkyNotify took, whose outcome core gave up asking
+	// for. It may well have gone: it stays MailSent, its audience taken.
+	mailUnknown = "result_unknown"
+)
+
+// SkyNotify's statuses of a send core acts on.
+const (
+	notifyScheduled  = "scheduled"
+	notifyFireFailed = "fire_failed"
+	notifyCancelled  = "cancelled"
+)
+
+// How SkyNotify says a send was stopped (EmailDelivery.Stopped).
+const (
+	notifyPaused          = "paused"
+	notifyCancelledPartly = "cancelled_partway"
+	notifyCancelledBefore = "cancelled_before_time"
 )
 
 // SkyNotify's 409s that do not refuse the mail.
@@ -141,7 +162,13 @@ func (s *Service) tryMail(ctx context.Context, m newsMail) mailResult {
 		return mailResult{state: MailPending, code: code}
 	}
 	audience := mail.NewsSendAudience{Type: "members"}
-	if !m.audience.All {
+	switch {
+	case m.audience.All:
+	case m.audience.YearMembers:
+		// SkyNotify asks core for this year's members: once it is over they
+		// are nobody, and the mail is given up.
+		audience = mail.NewsSendAudience{Type: "year_members", SeasonID: m.audience.SeasonID}
+	default:
 		if len(m.teams) == 0 {
 			c := s.callerOf(systemPrincipal)
 			for _, id := range m.audience.TeamIDs {
@@ -202,11 +229,62 @@ func resultOf(refused *mail.NewsSendError) mailResult {
 	return r
 }
 
-// nextMailCheck is when a send is asked about again; nil: no more.
-func nextMailCheck(doneAt, now time.Time, status string) *time.Time {
-	age := now.Sub(doneAt)
-	over := slices.Contains([]string{"sent", "failed", "cancelled", "fire_failed"}, status)
-	if age >= mailCheckFor || over && age >= mailCheckSettle {
+// fireErrors are why a scheduled send could not go out, as SkyNotify names it
+// (fire_error of GET /v1/news_sends/{id}).
+var fireErrors = []string{"sender_not_allowed", "audience_unavailable", "audience_empty", "template_unavailable", "content_invalid",
+	"content_gone", "category_unknown", "account_erased", "restored", "too_late", "record_archived", "membership_year_over", "not_enabled",
+	"keycloak_unavailable", "preference_unavailable", "record_unavailable", "internal_error"}
+
+// fireCode is the code of a send that could not go out: SkyNotify's reason, or
+// fire_failed for none and for one core does not know.
+func fireCode(reason *string) string {
+	if reason != nil && slices.Contains(fireErrors, *reason) {
+		return *reason
+	}
+	return notifyFireFailed
+}
+
+// sendOver reports whether a send of SkyNotify's status has its outcome.
+func sendOver(status string) bool {
+	return slices.Contains([]string{"sent", "failed", notifyCancelled, notifyFireFailed}, status)
+}
+
+// over reports whether d is a send's outcome. A paused one's is not, whatever
+// its status: SkyNotify pauses by itself one too many of whose mails fail, and
+// that one reads failed. Nor is a failed one's that still has people to go to,
+// which one lasting failure makes of it, or a cancelled_partway one's whose
+// last mails are under way: who is left out is not known yet.
+func (d EmailDelivery) over() bool {
+	if d.Stopped == notifyPaused || d.Waiting > 0 && (d.Status == "failed" || d.Stopped == notifyCancelledPartly) {
+		return false
+	}
+	return sendOver(d.Status)
+}
+
+// nextMailCheck is when m, which stands as d now, is asked about again; nil: no more.
+// One that waits for its time is asked about right after at, if SkyNotify says
+// it, and every few minutes while it is late.
+func nextMailCheck(m mailCheck, now time.Time, d EmailDelivery, at *time.Time) *time.Time {
+	age := now.Sub(m.since)
+	if m.pausedAt != nil {
+		if now.Sub(*m.pausedAt) >= mailPausedFor {
+			return nil
+		}
+		next := now.Add(mailCheckLate)
+		return &next
+	}
+	if d.Status == notifyScheduled {
+		next := now.Add(mailCheckLate)
+		if at != nil {
+			if due := at.Add(mailCheckFirst); !due.After(now) {
+				next = now.Add(mailCheckEarly)
+			} else if due.Before(next) {
+				next = due
+			}
+		}
+		return &next
+	}
+	if age >= mailCheckFor || d.over() && age >= mailCheckSettle {
 		return nil
 	}
 	next := now.Add(mailCheckEarly)
@@ -220,7 +298,7 @@ func nextMailCheck(doneAt, now time.Time, status string) *time.Time {
 func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 	for i := 0; i < mailBatch && ctx.Err() == nil; i++ {
 		now := s.now().UTC().Truncate(time.Microsecond)
-		id, task, done, err := s.store.claimMailCheck(ctx, now)
+		m, err := s.store.claimMailCheck(ctx, now)
 		if errors.Is(err, ErrNotFound) {
 			return nil
 		}
@@ -228,23 +306,36 @@ func (s *Service) checkMails(ctx context.Context, report *MailReport) error {
 			return err
 		}
 		readCtx, cancel := context.WithTimeout(ctx, mailCheckBudget)
-		got, err := s.mail.Mailer.NewsSendStatus(readCtx, task)
+		got, err := s.mail.Mailer.NewsSendStatus(readCtx, m.task)
 		cancel()
 		var refused *mail.NewsSendError
 		if errors.As(err, &refused) && refused.Status == 404 {
 			// A send that is not core's own: there is nothing to learn.
-			if err := s.store.nextMailCheck(ctx, id, nil); err != nil {
+			if err := s.store.nextMailCheck(ctx, m, nil); err != nil {
 				return err
 			}
 			continue
 		}
 		if err != nil {
 			// SkyNotify does not answer now: the others wait too.
-			return s.store.nextMailCheck(ctx, id, nextMailCheck(done, now, ""))
+			return s.store.nextMailCheck(ctx, m, nextMailCheck(mailCheck{since: m.since}, now, EmailDelivery{}, nil))
 		}
 		d := EmailDelivery{Status: got.Status, Waiting: got.Recipients.Pending + got.Recipients.Processing, Sent: got.Recipients.Sent,
 			Failed: got.Recipients.Failed, Undelivered: got.Recipients.Undelivered, CheckedAt: now}
-		if err := s.store.saveDelivery(ctx, id, d, nextMailCheck(done, now, got.Status)); err != nil {
+		if got.Stopped != nil && slices.Contains([]string{notifyPaused, notifyCancelledPartly, notifyCancelledBefore}, *got.Stopped) {
+			d.Stopped, d.Remaining = *got.Stopped, got.Remaining
+		}
+		paused := d.Stopped == notifyPaused
+		if m.last.Status == notifyScheduled || got.Status == notifyScheduled || m.pausedAt != nil || paused {
+			// It waited for its time, or was paused, at the last answer, or is.
+			m.since = now
+		}
+		if !paused {
+			m.pausedAt = nil
+		} else if m.pausedAt == nil {
+			m.pausedAt = &now
+		}
+		if err := s.store.saveDelivery(ctx, m, d, fireCode(got.FireError), nextMailCheck(m, now, d, got.ScheduledAt)); err != nil {
 			return err
 		}
 		report.Checked++

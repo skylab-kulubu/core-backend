@@ -2,8 +2,11 @@ package commpref
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
@@ -99,6 +102,47 @@ func TestVerifiedAddressOfAndFreshRead(t *testing.T) {
 		t.Fatal("no directory answered")
 	}
 	if _, err := none.FreshVerifiedAddresses(ctx); err == nil {
+		t.Fatal("no directory answered")
+	}
+}
+
+// The addresses of an account are the ones it owns: every kind of them, none
+// it shares with another account and none while it is disabled.
+func TestVerifiedAddressesOfAccounts(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.edit("member", func(h *identity.AddressHolder) {
+		h.PersonalEmail, h.PersonalEmailVerifiedAt = "Bir@example.org", "2026-09-21T14:13:20Z"
+	})
+	twin, _, err := f.recipients.VerifiedAddressOf(context.Background(), "ortak@example.test")
+	if err != nil || len(twin.Holders) != 2 {
+		t.Fatalf("%+v %v", twin, err)
+	}
+	ids := append([]uuid.UUID{f.p["member"], f.p["ytu"], f.p["unverified"], f.p["disabled"], uuid.New()}, twin.Holders...)
+	got, err := f.recipients.VerifiedAddressesOf(context.Background(), ids...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got[f.p["member"]], []string{"bir@example.org", "member@example.test"}) {
+		t.Errorf("member: %v", got[f.p["member"]])
+	}
+	if !slices.Contains(got[f.p["ytu"]], "okul.adi@std.yildiz.edu.tr") {
+		t.Errorf("a School e-mail: %v", got[f.p["ytu"]])
+	}
+	for _, name := range []string{"unverified", "disabled"} {
+		if len(got[f.p[name]]) != 0 {
+			t.Errorf("%s: %v", name, got[f.p[name]])
+		}
+	}
+	for addresses := range maps.Values(got) {
+		if slices.Contains(addresses, "ortak@example.test") {
+			t.Errorf("a shared address is somebody's: %v", got)
+		}
+	}
+	if _, ok := got[f.p["personal"]]; ok {
+		t.Errorf("an account not asked for: %v", got)
+	}
+	var none *Recipients
+	if _, err := none.VerifiedAddressesOf(context.Background(), ids...); err == nil {
 		t.Fatal("no directory answered")
 	}
 }

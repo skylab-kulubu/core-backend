@@ -277,11 +277,16 @@ type SEO struct {
 	OGImageMediaID  *uuid.UUID `json:"ogImageMediaId,omitempty"`
 }
 
-// EmailAudience is who a "publish and e-mail" request asks for: every
-// member, or the members of some Teams (mail.go says who may choose which).
+// EmailAudience is who a "publish and e-mail" request asks for, one of:
+// everyone registered, the members of some Teams, or a membership year's
+// members (mail.go says who may choose which).
 type EmailAudience struct {
 	All     bool        `json:"all"`
 	TeamIDs []uuid.UUID `json:"teamIds,omitempty"`
+	// YearMembers are the members of the year SeasonID names, as the count
+	// answered it. Once that year is not today's the e-mail goes to nobody.
+	YearMembers bool       `json:"yearMembers,omitempty"`
+	SeasonID    *uuid.UUID `json:"seasonId,omitempty"`
 }
 
 // Email is a version's "publish and e-mail" request (spec §9.5): part of

@@ -29,12 +29,12 @@ type LeaderboardExport struct {
 	Emails map[uuid.UUID][]string
 }
 
-func (s *service) ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, withEmail bool) (LeaderboardExport, error) {
+func (s *service) ExportLeaderboard(ctx context.Context, p authz.Principal, id uuid.UUID, stageID *uuid.UUID, withEmail bool) (LeaderboardExport, error) {
 	c, err := s.load(ctx, p, id, authz.Read, false)
 	if err != nil {
 		return LeaderboardExport{}, err
 	}
-	stage, err := stageOf(c, nil)
+	stage, err := stageOf(c, stageID)
 	if err != nil {
 		return LeaderboardExport{}, err
 	}
@@ -57,7 +57,7 @@ func (s *service) ExportLeaderboard(ctx context.Context, p authz.Principal, id u
 		}
 		by = new(s.actor(p, ev))
 	}
-	if out.Leaderboard, err = s.Leaderboard(ctx, p, id); err != nil || by == nil {
+	if out.Leaderboard, err = s.LeaderboardAt(ctx, p, id, stageID, nil); err != nil || by == nil {
 		return out, err
 	}
 	// Those of the file's rows alone: nobody else's address is taken, and the

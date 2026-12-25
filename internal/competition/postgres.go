@@ -21,17 +21,25 @@ import (
 
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// tellResults: a first published version queues its notices
+	// (NotifyResults).
+	tellResults bool
 }
+
+// NotifyResults sets whether the people in a Competition are told that its
+// result was published (docs/competitions.md "Telling the competitors"). Call
+// it before the store serves.
+func (s *PostgresStore) NotifyResults(on bool) { s.tellResults = on }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
 const competitionCols = `id, event_id, series_id, slug, name, description, entrant_mode, team_min, team_max, status, cancel_reason, public_results,
-	created_by, archived_at, archived_by, created_at, updated_at, closed_at`
+	created_by, archived_at, archived_by, created_at, updated_at, closed_at, composite`
 
 const stageCols = `id, competition_id, position, name, strategy, config, config_version,
-	starts_at, ends_at, created_at, updated_at, visibility, freeze_at`
+	starts_at, ends_at, created_at, updated_at, visibility, freeze_at, weight`
 
 const entryCols = `id, competition_id, stage_id, entrant_id, source, value, occurred_at, recorded_at, import_id, external_rank,
 	recorded_by, COALESCE(actor_basis, ''), replaces_id, revoked_at, revoked_by, revoke_reason, COALESCE(revoked_basis, ''),
@@ -42,7 +50,7 @@ func scanCompetition(row pgx.Row) (Competition, error) {
 	var c Competition
 	var status string
 	err := row.Scan(&c.ID, &c.EventID, &c.SeriesID, &c.Slug, &c.Name, &c.Description, &c.EntrantMode, &c.TeamMin, &c.TeamMax, &status, &c.CancelReason,
-		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt, &c.closedAt)
+		&c.PublicResults, &c.CreatedBy, &c.ArchivedAt, &c.ArchivedBy, &c.CreatedAt, &c.UpdatedAt, &c.closedAt, &c.Composite)
 	c.Status = Status(status)
 	c.Stages, c.ScorePresets = []Stage{}, []scoring.Points{}
 	return c, err
@@ -52,7 +60,7 @@ func scanStage(row pgx.Row) (Stage, error) {
 	var st Stage
 	var config []byte
 	err := row.Scan(&st.ID, &st.CompetitionID, &st.Position, &st.Name, &st.Strategy, &config, &st.ConfigVersion,
-		&st.StartsAt, &st.EndsAt, &st.CreatedAt, &st.UpdatedAt, &st.Visibility, &st.FreezeAt)
+		&st.StartsAt, &st.EndsAt, &st.CreatedAt, &st.UpdatedAt, &st.Visibility, &st.FreezeAt, &st.Weight)
 	st.Config = json.RawMessage(config)
 	return st, err
 }
@@ -161,10 +169,8 @@ func withRelated(ctx context.Context, q querier, list []Competition) ([]Competit
 		return list, nil
 	}
 	ids := make([]uuid.UUID, len(list))
-	index := make(map[uuid.UUID]int, len(list))
 	for i, c := range list {
 		ids[i] = c.ID
-		index[c.ID] = i
 	}
 	latest, err := latestResults(ctx, q, ids)
 	if err != nil {
@@ -176,21 +182,7 @@ func withRelated(ctx context.Context, q querier, list []Competition) ([]Competit
 	if err := seriesOf(ctx, q, list); err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT `+stageCols+` FROM competition_stages
-		WHERE competition_id = ANY($1) ORDER BY competition_id, position`, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		st, err := scanStage(rows)
-		if err != nil {
-			return nil, err
-		}
-		i := index[st.CompetitionID]
-		list[i].Stages = append(list[i].Stages, st)
-	}
-	if err := rows.Err(); err != nil {
+	if err := stagesOf(ctx, q, list); err != nil {
 		return nil, err
 	}
 	return list, itemsOf(ctx, q, list)
@@ -803,8 +795,12 @@ func (s *PostgresStore) SetManualScore(ctx context.Context, in ManualScore) (Ent
 		if err := lockToWrite(ctx, tx, in.CompetitionID, scoreStatuses, &in.EntrantID); err != nil {
 			return err
 		}
-		if err := takesScores(ctx, tx, in.StageID); err != nil {
+		stage, err := takesScores(ctx, tx, in.StageID)
+		if err != nil {
 			return err
+		}
+		if !stage.has(in.EntrantID) {
+			return ErrNotInStage
 		}
 		live, err := scanEntry(tx.QueryRow(ctx, `
 			SELECT `+entryCols+` FROM competition_submissions

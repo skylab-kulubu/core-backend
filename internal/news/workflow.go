@@ -532,6 +532,9 @@ func (s *Service) Approve(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return View{}, err
 	}
+	if err := s.approvableYear(ctx, p, id, in); err != nil {
+		return View{}, err
+	}
 	return s.transitionOf(ctx, p, id, nil, func(w *wtx, c *caller, a Access) error {
 		if !a.Approve {
 			return problem(403, CodeNotApprover, "YK approves News")
