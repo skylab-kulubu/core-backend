@@ -3,12 +3,14 @@ package recordnotice_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
@@ -360,5 +362,116 @@ func TestResultPublishedLink(t *testing.T) {
 			r.url = site + "/yarisma/" + c.Slug
 		}
 		r.told(tc.name, id, tc.name, 0, ada.String())
+	}
+}
+
+// printer renders the certificates and mails nobody.
+type printer struct{}
+
+func (printer) PDF(context.Context, string) ([]byte, error) { return []byte("%PDF-1.4"), nil }
+
+func (printer) Certificate(context.Context, string, string, map[string]string) {}
+
+// The result of several Stages goes where any other does: its notice, its
+// Awards' certificates and the Series are of whom it ranks, by the places and
+// scores the rule gives, and never of who stayed in the first Stage.
+func TestResultOfSeveralStages(t *testing.T) {
+	r := newResults(t)
+	ctx := t.Context()
+	r.store.NotifyResults(true)
+	ada, linus, grace := r.person("Ada", "Lovelace"), r.person("Linus", "Torvalds"), r.person("Grace", "Hopper")
+	c, err := r.svc.Create(ctx, r.lead, r.event.ID, competition.CreateInput{Name: "AGC Finali"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := r.svc.AddEntrants(ctx, r.lead, c.ID, []uuid.UUID{r.member(ada), r.member(linus), r.member(grace)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entrant := map[string]uuid.UUID{}
+	for _, e := range added {
+		entrant[e.DisplayName] = e.ID
+	}
+	c, err = r.svc.AddStage(ctx, r.lead, c.ID, competition.AddStageInput{Name: "Final"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	qualifier, final := c.Stages[0].ID, c.Stages[1].ID
+	r.start(c.ID)
+	score := func(stage uuid.UUID, name string, points int64) {
+		t.Helper()
+		in := competition.ScoreInput{EntrantID: entrant[name], StageID: &stage, Points: scoring.Points(points * scoring.Scale)}
+		if _, err := r.svc.SetScore(ctx, r.lead, c.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	score(qualifier, "Ada Lovelace", 100)
+	score(qualifier, "Linus Torvalds", 90)
+	score(qualifier, "Grace Hopper", 80)
+	if _, err := r.svc.Advance(ctx, r.lead, c.ID, qualifier, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(2), Reason: "İlk 2"}); err != nil {
+		t.Fatal(err)
+	}
+	score(final, "Ada Lovelace", 5)
+	score(final, "Linus Torvalds", 10)
+	if _, err := r.svc.SetComposite(ctx, r.lead, c.ID, competition.CompositeInput{
+		Composite: competition.Composite{Kind: scoring.WeightedSum, Normalization: scoring.NormalizeMax}, Reason: "Duyurudaki oranlar",
+		Weights: []competition.StageWeight{{StageID: qualifier, Weight: 40 * scoring.Scale}, {StageID: final, Weight: 60 * scoring.Scale}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i, title := range []string{"Birincilik", "İkincilik", "Üçüncülük"} {
+		if _, err := r.svc.CreateAward(ctx, r.lead, c.ID, competition.AwardRankRange, competition.AwardInput{Title: &title, RankFrom: new(i + 1), RankTo: new(i + 1)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	series, err := r.svc.CreateSeries(ctx, r.lead, competition.SeriesInput{OwnerTeam: "AGC", Name: new("AGC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.SetSeries(ctx, r.lead, c.ID, &series.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.publish(c.ID, "")
+	r.told("published", c.ID, "AGC Finali", 0, ada.String(), linus.String())
+
+	table, err := r.svc.SeriesLeaderboard(ctx, r.lead, series.ID, competition.LeaderboardFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []string
+	for _, row := range table.Rows {
+		rows = append(rows, fmt.Sprintf("%d %s %s", row.Rank, row.DisplayName, row.Total))
+	}
+	if want := []string{"1 Linus Torvalds 96", "2 Ada Lovelace 70"}; !slices.Equal(rows, want) {
+		t.Errorf("the Series has %q", rows)
+	}
+
+	certificates := certificate.NewServiceWithOptions(certificate.NewPostgresStore(r.pool), r.tickets, event.NewPostgresStore(r.pool), user.NewPostgresStore(r.pool),
+		authz.NewAuthorizer(authz.DefaultPolicy()), printer{}, printer{}, certificate.Options{PublicAPIOrigin: "https://api.example.test"})
+	issued, err := certificates.IssueAwards(ctx, r.lead, c.ID, 1)
+	if err != nil || issued.Queued != 2 {
+		t.Fatalf("issued %+v, %v", issued, err)
+	}
+	for {
+		n, err := certificates.ProcessNext(ctx, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	for person, want := range map[uuid.UUID]string{linus: "Birincilik", ada: "İkincilik", grace: ""} {
+		mine, err := certificates.Mine(ctx, authz.Principal{ID: person.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		for _, one := range mine {
+			got += one.Award.Title
+		}
+		if got != want {
+			t.Errorf("%s has the certificates %q, want %q", person, got, want)
+		}
 	}
 }

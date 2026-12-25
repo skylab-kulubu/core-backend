@@ -308,11 +308,18 @@ func (s watchedStore) ChangeStage(ctx context.Context, competitionID, stageID uu
 			s.public.Forget()
 		}
 	}()
-	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(status Status, stage *Stage, ledger []Entry) ([]audit.Data, error) {
-		rows, err := change(status, stage, ledger)
+	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+		rows, err := change(c, stage, ledger)
 		shown = anyRow(rows, shows)
 		return rows, err
 	})
+}
+
+// ChangeStages forgets for all of them: which Stage's table is shown goes with
+// who advanced.
+func (s watchedStore) ChangeStages(ctx context.Context, competitionID uuid.UUID, by audit.Actor, change StagesChange) error {
+	defer s.public.Forget()
+	return s.Store.ChangeStages(ctx, competitionID, by, change)
 }
 
 func (s watchedStore) Archive(ctx context.Context, id uuid.UUID, by audit.Actor) error {

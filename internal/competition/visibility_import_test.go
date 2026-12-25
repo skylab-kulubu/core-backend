@@ -45,7 +45,7 @@ func (f fixture) takeBack(t *testing.T, id, importID uuid.UUID) {
 // the public one has not.
 func (f fixture) ahead(t *testing.T, id uuid.UUID, asOf *time.Time) bool {
 	t.Helper()
-	board, err := f.svc.LeaderboardAt(t.Context(), agcLeader, id, asOf)
+	board, err := f.svc.LeaderboardAt(t.Context(), agcLeader, id, nil, asOf)
 	if err != nil {
 		t.Fatal(err)
 	}
