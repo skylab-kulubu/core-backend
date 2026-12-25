@@ -110,6 +110,7 @@ func (w newsErasure) erase() map[string]int64 {
 func newsCounts(counts map[string]int64) map[string]int64 {
 	out := maps.Clone(counts)
 	delete(out, user.FormRespondentsErasedCount)
+	delete(out, user.ClubMembershipsErasedCount)
 	return out
 }
 
