@@ -171,9 +171,8 @@ type Recipient struct {
 	UnsubscribeURL string `json:"unsubscribeUrl,omitempty"`
 	// TurnedOnAt is when the person last turned one of Categories on in the
 	// Account Center, that category itself; absent when it is on without that
-	// (its default, a team above it, an unsubscribe link taken back). An
-	// address closed at the sender before then is open again to these
-	// categories.
+	// (its default, a team above it). An address closed at the sender before
+	// then is open again to these categories.
 	TurnedOnAt time.Time `json:"turnedOnAt,omitzero"`
 	// AllowedChannels are the channels the person's preferences allow for
 	// the send (iletişim-servisi 06): what SkyNotify's POST /v1/notifications

@@ -8295,7 +8295,7 @@
                         "type": "string"
                     },
                     "turnedOnAt": {
-                        "description": "TurnedOnAt is when the person last turned one of Categories on in the\nAccount Center, that category itself; absent when it is on without that\n(its default, a team above it, an unsubscribe link taken back). An\naddress closed at the sender before then is open again to these\ncategories.",
+                        "description": "TurnedOnAt is when the person last turned one of Categories on in the\nAccount Center, that category itself; absent when it is on without that\n(its default, a team above it). An address closed at the sender before\nthen is open again to these categories.",
                         "type": "string"
                     },
                     "unsubscribeUrl": {

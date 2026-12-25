@@ -535,8 +535,8 @@ func TestAudienceUnsubscribeURLClosesOnlyItsCategories(t *testing.T) {
 }
 
 // turnedOnAt is the person's own act on the send's own category in the Account
-// Center. A default, another category, the phone, an unsubscribe link taken
-// back or an operator is none; neither is a team above, for the team below it.
+// Center. A default, another category, the phone, the unsubscribe link or an
+// operator is none; neither is a team above, for the team below it.
 func TestAudienceSaysWhenThePersonTurnedItOn(t *testing.T) {
 	f := newAudienceFixture(t, false)
 	on := true
@@ -551,7 +551,7 @@ func TestAudienceSaysWhenThePersonTurnedItOn(t *testing.T) {
 		{"by default", SourceAccountCenter, nil, time.Time{}},
 		{"another category and the phone", SourceAccountCenter, []Change{change(Club(KindNews), &on), change(Master(), &on),
 			{Channel: ChannelPush, Category: duyuru, Enabled: &on}}, time.Time{}},
-		{"an unsubscribe link taken back", SourceUnsubscribeLink, []Change{change(duyuru, &on)}, time.Time{}},
+		{"by the unsubscribe link", SourceUnsubscribeLink, []Change{change(duyuru, &on)}, time.Time{}},
 		{"an operator", SourceAdmin, []Change{change(duyuru, &on)}, time.Time{}},
 		{"in the Account Center", SourceAccountCenter, []Change{change(duyuru, &on)}, later},
 		{"back to the default", SourceAccountCenter, []Change{change(duyuru, nil)}, time.Time{}},
