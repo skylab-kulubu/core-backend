@@ -628,6 +628,8 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 400 | `field_required` | `field`: `eventId` of a day; `eventDayId`, `title`, `speakerName` or `sessionType` of a Session | the field is missing or empty |
 | 400 | `session_times_invalid` | | the Session ends before, or when, it starts |
 | 400 | `season_invalid` | `reason`: `name_required`, `active_null`; none when the Event refused | the Season cannot be written like this |
+| 409 | `season_has_memberships` | | club memberships are recorded in the Season, so it is not archived ([club-membership.md](club-membership.md)) |
+| 409 | `membership_year_overlap` | | the Season's membership year shares a day with another Season's, so it does not come back from the archive |
 
 `?at=` and `?lifecycle=` answer `invalid_query`.
 

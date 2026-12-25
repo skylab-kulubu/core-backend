@@ -9,7 +9,7 @@ Normal and public reads return only current records. Management list routes acce
 | Event (a draft; any Event with `event:manage`, who alone also restores a published or cancelled one, [event-drafts.md](event-drafts.md#delete)) | Arşivle | `DELETE /v1/events/{id}` | `POST /v1/events/{id}/restore` |
 | Event day | Arşivle | `DELETE /v1/event-days/{id}` | `POST /v1/event-days/{id}/restore` |
 | Session draft | Arşivle | `DELETE /v1/sessions/{id}` | `POST /v1/sessions/{id}/restore` |
-| Season | Arşivle | `DELETE /v1/seasons/{id}` | `POST /v1/seasons/{id}/restore` |
+| Season (not one with club memberships, [club-membership.md](club-membership.md#the-year)) | Arşivle | `DELETE /v1/seasons/{id}` | `POST /v1/seasons/{id}/restore` |
 | Competitor | Yarışmadan çek | `DELETE /v1/competitors/{id}` | `POST /v1/competitors/{id}/reinstate` |
 | Media | Arşivle | `DELETE /v1/media/{id}` | `POST /v1/media/{id}/restore` |
 | Short URL | Devre dışı bırak | `DELETE /v1/urls/{id}` | `POST /v1/urls/{id}/restore` |
@@ -25,7 +25,7 @@ Lifecycle filters are supported by these management lists:
 - `GET /v1/urls?lifecycle=...`
 - `GET /v1/urls/all?lifecycle=...`
 
-Restore revalidates authorization and aggregate invariants. An EventDay cannot be restored under an archived Event. A Session cannot be restored under an archived Event or EventDay and must still have a valid schedule. A Competitor cannot be reinstated into an archived or inactive Event. These conflicts return `409 Conflict`.
+Restore revalidates authorization and aggregate invariants. An EventDay cannot be restored under an archived Event. A Session cannot be restored under an archived Event or EventDay and must still have a valid schedule. A Competitor cannot be reinstated into an archived or inactive Event. A Season whose membership year another Season took meanwhile cannot be restored. These conflicts return `409 Conflict`.
 
 Archiving an Event hides the Event and its schedule from ordinary reads without changing child rows. Tickets, check-ins, certificates, EventDays, Sessions and event-media relationships remain intact. Disabling a short URL makes its redirect and QR unavailable while preserving hit history; the same alias remains reserved and history becomes available again after restore.
 
@@ -42,6 +42,8 @@ The [team workspace](team-workspace.md#retention-and-erasure)'s series, meetings
 The access log of private Media (who got a read link for which private Media, for whom, and every open with the opener's address; see [`media-lifecycle.md`](media-lifecycle.md#access-log)) is kept one year. An hourly cleanup physically deletes the links issued more than a year ago, with their opens, and any open older than a year, in batches; a failed run is retried on the next one. A person's account erasure does not touch these rows: they are the access audit record and stay until their year is up, and a link can no longer be issued for a person being erased. With the retention sweep in apply mode the record is kept three years and an open's address is emptied after one ([`retention-sweep.md`](retention-sweep.md)).
 
 The Team audit record (`team_audit_records`: who changed which Group, when and how, as Keycloak subjects, Group ids and paths, codes and role names; see [`team-audit.md`](team-audit.md)) is kept three years and then deleted by the retention sweep's `team_audit_age` rule ([`retention-sweep.md`](retention-sweep.md)). A person's account erasure neither deletes nor changes these rows, whether the person made the change or was its target, as with the access log of private Media above: they are the administration's audit record, they hold no name, e-mail address or other personal field to clear (a Team's display names and descriptions are kept as its administrators typed them: Team fields, not a person's), and the subject id they keep resolves to nobody once the Keycloak account is gone (the record shows "Silinmiş kullanıcı"). A database trigger lets a row change only once, from `pending` to its outcome.
+
+The club memberships (`club_memberships`: who paid which year's fee, how much, how and on which day, who took and who recorded it; see [`club-membership.md`](club-membership.md)) are never deleted. The member is an account, or a name and an e-mail address while they have none. Account erasure takes the person out of every record and leaves the payment. The name and address of a person who never opens an account have no retention rule yet; the row has the column for it (`person_expired_at`).
 
 The management membership terms (`management_membership_terms`: who held a YK, DK or Team Leader membership, by Keycloak subject and Group id and path, with its end, warnings and expiry mark; see [`management-membership-terms.md`](management-membership-terms.md#data)) are kept while the membership lasts and three years after it ended (`ended_at`), then deleted by the retention sweep's `management_terms_age` rule ([`retention-sweep.md`](retention-sweep.md)). Account erasure deletes the person's terms at once.
 
