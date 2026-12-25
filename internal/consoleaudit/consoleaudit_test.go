@@ -363,7 +363,12 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 	add("passkey", "ACTION", who+credential, "webauthn-passwordless", admin)
 	add("codes", "ACTION", who+credential, "recovery-authn-codes", admin)
 	add("unsaid", "ACTION", who+credential, "", admin)
+	add("linked", "CREATE", who+"/federated-identity/OBS", "", admin)
+	add("unlinked", "DELETE", who+"/federated-identity/OBS", "", admin)
 	// The rest of an account's events are not of its credentials.
+	add("opened", "CREATE", who, "", admin)
+	add("deleted", "DELETE", who, "", admin)
+	add("consent", "DELETE", who+"/consents/OBS", "", admin)
 	add("mail", "ACTION", who+"/execute-actions-email", "", admin)
 	add("logout", "ACTION", who+"/logout", "", admin)
 	add("name", "UPDATE", who, "", admin)
@@ -372,6 +377,8 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 	add("nobody", "ACTION", "users/profile/reset-password", "", admin)
 	// core's own write told the person already.
 	add("own", "ACTION", who+"/reset-password", "", self)
+	add("own-linked", "CREATE", who+"/federated-identity/OBS", "", self)
+	add("own-unlinked", "DELETE", who+"/federated-identity/OBS", "", self)
 	failed := event("failed", at, "USER", "ACTION", who+"/reset-password", "", admin, clubRealm)
 	failed.Error = "unknown_error"
 	f.src.add(failed)
@@ -386,6 +393,7 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 		"password": identity.AccountChangePassword, "passkey": identity.AccountChangePasskeyRemoved,
 		"codes": identity.AccountChangeCredentialRemoved, "unsaid": identity.AccountChangeCredentialRemoved,
 		"reconciler": identity.AccountChangePassword,
+		"linked":     identity.AccountChangeIdentityLinked, "unlinked": identity.AccountChangeIdentityRemoved,
 	}
 	if len(a.told) != len(want) {
 		t.Fatalf("told %q", a.told)
@@ -399,12 +407,18 @@ func TestAPersonIsToldOfTheirPasswordAndCredentials(t *testing.T) {
 	if rows := f.audit.Rows(); len(rows) != 0 {
 		t.Errorf("rows %+v", rows)
 	}
-	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 5`) || !strings.Contains(metrics, `outcome="unsupported"} 6`) {
+	if metrics := f.svc.Prometheus(); !strings.Contains(metrics, `outcome="account_notice"} 7`) || !strings.Contains(metrics, `outcome="unsupported"} 9`) || !strings.Contains(metrics, `outcome="skipped_self"} 3`) {
 		t.Error(metrics)
 	}
+	// The next process reads them again.
+	f.restart(t)
+	f.pass(t)
+	if len(a.told) != len(want) {
+		t.Fatalf("told again: %q", a.told)
+	}
 	for _, line := range f.logs {
-		if strings.Contains(line, person.String()) {
-			t.Errorf("a log line names the person: %q", line)
+		if strings.Contains(line, person.String()) || strings.Contains(line, "OBS") {
+			t.Errorf("a log line names the person or the provider: %q", line)
 		}
 	}
 }

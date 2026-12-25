@@ -2,10 +2,10 @@
 
 A person is told when their password, a passkey, an authenticator app or an
 e-mail address changes, whether they changed it or an administrator did, and when
-they link or remove a sign-in account or an administrator removes one on the
-person card. The notice is a Notification of SkyNotify's, so it comes by e-mail
-and lands in the inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the only
-sign of a change the person did not make, so neither can be turned off.
+a sign-in account is linked or removed, by them or by an administrator. The
+notice is a Notification of SkyNotify's, so it comes by e-mail and lands in the
+inbox (Hesap Merkezi "Bildirimlerim", sky-app). It is the only sign of a change
+the person did not make, so neither can be turned off.
 
 Off until `SECURITY_NOTIFICATION=on`. Unset or `off`, no change is told; another
 value stops core. Code: `internal/securitynotice`.
@@ -34,7 +34,7 @@ name or an administrator's.
 | the Personal e-mail added, changed, removed | Kişisel e-postan eklendi, değişti, kaldırıldı | the comparison below |
 | the Primary e-mail changed | Birincil e-postan değişti; the old address too | the comparison below |
 | an administrator's change on the person card | Bir yönetici hesabını değiştirdi; the old address too when the Primary e-mail changed | core's own write |
-| a password set or a credential removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
+| a password set, a credential removed or a sign-in account linked or removed by an administrator in Keycloak's console | Bir yönetici hesabını değiştirdi | Keycloak's admin event |
 
 The administrator's title is one constant, checked by a test: the template
 words its advice by this title.
@@ -59,7 +59,8 @@ is a link to an account that already existed, at a first Microsoft sign-in or
 from Hesap Merkezi. A first sign-in that opens a new account is a `REGISTER`
 alone, and one that signs in with a linked account makes neither, so neither is
 told. The event does not say which provider's account it is. An administrator's
-removal on the person card is told as theirs, by core's own write.
+removal on the person card is told as theirs, by core's own write, and what they
+link or remove in Keycloak's console by its admin event (below).
 
 **The addresses are compared.** Keycloak's events say that an e-mail changed,
 not what it was. The user sync ([user-sync.md](user-sync.md)) compares, as a step
@@ -94,6 +95,11 @@ removed, or a `USER` `UPDATE` of `users/{id}` that set the password
 ([console-audit.md](console-audit.md#an-accounts-update)). It also finds what a script or another service did through Keycloak's
 Admin REST API. core's own writes are left out there, by their author.
 
+A sign-in account linked or removed there is a `USER` `CREATE` or `DELETE` on
+`users/{id}/federated-identity/{provider}`, told without naming the provider. One
+linked within 15 minutes of the account's opening belongs to the sign-up and is not
+told, as at a first sign-in.
+
 - The event names the type of the removed credential since Keycloak 26.7. Without
   it, or for one core has no word for (recovery codes), the person is told that one
   of their ways to sign in was removed, and not which.
@@ -112,7 +118,7 @@ Admin REST API. core's own writes are left out there, by their author.
   the event; neither the key's name nor the person's data in it is read, and no log
   line or record names the person.
 
-Only these two changes are told from there.
+Nothing else is told from there. The comparison above finds an address.
 
 ## What is not told
 
