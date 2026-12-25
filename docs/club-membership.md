@@ -2,8 +2,10 @@
 
 A person joins the club for a year by paying that year's fee. Core keeps the
 year's settings and one record for each payment, entered by hand by whoever
-runs the memberships. Code: `internal/membership`. There is no route yet:
-nothing outside core reads or writes this.
+runs the memberships. Code: `internal/membership`. The routes are served with
+`CLUB_MEMBERSHIP=on`; off, the default, they answer 404 and the capabilities
+below are `false`. On needs Keycloak, whose verified addresses tell which
+account an address is.
 
 A **Year member** is a person with a record that stands in the year today is
 in. It is a fact about a payment and gives no right: no Group, role or
@@ -13,6 +15,51 @@ permission is read from it. Do not confuse it with
   anyone with an account, paid or not;
 - a [management membership term](management-membership-terms.md): how long
   YK, DK and a Team's Leaders serve.
+
+## Routes
+
+All of them take a person's token, never a service account's, and answer with
+`Cache-Control: no-store`. Request and answer: [the OpenAPI
+document](openapi.md).
+
+| Route | Who | |
+|---|---|---|
+| `GET /v1/memberships/years` | read | the years with their numbers, and the amount by who took it |
+| `PUT /v1/seasons/{id}/membership` | manage | sets the year; in the [Team audit record](team-audit.md) |
+| `GET /v1/memberships?seasonId&q&state&page&size` | read | a year's records, the last recorded first |
+| `GET /v1/memberships/people?q=` | record | whom to record: 3 letters at least, 10 people at most |
+| `POST /v1/memberships` | record | a payment, with an `Idempotency-Key` |
+| `POST /v1/memberships/{id}/cancel` | manage | no body |
+| `GET /v1/users/{id}/memberships` | read | a person's records and whether they are a Year member |
+| `GET /v1/users/me/membership` | anyone signed in | their own |
+
+| Right | Capability | Who has it |
+|---|---|---|
+| read | `membership.read` | who records, and Privileged readers (DK, `global:read`) |
+| record | `membership.record` | who manages, and `membership:record` |
+| manage | `membership.manage` | ADMIN and YK, or `membership:manage` in the `both` and `roles` modes |
+
+`membership:record` is for whoever stands at the desk, and is read in every
+`AUTHZ_ROLE_MODE`: it is given to people who are in no Privileged Group. It
+opens no cancellation and no year. A Leader or a member has none of the three.
+See [authz-roles.md](authz-roles.md).
+
+**What an answer shows.** Amounts and who took the money are for the three
+rights. An account's address is masked everywhere, and matched by a search
+only whole. The address typed for a person without an account is whole, and
+matched by its parts, for who records: a mistyped one is found and corrected
+by them. A reader gets it masked. A people search waits at most 2 seconds for
+the verified addresses: without them it answers all the same, and only does not
+say that a person's record waits with one of their addresses
+(`yearMember: false`); recording the payment asks again and is refused. There is no export. The log has one line for
+a record and one for a cancellation, with ids and nothing of the person or the
+money.
+
+**One's own membership** is `member`, `not_member` or `no_year`, the current
+year, one's own payment without who took it, and the names of the past years
+one was a member of. A year to come is not in it. `reminder` is `true` only
+for a member of a Team who is not a Year member. The Groups are the token's,
+or Keycloak's when the token has none; unread, it is `false`.
 
 ## The year
 
@@ -35,8 +82,10 @@ ends the management terms. Neither makes or ends a membership, and the
 membership's days move no term. `POST`, `PUT` and `PATCH /v1/seasons` do not
 write the membership columns.
 
-Rules of the settings (`SetYear`):
+Rules of the settings (`PUT /v1/seasons/{id}/membership`):
 
+- a year may be prepared before it begins. Until its first day only who sets
+  the years sees it (`state: upcoming`); for everyone else it is not there;
 - two years that are not archived never share a day (the database refuses it,
   `seasons_membership_year_excl`);
 - a year that is over does not change, and no year is set to be over already;
@@ -44,6 +93,12 @@ Rules of the settings (`SetYear`):
 - the first day of a year with a record does not move later; earlier it may;
 - a new fee is the fee of later records. A record keeps the one it was written
   with;
+- every change is a row of the [Team audit record](team-audit.md)
+  (`club_membership.year`), a refused one too: the days and the fee before and
+  after, and whether the note changed, not its text. The days and the fee
+  before are read under the Season's lock, so of two changes at once the second
+  row begins where the first ended. Without the record there is no change
+  (`503 audit_unavailable`);
 - a Season with a record, a cancelled one too, is not archived
   (`409 season_has_memberships`). A Season whose days another year took while
   it was archived is not restored (`409 membership_year_overlap`).
@@ -57,7 +112,10 @@ the money and on which day, who recorded it and when.
 The person is known one way at a time: an account (`user_id`), or a name and
 an address while they have none. The address is trimmed and lower-cased; one on
 the club's own domain is refused, since every such address is the same shared
-box. A person without an account is a Year member too.
+box, and so is one with a letter outside ASCII before or after the `@`
+(`membership_invalid`, `field: email`, `reason: ascii`): mailboxes with one are
+rare, and at a desk it is a typing mistake. The answer proposes no other
+address. A person without an account is a Year member too.
 
 **Which year.** One rule, in core: the day the money was received is one of
 the year's days and not after today. So
@@ -70,10 +128,27 @@ the year's days and not after today. So
 **Once per person and year.** A second record of the same account, or the same
 address, is refused while the first one stands. The answer holds that record,
 so whoever is about to take the money again sees the day and who recorded it.
+The two are one person when the account has the address verified: a payment for
+an address with such a record on its account is refused as a second one, and so
+is a payment for an account whose verified address waits with a record. The
+verified addresses are asked from a copy that is up to 5 minutes old, and up to
+15 while Keycloak does not answer. So a person who verified an address within
+that time can be recorded twice, once by the account and once by the address;
+so can one whom two desks record at the same moment. The next pass of the
+linking finds the second and it shows among the duplicates.
+
+**An address that has an account.** A payment for an address that one active
+account has verified is not recorded without the account
+(`409 membership_address_has_account`): the answer names the account, and the
+payment is recorded on it. The addresses are the ones a guest Ticket is linked
+by ([guest-account-links.md](guest-account-links.md)). While they cannot be
+read nothing is recorded (`503 membership_unavailable`).
 
 **Again with the same key.** The same `Idempotency-Key` from the same recorder
-answers with its first record; with another content it is refused. Only the
-key's SHA-256 is kept. One person records at most 300 payments in 24 hours.
+answers with its first record, `200` and `replayed: true`; with another content
+it is refused. The record comes as it is now: one that was cancelled since has
+`state: cancelled`, and the person is no member by it. Only the key's SHA-256
+is kept. One person records at most 300 payments in 24 hours.
 
 **Cancelling** is for a record entered by mistake: the wrong person, the wrong
 address, one too many, no money taken. The person stops being a member at once
@@ -116,11 +191,10 @@ first and in the second, and the fee may have changed during the year.
 
 ## Refusals
 
-`internal/membership` answers these; each carries its status and problem code.
-
 | Status | `code` | When |
 |---|---|---|
-| 409 | `membership_exists` | the person has a record that stands in the year; `ExistsError` holds it |
+| 409 | `membership_exists` | the person has a record that stands in the year; `membership` holds its id, name, day and recorder |
+| 409 | `membership_address_has_account` | the address is an account's; `person` holds its id and name |
 | 422 | `membership_year_not_started` | today is before the year's first day |
 | 422 | `membership_received_outside_year` | the money was received on a day outside the year, or after today |
 | 422 | `membership_year_not_set` | the Season has no membership year |
@@ -132,10 +206,9 @@ first and in the second, and the fee may have changed during the year.
 | 409 | `idempotency_conflict` | the key was used for something else |
 | 400 | `request_key_too_long` | a key of more than 128 characters |
 | 429 | `membership_record_limit` | 300 records of one person in 24 hours |
-
-A field that cannot be read is an `InvalidError` with the field and the reason
-(`required`, `format`, `too_long`, `range`, or `account` for one that is not
-active).
+| 400 | `membership_invalid` | a field cannot be written: `field`, and `reason` `required`, `format`, `ascii`, `too_long`, `range` or `account` (not an active one) |
+| 400 | `query_too_short` | a people search of fewer than `min` letters |
+| 503 | `membership_unavailable` | the accounts' addresses cannot be read now; `Retry-After` |
 
 ## Two at once
 
