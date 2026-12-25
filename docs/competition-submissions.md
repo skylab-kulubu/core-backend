@@ -1,0 +1,43 @@
+# Competition submissions
+
+An Entrant hands in what a Stage asks for: links, files, or both. A game jam's
+build, a design contest's presentation, a data contest's notebook. The
+organizers see every Entrant's and say what became of each.
+
+Not the score ledger. A row of the ledger (`competition_submissions`,
+[competitions.md](competitions.md)) is a score or a verdict; what is handed in
+gives no score by itself.
+
+## Data
+
+Migration `20261226100000_competition_stage_submissions` adds three tables. The
+release before neither reads nor writes them. The down migration refuses while
+something was handed in; a code rollback needs none.
+
+| Table | What |
+|---|---|
+| `competition_submission_settings` | a Stage's settings, one row a Stage: when it opens (`opens_at`, optional) and closes (`closes_at`), whether it takes links and files, how many files, how big, of which types. A Stage without a row takes nothing |
+| `competition_submission_versions` | one hand-in of one Entrant for one Stage. Handing in again adds a version; the last one counts and the earlier ones stay. `submitted_as` is `entrant` (one of its own people) or `organizer` (for them), `late` says it came after the close, `status` is `pending`, `accepted`, `rejected`, `hidden` or `disqualified` with its `status_reason` |
+| `competition_submission_files` | a version's files, in order. Each is private Media of the purpose `competition_submission` ([media-lifecycle.md](media-lifecycle.md)): encrypted, scanned for malware, an image encoded again, no public address. The database writes its Media attachment (owner `competition_submission`, the version) |
+
+The person and actor columns follow the account lifecycle guard
+([account-lifecycle.md](account-lifecycle.md)).
+
+## Account erasure
+
+`anonymize_core` empties the links, files and reason of every version
+
+- of an Entrant nobody but the person is in: their own, a team of one, a
+  guest's Ticket with one of their addresses, whoever handed it in;
+- they handed in as one of a team.
+
+A file of theirs that a teammate handed in again goes too; that version's links
+and the teammate's own files stay. The version, its number, time and status stay
+without them, with `content_removed_at`, and whoever they were as an organizer
+(who handed in, judged, wrote the settings) is forgotten. Their uploads are
+purged at once by `erase_profile_media`, but for a file they handed in as an
+organizer for another Entrant, which is that Entrant's and stays without their
+name.
+
+It holds the person's Competitions while it runs, as whoever hands something in
+holds the same row shared, so nothing of theirs lands afterwards.

@@ -218,8 +218,12 @@ type Policy struct {
 	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
 	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
 	// (MediaUploaderTeamWorkspace).
-	TeamWorkspace    bool
-	EventPermissions map[string]map[Action][]Level
+	TeamWorkspace bool
+	// CompetitionSubmissions is whether Entrants hand in links and files for
+	// a Stage (COMPETITION_SUBMISSIONS, docs/competition-submissions.md).
+	// Off, nobody uploads for it (MediaUploaderCompetitionSubmitter).
+	CompetitionSubmissions bool
+	EventPermissions       map[string]map[Action][]Level
 }
 
 // DefaultLeaderSubgroups are the names of a Team's Leader groups (S3):
@@ -301,6 +305,12 @@ const (
 	// assignment it belongs to, and that the uploader is its person, is
 	// checked when the submission links it.
 	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
+	// MediaUploaderCompetitionSubmitter is any signed-in person, no service
+	// account, while Entrants hand in files (Policy.CompetitionSubmissions):
+	// a file of a Competition submission. Whose submission it belongs to, and
+	// that the uploader may hand it in there, is checked when the submission
+	// links it.
+	MediaUploaderCompetitionSubmitter MediaUploader = "competition_submitter"
 	// MediaUploaderProblemReporter is the person submitting a problem report.
 	MediaUploaderProblemReporter MediaUploader = "problem_reporter"
 	// MediaUploaderNewsAuthor is a person (no service account) who writes

@@ -576,6 +576,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [certificate-template-errors](docs/certificate-template-errors.md) ·
 [mobile-certificates-v2](docs/mobile-certificates-v2.md) ·
 [mobile-competitions](docs/mobile-competitions.md) ·
+[competition-submissions](docs/competition-submissions.md) ·
 [pdf-tools](pdf-tools/README.md)
 
 **Forms and short links**
