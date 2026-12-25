@@ -369,7 +369,7 @@ func (s *service) delegatedRemoveMember(ctx context.Context, p authz.Principal, 
 
 // delegatedMembers is the roster of a Group a Leader manages, with the
 // fields a Leader sees of a person (SPEC §6.4): id, names, e-mail address,
-// profile picture and Source group.
+// profile picture and Source group, and whether they are a Year member.
 func (s *service) delegatedMembers(ctx context.Context, p authz.Principal, groupRef string) ([]GroupMember, error) {
 	_, _, g, err := s.delegatedRead(ctx, p, groupRef)
 	if err != nil {
@@ -383,6 +383,7 @@ func (s *service) delegatedMembers(ctx context.Context, p authz.Principal, group
 	for i := range members {
 		members[i].Person = projectPeople([]Person{members[i].Person}, false)[0]
 	}
+	s.markYearMembers(ctx, members)
 	return members, nil
 }
 

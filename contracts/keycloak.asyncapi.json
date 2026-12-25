@@ -381,7 +381,7 @@
             },
             {
               "name": "remove_federated_identity",
-              "summary": "REMOVE_FEDERATED_IDENTITY: kişi bağlı giriş hesabını kaldırdı (e-skylab realm'i, Account center istemcisi)",
+              "summary": "REMOVE_FEDERATED_IDENTITY: kişi bağlı giriş hesabını kaldırdı (e-skylab realm'i, Keycloak'ın account istemcisi)",
               "headers": {
                 "cloudEvents_specversion": "1.0",
                 "cloudEvents_id": "a83c5e90-1d4f-4b26-8e7a-0c5d9f2b6e13",
@@ -395,7 +395,7 @@
                 "id": "a83c5e90-1d4f-4b26-8e7a-0c5d9f2b6e13",
                 "type": "REMOVE_FEDERATED_IDENTITY",
                 "realmId": "5b0e7c2d-1a3f-4b6e-9d8c-7e2f1a0b3c45",
-                "clientId": "account-center",
+                "clientId": "account",
                 "userId": "0d4a6b2e-3c1f-4e8a-9b7d-2f5c8e1a6d30",
                 "time": 1796385600000
               }

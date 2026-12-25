@@ -349,6 +349,44 @@ func TestRecipientsSayWhoIsAMember(t *testing.T) {
 	}
 }
 
+// TeamMembers counts who is a Member and not disabled. It waits for no read
+// once there was one, however old, and fails only when there was none.
+func TestRecipientsTeamMembers(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["service"])
+	f.kc.members["g-uyeler"] = append(f.kc.members["g-uyeler"], f.p["guest"])
+	want := func(what string, names ...string) {
+		t.Helper()
+		got, err := f.recipients.TeamMembers(context.Background())
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if len(got) != len(names) {
+			t.Errorf("%s: %v, want %v", what, got, names)
+		}
+		for _, name := range names {
+			if !slices.Contains(got, f.p[name]) {
+				t.Errorf("%s: without %s", what, name)
+			}
+		}
+	}
+	want("the first question", "member")
+
+	f.kc.mu.Lock()
+	f.kc.members["g-weblab"] = []uuid.UUID{f.p["member"], f.p["ytu"]}
+	f.kc.mu.Unlock()
+	f.advance(24 * time.Hour)
+	want("a day later, before the read", "member")
+	waitRead(f.recipients)
+	want("after the read", "member", "ytu")
+
+	never := newRecipientsFixture(t)
+	never.book.failLinks = true
+	if got, err := never.recipients.TeamMembers(context.Background()); err == nil {
+		t.Errorf("never read: %v", got)
+	}
+}
+
 // keycloakWithout is the test tree read badly: listErr is what its complete
 // Group list answers, membersErr what the members of a Group do.
 type keycloakWithout struct {

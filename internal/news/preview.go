@@ -278,6 +278,14 @@ func (s *Service) CapabilitiesFor(ctx context.Context, p authz.Principal) (Capab
 		return out, nil
 	}
 	out.CanApprove, out.CanManage, out.CanReadAll = c.approve, c.manage, c.readAll
+	if out.Email.Enabled && c.choosesAny() {
+		switch year, err := s.currentYear(ctx); {
+		case err == nil:
+			out.Email.YearMembers = &year
+		case errors.Is(err, ErrUnavailable):
+			s.logf("news: the membership year is not read: %v", err)
+		}
+	}
 	keys := map[string]bool{}
 	if c.manage {
 		for _, k := range s.surfaces.Keys() {
