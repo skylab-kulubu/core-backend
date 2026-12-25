@@ -8294,6 +8294,10 @@
                         "description": "Reason is the mail's \"why you got this\" line.",
                         "type": "string"
                     },
+                    "turnedOnAt": {
+                        "description": "TurnedOnAt is when the person last turned one of Categories on in the\nAccount Center, that category itself; absent when it is on without that\n(its default, a team above it). An address closed at the sender before\nthen is open again to these categories.",
+                        "type": "string"
+                    },
                     "unsubscribeUrl": {
                         "description": "UnsubscribeURL is absent without an account: there is no preference to\nturn off, the sender's own link closes the address.",
                         "type": "string"

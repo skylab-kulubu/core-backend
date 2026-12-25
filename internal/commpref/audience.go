@@ -169,6 +169,11 @@ type Recipient struct {
 	// UnsubscribeURL is absent without an account: there is no preference to
 	// turn off, the sender's own link closes the address.
 	UnsubscribeURL string `json:"unsubscribeUrl,omitempty"`
+	// TurnedOnAt is when the person last turned one of Categories on in the
+	// Account Center, that category itself; absent when it is on without that
+	// (its default, a team above it). An address closed at the sender before
+	// then is open again to these categories.
+	TurnedOnAt time.Time `json:"turnedOnAt,omitzero"`
 	// AllowedChannels are the channels the person's preferences allow for
 	// the send (iletişim-servisi 06): what SkyNotify's POST /v1/notifications
 	// takes as allowed_channels. Core keeps preferences for e-mail alone
@@ -620,6 +625,7 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 		}
 		addresses[address] = true
 		r.UserID, r.Email, r.Name, r.cursor = id, email, recipientName(c.person.Person, account), id
+		r.TurnedOnAt = turnedOnAt(settings[id], r.Categories)
 		recipients = append(recipients, r)
 		if r.Via == ViaMember {
 			page.Counts.Members++
@@ -686,6 +692,19 @@ func (a *Audience) Resolve(ctx context.Context, req AudienceRequest, after uuid.
 		page.Next = recipients[end-1].cursor
 	}
 	return page, nil
+}
+
+// turnedOnAt is when the person last turned one of the categories on for
+// e-mail by their own act in the Account Center; zero when they never did.
+func turnedOnAt(settings []Setting, categories []string) time.Time {
+	var at time.Time
+	for _, s := range settings {
+		if s.Channel == ChannelEmail && s.Enabled && s.Source == SourceAccountCenter &&
+			s.UpdatedAt.After(at) && slices.Contains(categories, s.Category.String()) {
+			at = s.UpdatedAt.UTC()
+		}
+	}
+	return at
 }
 
 // memberVia is the team of target's chain (target or a team above it) the
