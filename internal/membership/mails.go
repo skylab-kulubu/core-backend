@@ -132,19 +132,21 @@ type Mailer interface {
 // Mails tells people of their records, from what the records say when a mail
 // is sent.
 type Mails struct {
-	pool     *pgxpool.Pool
-	mail     Mailer
-	register string
+	pool      *pgxpool.Pool
+	mail      Mailer
+	register  string
+	addresses Addresses
 }
 
 // NewMails sends the mails queued in pool through sender. register is the
 // page where a person opens an account: the link of the mail to a member
-// without one, the same for everybody.
-func NewMails(pool *pgxpool.Pool, sender Mailer, register string) (*Mails, error) {
-	if pool == nil || sender == nil || register == "" {
-		return nil, errors.New("club membership mails need the database, SkyNotify and the page to open an account")
+// without one, the same for everybody. addresses tell which records are one
+// person's before the linking has.
+func NewMails(pool *pgxpool.Pool, sender Mailer, register string, addresses Addresses) (*Mails, error) {
+	if pool == nil || sender == nil || register == "" || addresses == nil {
+		return nil, errors.New("club membership mails need the database, SkyNotify, the page to open an account and the verified addresses")
 	}
-	return &Mails{pool: pool, mail: sender, register: register}, nil
+	return &Mails{pool: pool, mail: sender, register: register, addresses: addresses}, nil
 }
 
 // Deliverers are the senders, by the kind each one sends.
@@ -181,7 +183,7 @@ func (n *Mails) read(ctx context.Context, id uuid.UUID, kind mailoutbox.Kind, ca
 	var t told
 	err := n.pool.QueryRow(ctx, `
 		SELECT m.user_id, COALESCE(m.person_name, ''), COALESCE(m.person_email, ''), COALESCE(m.link_source, ''),
-			to_char(s.membership_starts_on, 'YYYY-MM-DD'), to_char(s.membership_ends_on, 'YYYY-MM-DD'),
+			m.season_id, to_char(s.membership_starts_on, 'YYYY-MM-DD'), to_char(s.membership_ends_on, 'YYYY-MM-DD'),
 			m.amount_kurus, to_char(m.received_on, 'YYYY-MM-DD'), COALESCE(m.mail_last_at, m.recorded_at),
 			COALESCE((SELECT max(q.attempts) FROM mail_outbox q WHERE q.kind = $2 AND q.ref_id = m.id AND q.done_at IS NULL), 0)
 		FROM club_memberships m
@@ -193,7 +195,7 @@ func (n *Mails) read(ctx context.Context, id uuid.UUID, kind mailoutbox.Kind, ca
 		  AND ($3 OR d.id IS NULL)
 		  AND (m.person_email IS NOT NULL OR u.account_state = 'active'
 			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests r WHERE r.subject_id = u.id))`,
-		id, string(kind), cancelled).Scan(&t.account, &t.name, &t.email, &t.linked, &t.year.StartsOn, &t.year.EndsOn,
+		id, string(kind), cancelled).Scan(&t.account, &t.name, &t.email, &t.linked, &t.year.SeasonID, &t.year.StartsOn, &t.year.EndsOn,
 		&t.amountKurus, &t.receivedOn, &t.askedAt, &t.tries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return told{}, mailoutbox.ErrNothingToSend
@@ -228,11 +230,52 @@ func (n *Mails) recorded(ctx context.Context, ref uuid.UUID, key string) error {
 	return n.notice(ctx, mail.ClubMembershipRecordedType, key, *t.account, vars)
 }
 
-// cancelled tells the person of record ref that it was entered by mistake.
+// member reports whether the person of a record has one that stands in its
+// year: on their account, or waiting with a verified address of it.
+func (n *Mails) member(ctx context.Context, t told) (bool, error) {
+	var owner uuid.UUID
+	var addresses []string
+	if t.account != nil {
+		owner = *t.account
+	} else {
+		id, ok, err := n.addresses.Owner(ctx, t.email)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			owner = id
+		}
+		addresses = append(addresses, t.email)
+	}
+	if owner != uuid.Nil {
+		of, err := n.addresses.Of(ctx, owner)
+		if err != nil {
+			return false, err
+		}
+		addresses = append(addresses, of[owner]...)
+	}
+	_, err := NewPostgresStore(n.pool, nil).Standing(ctx, t.year.SeasonID, owner, addresses)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// cancelled tells the person of record ref that it was entered by mistake,
+// unless they are a member by another record when the mail goes: recorded
+// again meanwhile, or recorded twice and not linked yet. While the verified
+// addresses cannot be read the mail waits.
 func (n *Mails) cancelled(ctx context.Context, ref uuid.UUID, key string) error {
 	t, err := n.read(ctx, ref, mailoutbox.KindClubMembershipCancelled, true)
 	if err != nil {
 		return err
+	}
+	member, err := n.member(ctx, t)
+	if err != nil {
+		return err
+	}
+	if member {
+		return mailoutbox.ErrNothingToSend
 	}
 	vars := map[string]string{"YearLabel": t.year.Label()}
 	if t.account == nil {

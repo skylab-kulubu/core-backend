@@ -3,6 +3,7 @@ package membership
 import (
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 )
 
@@ -20,8 +21,11 @@ func TestAmountAndDay(t *testing.T) {
 
 func TestMailsNeedTheirParts(t *testing.T) {
 	t.Parallel()
-	if _, err := NewMails(nil, &mail.SkyNotify{}, "https://my.example.test"); err == nil {
+	if _, err := NewMails(nil, &mail.SkyNotify{}, "https://my.example.test", nil); err == nil {
 		t.Error("no database is taken")
+	}
+	if _, err := NewMails(&pgxpool.Pool{}, &mail.SkyNotify{}, "https://my.example.test", nil); err == nil {
+		t.Error("no verified addresses are taken")
 	}
 	// Both kinds are named without them, so what waits can be settled.
 	var none *Mails

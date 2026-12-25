@@ -51,7 +51,7 @@ func TestPrepareClubMembershipMails(t *testing.T) {
 	} {
 		logs := 0
 		deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
-		on := prepareClubMembershipMails(tc.on, pool, membership.NewPostgresStore(pool, nil), tc.sky, "https://my.example.test", deliverers, func(string, ...any) { logs++ })
+		on := prepareClubMembershipMails(tc.on, pool, membership.NewPostgresStore(pool, nil), tc.sky, "https://my.example.test", verifiedAddresses{}, deliverers, func(string, ...any) { logs++ })
 		if on != tc.sends || logs != tc.logs {
 			t.Errorf("%s: on = %v, %d log lines", name, on, logs)
 		}

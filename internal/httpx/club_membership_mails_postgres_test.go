@@ -74,7 +74,7 @@ func TestARecordedMembershipIsMailed(t *testing.T) {
 	pass := func(want membershipPost) {
 		t.Helper()
 		got := membershipPost{}
-		mails, err := membership.NewMails(e.pool, got, "https://my.example.test")
+		mails, err := membership.NewMails(e.pool, got, "https://my.example.test", e.directory)
 		if err != nil {
 			t.Fatal(err)
 		}
