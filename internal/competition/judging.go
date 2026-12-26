@@ -315,16 +315,22 @@ func (d docket) takes(s judgeSeat, st Stage, v lastVersion) bool {
 	return v.stageID == st.ID && v.stands && d.open(s, st, v.entrantID) && st.has(v.entrantID) && d.entrants[v.entrantID].Status == EntrantActive
 }
 
-// asPublished is the docket as it was when the first result was published, at
-// t, whoever is out of the Competition or of a Stage since; what a judge scored
-// is in it without its content too.
+// asPublished is the docket of what counted when the first result was published,
+// at t, and of what counts now: whoever was in the Competition or in a Stage
+// then, though they are out of it since, and whoever came in or back. What a
+// judge scored is in it without its content too.
 func (d docket) asPublished(past Past, t time.Time) docket {
 	entrants := stageLedger{entrants: slices.Collect(maps.Values(d.entrants))}
 	for i, st := range d.stages {
 		then, l := past.at(st, entrants, t)
-		d.stages[i].advanced = then.advanced
+		in := map[uuid.UUID]bool{}
+		maps.Copy(in, st.advanced)
+		maps.Copy(in, then.advanced)
+		d.stages[i].advanced = in
 		for _, e := range l.entrants {
-			d.entrants[e.ID] = e
+			if e.Status == EntrantActive {
+				d.entrants[e.ID] = e
+			}
 		}
 	}
 	for of := range d.cards {

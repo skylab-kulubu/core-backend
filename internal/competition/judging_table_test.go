@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 )
 
@@ -226,6 +227,97 @@ func TestAJudgedMomentStaysClosedToWhoeverCompetes(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
+}
+
+// Who advanced from a Stage judges scored says no order to the organizer who
+// competes once the Stage is archived either, whether judging is still on or
+// not.
+func TestWhoAdvancedFromAnArchivedStageSaysNoOrder(t *testing.T) {
+	t.Parallel()
+	p := newPanel(t, "Cem", "Ada", "Bob")
+	ctx := t.Context()
+	if _, err := p.svc.AddStage(ctx, agcLeader, p.id, competition.AddStageInput{Name: "Büyük final"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.svc.UpdateStage(ctx, agcLeader, p.id, p.final, competition.StageInput{Strategy: new("rubric"), Config: json.RawMessage(`{"preset":"weighted"}`), Reason: "Jüri"}); err != nil {
+		t.Fatal(err)
+	}
+	into := p.advance(t, p.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: p.ids("Cem", "Ada", "Bob")})
+	from := p.advance(t, p.final, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: p.ids("Bob", "Cem", "Ada")})
+	p.undo(t, from.ID)
+	p.undo(t, into.ID)
+	if _, err := p.svc.ArchiveStage(ctx, agcLeader, p.id, p.final, "Tek eleme"); err != nil {
+		t.Fatal(err)
+	}
+	ada := authz.Principal{ID: p.people["Ada"].ID, Groups: agcLeader.Groups}
+	on, off := p.fixture, p.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy()))
+	for _, c := range []struct {
+		name  string
+		f     fixture
+		p     authz.Principal
+		order string
+	}{
+		{"judging on, one who competes", on, ada, "Ada Bob Cem"},
+		{"judging off, one who competes", off, ada, "Ada Bob Cem"},
+		{"judging off, one who does not", off, ykMember, "Bob Cem Ada"},
+	} {
+		list, err := c.f.svc.Advancements(ctx, c.p, p.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(list, func(a competition.Advancement) bool { return a.ID == from.ID })
+		if got := p.named(list[at].EntrantIDs); got != c.order || (list[at].Outdated == nil) != (c.order == "Ada Bob Cem") {
+			t.Errorf("%s: %s, outdated %v", c.name, got, list[at].Outdated)
+		}
+	}
+}
+
+// toldStore is a store whose history has a row of each of kinds.
+type toldStore struct {
+	competition.Store
+	kinds []audit.Kind
+}
+
+func (s toldStore) History(context.Context, uuid.UUID) (out []competition.HistoryEvent, err error) {
+	for _, kind := range s.kinds {
+		out = append(out, competition.HistoryEvent{Kind: kind})
+	}
+	return out, nil
+}
+
+// The history of an organizer who competes has nothing of what was handed in or
+// of what judges did about an Entrant, nor of a kind of either there is not yet.
+// Who judges they read, as in the list of judges, and all the rest.
+func TestTheHistoryOfAnOrganizerWhoCompetes(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, memoryStore).several(t, "Ada", "Bob")
+	told := toldStore{Store: f.store, kinds: []audit.Kind{
+		audit.JudgeAssigned, audit.JudgeRevoked, audit.Created, audit.Status, audit.EntrantStatus, audit.StageAdvanced, audit.Published, audit.StaffGranted, audit.EmailsExported,
+	}}
+	open := slices.Clone(told.kinds)
+	told.kinds = append(told.kinds, audit.SubmissionSent, audit.SubmissionStatus, audit.SubmissionRemoved, "submission_later",
+		audit.JudgeRecused, audit.JudgeRescored, audit.JudgeScoresExcluded, audit.JudgeScoresRestored, "judge_later")
+	svc := f.withJudges(told, left{}).svc
+	reads := func(what string, p authz.Principal, want []audit.Kind) {
+		t.Helper()
+		history, err := svc.History(t.Context(), p, f.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []audit.Kind{}
+		for _, e := range history {
+			got = append(got, e.Kind)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	reads("one who does not compete", ykMember, told.kinds)
+	reads("one who competes", authz.Principal{ID: f.people["Ada"].ID, Groups: agcLeader.Groups}, open)
+	if _, err := svc.Withdraw(t.Context(), ykMember, f.id, f.entrants["Ada"], "Gelemiyor"); err != nil {
+		t.Fatal(err)
+	}
+	reads("one who competed", authz.Principal{ID: f.people["Ada"].ID, Groups: agcLeader.Groups}, told.kinds)
 }
 
 // An organizer who judges sees no table with the judges' scores while there is

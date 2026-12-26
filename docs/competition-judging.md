@@ -144,8 +144,9 @@ are to score, each with its state for every judge:
 A judge who was taken off is there for what they scored, with `scoresExcludedAt`
 when that is left out of the scores. Before the first result is published the
 answer has no points. After it, `given` is what each judge gave, with the
-comment, and the submissions are the ones of that moment: one that counted stays,
-though it was taken out, emptied or its Entrant left since.
+comment, and the submissions are the ones that counted then and the ones that
+count now: one stays though it was taken out, emptied or its Entrant left since,
+and an Entrant put back for a later result is there too.
 
 ## Data
 
@@ -272,7 +273,12 @@ What is open to them says no order either. In `GET …/advancements` `entrantIds
 are by name and `outdated` is absent for an advancement from such a Stage, also
 from one judges scored only when it was made, and `lapsed` is absent from its
 adjustments in `GET …/adjustments`. So it is for an organizer who may not see the
-table as a judge, below.
+table as a judge, below. An archived Stage is taken for one judges scored.
+
+The Competition's history gives whoever is in an active Entrant no row of what a
+judge did about an Entrant (recused themselves, changed a score), nor of a
+judge's scores left out or taken back in, also after the result. Who was made a
+judge, and taken off, they read as in the list of judges.
 
 An organizer who judges the Stage would see there what the others gave. So while
 something in their queue of the Stage is not scored, the same are

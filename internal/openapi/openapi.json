@@ -32780,7 +32780,7 @@
                                 }
                             }
                         },
-                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
+                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar ve judge_assigned ile judge_revoked dışında judge_ ile başlayanlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
                     },
                     "400": {
                         "content": {
@@ -37397,7 +37397,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status": {
             "post": {
-                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz. Jürinin puanladığı aşamada ilk ilandan önce verilen rejected, hidden ya da disqualified kararı jürinin o teslime verdiği puanı sayımdan çıkarır, accepted ya da pending geri alır; ilandan sonraki karar ve öteki aşamalardaki kararlar sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "setCompetitionSubmissionStatus",
                 "parameters": [
                     {
