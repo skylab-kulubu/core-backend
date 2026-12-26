@@ -54,7 +54,8 @@ type Judge struct {
 	// RevokedAt is when they were taken off. Their scores stay and count.
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
 	// ScoresExcludedAt is since when an organizer leaves what they gave out of
-	// the scores, whether they judge again or not; absent when it counts.
+	// the scores, whether they judge again or not; absent when it counts, and
+	// for whoever competes.
 	ScoresExcludedAt *time.Time `json:"scoresExcludedAt,omitempty"`
 }
 
@@ -157,7 +158,26 @@ func (s *Judging) Judges(ctx context.Context, p authz.Principal, id uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Judges(ctx, c.ID)
+	return s.judgesFor(ctx, p, c.ID)
+}
+
+// judgesFor are the judges as p may read them. One who competes is not told
+// whose scores are left out, as the history does not tell them (historyFor).
+func (s *Judging) judgesFor(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Judge, error) {
+	judges, err := s.store.Judges(ctx, id)
+	if err != nil || !slices.ContainsFunc(judges, func(j Judge) bool { return j.ScoresExcludedAt != nil }) {
+		return judges, err
+	}
+	competes, err := s.competitions.competes(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	if competes {
+		for i := range judges {
+			judges[i].ScoresExcludedAt = nil
+		}
+	}
+	return judges, nil
 }
 
 // Assign makes a person with an account a judge, a Member of the club or not.
@@ -184,7 +204,7 @@ func (s *Judging) Assign(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	if err != nil {
 		return Judge{}, err
 	}
-	judges, err := s.store.Judges(ctx, c.ID)
+	judges, err := s.judgesFor(ctx, p, c.ID)
 	if err != nil {
 		return Judge{}, err
 	}

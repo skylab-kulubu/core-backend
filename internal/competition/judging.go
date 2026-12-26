@@ -168,11 +168,11 @@ func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competiti
 		return nil
 	}
 	if c.LatestResult == nil {
-		entrants, err := s.store.Entrants(ctx, c.ID)
+		competes, err := s.competes(ctx, p, c.ID)
 		if err != nil {
 			return err
 		}
-		if slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && owns(person, e) }) {
+		if competes {
 			return ErrCompetesHere
 		}
 	}
@@ -315,24 +315,31 @@ func (d docket) takes(s judgeSeat, st Stage, v lastVersion) bool {
 	return v.stageID == st.ID && v.stands && d.open(s, st, v.entrantID) && st.has(v.entrantID) && d.entrants[v.entrantID].Status == EntrantActive
 }
 
-// asPublished is the docket as it was when the first result was published, at
-// t, whoever is out of the Competition or of a Stage since; what a judge scored
-// is in it without its content too.
-func (d docket) asPublished(past Past, t time.Time) docket {
-	entrants := stageLedger{entrants: slices.Collect(maps.Values(d.entrants))}
-	for i, st := range d.stages {
-		then, l := past.at(st, entrants, t)
-		d.stages[i].advanced = then.advanced
+// asPublished is the docket and the Stage of whoever counted there when any of
+// the results was published, or counts now: active and in the Stage at one
+// moment, not each at another. What a judge scored is in it without its content
+// too.
+func (d docket) asPublished(st Stage, past Past, results []time.Time) (docket, Stage) {
+	now := stageLedger{entrants: slices.Collect(maps.Values(d.entrants))}
+	counted := map[uuid.UUID]bool{}
+	count := func(st Stage, l stageLedger) {
 		for _, e := range l.entrants {
-			d.entrants[e.ID] = e
+			if e.Status == EntrantActive && st.has(e.ID) {
+				counted[e.ID], d.entrants[e.ID] = true, e
+			}
 		}
 	}
+	count(st, now)
+	for _, t := range results {
+		count(past.at(st, now, t))
+	}
+	st.advanced = counted
 	for of := range d.cards {
 		if at := slices.IndexFunc(d.last, func(v lastVersion) bool { return v.id == of[1] }); at >= 0 {
 			d.last[at].emptied = false
 		}
 	}
-	return d
+	return d, st
 }
 
 // queue are the submissions the judge is to score in the Stage, when there is

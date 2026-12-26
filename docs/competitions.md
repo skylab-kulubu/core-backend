@@ -1167,7 +1167,9 @@ that lapsed.
 
 - One who competes in the Competition is given no `submission_…` row, as they
   read no other Entrant's submissions
-  ([competition-submissions.md](competition-submissions.md#routes)).
+  ([competition-submissions.md](competition-submissions.md#routes)), and of the
+  `judge_…` ones only `judge_assigned` and `judge_revoked`
+  ([competition-judging.md](competition-judging.md#the-table)).
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right

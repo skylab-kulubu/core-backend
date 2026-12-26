@@ -44,19 +44,41 @@ func judgedSQL(version string) string {
 	return `NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = ` + version + `.competition_id AND r.published_at < ` + version + `.submitted_at)`
 }
 
-// goneSQL are the versions of the Competition $1 an organizer took out before
-// the first result was published, and since when: the first of the decisions
-// after which it was never back. They are in the history, and one from after the
-// result moves no score.
-const goneSQL = `(SELECT stage_id, entrant_id, version, min(at) AS at FROM (
-		SELECT (a.data->>'stageId')::uuid AS stage_id, (a.data->>'entrantId')::uuid AS entrant_id, (a.data->>'version')::int AS version, a.at,
-			max(a.at) FILTER (WHERE a.data->>'to' IN ('pending', 'accepted'))
-				OVER (PARTITION BY a.data->>'stageId', a.data->>'entrantId', a.data->>'version') AS back
+// versionKey is a version as the history names it.
+type versionKey struct {
+	stageID, entrantID uuid.UUID
+	version            int
+}
+
+// queryGone are the versions of the Competition an organizer took out before the
+// first result was published, and since when: the first of the decisions after
+// which it was never back. They are in the history, and one from after the
+// result moves no score. It is a query of its own, since one that joins them to
+// the scores is planned as if there were a handful of either.
+func queryGone(ctx context.Context, q querier, competitionID uuid.UUID) (map[versionKey]time.Time, error) {
+	rows, err := q.Query(ctx, `
+		SELECT (a.data->>'stageId')::uuid, (a.data->>'entrantId')::uuid, (a.data->>'version')::int, a.data->>'to' IN ('pending', 'accepted'), a.at
 		FROM competition_audit_events a
 		WHERE a.competition_id = $1 AND a.kind = 'submission_status'
-		  AND NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = a.competition_id AND r.published_at < a.at)) decided
-	WHERE back IS NULL OR at > back
-	GROUP BY stage_id, entrant_id, version) gone`
+		  AND NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = a.competition_id AND r.published_at < a.at)
+		ORDER BY a.at, a.id`, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	gone := map[versionKey]time.Time{}
+	var v versionKey
+	var in bool
+	var at time.Time
+	_, err = pgx.ForEachRow(rows, []any{&v.stageID, &v.entrantID, &v.version, &in, &at}, func() error {
+		if _, out := gone[v]; in {
+			delete(gone, v)
+		} else if !out {
+			gone[v] = at
+		}
+		return nil
+	})
+	return gone, err
+}
 
 // queryDocket is the Competition's, with one judge's cards and recusals, or
 // with everybody's.
@@ -84,10 +106,13 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 	for _, e := range entrants {
 		d.entrants[e.ID] = e
 	}
+	gone, err := queryGone(ctx, q, competitionID)
+	if err != nil {
+		return d, err
+	}
 	rows, err := q.Query(ctx, `
-		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, gone.at IS NULL, v.content_removed_at IS NOT NULL
+		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, v.content_removed_at IS NOT NULL
 		FROM competition_submission_versions v
-		LEFT JOIN `+goneSQL+` USING (stage_id, entrant_id, version)
 		WHERE v.competition_id = $1 AND v.version = (SELECT max(l.version) FROM competition_submission_versions l
 			WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id AND `+judgedSQL("l")+`)
 		ORDER BY v.submitted_at, v.id`, competitionID)
@@ -95,7 +120,9 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 		return d, err
 	}
 	if d.last, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v lastVersion, err error) {
-		err = row.Scan(&v.id, &v.stageID, &v.entrantID, &v.version, &v.submittedAt, &v.stands, &v.emptied)
+		err = row.Scan(&v.id, &v.stageID, &v.entrantID, &v.version, &v.submittedAt, &v.emptied)
+		_, out := gone[versionKey{v.stageID, v.entrantID, v.version}]
+		v.stands = !out
 		return v, err
 	}); err != nil {
 		return d, err
@@ -149,14 +176,13 @@ func (s *PostgresStore) JudgedScores(ctx context.Context, competitionID uuid.UUI
 
 func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) ([]JudgedScore, error) {
 	rows, err := q.Query(ctx, `
-		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, s.scores, COALESCE(s.pick, 0), s.recorded_at,
-			LEAST(s.revoked_at, later.submitted_at, gone.at, j.scores_excluded_at)
+		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, v.version, s.scores, COALESCE(s.pick, 0), s.recorded_at,
+			LEAST(s.revoked_at, later.submitted_at, j.scores_excluded_at)
 		FROM competition_judge_scores s
 		JOIN competition_judges j ON j.id = s.judge_id
 		JOIN competition_submission_versions v ON v.id = s.version_id
 		LEFT JOIN competition_submission_versions later
 			ON later.stage_id = v.stage_id AND later.entrant_id = v.entrant_id AND later.version = v.version + 1 AND `+judgedSQL("later")+`
-		LEFT JOIN `+goneSQL+` ON gone.stage_id = v.stage_id AND gone.entrant_id = v.entrant_id AND gone.version = v.version
 		WHERE j.competition_id = $1 AND NOT EXISTS (
 			SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE m.entrant_id = v.entrant_id AND t.owner_id = j.user_id)
@@ -164,14 +190,32 @@ func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (g JudgedScore, err error) {
+	var of []versionKey
+	scores, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (g JudgedScore, err error) {
+		var version int
 		var kept []byte
-		if err := row.Scan(&g.ID, &g.StageID, &g.JudgeID, &g.EntrantID, &kept, &g.Pick, &g.RecordedAt, &g.RevokedAt); err != nil {
+		if err := row.Scan(&g.ID, &g.StageID, &g.JudgeID, &g.EntrantID, &version, &kept, &g.Pick, &g.RecordedAt, &g.RevokedAt); err != nil {
 			return g, err
 		}
+		of = append(of, versionKey{g.StageID, g.EntrantID, version})
 		g.Points, err = pointsOf(kept)
 		return g, err
 	})
+	// Without a score, as where nobody judges, no decision moves one.
+	if err != nil || len(scores) == 0 {
+		return scores, err
+	}
+	gone, err := queryGone(ctx, q, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range scores {
+		g := &scores[i]
+		if at, out := gone[of[i]]; out && (g.RevokedAt == nil || at.Before(*g.RevokedAt)) {
+			g.RevokedAt = &at
+		}
+	}
+	return scores, nil
 }
 
 func (s *PostgresJudging) Unscored(ctx context.Context, person, competitionID uuid.UUID) (out []uuid.UUID, err error) {
@@ -208,22 +252,27 @@ func (s *PostgresJudging) Progress(ctx context.Context, competitionID, stageID, 
 		if at < 0 {
 			return ErrStageNotFound
 		}
+		stage := d.stages[at]
 		judges, err := queryJudges(ctx, tx, competitionID)
 		if err != nil {
 			return err
 		}
-		var published *time.Time
-		if err := tx.QueryRow(ctx, `SELECT min(published_at) FROM competition_results WHERE competition_id = $1`, competitionID).Scan(&published); err != nil {
+		rows, err := tx.Query(ctx, `SELECT published_at FROM competition_results WHERE competition_id = $1`, competitionID)
+		if err != nil {
 			return err
 		}
-		if published != nil {
+		results, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+		if err != nil {
+			return err
+		}
+		if len(results) > 0 {
 			past, err := queryPast(ctx, tx, competitionID)
 			if err != nil {
 				return err
 			}
-			d = d.asPublished(past, *published)
+			d, stage = d.asPublished(stage, past, results)
 		}
-		out, err = d.progress(judges, d.stages[at], published != nil)
+		out, err = d.progress(judges, stage, len(results) > 0)
 		return err
 	})
 	return out, err
