@@ -1,21 +1,37 @@
 package competition_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-const holdTicket = `SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE`
+const (
+	holdTicket = `SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE`
+	holdEvent  = `SELECT 1 FROM events WHERE id = $1 FOR UPDATE`
+	holdSeries = `SELECT 1 FROM competition_series WHERE id = $1 FOR UPDATE`
+	holdScore  = `SELECT 1 FROM competition_submissions WHERE id = $1 FOR UPDATE`
+)
+
+// byID are the two in the order of their ids.
+func byID(a, b uuid.UUID) (uuid.UUID, uuid.UUID) {
+	if bytes.Compare(a[:], b[:]) > 0 {
+		return b, a
+	}
+	return a, b
+}
 
 // inTurn holds the row of hold until first and then second wait for a lock,
 // lets them go and answers how they ended.
@@ -51,13 +67,15 @@ func inTurn(t *testing.T, pool *pgxpool.Pool, hold string, id uuid.UUID, first, 
 
 // An account's erasure takes its rows in the order everybody else does
 // (lockCompetition), so it and a write of an organizer's never wait for each
-// other: the erasure finishes, and the write comes after it.
+// other: the one that came first finishes, and the other after it.
 func TestPostgresAnErasureTakesItsTurn(t *testing.T) {
 	type write struct {
 		hold string
 		id   uuid.UUID
 		do   func() error
 		want error
+		// first: the write came before the erasure.
+		first bool
 	}
 	leader := uuid.MustParse(agcLeader.ID)
 	theirs := player{first: "Org", last: "Lider", email: agcLeader.ID + "@example.test"}
@@ -68,6 +86,16 @@ func TestPostgresAnErasureTakesItsTurn(t *testing.T) {
 			t.Fatal(err)
 		}
 		return tk.ID
+	}
+	// onTheirEvent is a write of an Event they published and cancelled.
+	onTheirEvent := func(do func(ctx context.Context, events event.Store, id uuid.UUID) error) func(*testing.T, fixture, *pgxpool.Pool) (uuid.UUID, write) {
+		return func(t *testing.T, f fixture, pool *pgxpool.Pool) (uuid.UUID, write) {
+			if _, err := pool.Exec(t.Context(), `UPDATE events SET status = 'cancelled', cancelled_at = now(), published_by = $2, cancelled_by = $2
+				WHERE id = $1`, f.event.ID, leader); err != nil {
+				t.Fatal(err)
+			}
+			return leader, write{hold: holdEvent, id: f.event.ID, first: true, do: func() error { return do(t.Context(), f.events, f.event.ID) }}
+		}
 	}
 	// Each prepares its rows and answers whose account goes and the write.
 	for name, prepare := range map[string]func(t *testing.T, f fixture, pool *pgxpool.Pool) (uuid.UUID, write){
@@ -133,6 +161,80 @@ func TestPostgresAnErasureTakesItsTurn(t *testing.T) {
 				return f.svc.HideSeriesName(t.Context(), ykMember, sr.ID, entrants[0].ID, nil)
 			}}
 		},
+		"moving a Competition between two Series they made": func(t *testing.T, f fixture, _ *pgxpool.Pool) (uuid.UUID, write) {
+			f = f.withTeams()
+			from, to := byID(f.series(t).ID, f.series(t).ID)
+			c, err := f.svc.Create(t.Context(), ykMember, f.event.ID, competition.CreateInput{Name: "AGC Hafta 3"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.SetSeries(t.Context(), ykMember, c.ID, &from); err != nil {
+				t.Fatal(err)
+			}
+			return leader, write{hold: holdSeries, id: from, do: func() error {
+				_, err := f.svc.SetSeries(t.Context(), ykMember, c.ID, &to)
+				return err
+			}}
+		},
+		"correcting the scores they gave": func(t *testing.T, f fixture, pool *pgxpool.Pool) (uuid.UUID, write) {
+			ctx := t.Context()
+			c, err := f.svc.Create(ctx, ykMember, f.event.ID, competition.CreateInput{Name: "AGC Hafta 3"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			entrants, err := f.svc.AddEntrants(ctx, ykMember, c.ID, []uuid.UUID{f.guest(t, "Ada", "Lovelace").ID, f.guest(t, "Grace", "Hopper").ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			in := competition.ScoresInput{Reason: "Yeniden okundu"}
+			for _, e := range entrants {
+				score, err := f.svc.SetScore(ctx, agcLeader, c.ID, competition.ScoreInput{EntrantID: e.ID, Points: pts(5)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				in.Items = append(in.Items, competition.ScoreItem{EntrantID: e.ID, Points: pts(6), ReplacesID: &score.ID})
+			}
+			// The correction reads the scores by their index, as in a table of
+			// many, and the erasure the table as it lies: there the lower id is
+			// last.
+			lower, _ := byID(*in.Items[0].ReplacesID, *in.Items[1].ReplacesID)
+			if _, err := pool.Exec(ctx, `UPDATE competition_submissions SET recorded_by = recorded_by WHERE id = $1`, lower); err != nil {
+				t.Fatal(err)
+			}
+			byIndex := pool.Config()
+			byIndex.ConnConfig.RuntimeParams["enable_seqscan"] = "off"
+			byIndex.ConnConfig.RuntimeParams["enable_bitmapscan"] = "off"
+			indexed, err := pgxpool.NewWithConfig(ctx, byIndex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(indexed.Close)
+			f.store = competition.NewPostgresStore(indexed)
+			f = f.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy()))
+			return leader, write{hold: holdScore, id: lower, first: true, do: func() error {
+				_, err := f.svc.SetScores(t.Context(), ykMember, c.ID, in)
+				return err
+			}}
+		},
+		"saving an Event they published": onTheirEvent(func(ctx context.Context, events event.Store, id uuid.UUID) error {
+			e, err := events.Get(ctx, id)
+			if err == nil {
+				_, err = events.Update(ctx, e)
+			}
+			return err
+		}),
+		"copying an Event they published": onTheirEvent(func(ctx context.Context, events event.Store, id uuid.UUID) error {
+			_, _, err := events.Copy(ctx, event.CopyPlan{Source: id, Event: event.Event{ID: uuid.New(), Name: "AGC Hafta 4", Location: "YTÜ", OwnerTeam: "AGC"}})
+			return err
+		}),
+		"undoing their cancellation of an Event": onTheirEvent(func(ctx context.Context, events event.Store, id uuid.UUID) error {
+			by := uuid.MustParse(ykMember.ID)
+			undone, err := events.Uncancel(ctx, id, &by, false)
+			if err == nil && !undone {
+				return errors.New("still cancelled")
+			}
+			return err
+		}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, pool := postgresFixture(t)
@@ -141,9 +243,16 @@ func TestPostgresAnErasureTakesItsTurn(t *testing.T) {
 			if _, err := f.users.RequestDeletion(ctx, of, nil); err != nil {
 				t.Fatal(err)
 			}
-			erased, wrote := inTurn(t, pool, w.hold, w.id, func() error {
+			both := []func() error{func() error {
 				return user.NewPostgresStore(pool).AnonymizeAccount(ctx, of, time.Now().UTC(), nil)
-			}, w.do)
+			}, w.do}
+			if w.first {
+				slices.Reverse(both)
+			}
+			erased, wrote := inTurn(t, pool, w.hold, w.id, both[0], both[1])
+			if w.first {
+				erased, wrote = wrote, erased
+			}
 			if erased != nil {
 				t.Errorf("the erasure: %v", erased)
 			}

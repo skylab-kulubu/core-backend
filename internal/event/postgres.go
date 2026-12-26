@@ -370,6 +370,16 @@ func (s *PostgresStore) Create(ctx context.Context, e Event) (Event, error) {
 	return s.Get(ctx, e.ID)
 }
 
+// lockEventWrites takes the lock a write of events takes, for a tx that holds
+// an Event's row before it writes. An account's erasure locks the table against
+// writes and then the Events the person published, cancelled or archived:
+// whoever had one of those rows and only then came to write would wait for the
+// erasure, and the erasure for them.
+func lockEventWrites(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `LOCK TABLE events IN ROW EXCLUSIVE MODE`)
+	return err
+}
+
 func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -377,6 +387,9 @@ func (s *PostgresStore) Update(ctx context.Context, e Event) (Event, error) {
 	}
 	defer tx.Rollback(ctx)
 	if err := lockFormPlaces(ctx, tx, e.formGuard); err != nil {
+		return Event{}, err
+	}
+	if err := lockEventWrites(ctx, tx); err != nil {
 		return Event{}, err
 	}
 	// Read always: the editor's answer about telling the Ticket holders is
@@ -1377,6 +1390,9 @@ func (s *PostgresStore) Uncancel(ctx context.Context, id uuid.UUID, by *uuid.UUI
 		return false, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockEventWrites(ctx, tx); err != nil {
+		return false, err
+	}
 	// The reinstated mail follows the Event's latest
 	// cancellation mail, only while that cancellation was mailed: read
 	// before the UPDATE clears the mark, under the same row lock.

@@ -130,8 +130,9 @@ Unlike a decision it does not wait for the Competition: it works on a cancelled
 or archived one, of an archived Event too, and for a Stage that was taken out.
 The organizers' list shows those too, for that is where the version's id is. A
 Stage taken out does not come back; its id is in the Competition's history
-(`stage_archived`). To everyone else an archived Competition is not there, and
-the files of what is archived do not open. The Media routes delete none of these
+(`stage_archived`). To everyone else the list of an archived Competition is not
+there (404), while this route answers 403, as for any other Competition; and the
+files of what is archived do not open. The Media routes delete none of these
 files (404), so this is the only way to remove one.
 
 One call empties one version: a file carried into others stays there until each
