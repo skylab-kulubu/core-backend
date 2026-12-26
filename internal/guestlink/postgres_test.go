@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -51,10 +50,7 @@ func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	w := &world{pool: pool, store: guestlink.NewPostgres(pool), tickets: ticket.NewPostgresStore(pool),
 		ada: uuid.New(), bob: uuid.New(), cem: uuid.New(), dan: uuid.New(), e1: uuid.New(), e2: uuid.New()}
 	users := user.NewPostgresStore(pool)

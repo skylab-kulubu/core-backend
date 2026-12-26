@@ -9,7 +9,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -21,11 +20,8 @@ import (
 // the Event's; a member who edits the Event creates it from the club
 // default and publishing binds the Event.
 func TestPostgresEventTemplates(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	member := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ORGANIZASYON/GECEKODU"}}
 	users := user.NewPostgresStore(pool)
 	if _, _, err := user.NewService(users).Ensure(ctx, uuid.MustParse(member.ID), user.Profile{

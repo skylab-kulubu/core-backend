@@ -16,7 +16,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -182,10 +181,7 @@ func TestManagementTermsNotifyOnlyInApply(t *testing.T) {
 // Notifications, off by address.
 func TestManagementTermMailsFollowTheSwitch(t *testing.T) {
 	t.Parallel()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)

@@ -7,17 +7,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresAssetServingBackfillRewritesOnlyVersionsPublishedBeforeThePolicy(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	owner := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, owner, user.Profile{
 		Email: "template-owner@example.com", FirstName: "Template", LastName: "Owner", Username: "template-owner",

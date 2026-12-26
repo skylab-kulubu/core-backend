@@ -7,18 +7,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 // The status mails are queued with the cancellation and its undoing, in
 // their own write, and the queue claims, records, retries and finishes them.
 func TestPostgresStatusMailQueue(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	start := time.Now().Add(48 * time.Hour)
 	ev, err := store.Create(ctx, event.Event{Name: "Gecekodu", Location: "YTÜ", OwnerTeam: "WEBLAB", StartDate: &start})

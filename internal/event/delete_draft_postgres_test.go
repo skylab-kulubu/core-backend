@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -15,11 +14,8 @@ import (
 // the same statement (ErrNotDraft), leaves an archived one as it is, and
 // tells a missing Event apart.
 func TestPostgresStoreArchiveDraft(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	create := func(status event.Status) event.Event {
 		created, err := store.Create(ctx, event.Event{Name: string(status), Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusDraft})

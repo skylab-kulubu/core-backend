@@ -417,8 +417,10 @@ The same binary runs one-off commands: `core-backend <command> [flags]`, for exa
 make test         # go test ./...
 ```
 
-- The database tests start a PostgreSQL container per test (`postgres:17-alpine`; `CORE_TEST_POSTGRES_IMAGE`
-  changes it). With `CORE_TEST_POSTGRES_URL` set they create a database per test on that server instead.
+- The database tests start a PostgreSQL container per package (`postgres:17-alpine`; `CORE_TEST_POSTGRES_IMAGE`
+  changes it), or use the server `CORE_TEST_POSTGRES_URL` names. Each test has a database of its own:
+  `testpostgres.StartMigrated` copies a template the migrations ran on once for the package, `Start` gives an
+  empty one (for the tests of the migrations).
 - Redis, RabbitMQ, OpenBao and ClamAV tests start their own containers; without Docker they skip (CI fails on a skip).
 - `pdf-tools/` has its own pytest suite, run inside its image (`pdf-tools/README.md`).
 - `test/erasure-harness/run.sh` brings up a whole local stack and runs the account erasure scenarios end to end.

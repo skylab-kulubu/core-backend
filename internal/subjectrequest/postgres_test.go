@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -18,11 +17,8 @@ import (
 // and its trail row land together, the list's order is the memory store's,
 // an unknown account is refused and a known one's request outlives it.
 func TestPostgresStore(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	clock := now
 	svc := subjectrequest.NewService(subjectrequest.NewPostgresStore(pool), authz.NewAuthorizer(authz.DefaultPolicy()),
 		func() time.Time { return clock })

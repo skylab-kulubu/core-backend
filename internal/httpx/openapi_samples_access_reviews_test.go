@@ -1,7 +1,6 @@
 package httpx_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
@@ -24,10 +22,7 @@ import (
 // A manual review by the routes, from its start to its close, each answer
 // as the document has it; off, there are no routes.
 func TestOpenAPISampleAccessReviews(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	keys := testauth.New(t)
 	deps := memoryDeps()
 	deps.ParseToken = keys.Parse()

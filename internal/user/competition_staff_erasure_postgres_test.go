@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -15,11 +14,8 @@ import (
 // "Staff"), taken back or not; the assignments the erased account made or
 // took back stay, without who did.
 func TestAnonymizationRemovesTheCompetitionStaff(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "staff@example.test", other: "other@example.test"} {

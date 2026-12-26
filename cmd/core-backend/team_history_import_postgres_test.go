@@ -14,7 +14,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
@@ -59,16 +58,12 @@ type teamHistoryEnv struct {
 
 func newTeamHistoryEnv(t *testing.T) *teamHistoryEnv {
 	t.Helper()
-	ctx := context.Background()
 	schema, err := os.ReadFile("../../internal/teamhistory/testdata/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &teamHistoryEnv{t: t, pool: testpostgres.Start(t), dir: identity.NewMemory(), source: string(schema) + teamHistoryRows,
+	e := &teamHistoryEnv{t: t, pool: testpostgres.StartMigrated(t), dir: identity.NewMemory(), source: string(schema) + teamHistoryRows,
 		groups: map[string]string{}, people: map[string]uuid.UUID{}}
-	if err := migrate.Apply(ctx, e.pool); err != nil {
-		t.Fatal(err)
-	}
 	e.exec(`INSERT INTO seasons (id, name, start_date, end_date, active) VALUES
 		(gen_random_uuid(), '2025-2026', '2025-09-01', '2026-06-30', false), (gen_random_uuid(), '2026-2027', '2026-09-01', '2027-06-30', true)`)
 	for _, path := range []string{"/UYELER", "/UYELER/ARGE", "/UYELER/ARGE/TESTLAB", "/UYELER/ARGE/TESTLAB/LIDERLER", "/UYELER/ARGE/TESTLAB/CV"} {

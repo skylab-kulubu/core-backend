@@ -9,7 +9,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -58,11 +57,8 @@ func TestDeskFindsATicketByItsCode(t *testing.T) {
 // The same on the database, where an erased guest's Ticket is not found by
 // its code.
 func TestDeskFindsATicketByItsCodeInTheDatabase(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	events := event.NewPostgresStore(pool)
 	staff := authz.Principal{ID: "staff", Groups: []string{"/UYELER/YK"}}
 	ev, err := events.Create(ctx, event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB"})

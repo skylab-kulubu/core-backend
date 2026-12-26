@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -17,11 +16,8 @@ import (
 // guest tickets and ownerless certificates of every address the person held,
 // the ones Keycloak alone knows included, and keeps the records.
 func TestPostgresAnonymizationClearsTheGuestDataOfThePersonsAddresses(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{

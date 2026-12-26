@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // lease: a worker whose lease ran out claims nothing, so a notice never goes
 // twice (docs/account-lifecycle.md, "Deletion notices").
 func TestDeletionNoticeIsClaimedOnceUnderTheLease(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "notice@example.test"}); err != nil {
@@ -81,11 +77,8 @@ func TestDeletionNoticeIsClaimedOnceUnderTheLease(t *testing.T) {
 
 // The person's own request is the one Account Center's self intake made.
 func TestDeletionNoticeStateKnowsTheSelfIntake(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "self@example.test"}); err != nil {

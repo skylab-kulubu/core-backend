@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -25,10 +24,7 @@ func TestClubMembershipErasureArguments(t *testing.T) {
 // never an account.
 func TestClubMembershipErasureCommand(t *testing.T) {
 	ctx := t.Context()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	erased, year := uuid.New(), uuid.New()
 	for _, step := range []struct {
 		sql  string

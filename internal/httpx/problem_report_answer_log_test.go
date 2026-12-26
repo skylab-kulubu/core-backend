@@ -18,7 +18,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
@@ -85,10 +84,7 @@ func TestProblemReportAnswerStaysInTheReport(t *testing.T) {
 	const secret = "text-that-stays-in-the-report"
 	out := captureGeneralLog(t)
 	personal, s := reportDeps(t)
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	dir := identity.NewMemory()
 	dir.PutUser(identity.Person{ID: s.admin, Email: "admin@example.test"})
 	groups := map[string]identity.Group{}

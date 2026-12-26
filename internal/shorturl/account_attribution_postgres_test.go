@@ -6,18 +6,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestRecordHitCannotRaceAccountAnonymizationAndRestoreAttribution(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
@@ -98,11 +94,8 @@ func TestRecordHitCannotRaceAccountAnonymizationAndRestoreAttribution(t *testing
 }
 
 func TestRecordHitDropsUnknownSubjectBeforeDatabaseGuard(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "unknown-attribution", URL: "https://example.test"})
 	if err != nil {
@@ -126,11 +119,8 @@ func TestRecordHitDropsUnknownSubjectBeforeDatabaseGuard(t *testing.T) {
 }
 
 func TestRecordHitAndDisableUseSubjectBeforeURLLockOrder(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	actorID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, actorID, user.Profile{Email: "url-lock-order@example.test"}); err != nil {

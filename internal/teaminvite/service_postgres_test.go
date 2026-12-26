@@ -16,7 +16,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -106,12 +105,9 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &fixture{t: t, pool: testpostgres.Start(t), dir: identity.NewMemory(), box: &postbox{}, logs: &bytes.Buffer{},
+	f := &fixture{t: t, pool: testpostgres.StartMigrated(t), dir: identity.NewMemory(), box: &postbox{}, logs: &bytes.Buffer{},
 		now: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC), web: uuid.NewString(), mob: uuid.NewString(),
 		inviter: uuid.New(), second: uuid.New(), stranger: uuid.New()}
-	if err := migrate.Apply(ctx, f.pool); err != nil {
-		t.Fatal(err)
-	}
 	f.gate, f.accounts = &allowed{dir: f.dir, stranger: f.stranger, basis: teamaudit.BasisPrivileged}, identity.NewMemoryAccounts()
 	f.dir.PutGroup(identity.Group{ID: f.web, Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB", Attributes: map[string]string{"display_name_tr": "Web Geliştirme"}})
 	f.dir.PutGroup(identity.Group{ID: f.mob, Name: "MOBILAB", Path: "/UYELER/ARGE/MOBILAB"})

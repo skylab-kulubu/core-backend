@@ -48,9 +48,11 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   digest and copied out of it while Go builds; 6.1, as the frame service's
   Alpine ffmpeg. Not apt: `apt-get update` hung often enough to fail shards.
 - Each shard runs one PostgreSQL 18 server; with `CORE_TEST_POSTGRES_URL` set,
-  `testpostgres.Start` gives each test a database of its own on it (created,
-  then dropped with its connections), instead of a container of its own.
-  Locally, without the variable, every test still gets its own container.
+  `testpostgres` gives each test a database of its own on it (created, then
+  dropped with its connections). `StartMigrated` copies it from a template the
+  migrations ran on once for the package; `Start` gives an empty one, for the
+  tests of the migrations. Locally, without the variable, the tests of a
+  package share a container of their own.
 - **`gate`** is the one check to require. It fails when a job fails or is
   cancelled, and in a full run that tested when any job was skipped. After
   the shards passed it also merges their timings into the `test-timings-*`

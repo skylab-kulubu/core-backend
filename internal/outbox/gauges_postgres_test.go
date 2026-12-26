@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -19,11 +18,8 @@ var testDelays = Delays{EventUpdate: 15 * time.Minute, Attendance: 2 * time.Minu
 // became due (a scheduled row is no age before its time; a row done with is
 // not pending).
 func TestPostgresGaugesReadEveryOutbox(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	read := postgresReader(pool, testDelays)
 

@@ -7,17 +7,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresSelfDeletionIntakePersistsOneHashOnlyCapabilityAndNeverReactivates(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subject := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	idempotency := [32]byte{1, 2, 3}
@@ -92,11 +88,8 @@ func TestPostgresSelfDeletionIntakePersistsOneHashOnlyCapabilityAndNeverReactiva
 }
 
 func TestPostgresSelfDeletionRetryOnlyRequeuesManualIntervention(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subject := uuid.New()
 	idempotency := [32]byte{1}
@@ -136,11 +129,8 @@ func TestPostgresSelfDeletionRetryOnlyRequeuesManualIntervention(t *testing.T) {
 }
 
 func TestPostgresSelfDeletionReceiptRevocationIsIdempotent(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	createdAt := time.Now().UTC().Truncate(time.Microsecond)
 	request, err := store.RequestSelfDeletion(ctx, uuid.New(), user.SelfDeletionIntake{

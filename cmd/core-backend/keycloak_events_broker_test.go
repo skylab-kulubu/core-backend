@@ -13,7 +13,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/skykit-go/events"
 	"github.com/skylab-kulubu/skykit-go/testkit/rabbitmq"
@@ -30,11 +29,8 @@ var testBroker = rabbitmq.Fixture{Name: "core", ImageEnv: "CORE_TEST_RABBITMQ_IM
 func TestKeycloakDeletionsThroughTheBroker(t *testing.T) {
 	broker := testBroker.Start(t)
 	broker.AddUser(t, "core_test", "core-test-password", "^$", "^$", `^core\.`)
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	admin := broker.Admin(t)
 	for _, step := range []func() error{
 		func() error { return admin.ExchangeDeclare("keycloak.events", "topic", true, false, false, false, nil) },

@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -23,11 +22,8 @@ type plainStore struct{ ticket.Store }
 // Ticket unlinked, without the mark, on both inserts (CreateAdmitted,
 // under the capacity, and Create). On, the same write is linked.
 func TestInsertReadsTheSwitch(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	ada := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, ada, user.Profile{Email: "ada@example.com"}); err != nil {
 		t.Fatal(err)

@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -16,11 +15,8 @@ import (
 // back the Competitions its cancellation cancelled, and only those (ticket
 // 15).
 func TestPostgresStoreUncancel(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	future := time.Now().Add(48 * time.Hour)
 	ev, err := store.Create(ctx, event.Event{Name: "Yayında", Location: "YTÜ", OwnerTeam: "WEBLAB", StartDate: &future})

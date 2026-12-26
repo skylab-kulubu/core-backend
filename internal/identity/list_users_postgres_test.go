@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -18,10 +17,7 @@ import (
 // core has no row for is written, and a second read writes nobody.
 func TestService_ListUsersLeavesStoredRowsUnwrittenOnPostgres(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	store := user.NewPostgresStore(pool)
 	dir := identity.NewMemory()
 	svc := identity.NewService(dir, store, authz.NewAuthorizer(authz.DefaultPolicy()))
