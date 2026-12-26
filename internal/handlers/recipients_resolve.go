@@ -69,8 +69,11 @@ type recipientsResolveBody struct {
 // document: matched and yearMember on every recipient, the rest with matched
 // true.
 type recipientsResolveRow struct {
-	Matched        bool    `json:"matched"`
-	Sub            *string `json:"sub,omitempty" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	Matched bool    `json:"matched"`
+	Sub     *string `json:"sub,omitempty" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
+	// True when the address asked is the account's verified Primary e-mail, the
+	// one its mail goes to; left out otherwise.
+	Primary        bool    `json:"primary,omitempty"`
 	Member         *bool   `json:"member,omitempty"`
 	YearMember     bool    `json:"yearMember"`
 	Allowed        bool    `json:"allowed,omitempty"`
@@ -92,10 +95,12 @@ type recipientsResolveAnswer struct {
 // "reason" null for an allowed person, as
 // tracking/resolve answers it; "sub" and "member" left out for an ambiguous
 // address and "unsubscribeUrl" for a person the mail may not go to and for a
-// push; "turnedOnAt" only for a person who turned the category on themselves.
+// push; "turnedOnAt" only for a person who turned the category on themselves;
+// "primary" only when true.
 type recipientsResolveResult struct {
 	Matched        bool
 	Sub            *string
+	Primary        bool
 	Member         *bool
 	YearMember     bool
 	Allowed        bool
@@ -114,24 +119,25 @@ func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Matched        bool      `json:"matched"`
 		Sub            *string   `json:"sub,omitempty"`
+		Primary        bool      `json:"primary,omitempty"`
 		Member         *bool     `json:"member,omitempty"`
 		YearMember     bool      `json:"yearMember"`
 		Allowed        bool      `json:"allowed"`
 		Reason         *string   `json:"reason"`
 		UnsubscribeURL string    `json:"unsubscribeUrl,omitempty"`
 		TurnedOnAt     time.Time `json:"turnedOnAt,omitzero"`
-	}{r.Matched, r.Sub, r.Member, r.YearMember, r.Allowed, r.Reason, r.UnsubscribeURL, r.TurnedOnAt})
+	}{r.Matched, r.Sub, r.Primary, r.Member, r.YearMember, r.Allowed, r.Reason, r.UnsubscribeURL, r.TurnedOnAt})
 }
 
 // Resolve is POST /v1/audiences/recipients/resolve
 // {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…, or
 // {"channel":"push","category":"event:updates"|"event:reminders"|"event:messages",
 // "recipients":[{"email":…}|{"sub":…}, 1–1000, each once]} → {"results":
-// [{"matched":false,"yearMember"} | {"matched":true,"sub","member",
+// [{"matched":false,"yearMember"} | {"matched":true,"sub","primary","member",
 // "yearMember","allowed","reason","unsubscribeUrl","turnedOnAt"}]}, in the order asked.
 //
 //	@Summary		Seçilen alıcıları çöz
-//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. channel push yalnız etkinlik bildirimlerini alır (category event:updates, event:reminders ya da event:messages); izinli kişide unsubscribeUrl yoktur. Yanıt sorulan sırayla: her alıcıda matched ve yearMember; tanınmayan alıcıda başka alan yok; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı) ile, bu kategoriyi Hesap Merkezi'nde kendisi açtıysa, turnedOnAt (son açtığı zaman), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). yearMember, alıcının bugünün üyelik yılının üyesi olup olmadığıdır ve her soruda veritabanından okunur: kişinin o yılki kaydı geçerliyse ya da sorulan adres hesabı henüz olmayan bir üyenin kaydındaysa true (bu yüzden matched false iken de true olabilir); belirsiz adreste, bugün hiçbir üyelik yılında değilken ve üyelik yılı kapalıyken false. member ile yearMember birbirinden bağımsızdır, ikisi de allowed'ı değiştirmez. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. channel push yalnız etkinlik bildirimlerini alır (category event:updates, event:reminders ya da event:messages); izinli kişide unsubscribeUrl yoktur. Yanıt sorulan sırayla: her alıcıda matched ve yearMember; tanınmayan alıcıda başka alan yok; tanınan kişide, sorulan adres hesabın doğrulanmış asıl adresiyse, primary true, ayrıca member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı) ile, bu kategoriyi Hesap Merkezi'nde kendisi açtıysa, turnedOnAt (son açtığı zaman), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). yearMember, alıcının bugünün üyelik yılının üyesi olup olmadığıdır ve her soruda veritabanından okunur: kişinin o yılki kaydı geçerliyse ya da sorulan adres hesabı henüz olmayan bir üyenin kaydındaysa true (bu yüzden matched false iken de true olabilir); belirsiz adreste, bugün hiçbir üyelik yılında değilken ve üyelik yılı kapalıyken false. member ile yearMember birbirinden bağımsızdır, ikisi de allowed'ı değiştirmez. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveRecipients
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -210,7 +216,7 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 			continue
 		}
 		matched++
-		r := recipientsResolveResult{Matched: true, YearMember: d.YearMember, Allowed: d.Allowed}
+		r := recipientsResolveResult{Matched: true, Primary: d.Primary, YearMember: d.YearMember, Allowed: d.Allowed}
 		if d.Sub != uuid.Nil {
 			sub := d.Sub.String()
 			member := d.Member
