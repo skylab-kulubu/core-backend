@@ -255,9 +255,11 @@ PDFs and fonts are untrusted input. Run the container with:
 | no network out | an internal network shared with core only | |
 
 The image runs as user 10001, which can write only to `/tmp`. It has no
-outbound need at all. `deploy/compose.yaml` runs it in the `certs` profile
-next to Gotenberg with these settings (`http://pdf-tools:8080` inside the
-compose network, `localhost:3010` from the host).
+outbound need at all. It carries no apt, perl, mount or SQLite: install a
+package in the Dockerfile before the step that removes them.
+`deploy/compose.yaml` runs it in the `certs` profile next to Gotenberg with
+these settings (`http://pdf-tools:8080` inside the compose network,
+`localhost:3010` from the host).
 
 ## Development
 
