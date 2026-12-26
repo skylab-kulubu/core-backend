@@ -29,7 +29,7 @@ func TestRetentionSweepRefusesBadUsageAndConfiguration(t *testing.T) {
 		"stray argument":            {[]string{"apply"}, nil, "usage: core-backend retention-sweep"},
 		"unknown flag":              {[]string{"--force"}, nil, "flag provided but not defined"},
 		"bad mode":                  {nil, map[string]string{"RETENTION_SWEEP_MODE": "on"}, "RETENTION_SWEEP_MODE must be off, dry-run or apply"},
-		"bad News switch":           {nil, map[string]string{"NEWS_RETENTION": "on"}, "NEWS_RETENTION must be dry-run or apply"},
+		"bad News switch":           {nil, map[string]string{"NEWS_RETENTION": "on"}, "NEWS_RETENTION must be off, dry-run or apply"},
 		"bad interval":              {nil, map[string]string{"PERIODIC_DESTRUCTION_INTERVAL": "1y"}, "PERIODIC_DESTRUCTION_INTERVAL must be a positive duration"},
 		"no database":               {[]string{"--apply"}, nil, "retention-sweep needs DATABASE_URL"},
 	} {
