@@ -153,11 +153,18 @@ func TestJudgingRecordMigration(t *testing.T) {
 			t.Fatalf("%s by %s after down: refused by %q", row.kind, basis, got)
 		}
 	}
+	// A kind of its own change, kept either way.
+	if err := exec(record, r.competition, "submission_removed", "leader"); err != nil {
+		t.Fatalf("a submission emptied on request, after down: %v", err)
+	}
 	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + judgingRecordVersion + `, ` + judgingRecordValidateVersion + `)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, judgingRecordVersion) || !recorded(t, pool, judgingRecordValidateVersion) {
 		t.Fatalf("up again: %v", err)
+	}
+	if err := exec(record, r.competition, "submission_removed", "leader"); err != nil {
+		t.Fatalf("a submission emptied on request: %v", err)
 	}
 	for _, row := range rows {
 		// Rolled back: a row of the record is never deleted.

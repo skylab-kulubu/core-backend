@@ -18,7 +18,7 @@ BEGIN
             'award_created', 'award_updated', 'award_deleted', 'award_archived', 'award_restored',
             'award_given', 'award_taken', 'results_imported', 'import_reverted', 'emails_exported',
             'stage_added', 'stage_archived', 'stage_advanced', 'advancement_revoked',
-            'submission_status', 'submission_sent'));
+            'submission_status', 'submission_sent', 'submission_removed'));
     ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_actor_basis_check;
     ALTER TABLE competition_audit_events
         ADD CONSTRAINT competition_audit_events_actor_basis_check
