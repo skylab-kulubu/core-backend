@@ -601,13 +601,13 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		return ErrInvalid
 	}
 	addresses := slices.Concat(emails, []string{email, schoolEmail})
+	if err := lockCompetitionSubmissions(ctx, tx, id, normalizedAddresses(addresses)); err != nil {
+		return err
+	}
 	// Detach the organizer and the key scoped to them. Keep the Event's
 	// message, status and counts. Follow delivery's message-before-Ticket
 	// lock order, before clearGuestData removes the address.
 	if _, err := tx.Exec(ctx, `UPDATE event_messages SET created_by=NULL, request_hash=NULL WHERE created_by=$1`, id); err != nil {
-		return err
-	}
-	if err := lockCompetitionSubmissions(ctx, tx, id, normalizedAddresses(addresses)); err != nil {
 		return err
 	}
 	// A reservation uses a share lock on the Ticket. Wait for it before
