@@ -887,8 +887,9 @@ It is a new computation over the same ledger:
 - `strategy`, `config`, the dates, an Item's `config` and archiving an Item
   (or taking it back) need a `reason` once the Competition is `running` or
   `closed`, or has a live row or a judge's score that counts in the Stage
-  (`400 reason_required`). A new
-  Item, a `key`, a `name` and a `position` change no score and need none.
+  (`400 reason_required`). A new Item, a `key`, a `name` and a `position` change
+  no score and need none; but the order of the criteria breaks ties where judges
+  score, so a `position` there needs one too.
 - Every change raises `configVersion`, so a preview from before it is not
   published (`409 result_changed`), and is a row of the **History**, with the
   old and the new value. What changes nothing leaves neither.
