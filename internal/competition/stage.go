@@ -647,7 +647,13 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 			data.Changed("items.config", old.Config, item.Config)
 			rescore = true
 		}
-		if in.Position != nil && *in.Position != at+1 {
+		switch {
+		case in.Position == nil || *in.Position == at+1:
+		// The first criterion tells equal scores apart.
+		case stage.judged():
+			data.Changed("items.position", at+1, *in.Position)
+			rescore = true
+		default:
 			data.Fields = append(data.Fields, "items.position")
 		}
 		var err error

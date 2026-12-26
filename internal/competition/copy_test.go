@@ -1,6 +1,8 @@
 package competition_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -185,6 +187,39 @@ func runCopyItems(t *testing.T, f fixture) {
 	}
 	if _, err := f.svc.UpdateItem(ctx, agcLeader, got.ID, copied.ID, pr.a.ID, competition.ItemInput{Name: new("x")}); !errors.Is(err, competition.ErrItemNotFound) {
 		t.Errorf("the source's question in the copy: %v", err)
+	}
+}
+
+func TestServiceCopyJudgedStage(t *testing.T) {
+	t.Parallel()
+	runCopyJudgedStage(t, newFixture(t, memoryStore))
+}
+
+func TestPostgresCopyJudgedStage(t *testing.T) {
+	f, _ := postgresFixture(t)
+	runCopyJudgedStage(t, f)
+}
+
+// runCopyJudgedStage copies a Competition judges score. No new Stage is one
+// while judging is off: the copy's is scored by hand, without the criteria.
+func runCopyJudgedStage(t *testing.T, f fixture) {
+	off := f
+	f = f.judging()
+	pr := f.problems(t, 1)
+	config := `{"preset":"weighted","minJudges":2}`
+	if _, err := pr.set(t, competition.StageInput{Strategy: new("rubric"), Config: json.RawMessage(config), ClearItemConfigs: true, Visibility: new(competition.VisibilityHidden)}); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		f                fixture
+		strategy, config string
+		items            int
+	}{"on": {f, "rubric", config, 2}, "off": {off, "manual", `{}`, 0}} {
+		copied := c.f.copyOf(t, pr.id, f.publishedEvent(t, "AGC", nil)).Stages[0]
+		items, err := c.f.svc.Items(t.Context(), agcLeader, copied.CompetitionID, copied.ID)
+		if err != nil || copied.Strategy != c.strategy || string(bytes.ReplaceAll(copied.Config, []byte(" "), nil)) != c.config || len(items) != c.items {
+			t.Errorf("judging %s: %+v, %d criteria, %v", name, copied, len(items), err)
+		}
 	}
 }
 

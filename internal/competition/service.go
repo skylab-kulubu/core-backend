@@ -330,6 +330,26 @@ func (s *service) loadToChange(ctx context.Context, p authz.Principal, id uuid.U
 	return c, s.actor(p, ev), nil
 }
 
+// loadArchived is loadToChange for what does not wait for the Competition: one
+// archived or not, of an Event archived or not.
+func (s *service) loadArchived(ctx context.Context, p authz.Principal, id uuid.UUID, action authz.Action) (Competition, audit.Actor, error) {
+	c, err := s.store.GetIncludingArchived(ctx, id)
+	if err != nil {
+		return Competition{}, audit.Actor{}, err
+	}
+	ev, err := s.visibleEvent(ctx, p, c.EventID, s.events.GetIncludingArchived)
+	if err == nil {
+		ev, err = s.withStaff(ctx, p, ev, c.ID)
+	}
+	if err != nil {
+		return Competition{}, audit.Actor{}, err
+	}
+	if err := s.allow(p, ev, action); err != nil {
+		return Competition{}, audit.Actor{}, err
+	}
+	return s.of(p, ev, c), s.actor(p, ev), nil
+}
+
 // loadWriter is load for a write the ledger keeps, with the basis the
 // caller writes on (authz.CompetitionBasis); the decision is Update's.
 func (s *service) loadWriter(ctx context.Context, p authz.Principal, id uuid.UUID) (Competition, authz.CompetitionBasis, error) {
@@ -517,7 +537,7 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		return Competition{}, false, err
 	}
 	copied, err := s.store.Copy(ctx, CopyWrite{
-		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target),
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target), Judging: s.judges != nil,
 	})
 	if errors.Is(err, ErrConflict) {
 		// Another request took the id meanwhile: the same copy, or not.

@@ -1,7 +1,7 @@
--- The lifecycle record keeps who was made a judge and taken off, and what a
--- judge did beyond scoring (docs/competition-judging.md): that they recused
--- themselves, and that they changed a score, never the points. A judge writes
--- on their own basis, 'judge'.
+-- The lifecycle record keeps who was made a judge and taken off, whose scores an
+-- organizer left out or took back in, and what a judge did beyond scoring
+-- (docs/competition-judging.md): that they recused themselves, and that they
+-- changed a score, never the points. A judge writes on their own basis, 'judge'.
 SET LOCAL lock_timeout = '5s';
 
 -- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it
@@ -14,8 +14,9 @@ ALTER TABLE competition_audit_events
         'award_created', 'award_updated', 'award_deleted', 'award_archived', 'award_restored',
         'award_given', 'award_taken', 'results_imported', 'import_reverted', 'emails_exported',
         'stage_added', 'stage_archived', 'stage_advanced', 'advancement_revoked',
-        'submission_status', 'submission_sent',
-        'judge_assigned', 'judge_revoked', 'judge_recused', 'judge_rescored')) NOT VALID;
+        'submission_status', 'submission_sent', 'submission_removed',
+        'judge_assigned', 'judge_revoked', 'judge_recused', 'judge_rescored',
+        'judge_scores_excluded', 'judge_scores_restored')) NOT VALID;
 
 -- squawk-ignore ban-drop-constraint -- the wider basis check replaces it in the same transaction; every row there is holds it
 ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_actor_basis_check;

@@ -68,7 +68,7 @@ the Team setting, and not staff. The panel reads the Competition's
 | Publish the result | yes |
 | Issue the Awards' certificates | no |
 | Assign or take back staff | no |
-| Put it into a Series or take it out, archive, restore, hide a published name | no |
+| Put it into a Series or take it out, archive, restore, hide a published name, empty what an Entrant handed in ([competition-submissions.md](competition-submissions.md#removing-one)) | no |
 | Create a Competition, list the Event's, open another one | no |
 
 On the Event they get nothing: no Event, Ticket list, door, certificate or
@@ -636,7 +636,7 @@ Competitions the same way).
 
 | | |
 |---|---|
-| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version, `visibility` and weight, and its questions but the archived ones; how the result is made of several stages. An archived stage is not |
+| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version, `visibility` and weight, and its questions but the archived ones; how the result is made of several stages. While judging is off a stage judges score is `manual` in the copy, without its criteria. An archived stage is not |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start. `freezeAt` moves with them; a frozen table whose moment is empty is `hidden` in the copy |
 | Not copied | staff, Entrants, members, who advanced, scores, adjustments, Awards, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
@@ -1012,7 +1012,7 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 
 | `normalization` | A score's part of the weight |
 |---|---|
-| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy` and the same `preset` of it (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question |
+| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question |
 | `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0 |
 | `minmax` | (score − lowest) / (highest − lowest); all of it when all are equal |
 
@@ -1139,11 +1139,12 @@ that lapsed.
 |---|---|---|
 | `created` | the Competition was created | `{}` |
 | `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
-| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `name`, `strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`; of the rule of several Stages: `composite`, with the `reason` when it has one; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` (absent when it is scored the same) and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored or who sees its table (`strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`, `composite` with the Stages and their weights, `items.config`, `items.archived`), `null` for none; of the other fields only the name is kept, never the value |
+| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `name`, `strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`; of the rule of several Stages: `composite`, with the `reason` when it has one; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` (absent when it is scored the same) and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored or who sees its table (`strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`, `composite` with the Stages and their weights, `items.config`, `items.archived`, `items.position` where judges score), `null` for none; of the other fields only the name is kept, never the value |
 | `stage_added`, `stage_archived` | a Stage was put after the others, or taken out | `stageId`, `stage`: its name; `reason` when it has one |
 | `stage_advanced`, `advancement_revoked` | Entrants went on to the next Stage, or that was taken back | `advancementId`, `stageId` and `stage`: the Stage they went from, `entrants`: how many, `reason` |
 | `submission_sent` | an organizer handed in for an Entrant ([competition-submissions.md](competition-submissions.md#for-an-entrant)) | `stageId`, `entrantId`, `version`; not what is in it |
 | `submission_status` | an organizer decided on what an Entrant handed in | `stageId`, `entrantId`, `version`, `from`, `to`; the reason is with the submission |
+| `submission_removed` | an organizer emptied a version an Entrant handed in ([competition-submissions.md](competition-submissions.md#removing-one)) | `stageId`, `entrantId`, `version`; not what was in it |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |

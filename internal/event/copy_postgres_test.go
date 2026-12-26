@@ -43,7 +43,7 @@ func newCopyDatabase(t *testing.T) copyDatabase {
 			t.Fatal(err)
 		}
 	}
-	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent)
+	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(false))
 	d := copyDatabase{
 		pool: pool, store: store,
 		svc:   event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy())),
@@ -365,6 +365,32 @@ func TestPostgresCopyIntoAnotherTeam(t *testing.T) {
 	got, _, err = d.svc.Copy(ctx, d.yk, d.source.ID, in)
 	if err != nil || len(got.Skipped) != 0 || d.count(t, `SELECT count(*) FROM certificate_template_bindings WHERE scope_key = $1`, got.Event.ID.String()) != 1 {
 		t.Fatalf("no-team template: %v %v", got.Skipped, err)
+	}
+}
+
+// A Stage judges score is scored by hand in the copy while judging is off.
+func TestPostgresCopyWhileJudgingIsOff(t *testing.T) {
+	d := newCopyDatabase(t)
+	ctx := t.Context()
+	if _, err := d.pool.Exec(ctx, `UPDATE competition_stages SET strategy = 'rubric', config = '{"preset": "weighted"}' WHERE name = 'Ön eleme'`); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		judging bool
+		want    string
+	}{"Açıkken": {true, "rubric {\"preset\": \"weighted\"} 2"}, "Kapalıyken": {false, "manual {} 0"}} {
+		d.store.CopyCompetitionsWith(competition.CopyForEvent(c.judging))
+		in := copyIn(name, "2027-03-13T19:00:00+03:00")
+		in.IncludeCompetitions = true
+		copied, _, err := d.svc.Copy(ctx, d.yk, d.source.ID, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := d.pool.QueryRow(ctx, `SELECT concat_ws(' ', strategy, config, (SELECT count(*) FROM competition_items i WHERE i.stage_id = st.id))
+			FROM competition_stages st JOIN competitions c ON c.id = st.competition_id WHERE c.event_id = $1 AND st.name = 'Ön eleme'`, copied.Event.ID).Scan(&got); err != nil || got != c.want {
+			t.Errorf("%s: %q, want %q (%v)", name, got, c.want, err)
+		}
 	}
 }
 

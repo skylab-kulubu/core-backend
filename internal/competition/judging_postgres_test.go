@@ -1,6 +1,7 @@
 package competition_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -249,41 +250,54 @@ func TestPostgresAJudgeRecuses(t *testing.T) {
 	}
 }
 
-// Where the judges pick, each place goes to one Entrant.
-func TestPostgresAJudgePicks(t *testing.T) {
-	j := newJury(t, "Ada", "Bob")
-	ctx := t.Context()
+// newPickers is a jury that picks the best two.
+func newPickers(t *testing.T, names ...string) jury {
+	t.Helper()
+	j := newJury(t, names...)
 	for _, item := range []competition.Item{j.design, j.code} {
-		if _, err := j.svc.UpdateItem(ctx, agcLeader, j.id, j.first, item.ID, competition.ItemInput{Archived: new(true), Reason: "Seçme"}); err != nil {
+		if _, err := j.svc.UpdateItem(t.Context(), agcLeader, j.id, j.first, item.ID, competition.ItemInput{Archived: new(true), Reason: "Seçme"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	j.score(t, j.first, `{"preset":"mlh-stack","picks":2}`)
+	return j
+}
+
+// picks gives the submission the place, none for 0.
+func (j jury) picks(p authz.Principal, sub competition.StageSubmission, place int) error {
+	in := competition.JudgeCardInput{}
+	if place > 0 {
+		in.Pick = &place
+	}
+	_, err := j.judging.Score(context.Background(), p, sub.ID, in)
+	return err
+}
+
+// Where the judges pick, each place goes to one Entrant.
+func TestPostgresAJudgePicks(t *testing.T) {
+	j := newPickers(t, "Ada", "Bob")
+	ctx := t.Context()
 	grace, linus := j.person(t, "Grace"), j.person(t, "Linus")
 	j.assigned(t, grace)
 	j.assigned(t, linus)
 	adas, bobs := j.sent(t, j.people["Ada"], link("https://example.com/a")), j.sent(t, j.people["Bob"], link("https://example.com/b"))
-	pick := func(p authz.Principal, sub competition.StageSubmission, place *int) error {
-		_, err := j.judging.Score(ctx, p, sub.ID, competition.JudgeCardInput{Pick: place})
-		return err
-	}
 	for i, step := range []struct {
 		p     authz.Principal
 		sub   competition.StageSubmission
-		place *int
+		place int
 		want  error
 	}{
-		{grace, adas, new(1), nil},
-		{linus, bobs, new(1), nil},
-		{grace, bobs, new(1), competition.ErrPickTaken},
-		{grace, bobs, new(3), competition.ErrJudgePick},
-		{grace, bobs, nil, nil},
+		{grace, adas, 1, nil},
+		{linus, bobs, 1, nil},
+		{grace, bobs, 1, competition.ErrPickTaken},
+		{grace, bobs, 3, competition.ErrJudgePick},
+		{grace, bobs, 0, nil},
 		// Another way round: the first is given back before it goes on.
-		{grace, adas, nil, nil},
-		{grace, bobs, new(1), nil},
-		{grace, adas, new(2), nil},
+		{grace, adas, 0, nil},
+		{grace, bobs, 1, nil},
+		{grace, adas, 2, nil},
 	} {
-		if err := pick(step.p, step.sub, step.place); !errors.Is(err, step.want) {
+		if err := j.picks(step.p, step.sub, step.place); !errors.Is(err, step.want) {
 			t.Fatalf("step %d: %v, want %v", i+1, err, step.want)
 		}
 	}
@@ -293,5 +307,75 @@ func TestPostgresAJudgePicks(t *testing.T) {
 	}
 	if st := queue[0].Stages[0]; st.Picks != 2 || len(st.Criteria) != 0 || st.Submissions[0].Pick != 2 || st.Submissions[1].Pick != 1 || !st.Submissions[0].Scored {
 		t.Fatalf("queue %+v", st)
+	}
+}
+
+// A place whose submission left the queue is free again, and once it went to
+// another it is not the first's any more, whatever becomes of that one: no judge
+// has two first places. The history says so.
+func TestPostgresAPlaceGoesToOneSubmission(t *testing.T) {
+	j := newPickers(t, "Ada", "Bob")
+	ctx := t.Context()
+	grace, linus := j.person(t, "Grace"), j.person(t, "Linus")
+	j.assigned(t, grace)
+	j.assigned(t, linus)
+	adas, bobs := j.sent(t, j.people["Ada"], link("https://example.com/a")), j.sent(t, j.people["Bob"], link("https://example.com/b"))
+	decide := func(status string) {
+		t.Helper()
+		if _, err := j.subs.SetStatus(ctx, agcLeader, j.id, j.first, bobs.ID, competition.SubmissionStatusInput{Status: status, Reason: "Karar"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []authz.Principal{grace, linus} {
+		if err := j.picks(p, bobs, 1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide(competition.SubmissionRejected)
+	if err := j.picks(grace, adas, 1); err != nil {
+		t.Fatal(err)
+	}
+	decide(competition.SubmissionAccepted)
+	for _, c := range []struct {
+		name string
+		p    authz.Principal
+		want [2]int
+	}{{"Grace", grace, [2]int{1, 0}}, {"Linus", linus, [2]int{0, 1}}} {
+		queue, err := j.judging.Queue(ctx, c.p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if subs := queue[0].Stages[0].Submissions; len(subs) != 2 || subs[0].Pick != c.want[0] || subs[1].Pick != c.want[1] {
+			t.Errorf("%s has %+v", c.name, subs)
+		}
+	}
+	if got := j.rows(t, `s.pick = 1 AND s.revoked_at IS NULL`); got != 2 {
+		t.Errorf("%d first places of two judges", got)
+	}
+	if got := j.told(t); got[len(got)-1] != "judge_rescored Grace Jüri judge" {
+		t.Errorf("history %q", got)
+	}
+}
+
+// A judge who gives a score while the Entrant hands in again is told that there
+// is another version, and has scored neither.
+func TestPostgresAScoreThatRacedAVersion(t *testing.T) {
+	j := newJury(t, "Ada")
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	first := j.sent(t, j.people["Ada"], link("https://example.com/1"))
+	var scored error
+	waited(t, j.pool, j.id, `SELECT 1 FROM competition_entrants WHERE competition_id = $1 FOR NO KEY UPDATE`,
+		`INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, links, submitted_as, submitted_at)
+			SELECT gen_random_uuid(), competition_id, stage_id, entrant_id, 2, '{https://example.com/2}', 'entrant', clock_timestamp()
+			FROM competition_submission_versions WHERE competition_id = $1`, func() error {
+			_, scored = j.judging.Score(context.Background(), grace, first.ID, j.card(3, 5, ""))
+			return nil
+		})
+	if !errors.Is(scored, competition.ErrSubmissionChanged) || j.rows(t, "true") != 0 {
+		t.Errorf("a score of the version before: %v, %d kept", scored, j.rows(t, "true"))
+	}
+	if got := j.queue(t, grace); !slices.Equal(got, []string{"Ada"}) {
+		t.Errorf("queue %v", got)
 	}
 }

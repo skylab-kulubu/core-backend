@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -231,15 +232,82 @@ func TestPostgresAnOrganizerCarriesTheEntrantsFile(t *testing.T) {
 	}
 }
 
+// Once nobody is left behind an Entrant an organizer sends nothing for it: no
+// erasure would come to take that out. One teammate still there is enough.
+func TestPostgresNothingIsSentForWhoIsGone(t *testing.T) {
+	h := newHandingIn(t, "Ada", "Grace")
+	ctx := t.Context()
+	jam, err := h.svc.Create(ctx, agcLeader, h.event.ID, competition.CreateInput{Name: "Jam", EntrantMode: competition.ModeTeam})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tickets []uuid.UUID
+	if err := h.pool.QueryRow(ctx, `SELECT array_agg(ticket_id) FROM competition_entrant_members WHERE entrant_id = ANY($1)`, h.ids("Ada", "Grace")).Scan(&tickets); err != nil {
+		t.Fatal(err)
+	}
+	team := h.team(t, jam.ID, "Oyuncular", tickets...).ID
+	h.run(t, jam)
+	alan := h.guest(t, "Alan", "Turing")
+	guests, err := h.svc.AddEntrants(ctx, agcLeader, h.id, []uuid.UUID{alan.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, guest, jams := h.entrants["Ada"], guests[0].ID, jam.Stages[0].ID
+	settings := openSettings()
+	if _, err := h.subs.SetSettings(ctx, agcLeader, jam.ID, jams, settings); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	send := func(when string, id, stage, entrant uuid.UUID, want error) {
+		t.Helper()
+		n++
+		in := link(fmt.Sprintf("https://example.com/%d", n))
+		in.EntrantID = &entrant
+		if _, created, err := h.subs.Submit(ctx, agcLeader, id, stage, in); !errors.Is(err, want) || created != (want == nil) {
+			t.Errorf("%s: %v, %v; want %v", when, created, err, want)
+		}
+	}
+	erase := func(name string) {
+		t.Helper()
+		id := uuid.MustParse(h.people[name].ID)
+		if _, err := h.users.RequestDeletion(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := user.NewPostgresStore(h.pool).AnonymizeAccount(ctx, id, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	send("a guest", h.id, h.first, guest, nil)
+	// The retention sweep empties a guest's Ticket.
+	if _, err := h.pool.Exec(ctx, `UPDATE tickets SET guest_first_name = '', guest_last_name = '', guest_email = '' WHERE id = $1`, alan.ID); err != nil {
+		t.Fatal(err)
+	}
+	send("a guest whose data is gone", h.id, h.first, guest, competition.ErrUnknownEntrant)
+	send("Ada", h.id, h.first, ada, nil)
+	erase("Ada")
+	send("Ada, once erased", h.id, h.first, ada, competition.ErrUnknownEntrant)
+	send("Ada's team", jam.ID, jams, team, nil)
+	// The day after, the Stage closed.
+	settings.ClosesAt = time.Now().Add(-24 * time.Hour)
+	h.set(t, h.first, settings)
+	send("Ada, a day later", h.id, h.first, ada, competition.ErrUnknownEntrant)
+	erase("Grace")
+	send("a team nobody is left in", jam.ID, jams, team, competition.ErrUnknownEntrant)
+
+	var held int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM competition_submission_versions WHERE entrant_id = ANY($1) AND content_removed_at IS NULL`,
+		[]uuid.UUID{ada, team}).Scan(&held); err != nil || held != 0 {
+		t.Errorf("%d submissions left of who is gone (%v)", held, err)
+	}
+}
+
 // What an organizer is sending for somebody as their account goes is emptied
 // with the rest: the erasure waits for it.
 func TestPostgresAnErasureWaitsForWhatAnOrganizerSends(t *testing.T) {
 	h := newHandingIn(t, "Ada")
 	ctx := t.Context()
 	id, entrant := uuid.MustParse(h.people["Ada"].ID), h.entrants["Ada"]
-	if _, err := h.users.RequestDeletion(ctx, id, nil); err != nil {
-		t.Fatal(err)
-	}
 	hold, err := h.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -269,6 +337,9 @@ func TestPostgresAnErasureWaitsForWhatAnOrganizerSends(t *testing.T) {
 		sent <- err
 	}()
 	waiting(1)
+	if _, err := h.users.RequestDeletion(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
 	go func() { erased <- user.NewPostgresStore(h.pool).AnonymizeAccount(ctx, id, time.Now().UTC(), nil) }()
 	waiting(2)
 	if err := hold.Commit(ctx); err != nil {

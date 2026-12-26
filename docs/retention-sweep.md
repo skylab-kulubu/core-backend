@@ -342,7 +342,8 @@ A Competition's judges ([`competition-judging.md`](competition-judging.md#retent
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `competition_judge_comments` | a `competition_judge_scores` row with a comment | `CompetitionSubmissionPeriod`, a year after the Event end, with what the comment is about; one of an Event with no date is counted as `anchorless`, never changed | `comment` emptied; the scores stay |
-| `competition_judge_people` | a `competition_judges` row that names somebody | `CompetitionStaffPeriod`, 90 days after the Event end, as the staff | `user_id`, `assigned_by` and `revoked_by` cleared, `revoked_at` set where it was not; the row and its scores stay |
+| `competition_judge_people` | a `competition_judges` row that names somebody | `CompetitionStaffPeriod`, 90 days after the Event end, as the staff | `user_id`, `assigned_by`, `revoked_by` and `scores_excluded_by` cleared, `revoked_at` set where it was not; the row and its scores stay, but for what the judge gave an Entrant they are in, which never counted: revoked with them |
+| `competition_judge_record` | a `competition_audit_events` row a judge made on their own right (`actor_basis` `judge`) that names them | the same | `actor_id` cleared; the row stays, with the assignment it is about |
 
 ## Schedule, lock and periods
 

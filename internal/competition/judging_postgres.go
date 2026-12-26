@@ -400,13 +400,46 @@ func (s *PostgresJudging) Score(ctx context.Context, person, submissionID uuid.U
 			return err
 		}
 		out = judged.queue.shown(card)
-		if !given || old.same(card) {
-			return nil
+		if given && !old.same(card) {
+			if err := judged.rescored(ctx, tx, judged.entrantID, judged.version); err != nil {
+				return err
+			}
 		}
-		return audit.Record(ctx, tx, judged.seat.competition.ID, audit.JudgeRescored, judged.seat.actor(),
-			audit.Data{JudgeID: &judged.seat.id, StageID: &judged.queue.ID, EntrantID: &judged.entrantID, Version: judged.version})
+		return judged.freePlace(ctx, tx, submissionID, card)
 	})
 	return out, writeErr(err)
+}
+
+// freePlace takes the place card has back from the submission the judge gave it
+// before, which is not in the queue now: it may come back.
+func (j judgedSubmission) freePlace(ctx context.Context, tx pgx.Tx, submissionID uuid.UUID, card judgeCard) error {
+	if card.pick == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+		UPDATE competition_judge_scores s SET revoked_at = $5, comment = '' FROM competition_submission_versions v
+		WHERE s.judge_id = $1 AND s.pick = $2 AND s.revoked_at IS NULL AND v.id = s.version_id AND v.stage_id = $3 AND v.id <> $4
+			AND NOT EXISTS (SELECT 1 FROM competition_submission_versions l WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id AND l.version > v.version)
+		RETURNING v.entrant_id, v.version`, j.seat.id, card.pick, j.queue.ID, submissionID, card.at)
+	if err != nil {
+		return err
+	}
+	freed, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct {
+		Entrant uuid.UUID
+		Version int
+	}])
+	for _, v := range freed {
+		if err := j.rescored(ctx, tx, v.Entrant, v.Version); err != nil {
+			return err
+		}
+	}
+	return err
+}
+
+// rescored records that the judge changed what they had given the version.
+func (j judgedSubmission) rescored(ctx context.Context, tx pgx.Tx, entrant uuid.UUID, version int) error {
+	return audit.Record(ctx, tx, j.seat.competition.ID, audit.JudgeRescored, j.seat.actor(),
+		audit.Data{JudgeID: &j.seat.id, StageID: &j.queue.ID, EntrantID: &entrant, Version: version})
 }
 
 // actor is the judge in the Competition's history.

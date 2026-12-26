@@ -80,6 +80,10 @@ func (s *PostgresJudging) AssignJudge(ctx context.Context, competitionID uuid.UU
 
 func (s *PostgresJudging) RevokeJudge(ctx context.Context, competitionID, judgeID uuid.UUID, by audit.Actor) error {
 	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// A publication of the result holds the row, and counts the judges.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM competitions WHERE id = $1 FOR SHARE`, competitionID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE competition_judges
 			SET revoked_at = clock_timestamp(), revoked_by = (SELECT id FROM users WHERE id = $3)
