@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -23,6 +25,7 @@ const (
 	holdEvent  = `SELECT 1 FROM events WHERE id = $1 FOR UPDATE`
 	holdSeries = `SELECT 1 FROM competition_series WHERE id = $1 FOR UPDATE`
 	holdScore  = `SELECT 1 FROM competition_submissions WHERE id = $1 FOR UPDATE`
+	holdUser   = `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`
 )
 
 // byID are the two in the order of their ids.
@@ -235,6 +238,20 @@ func TestPostgresAnErasureTakesItsTurn(t *testing.T) {
 			}
 			return err
 		}),
+		// The erasure has locked the table and waits before its Events.
+		"claiming an Event they published for its map": func(t *testing.T, f fixture, pool *pgxpool.Pool) (uuid.UUID, write) {
+			if _, err := pool.Exec(t.Context(), `UPDATE events SET published_by = $2, location_lat = 41.0265, location_lng = 28.8895
+				WHERE id = $1`, f.event.ID, leader); err != nil {
+				t.Fatal(err)
+			}
+			return leader, write{hold: holdUser, id: leader, do: func() error {
+				claim, found, err := media.NewPostgresStore(pool).ClaimNextMap(t.Context(), time.Now().UTC(), uuid.Nil, time.Minute)
+				if err == nil && (!found || claim.EventID != f.event.ID) {
+					return fmt.Errorf("claimed %+v, %v", claim, found)
+				}
+				return err
+			}}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, pool := postgresFixture(t)
