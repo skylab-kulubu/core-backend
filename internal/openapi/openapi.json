@@ -2622,6 +2622,14 @@
                 },
                 "type": "object"
             },
+            "CompetitionStageSubmissionSettings": {
+                "properties": {
+                    "settings": {
+                        "$ref": "#/components/schemas/competition.SubmissionSettings"
+                    }
+                },
+                "type": "object"
+            },
             "CompetitionStageWeight": {
                 "properties": {
                     "stageId": {
@@ -6684,7 +6692,7 @@
                         "type": "integer"
                     },
                     "entrantId": {
-                        "description": "EntrantID is whose status changed (entrant_status), whose name was\ntaken off (name_hidden) or shown again (name_shown), who the Award was\ngiven to or taken from (award_given, award_taken), or the team\n(member_joined, member_left, entrant_renamed).",
+                        "description": "EntrantID is whose status changed (entrant_status), whose name was\ntaken off (name_hidden) or shown again (name_shown), who the Award was\ngiven to or taken from (award_given, award_taken), whose submission was\nsent, decided on or emptied (submission_sent, submission_status,\nsubmission_removed: neither what is in it nor the reason), or the team\n(member_joined, member_left, entrant_renamed).",
                         "type": "string"
                     },
                     "entrants": {
@@ -6706,7 +6714,7 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status,\nentrant_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's or the\nreverted import's.",
+                        "description": "From and To are the status before and after (status, entrant_status,\nsubmission_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's or the\nreverted import's.",
                         "example": "open",
                         "type": "string"
                     },
@@ -6737,7 +6745,7 @@
                         "type": "string"
                     },
                     "stageId": {
-                        "description": "StageID is the Stage whose setting or Items an edit changed, that was\nadded or archived, or that was advanced from (stage_*,\nadvancement_revoked); Stage is its name then. ItemID is the Item of an\nedit, and ConfigVersion the Stage's after it, absent when\nit is still scored the same (updated).",
+                        "description": "StageID is the Stage whose setting or Items an edit changed, that was\nadded or archived, or that was advanced from (stage_*,\nadvancement_revoked); Stage is its name then. It is also a\nsubmission's (submission_sent, submission_status, submission_removed).\nItemID is the Item of an edit, and ConfigVersion the Stage's after it,\nabsent when it is still scored the same (updated).",
                         "type": "string"
                     },
                     "ticketId": {
@@ -6749,7 +6757,7 @@
                         "type": "string"
                     },
                     "version": {
-                        "description": "Version is the published result's (published).",
+                        "description": "Version is the published result's (published), or the submission's\n(submission_sent, submission_status, submission_removed).",
                         "example": 2,
                         "type": "integer"
                     },
@@ -9287,6 +9295,37 @@
                 },
                 "type": "object"
             },
+            "competition.MySubmissions": {
+                "properties": {
+                    "canSubmit": {
+                        "type": "boolean"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "settings": {
+                        "$ref": "#/components/schemas/competition.SubmissionSettings",
+                        "description": "Settings are null when the Stage takes nothing."
+                    },
+                    "submissions": {
+                        "description": "Submissions are the Entrant's versions, the last one first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.StageSubmission"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "submitRefusal": {
+                        "$ref": "#/components/schemas/competition.SubmitRefusal",
+                        "description": "SubmitRefusal is why not, the code a submission would be refused with."
+                    },
+                    "versionsLeft": {
+                        "example": 20,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "competition.PublicCompetition": {
                 "properties": {
                     "event": {
@@ -10491,6 +10530,248 @@
                 },
                 "type": "object"
             },
+            "competition.StageSubmission": {
+                "properties": {
+                    "contentRemoved": {
+                        "description": "ContentRemoved is a version whose links and files are gone, with the\naccount that sent them or with time.",
+                        "type": "boolean"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "files": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SubmissionFile"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "late": {
+                        "type": "boolean"
+                    },
+                    "links": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "enum": [
+                            "pending",
+                            "accepted",
+                            "rejected",
+                            "hidden",
+                            "disqualified"
+                        ],
+                        "type": "string"
+                    },
+                    "statusAt": {
+                        "type": "string"
+                    },
+                    "statusReason": {
+                        "description": "StatusReason and StatusAt are the last decision's; absent before one.",
+                        "type": "string"
+                    },
+                    "submittedAs": {
+                        "description": "SubmittedAs is entrant, or organizer when one sent it for them; Late\nthat it came after the close, as only an organizer's may.",
+                        "enum": [
+                            "entrant",
+                            "organizer"
+                        ],
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 1,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionFile": {
+                "properties": {
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "oyun.zip",
+                        "type": "string"
+                    },
+                    "scan": {
+                        "enum": [
+                            "pending",
+                            "clean",
+                            "rejected"
+                        ],
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "integer"
+                    },
+                    "type": {
+                        "example": "application/zip",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionInput": {
+                "properties": {
+                    "basedOnVersion": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "files": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "links": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionSettings": {
+                "properties": {
+                    "acceptsFiles": {
+                        "type": "boolean"
+                    },
+                    "acceptsLinks": {
+                        "type": "boolean"
+                    },
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "fileTypes": {
+                        "example": [
+                            "application/zip"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "maxFileMib": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "maxFiles": {
+                        "description": "MaxFiles, MaxFileMiB and FileTypes say something only with\nAcceptsFiles.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "opensAt": {
+                        "description": "OpensAt is null when it takes them as soon as the Competition is open.",
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionSettingsInput": {
+                "properties": {
+                    "acceptsFiles": {
+                        "type": "boolean"
+                    },
+                    "acceptsLinks": {
+                        "type": "boolean"
+                    },
+                    "basedOn": {
+                        "type": "string"
+                    },
+                    "closesAt": {
+                        "type": "string"
+                    },
+                    "fileTypes": {
+                        "example": [
+                            "application/zip"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "maxFileMib": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "maxFiles": {
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "opensAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmissionStatusInput": {
+                "properties": {
+                    "basedOnStatus": {
+                        "enum": [
+                            "pending",
+                            "accepted",
+                            "rejected",
+                            "hidden",
+                            "disqualified"
+                        ],
+                        "type": "string"
+                    },
+                    "reason": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "pending",
+                            "accepted",
+                            "rejected",
+                            "hidden",
+                            "disqualified"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.SubmitRefusal": {
+                "enum": [
+                    "competition_status",
+                    "submissions_not_taken",
+                    "submission_not_open",
+                    "submission_closed",
+                    "submission_disqualified",
+                    "submission_limit"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "RefusedStatus",
+                    "RefusedNotTaken",
+                    "RefusedNotOpen",
+                    "RefusedClosed",
+                    "RefusedDisqualified",
+                    "RefusedLimit"
+                ]
+            },
             "competition.TableView": {
                 "properties": {
                     "asOf": {
@@ -10643,6 +10924,10 @@
                     },
                     "renewalRequestedAt": {
                         "description": "RenewalRequestedAt is when the standing renewal question was asked\n(RenewalQuestionSQL); absent when none stands, a question the person\nanswered by attending included.",
+                        "type": "string"
+                    },
+                    "sub": {
+                        "description": "Sub is the account of a person's own grant, as recipients/resolve names\nit: SkyNotify matches the consent to the person's other verified\naddresses with it. Absent for a grant given for an address, which covers\nthat address alone.",
                         "type": "string"
                     },
                     "subject": {
@@ -14296,6 +14581,7 @@
                     "certificate_font",
                     "team_submission",
                     "team_resource",
+                    "competition_submission",
                     "problem_report_image",
                     "news_cover",
                     "news_gallery",
@@ -14322,6 +14608,7 @@
                     "RoleCertificateFont",
                     "RoleTeamSubmission",
                     "RoleTeamResource",
+                    "RoleCompetitionSubmission",
                     "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
@@ -31878,7 +32165,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId), results_imported ve import_reverted (dış sonuçlar içe aktarıldı ya da o aktarma geri alındı; data.importId, data.stageId, data.rows satır sayısı, geri almada data.reason), emails_exported (sıralama e-postalarla indirildi; data.rows adres sayısı). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId), results_imported ve import_reverted (dış sonuçlar içe aktarıldı ya da o aktarma geri alındı; data.importId, data.stageId, data.rows satır sayısı, geri almada data.reason), emails_exported (sıralama e-postalarla indirildi; data.rows adres sayısı), submission_sent (düzenleyici yarışmacı adına teslim etti; data.stageId, data.entrantId, data.version), submission_status (yarışmacının teslimine karar verildi; data.stageId, data.entrantId, data.version, data.from, data.to), submission_removed (düzenleyici bir teslim sürümünün içeriğini kaldırdı; data.stageId, data.entrantId, data.version). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -31904,7 +32191,7 @@
                                 }
                             }
                         },
-                        "description": "OK"
+                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
                     },
                     "400": {
                         "content": {
@@ -35121,6 +35408,935 @@
                     }
                 ],
                 "summary": "Soruyu düzenle ya da arşivle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submission-settings": {
+            "get": {
+                "description": "Aşamanın ne teslim aldığı ve ne zamana kadar. settings null ise aşama teslim almıyor. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı okuyabilen düzenleyiciler.",
+                "operationId": "getCompetitionSubmissionSettings",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageSubmissionSettings"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın teslim ayarını al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "put": {
+                "description": "Aşamanın teslim almasını açar ya da ayarını değiştirir; gövde ayarın tamamıdır. closesAt zorunlu; opensAt null ise yarışma açılır açılmaz teslim alınır. acceptsFiles true iken maxFiles (1–10), maxFileMib (1–50) ve fileTypes (application/pdf, image/jpeg, image/png, application/zip ve Word ile PowerPoint'in docx, pptx türleri) zorunludur. basedOn okunan ayarın updatedAt değeridir, ayar yokken null; ayar o arada değiştiyse 409 stage_changed. Son teslimi ileri almak kapanmış teslimi yeniden açar. Değişiklik yarışmanın geçmişine eski ve yeni değeriyle yazılır. Yarışmanın kendisinde yarışan düzenleyici değiştiremez. Yarışmayı kopyalamak bu ayarı kopyalamaz. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionSubmissionSettings",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/competition.SubmissionSettingsInput",
+                                "description": "Ayarın tamamı"
+                            }
+                        }
+                    },
+                    "description": "Ayarın tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageSubmissionSettings"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, ayar geçersiz (competition_invalid; reason: submission_window_invalid, submission_takes_nothing, submission_max_files_invalid, submission_max_file_size_invalid, submission_file_types_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Ayar o arada değişti (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın teslim ayarını yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions": {
+            "get": {
+                "description": "Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Arşivdeki yarışmanın, arşivdeki etkinliğin ve çıkarılmış aşamanın teslimleri de gelir, kaldırılacak olan bulunabilsin diye (çıkarılmış aşamanın kimliği yarışmanın geçmişinde, stage_archived; dosyaları açılmaz). Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "listCompetitionSubmissions",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yalnız bu yarışmacı, bütün sürümleri",
+                        "in": "query",
+                        "name": "entrantId",
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.StageSubmission"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da entrantId (invalid_query) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok ya da kişi etkinliği göremiyor (not_found; düzenleyemeyen için arşivdeki yarışma da yok); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın teslimlerini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Bu yarışmacının bu aşamadaki sürümlerinde olan bir dosya, kim yüklemiş olursa olsun, yeni sürüme taşınabilir; başka her dosyayı çağıran yüklemiş olmalı ve dosya hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; 20 sürüm sınırı düzenleyici için geçerli değildir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_sent). basedOnVersion isteğe bağlıdır: ekranda görülen son sürümün numarası, hiç yokken 0; o arada başka sürüm geldiyse hiçbir şey yazılmaz, 409 submission_changed (lastVersion, lastStatus). entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.",
+                "operationId": "submitToCompetitionStage",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/competition.SubmissionInput",
+                                "description": "Bağlantılar ve dosyalar; entrantId yalnız düzenleyici için"
+                            }
+                        }
+                    },
+                    "description": "Bağlantılar ve dosyalar; entrantId yalnız düzenleyici için",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.StageSubmission"
+                                }
+                            }
+                        },
+                        "description": "Son sürümün aynısı; yeni sürüm yazılmadı"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.StageSubmission"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil ya da kişileri artık yok (unknown_entrant)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi; entrantId ile: düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); entrantId ile aşama yok (stage_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit; ya da son sürüm basedOnVersion değil (submission_changed; lastVersion, lastStatus)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya ne yarışmacının bu aşamadaki sürümlerinde ne de çağıranın bunun için yüklediği bir dosya, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın görevini teslim et",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions/mine": {
+            "get": {
+                "description": "Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) teslimleri, son sürüm önce, ve aşamanın ne aldığı. canSubmit şu an teslim edilip edilemeyeceği; edilemiyorsa submitRefusal nedenidir ve teslim aynı kodla 409 alır: competition_status (yarışma açık ya da sürüyor değil), submissions_not_taken (aşama teslim almıyor), submission_not_open, submission_closed (son teslim geçti), submission_disqualified, submission_limit (20 sürüm). Dosyanın scan değeri pending iken dosya açılmaz. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "listMyCompetitionSubmissions",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MySubmissions"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi teslimlerimi al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/content": {
+            "delete": {
+                "description": "Bir teslim sürümünün bağlantılarını, dosyalarını ve durum nedenini kalıcı olarak siler; son sürüm de olabilir, eskisi de. Sahibi kaldırılmasını isteyince kullanılır: saklama süresinin dolması beklenmez, kulüp arşivinde kalan teslim ve iptal edilmiş yarışma, arşivdeki yarışma ya da etkinlik ve çıkarılmış aşama da olur. Geri alınamaz. Sürümün numarası, durumu ve zamanı kalır, contentRemoved true olur. Aynı dosya başka bir sürümde de varsa orada durur, o sürüm ayrıca kaldırılır; hiçbir sürümde kalmayan dosya 30 gün sonra silinir. Yarışmacı süresi içinde yeniden teslim edebilir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_removed). İçeriği zaten silinmiş sürümde bir şey değişmez, yanıt yine 204. Yarışmacı kendisi kaldıramaz; yarışmanın kendisinde yarışan düzenleyici de kaldıramaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı arşivleyebilenler (yarışmanın can.archive alanı): Lider, Ortak düzenleyici kişi, yönetim; görevliler ve ekip ayarıyla düzenleyen üyeler kaldıramaz.",
+                "operationId": "removeCompetitionSubmissionContent",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "submissionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "İçerik kaldırıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId ya da submissionId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kaldırma yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok ya da kişi etkinliği göremiyor (not_found); aşamada böyle bir teslim yok (submission_not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Teslimin içeriğini kaldır",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/files/{mediaId}/link": {
+            "post": {
+                "description": "Dosyaya 5 dakika geçerli bir okuma bağlantısı verir. Yalnız virüs taraması temiz bulduğunda; verilen her bağlantı ve her açılış kayda geçer. Çağıranın göremediği teslim ya da dosya, yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; her yarışmacının dosyası için yarışmayı düzenleyebilen ve orada yarışmayanlar.",
+                "operationId": "createCompetitionSubmissionFileLink",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "submissionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dosyanın Media kimliği",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.ReadLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimliklerden biri geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden) ya da bu yarışmada yarışan ama bu aşamada olmayan düzenleyici (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim ya da dosya yok ya da çağıran göremiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya taranıyor (media_scanning; retryAfterSeconds)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media kapalı (private_media_disabled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media deposuna ulaşılamıyor (private_media_unavailable; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Teslim edilen dosyayı aç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status": {
+            "post": {
+                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionSubmissionStatus",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "submissionId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/competition.SubmissionStatusInput",
+                                "description": "Karar"
+                            }
+                        }
+                    },
+                    "description": "Karar",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.StageSubmission"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimlik (invalid_id) ya da gövde (invalid_body) geçersiz, durum geçersiz ya da neden çok uzun (competition_invalid; reason: submission_status_invalid, reason_too_long), neden yok (reason_required)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found); teslim yok (submission_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim o arada değişti (submission_changed; lastVersion, lastStatus) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Teslimin durumunu belirle",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -52074,7 +53290,7 @@
                 ]
             },
             "post": {
-                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), team_logo (PNG, WebP; 1 MiB; her kişi; kare olması ekibe bağlanırken aranır), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) ve team_resource (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
+                "description": "Çok parçalı formun file alanındaki dosyayı tek adımda saklar ve Medya kaydını 201 ile döner. purpose alanı (yalnız form gövdesinden okunur, sorgudaki sayılmaz) Medya amaç kataloğundaki bir amaçtır; dosyanın türü içeriğinden anlaşılır, adı ve bildirilen türü sayılmaz. Tek adımlı amaçlar: profile_picture (JPEG, PNG, WebP, GIF; 5 MiB; her kişi), event_cover ve event_gallery (resim ya da SVG; 10 MiB; etkinlik oluşturabilen ya da Ortak düzenleyici), cms_image (resim ya da SVG; 10 MiB; bir sitenin CMS editörü), cms_file (PDF; 20 MiB; her kişi), news_image (resim; 10 MiB; haber yazarı), team_logo (PNG, WebP; 1 MiB; her kişi; kare olması ekibe bağlanırken aranır), certificate_asset (PNG, JPEG, PDF; 20 MiB; sertifika şablonu oluşturabilen, etkinlik düzenleyebilen ya da Ortak düzenleyici) ve certificate_font (TTF, OTF, WOFF2; 10 MiB; sertifika şablonu oluşturabilen) özel; answer_file (PDF, JPEG, PNG, DOCX; 50 MiB; her kişi) ve answer_file_guest (PDF, JPEG, PNG; 50 MiB; yalnız media:attach taşıyan Forms servis hesabı) özel ve virüs taramalı; team_submission (PDF, JPEG, PNG, DOCX, ZIP; 50 MiB; çalışma alanı açıkken kişi) ve team_resource (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; çalışma alanı açıkken kişi) özel ve taramalı; competition_submission (PDF, JPEG, PNG, DOCX, PPTX, ZIP; 50 MiB; COMPETITION_SUBMISSIONS açıkken kişi) yarışma teslimidir, özel ve taramalıdır; problem_report_image (PNG, JPEG; 10 MiB; yalnız PROBLEM_REPORT_IMAGES açıkken, kişi) sorun bildirimi ekran görüntüsüdür, özel ve taramalıdır, yeniden kodlanır ve konum ile cihaz bilgisi silinir; bir kişi her sunucu kopyasında 24 saatte en çok 30 ekran görüntüsü yükler, aşınca 429 media_rate_limited döner. Bu amaçta app alanı uygulama adını (skyapp) taşır; purpose ve app form gövdesinde birer kez gelir, sorgu dizesindeki ya da farklı yazılmış bir purpose isteği 400 ile reddettirir. club_file, news_file ve video Doğrudan yüklemeyle (POST /uploads) gönderilir. purpose yoksa dosya eski kurallarla saklanır: resim en çok 10 MiB, PDF ve başka dosya en çok 20 MiB, adında uzantı gerekir. İstek gövdesi en çok 50 MiB. Özel Medyanın adresi (url) yoktur, okuma bağlantısıyla açılır. Kişi başına yükleme bütçesi (10 dakikada 100 yükleme, günde 2 GiB; sunucuda değişebilir) aşılınca 429 media_rate_limited (Retry-After; limit, maxUploads, uploadWindowSeconds, maxDailyBytes, retryAfterSeconds); core'un kendi hatasıyla biten yükleme bütçeden düşülmez. Amaç reddinde problem gövdesi purpose'u ve düzeltmek için gerekeni (allowedTypes, maxBytes, maxPixels) taşır.",
                 "operationId": "uploadMedia",
                 "requestBody": {
                     "content": {

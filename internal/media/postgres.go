@@ -473,7 +473,7 @@ type postgresMediaTx interface {
 }
 
 func lockMediaReferenceWriters(ctx context.Context, tx postgresMediaTx) error {
-	_, err := tx.Exec(ctx, `LOCK TABLE events, event_images, event_files, event_videos, event_ticket_images, users, certificate_templates, certificate_template_versions, certificate_fonts, team_task_submission_files, problem_report_images, team_resources, media_attachments IN SHARE MODE`)
+	_, err := tx.Exec(ctx, `LOCK TABLE events, event_images, event_files, event_videos, event_ticket_images, users, certificate_templates, certificate_template_versions, certificate_fonts, team_task_submission_files, problem_report_images, team_resources, competition_submission_files, media_attachments IN SHARE MODE`)
 	return err
 }
 
@@ -505,8 +505,9 @@ func referencedSQL(id string) string {
 // videos came later, with their own triggers (20260928160000), and so did
 // their posters (20260929140000), frames (20260929160000), an Event's map
 // (20261122160000), a certificate font's file (20261127183000) and a team
-// task submission's files (20261202120000), report images (20261219170000)
-// and a Team resource's file (20261223150000).
+// task submission's files (20261202120000), report images (20261219170000),
+// a Team resource's file (20261223150000) and a Competition submission's
+// files (20261226100000).
 var coreLinkSources = []struct {
 	table     string
 	ownerType string
@@ -532,6 +533,7 @@ var coreLinkSources = []struct {
 	{table: "team_task_submission_files", ownerType: "team_task_submission", role: RoleTeamSubmission, owner: "submission_id", media: "media_id"},
 	{table: "team_resources", ownerType: "team_resource", role: RoleTeamResource, owner: "id", media: "media_id"},
 	{table: "problem_report_images", ownerType: "problem_report", role: RoleProblemReportImage, owner: "report_id", media: "media_id"},
+	{table: "competition_submission_files", ownerType: "competition_submission", role: RoleCompetitionSubmission, owner: "version_id", media: "media_id"},
 }
 
 // coreLinksSQL selects a row for each of core's own links to the Media id
