@@ -332,7 +332,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_closed` | | The Stage's close has passed, by core's clock. |
 | 409 | `submission_disqualified` | | The Entrant's last submission was disqualified; it sends no other. |
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most there is. |
-| 422 | `file_invalid` | | A file handed in is not one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
+| 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |

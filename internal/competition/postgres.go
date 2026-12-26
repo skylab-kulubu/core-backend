@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,7 +88,8 @@ func scanEntry(row pgx.Row) (Entry, error) {
 }
 
 // writeErr maps the database's refusals: an actor whose account is being
-// deleted, and a Ticket already in an Entrant.
+// deleted, a Ticket already in an Entrant, and a file that may no longer be
+// linked (the Media link guards, as in internal/news).
 func writeErr(err error) error {
 	if err == nil {
 		return nil
@@ -108,6 +110,9 @@ func writeErr(err error) error {
 			return ErrSlugTaken
 		case pg.ConstraintName == "competition_series_slug_key":
 			return ErrSeriesSlugTaken
+		case pg.ConstraintName == "competition_submission_files_media_id_fkey", pg.ConstraintName == "media_attachment_purpose_fits",
+			pg.Code == "23503" && strings.HasPrefix(pg.Message, "media ") && strings.HasSuffix(pg.Message, " is not current"):
+			return ErrFileInvalid
 		case pg.Code == "23505":
 			// Another write of the same live score got in first.
 			return ErrConflict

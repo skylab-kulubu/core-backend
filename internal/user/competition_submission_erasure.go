@@ -31,11 +31,12 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 //     (holderGoneSQL in internal/competition), whoever handed it in;
 //   - they handed in as one of a team.
 //
-// A file of theirs that a teammate handed in again goes too, and that
-// version's links stay. Each version's number, time and status stay without
+// A file of theirs that a teammate or an organizer handed in again goes too,
+// and that version's links stay. Each version's number, time and status stay without
 // them. A file let go is detached; their own uploads are purged by
 // erase_profile_media (media.RecordAccountErasure). What they uploaded or
-// handed in as an organizer for somebody else is that Entrant's and stays.
+// handed in as an organizer for somebody else is that Entrant's and stays,
+// also where its people sent it again.
 func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) error {
 	const theirs = `(v.submitted_by = $1 AND v.submitted_as = 'entrant'
 		OR EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
@@ -46,7 +47,9 @@ func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, t
 	for _, sql := range []string{
 		`DELETE FROM competition_submission_files f USING competition_submission_versions v
 		WHERE v.id = f.version_id AND (` + theirs + `
-			OR v.submitted_as = 'entrant' AND EXISTS (SELECT 1 FROM media u WHERE u.id = f.media_id AND u.uploaded_by = $1))`,
+			OR EXISTS (SELECT 1 FROM media u WHERE u.id = f.media_id AND u.uploaded_by = $1)
+				AND NOT EXISTS (SELECT 1 FROM competition_submission_files g JOIN competition_submission_versions o ON o.id = g.version_id
+					WHERE g.media_id = f.media_id AND o.submitted_as = 'organizer' AND o.submitted_by = $1))`,
 		`UPDATE competition_submission_versions v SET links = '{}', status_reason = '', content_removed_at = now()
 		WHERE v.content_removed_at IS NULL AND ` + theirs,
 	} {
