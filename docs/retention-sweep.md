@@ -330,7 +330,7 @@ A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34;
 |---|---|---|---|
 | `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
 
-What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v39; 38 is a parallel change's), whatever `COMPETITION_SUBMISSIONS` says
+What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v39), whatever `COMPETITION_SUBMISSIONS` says
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
