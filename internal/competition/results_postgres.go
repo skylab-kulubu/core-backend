@@ -64,24 +64,27 @@ func latestResults(ctx context.Context, q querier, ids []uuid.UUID) (map[uuid.UU
 }
 
 // lockToPublish holds the Competition alone, for a publication within tx, and
-// returns it with its Stages and last version. The Tickets of its Entrants
-// are held first: a person's erasure holds them too before it takes their
-// name off the published results, so it either has cleared the name that is
-// published here or finds it. An Entrant added in between is not in the
-// preview, so nothing is published then.
+// returns it with its Stages and last version. Then its Series and the
+// Tickets of its Entrants: a person's erasure holds those too before it takes
+// their name off the published results, so it either has cleared the name that
+// is published here or finds it.
 func lockToPublish(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
-	if _, err := tx.Exec(ctx, `
-		SELECT 1 FROM tickets
-		WHERE id IN (SELECT ticket_id FROM competition_entrant_members WHERE competition_id = $1)
-		ORDER BY id FOR SHARE`, id); err != nil {
-		return Competition{}, err
-	}
 	c, err := lockCompetition(ctx, tx, id)
 	if err != nil {
 		return Competition{}, err
 	}
 	if c.ArchivedAt != nil || !allowed(c.Status, publishStatuses) {
 		return Competition{}, ErrStatus
+	}
+	for _, sql := range []string{
+		`SELECT 1 FROM competition_series WHERE id = (SELECT series_id FROM competitions WHERE id = $1) FOR SHARE`,
+		`SELECT 1 FROM tickets
+		WHERE id IN (SELECT ticket_id FROM competition_entrant_members WHERE competition_id = $1)
+		ORDER BY id FOR SHARE`,
+	} {
+		if _, err := tx.Exec(ctx, sql, id); err != nil {
+			return Competition{}, err
+		}
 	}
 	list, err := withRelated(ctx, tx, []Competition{c})
 	if err != nil {
