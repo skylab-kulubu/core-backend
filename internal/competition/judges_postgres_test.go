@@ -30,7 +30,7 @@ func newJury(t *testing.T, names ...string) jury {
 	t.Helper()
 	j := jury{handingIn: newHandingIn(t, names...), club: &club{}}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
-	j.svc = competition.NewService(j.store, j.events, az, competition.WithStaffPeople(j.club), competition.WithJudging(true))
+	j.svc = competition.NewService(j.store, j.events, az, competition.WithStaffPeople(j.club), competition.WithJudging(competition.NewPostgresJudging(j.pool)))
 	j.judging = competition.NewJudging(j.subs, competition.NewPostgresJudging(j.pool), j.club, user.NewPostgresStore(j.pool))
 	j.score(t, j.first, `{"preset":"weighted"}`)
 	item := func(key, config string) competition.Item {
@@ -221,7 +221,7 @@ func TestPostgresWhoAssignsJudges(t *testing.T) {
 		t.Errorf("staff's can: %+v, %v", c.Can, err)
 	}
 	// Judging off: nothing to offer.
-	off := competition.NewService(j.store, j.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithJudging(false))
+	off := competition.NewService(j.store, j.events, authz.NewAuthorizer(authz.DefaultPolicy()))
 	if c, err := off.Get(ctx, agcLeader, j.id); err != nil || c.Can.AssignJudges {
 		t.Errorf("can while off: %+v, %v", c.Can, err)
 	}

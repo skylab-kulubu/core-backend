@@ -213,3 +213,57 @@ func TestWhenACompetitionIsJudged(t *testing.T) {
 		}
 	}
 }
+
+func TestHowFarTheJudgesAre(t *testing.T) {
+	t.Parallel()
+	d := newTestDocket()
+	account := func(id uuid.UUID) *uuid.UUID { return &id }
+	grace := Judge{ID: d.grace.id, UserID: &d.grace.person}
+	bobs := Judge{ID: uuid.New(), UserID: d.entrants[d.bob.entrantID].Members[0].OwnerID}
+	elsewhere := Judge{ID: uuid.New(), UserID: account(uuid.New()), StageIDs: []uuid.UUID{uuid.New()}}
+	gone := Judge{ID: uuid.New(), RevokedAt: new(time.Now())}
+	useless := Judge{ID: uuid.New(), RevokedAt: new(time.Now())}
+	full := map[uuid.UUID]scoring.Points{d.design: 4000, d.code: 0}
+	d.cards[[2]uuid.UUID{grace.ID, d.ada.id}] = judgeCard{points: full, comment: "Güzel"}
+	d.cards[[2]uuid.UUID{gone.ID, d.bob.id}] = judgeCard{points: map[uuid.UUID]scoring.Points{d.design: 4000}}
+	d.recused[[2]uuid.UUID{bobs.ID, d.ada.entrantID}] = true
+	judges := []Judge{grace, bobs, elsewhere, gone, useless}
+	name := map[uuid.UUID]string{grace.ID: "grace", bobs.ID: "bobs", elsewhere.ID: "elsewhere", gone.ID: "gone", useless.ID: "useless"}
+	for _, published := range []bool{false, true} {
+		progress, err := d.progress(judges, d.stages[0], published)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rows []string
+		for _, sub := range progress.Submissions {
+			row := sub.EntrantName + ":"
+			for _, j := range sub.Judges {
+				row += " " + name[j.JudgeID] + " " + j.State
+				if j.Given != nil {
+					row += "+"
+				}
+			}
+			rows = append(rows, row)
+		}
+		want := []string{"Ada: grace scored bobs recused", "Bob: grace pending bobs own_entrant gone incomplete"}
+		if published {
+			want = []string{"Ada: grace scored+ bobs recused", "Bob: grace pending bobs own_entrant gone incomplete+"}
+		}
+		if !slices.Equal(rows, want) {
+			t.Errorf("published %t: %q, want %q", published, rows, want)
+		}
+		if len(progress.Judges) != 3 || progress.Judges[2].ID != gone.ID || len(progress.Stage.Criteria) != 2 {
+			t.Errorf("judges %+v of %+v", progress.Judges, progress.Stage)
+		}
+	}
+}
+
+// Of what the judges gave the public result has the score alone.
+func TestPublicRowOfAJudgedResult(t *testing.T) {
+	t.Parallel()
+	row := publicRow(ResultRow{Rank: 1, DisplayName: "Ada", NameState: NameShown, Score: 4500, ScoreBreakdown: ScoreBreakdown{RawScore: 4500, PartiallyJudged: true,
+		Items: []scoring.ItemResult{{ItemID: uuid.New(), Key: "tasarim", Points: 4500, Judges: new(2)}}}})
+	if row.Score != 4500 || row.Solved != nil || row.Items != nil {
+		t.Errorf("row %+v", row)
+	}
+}

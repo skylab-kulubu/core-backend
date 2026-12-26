@@ -1,18 +1,30 @@
 package competition_test
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 )
 
+// left are the Stages with something to score in them, by judge.
+type left map[string][]uuid.UUID
+
+func (l left) Unscored(_ context.Context, person, _ uuid.UUID) ([]uuid.UUID, error) {
+	return l[person.String()], nil
+}
+
 // judging is f with judging on.
-func (f fixture) judging() fixture {
-	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithJudging(true))
+func (f fixture) judging() fixture { return f.withJudges(f.store, left{}) }
+
+func (f fixture) withJudges(store competition.Store, queues left) fixture {
+	f.store = store
+	f.svc = competition.NewService(store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithJudging(queues))
 	return f
 }
 

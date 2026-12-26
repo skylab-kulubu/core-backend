@@ -28,6 +28,8 @@ type judgeStore struct {
 
 	person uuid.UUID
 	view   competition.JudgingView
+	// unscored are the Stages with something left to score.
+	unscored []uuid.UUID
 }
 
 func (s *judgeStore) Queue(_ context.Context, person uuid.UUID) ([]competition.JudgingCompetition, error) {
@@ -36,6 +38,18 @@ func (s *judgeStore) Queue(_ context.Context, person uuid.UUID) ([]competition.J
 	}
 	return []competition.JudgingCompetition{{Competition: s.view.Competition, Event: s.view.Event,
 		Stages: []competition.JudgingQueue{{JudgingStage: s.view.Stage, Submissions: []competition.JudgingSubmission{s.view.JudgingSubmission}}}}}, nil
+}
+
+func (s *judgeStore) Unscored(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+	return s.unscored, nil
+}
+
+func (s *judgeStore) Progress(_ context.Context, _, stageID, _ uuid.UUID) (competition.JudgingProgress, error) {
+	if stageID != s.view.Stage.ID {
+		return competition.JudgingProgress{}, competition.ErrStageNotFound
+	}
+	return competition.JudgingProgress{Stage: s.view.Stage, Judges: s.judges, Submissions: []competition.JudgedSubmission{{ID: s.view.ID, EntrantName: s.view.EntrantName,
+		Judges: []competition.JudgedState{{JudgeID: s.judges[0].ID, State: competition.JudgedPending}}}}}, s.refusal
 }
 
 func (s *judgeStore) JudgesNow(_ context.Context, person uuid.UUID) (bool, error) {
@@ -105,7 +119,7 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	deps := memoryDeps()
 	deps.ParseToken = keys.Parse()
 	deps.Events = event.NewService(events, az)
-	deps.Competitions = competition.NewService(competitions, events, az, competition.WithJudging(true))
+	deps.Competitions = competition.NewService(competitions, events, az, competition.WithJudging(store))
 	deps.CompetitionJudging = competition.NewJudging(competition.NewSubmissions(competitions, events, az, nil, competition.SubmissionMedia{}), store, nil, users)
 	app := httpx.New(deps)
 	yk, other := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, uuid.NewString())
@@ -114,7 +128,7 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	sample := func(token, method, path, target, body string, status int, says ...string) []byte {
 		t.Helper()
 		resp := competitionsSampleCall(t, app, token, method, target, body)
-		if cache := resp.Header.Get(fiber.HeaderCacheControl); !strings.Contains(cache, "no-store") && strings.Contains(path, "judge") && status != fiber.StatusBadRequest {
+		if cache := resp.Header.Get(fiber.HeaderCacheControl); !strings.Contains(cache, "no-store") && strings.Contains(path, "judg") && status != fiber.StatusBadRequest {
 			t.Errorf("%s %s may be cached: %q", method, target, cache)
 		}
 		got := competitionsSampleStatus(t, method, path, resp, status)
@@ -125,10 +139,14 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 		}
 		return got
 	}
-	var created struct{ ID string }
+	var created struct {
+		ID     string
+		Stages []struct{ ID uuid.UUID }
+	}
 	if err := json.Unmarshal(sample(yk, post, "/events/{eventId}/competitions", "/v1/events/"+eventID+"/competitions", `{"name":"Jam"}`, fiber.StatusCreated, `"assignJudges":true`), &created); err != nil {
 		t.Fatal(err)
 	}
+	stage := created.Stages[0].ID
 	sample(yk, get, "/competition-strategies", "/v1/competition-strategies", "", fiber.StatusOK, `"rubric"`, `"mlh-stack"`)
 
 	const judgesPath, onePath, candidatesPath = "/competitions/{id}/judges", "/competitions/{id}/judges/{judgeId}", "/competitions/{id}/judge-candidates"
@@ -157,6 +175,23 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	sample(yk, post, judgesPath, judges, body, fiber.StatusCreated, `"stageIds":[]`, `"Ada Lovelace"`)
 	sample(yk, post, judgesPath, judges, body, fiber.StatusConflict, `"judge_assigned"`)
 	sample(yk, get, candidatesPath, candidates+"?q=ada%40example.test", "", fiber.StatusOK, `"judge":true`)
+
+	// An organizer who judges, with something left to score.
+	store.view.Stage, store.view.EntrantName = competition.JudgingStage{ID: stage, Criteria: []competition.JudgingCriterion{}}, "Kediler"
+	const progressPath, boardPath, filePath, previewPath, advancePath = "/competitions/{id}/stages/{stageId}/judging", "/competitions/{id}/leaderboard", "/competitions/{id}/leaderboard.csv", "/competitions/{id}/results/preview", "/competitions/{id}/stages/{stageId}/advance"
+	progress := one + "/stages/" + stage.String()
+	sample(yk, get, progressPath, progress+"/judging", "", fiber.StatusOK, `"state":"pending"`, `"Kediler"`)
+	sample(yk, get, progressPath, one+"/stages/"+uuid.NewString()+"/judging", "", fiber.StatusNotFound, `"stage_not_found"`)
+	sample(other, get, progressPath, progress+"/judging", "", fiber.StatusForbidden, `"forbidden"`)
+	store.refusal = competition.ErrCompetesHere
+	sample(yk, get, progressPath, progress+"/judging", "", fiber.StatusForbidden, `"competes_here"`)
+	store.refusal = nil
+	sample(yk, get, boardPath, one+"/leaderboard", "", fiber.StatusOK, `"rows":[]`)
+	store.unscored = []uuid.UUID{stage}
+	for path, target := range map[string]string{boardPath: one + "/leaderboard", filePath: one + "/leaderboard.csv", previewPath: one + "/results/preview"} {
+		sample(yk, get, path, target, "", fiber.StatusForbidden, `"judges_here"`)
+	}
+	sample(yk, post, advancePath, progress+"/advance", `{"rule":"top_n","n":1,"reason":"x"}`, fiber.StatusForbidden, `"judges_here"`)
 
 	judge := judges + "/" + store.judges[0].ID.String()
 	sample(yk, del, onePath, judges+"/x", "", fiber.StatusBadRequest, `"invalid_id"`)
@@ -266,7 +301,7 @@ func TestCompetitionJudgingIsOffByDefault(t *testing.T) {
 			t.Errorf("%s %s: %d %s", route[0], route[1], status, body)
 		}
 	}
-	for _, target := range []string{"/v1/judging/queue", "/v1/judging/submissions/" + uuid.NewString()} {
+	for _, target := range []string{"/v1/judging/queue", "/v1/judging/submissions/" + uuid.NewString(), one + "/stages/" + uuid.NewString() + "/judging"} {
 		if status, body := call(fiber.MethodGet, target, ""); status != fiber.StatusNotFound {
 			t.Errorf("%s: %d %s", target, status, body)
 		}
