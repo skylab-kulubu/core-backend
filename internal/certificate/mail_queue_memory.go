@@ -2,9 +2,11 @@ package certificate
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // memoryMail is a MemoryStore row of the certificate mail queue.
@@ -19,9 +21,61 @@ type memoryMail struct {
 	bulk bool
 }
 
+// memoryResend is a MemoryStore row of certificate_mail_resends.
+type memoryResend struct {
+	certificateID uuid.UUID
+	requestHash   string
+	queued        bool
+	at            time.Time
+}
+
+// ResendMail answers as PostgresStore does.
+func (s *MemoryStore) ResendMail(_ context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	hour, day := 0, 0
+	for _, r := range s.resends {
+		if r.certificateID != m.CertificateID {
+			continue
+		}
+		if requestHash != "" && r.requestHash == requestHash {
+			out := oneResend(r.queued)
+			out.Replayed = true
+			return out, nil
+		}
+		if r.queued && now.Sub(r.at) < limits.Window {
+			hour++
+		}
+		if r.queued && now.Sub(r.at) < limits.DayWindow {
+			day++
+		}
+	}
+	waiting := slices.ContainsFunc(s.mails, func(row *memoryMail) bool {
+		return row.CertificateID == m.CertificateID && row.Status == MailQueued
+	})
+	if !waiting {
+		if err := overResendLimits(limits, hour, day); err != nil {
+			return MailResend{}, err
+		}
+	}
+	queued, err := s.enqueueMailLocked(m)
+	if err != nil {
+		return MailResend{}, err
+	}
+	if queued || requestHash != "" {
+		s.resends = append(s.resends, memoryResend{certificateID: m.CertificateID, requestHash: requestHash, queued: queued, at: now})
+	}
+	return oneResend(queued), nil
+}
+
 func (s *MemoryStore) EnqueueMail(_ context.Context, m Mail) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.enqueueMailLocked(m)
+}
+
+func (s *MemoryStore) enqueueMailLocked(m Mail) (bool, error) {
 	if _, ok := s.byID[m.CertificateID]; !ok {
 		return false, ErrNotFound
 	}

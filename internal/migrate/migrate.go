@@ -3856,6 +3856,14 @@ $guard$)
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.event_raffles_request_key') AND indisunique AND indisvalid
 			  AND pg_get_indexdef(indexrelid) LIKE '%(event_id, drawn_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
+	// The record of one certificate's resends and its two indexes.
+	20261226330000: `
+		SELECT 1
+		WHERE to_regclass('public.certificate_mail_resends') IS NOT NULL
+		  AND to_regclass('public.certificate_mail_resends_recent_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

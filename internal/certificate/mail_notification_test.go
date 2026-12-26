@@ -261,7 +261,7 @@ func TestCertificateNotificationResend(t *testing.T) {
 	f := mailSetupWith(t, sky, &recRender{}, certificate.Options{MailNotification: true})
 	issued := f.wantPosts(t, sky, "issued", asNotification, 2)
 
-	if _, err := f.svc.ResendMail(t.Context(), f.leader, f.certs[0].Serial); err != nil {
+	if _, err := f.svc.ResendMail(t.Context(), f.leader, f.certs[0].Serial, ""); err != nil {
 		t.Fatal(err)
 	}
 	one := f.wantPosts(t, sky, "one", asNotification, 1)

@@ -749,21 +749,26 @@ func certificateTemplateCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) 
 }
 
 // ResendMail queues one certificate's mail again (docs/certificate-mail.md):
-// 202 with what was queued; 409 for a revoked certificate.
+// 202 with what was queued; 409 for a revoked certificate. An Idempotency-Key
+// header makes a repeated request answer as the first, with nothing queued
+// again.
 //
 //	@Summary		Sertifika postasını yeniden gönder
-//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Sertifika başına saatte 3, günde 6 gönderim, anahtarlı ya da anahtarsız; aşılınca 429 certificate_resend_rate_limited (Retry-After 3600). İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				resendCertificateMail
 //	@Tags			Sertifikalar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Param			serial			path		string	true	"Sertifikanın seri numarası"
+//	@Param			Idempotency-Key	header		string	false	"İsteğin tekrar anahtarı, en çok 128 karakter"
 //	@Success		202	{object}	certificate.MailResend
+//	@Failure		400	{object}	openapi.Problem	"Idempotency-Key 128 karakterden uzun (request_key_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da etkinliği yok veya kişi göremiyor (taslak)"
 //	@Failure		409	{object}	openapi.Problem	"Sertifika iptal edilmiş"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		429	{object}	openapi.Problem	"Sertifikanın gönderim sınırı aşıldı (certificate_resend_rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/certificates/{serial}/mail/resend [post]
 func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
@@ -771,7 +776,7 @@ func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	result, err := h.svc.ResendMail(c.Context(), p, c.Params("serial"))
+	result, err := h.svc.ResendMail(c.Context(), p, c.Params("serial"), c.Get("Idempotency-Key"))
 	if err != nil {
 		return certError(c, err)
 	}

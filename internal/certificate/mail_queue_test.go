@@ -248,10 +248,10 @@ func TestCertificateMailResendFailed(t *testing.T) {
 	}
 	// One of the two is sent by hand meanwhile: "all" would take it, "failed" not.
 	f.mailer.say(nil)
-	if got, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial); err != nil || got.Queued != 1 {
+	if got, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial, ""); err != nil || got.Queued != 1 {
 		t.Fatalf("resend one %v %+v", err, got)
 	}
-	if got, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial); err != nil || got.Queued != 0 || got.AlreadyQueued != 1 {
+	if got, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial, ""); err != nil || got.Queued != 0 || got.AlreadyQueued != 1 {
 		t.Fatalf("resend one twice %v %+v", err, got)
 	}
 	f.process(t)
@@ -344,11 +344,11 @@ func TestCertificateMailRevokedAndRefused(t *testing.T) {
 	if len(to) != 1 || strings.HasSuffix(to[0], "|"+f.certs[0].Serial) {
 		t.Fatalf("sent %v", to)
 	}
-	if _, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial); !errors.Is(err, certificate.ErrConflict) {
+	if _, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial, ""); !errors.Is(err, certificate.ErrConflict) {
 		t.Fatalf("resend revoked: %v", err)
 	}
 	stranger := authz.Principal{ID: uuid.NewString()}
-	if _, err := f.svc.ResendMail(ctx, stranger, f.certs[1].Serial); !errors.Is(err, certificate.ErrForbidden) && !errors.Is(err, certificate.ErrNotFound) {
+	if _, err := f.svc.ResendMail(ctx, stranger, f.certs[1].Serial, ""); !errors.Is(err, certificate.ErrForbidden) && !errors.Is(err, certificate.ErrNotFound) {
 		t.Fatalf("stranger resend one: %v", err)
 	}
 	if _, err := f.svc.ResendEventMails(ctx, stranger, f.event.ID, certificate.ResendAll); !errors.Is(err, certificate.ErrForbidden) && !errors.Is(err, certificate.ErrNotFound) {
