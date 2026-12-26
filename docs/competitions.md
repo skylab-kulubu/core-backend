@@ -316,7 +316,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; the right would have ended: `409 staff_expired`; no Member or no account: `400` |
 | `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
 | `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
-| `GET`, `POST /v1/competitions/{id}/judges`, `DELETE …/judges/{judgeId}`, `GET …/judge-candidates?q=` | | the judges, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md) |
+| `GET`, `POST /v1/competitions/{id}/judges`, `DELETE`, `PATCH …/judges/{judgeId}`, `GET …/judge-candidates?q=` | | the judges, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md) |
 | `GET /v1/judging/queue`, `/v1/judging/submissions/{id}…` | | what a judge does, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md#judging) |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
@@ -1159,6 +1159,7 @@ that lapsed.
 | `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 | `judge_assigned`, `judge_revoked` | somebody was made a judge, or taken off ([competition-judging.md](competition-judging.md)) | `judgeId`: the assignment |
+| `judge_scores_excluded`, `judge_scores_restored` | what a judge gave was left out of the scores, or taken back in | `judgeId` |
 | `judge_recused` | a judge does not judge an Entrant | `judgeId`, `entrantId` |
 | `judge_rescored` | a judge changed what they had given an Entrant | `judgeId`, `stageId`, `entrantId`, `version`; not the points |
 

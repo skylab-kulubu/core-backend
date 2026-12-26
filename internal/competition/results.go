@@ -575,7 +575,7 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 			of = append(of, st.ID)
 		}
 	}
-	if err := s.scoredTheirs(ctx, p, c.ID, of...); err != nil {
+	if err := s.seesJudged(ctx, p, c, of...); err != nil {
 		return ResultPreview{}, err
 	}
 	l, err := s.ledger(ctx, c.ID)

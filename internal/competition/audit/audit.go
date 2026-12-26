@@ -84,6 +84,10 @@ const (
 	JudgeRevoked  Kind = "judge_revoked"
 	JudgeRecused  Kind = "judge_recused"
 	JudgeRescored Kind = "judge_rescored"
+	// JudgeScoresExcluded and JudgeScoresRestored are what a judge gave left
+	// out of the scores by an organizer, and that taken back.
+	JudgeScoresExcluded Kind = "judge_scores_excluded"
+	JudgeScoresRestored Kind = "judge_scores_restored"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )

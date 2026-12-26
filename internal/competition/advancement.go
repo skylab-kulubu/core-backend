@@ -378,7 +378,7 @@ func (s *service) ArchiveStage(ctx context.Context, p authz.Principal, id, stage
 		// With two Stages left the other one decides alone.
 		case len(c.Stages) > 2 && st.Weight != nil && *st.Weight > 0:
 			return StagesWrite{}, ErrStageHasWeight
-		case reason == "" && rescoreNeedsReason(c.Status, st, l.entries):
+		case reason == "" && rescoreNeedsReason(c.Status, st, l):
 			return StagesWrite{}, ErrReasonRequired
 		}
 		out := StagesWrite{Archive: &stageID, Kind: audit.StageArchived, Data: audit.Data{StageID: &stageID, Stage: st.Name, Reason: reason}}
@@ -408,7 +408,11 @@ func (s *service) Advance(ctx context.Context, p authz.Principal, id, stageID uu
 	}
 	if in.Rule != AdvanceManual {
 		// The answer, a refusal too, says who is ahead in the Stage.
-		if err := s.scoredTheirs(ctx, p, id, stageID); err != nil {
+		c, _, err := s.loadToChange(ctx, p, id, authz.Update, false)
+		if err == nil {
+			err = s.seesJudged(ctx, p, c, stageID)
+		}
+		if err != nil {
 			return Advancement{}, err
 		}
 	}

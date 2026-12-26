@@ -144,8 +144,9 @@ type JudgedScore struct {
 	scoring.JudgeScore
 	RecordedAt time.Time
 	// RevokedAt is when it stopped counting, nil while it does: the judge
-	// changed it, or the Entrant handed in another version before the first
-	// result was published.
+	// changed it, or, before the first result was published, the Entrant handed
+	// in another version, or an organizer took the version out or left the
+	// judge's scores out.
 	RevokedAt *time.Time
 }
 
@@ -156,14 +157,28 @@ type JudgeQueues interface {
 	Unscored(ctx context.Context, person, competitionID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// scoredTheirs is ErrJudgesHere while the caller has something to score in one
-// of the Stages.
-func (s *service) scoredTheirs(ctx context.Context, p authz.Principal, competitionID uuid.UUID, stages ...uuid.UUID) error {
+// seesJudged is whether what judges gave in one of the Stages, or anything made
+// of it, is for the caller: ErrCompetesHere for one in an active Entrant until
+// the first result is published, whether judging is still on or not, and
+// ErrJudgesHere while they have something to score there themselves.
+func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competition, stages ...uuid.UUID) error {
 	person, ok := personID(p)
-	if s.judges == nil || !ok {
+	if !ok || !slices.ContainsFunc(c.Stages, func(st Stage) bool { return st.judged() && slices.Contains(stages, st.ID) }) {
 		return nil
 	}
-	left, err := s.judges.Unscored(ctx, person, competitionID)
+	if c.LatestResult == nil {
+		entrants, err := s.store.Entrants(ctx, c.ID)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && owns(person, e) }) {
+			return ErrCompetesHere
+		}
+	}
+	if s.judges == nil {
+		return nil
+	}
+	left, err := s.judges.Unscored(ctx, person, c.ID)
 	if err == nil && slices.ContainsFunc(left, func(id uuid.UUID) bool { return slices.Contains(stages, id) }) {
 		err = ErrJudgesHere
 	}

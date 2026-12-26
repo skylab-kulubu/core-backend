@@ -268,7 +268,7 @@ func (h *CompetitionHandler) RevertImport(c fiber.Ctx) error {
 //	@Header			200			{string}	Content-Disposition	"attachment; dosya adı"
 //	@Failure		400			{object}	openapi.Problem	"id (invalid_id), stageId ya da withEmail (invalid_query) geçersiz ya da aşama bu yarışmanın değil (unknown_stage)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok, ya da çağıran aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
+//	@Failure		403			{object}	openapi.Problem	"Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok, ya da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Router			/competitions/{id}/leaderboard.csv [get]
 func (h *CompetitionHandler) ExportLeaderboard(c fiber.Ctx) error {

@@ -471,7 +471,7 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return Leaderboard{}, err
 	}
-	if err := s.scoredTheirs(ctx, p, c.ID, stage.ID); err != nil {
+	if err := s.seesJudged(ctx, p, c, stage.ID); err != nil {
 		return Leaderboard{}, err
 	}
 	l, err := s.ledger(ctx, c.ID)

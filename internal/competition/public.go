@@ -310,7 +310,7 @@ func (s watchedStore) ChangeStage(ctx context.Context, competitionID, stageID uu
 			s.public.Forget()
 		}
 	}()
-	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error) {
 		rows, err := change(c, stage, ledger)
 		shown = anyRow(rows, shows)
 		return rows, err

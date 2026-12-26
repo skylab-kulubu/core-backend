@@ -1656,6 +1656,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/competitions/:id/judges", judging.Judges)
 		app.Post("/v1/competitions/:id/judges", body16K, judging.Assign)
 		app.Delete("/v1/competitions/:id/judges/:judgeId", body16K, judging.Revoke)
+		app.Patch("/v1/competitions/:id/judges/:judgeId", body16K, judging.ExcludeScores)
 		app.Get("/v1/competitions/:id/stages/:stageId/judging", judging.Progress)
 		app.Get("/v1/competitions/:id/judge-candidates", handlers.LimitStaffCandidates(), judging.Candidates)
 		app.Get("/v1/judging/queue", judging.Queue)

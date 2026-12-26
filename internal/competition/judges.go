@@ -17,6 +17,9 @@ import (
 var (
 	// ErrJudgeAssigned is a person who already judges the Competition.
 	ErrJudgeAssigned = errors.New("competition: already a judge")
+	// ErrJudgeStillAssigned is leaving out what a judge gave who may still
+	// score.
+	ErrJudgeStillAssigned = errors.New("competition: the judge is still assigned")
 	// ErrJudgeNotFound is a judge who is not the Competition's now.
 	ErrJudgeNotFound = errors.New("competition: not a judge")
 	// ErrJudgingEnded is judging a Competition whose Event ended 30 days ago,
@@ -50,6 +53,9 @@ type Judge struct {
 	AssignedByName string     `json:"assignedByName" example:"Ayşe Işık"`
 	// RevokedAt is when they were taken off. Their scores stay and count.
 	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	// ScoresExcludedAt is since when an organizer leaves what they gave out of
+	// the scores, whether they judge again or not; absent when it counts.
+	ScoresExcludedAt *time.Time `json:"scoresExcludedAt,omitempty"`
 }
 
 // name fills the names j is shown with; a zero assigner is one without an
@@ -83,7 +89,7 @@ type JudgeCandidate struct {
 // row in the Competition's lifecycle record; the row is not deleted.
 type JudgeStore interface {
 	// Judges are the Competition's judges, the longest assigned first, then
-	// the ones taken off who still have a score that counts.
+	// the ones taken off who gave a score, left out or not.
 	Judges(ctx context.Context, competitionID uuid.UUID) ([]Judge, error)
 	// AssignJudge makes the person a judge, again when they were taken off,
 	// and answers with the assignment: ErrNotFound for an archived
@@ -92,6 +98,11 @@ type JudgeStore interface {
 	AssignJudge(ctx context.Context, competitionID uuid.UUID, in JudgeInput, by audit.Actor) (uuid.UUID, error)
 	// RevokeJudge takes the judge off (ErrJudgeNotFound).
 	RevokeJudge(ctx context.Context, competitionID, judgeID uuid.UUID, by audit.Actor) error
+	// ExcludeScores leaves what a judge who was taken off gave out of the
+	// scores, or takes it back in; done again, it changes nothing.
+	// ErrJudgeStillAssigned, ErrJudgeNotFound, ErrStatus, ErrCompetesHere for
+	// an active Entrant, ErrResultPublished once there is a result.
+	ExcludeScores(ctx context.Context, competitionID, judgeID uuid.UUID, excluded bool, by audit.Actor) error
 
 	JudgeQueues
 	// Progress is the Stage's, for a reader who is no Entrant of the
@@ -184,13 +195,24 @@ func (s *Judging) Assign(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	return judges[i], nil
 }
 
-// Revoke takes a judge off, in any status. What they gave stays and counts.
+// Revoke takes a judge off, in any status. What they gave stays and counts,
+// unless it is left out (ExcludeScores).
 func (s *Judging) Revoke(ctx context.Context, p authz.Principal, id, judgeID uuid.UUID) error {
 	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Assign, false)
 	if err != nil {
 		return err
 	}
 	return s.store.RevokeJudge(ctx, c.ID, judgeID, by)
+}
+
+// ExcludeScores leaves what a judge who was taken off gave out of the scores,
+// or takes it back in, until the first result is published.
+func (s *Judging) ExcludeScores(ctx context.Context, p authz.Principal, id, judgeID uuid.UUID, excluded bool) error {
+	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Assign, false)
+	if err != nil {
+		return err
+	}
+	return s.store.ExcludeScores(ctx, c.ID, judgeID, excluded, by)
 }
 
 // Candidates are the Members whose name holds every word of query or, for a

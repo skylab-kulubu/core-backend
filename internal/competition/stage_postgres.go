@@ -122,8 +122,11 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if err != nil {
 			return err
 		}
-		ledger, err := queryEntries(ctx, tx, competitionID)
-		if err != nil {
+		var ledger stageLedger
+		if ledger.entries, err = queryEntries(ctx, tx, competitionID); err != nil {
+			return err
+		}
+		if ledger.judged, err = queryJudgedScores(ctx, tx, competitionID); err != nil {
 			return err
 		}
 		st := old
@@ -138,7 +141,7 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 			WHERE id = $1`, stageID, st.Strategy, []byte(st.Config), st.ConfigVersion, st.StartsAt, st.EndsAt, st.Visibility, st.FreezeAt, st.Name); err != nil {
 			return err
 		}
-		if keepsPast(old, st, ledger) {
+		if keepsPast(old, st, ledger.entries) {
 			if err := keepPast(ctx, tx, old); err != nil {
 				return err
 			}

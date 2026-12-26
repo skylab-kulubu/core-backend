@@ -21,7 +21,7 @@ import (
 //	@Success		200		{object}	competition.ResultPreview
 //	@Failure		400		{object}	openapi.Problem	"id geçersiz (invalid_id)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok (forbidden) ya da çağıran sonuca giren bir aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok (forbidden) ya da sonuca giren bir aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da o aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
 //	@Router			/competitions/{id}/results/preview [get]
 func (h *CompetitionHandler) PreviewResult(c fiber.Ctx) error {

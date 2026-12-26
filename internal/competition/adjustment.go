@@ -312,6 +312,12 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	if err != nil {
 		return Adjustment{}, err
 	}
+	if in.Kind == AdjustmentTiebreak {
+		// The answer, a refusal too, says who is tied in the Stage.
+		if err := s.seesJudged(ctx, p, c, stage.ID); err != nil {
+			return Adjustment{}, err
+		}
+	}
 	entrants, err := s.store.Entrants(ctx, c.ID)
 	if err != nil {
 		return Adjustment{}, err

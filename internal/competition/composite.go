@@ -298,7 +298,7 @@ func (s *service) SetComposite(ctx context.Context, p authz.Principal, id uuid.U
 		if sameJSON(before, after) {
 			return StagesWrite{}, nil
 		}
-		if reason == "" && slices.ContainsFunc(c.Stages, func(st Stage) bool { return rescoreNeedsReason(c.Status, st, l.entries) }) {
+		if reason == "" && slices.ContainsFunc(c.Stages, func(st Stage) bool { return rescoreNeedsReason(c.Status, st, l) }) {
 			return StagesWrite{}, ErrReasonRequired
 		}
 		data := audit.Data{Reason: reason}

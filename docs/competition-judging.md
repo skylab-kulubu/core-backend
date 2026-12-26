@@ -24,9 +24,10 @@ such a Stage is `manual`; one that already is keeps its scores and its table. Ac
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /v1/competitions/{id}/judges` | | `200` `[{id, userId?, name, stageIds, assignedAt, assignedBy?, assignedByName, revokedAt?}]`: the judges, the longest assigned first, then the ones taken off whose scores count |
+| `GET /v1/competitions/{id}/judges` | | `200` `[{id, userId?, name, stageIds, assignedAt, assignedBy?, assignedByName, revokedAt?, scoresExcludedAt?}]`: the judges, the longest assigned first, then the ones taken off who gave a score |
 | `POST /v1/competitions/{id}/judges` | `{userId, stageIds?}` | `201` the judge; already one: `409 judge_assigned` |
 | `DELETE /v1/competitions/{id}/judges/{judgeId}` | | `204`; `judgeId` is the assignment's `id` |
+| `PATCH /v1/competitions/{id}/judges/{judgeId}` | `{scoresExcluded}` | `204`; whether the scores of a judge who was taken off are left out |
 | `GET /v1/competitions/{id}/judge-candidates?q=` | | `200` `[{userId, name, email?, judge}]` |
 
 Whoever assigns the Competition's staff assigns its judges
@@ -41,13 +42,24 @@ while judging is off. Whoever manages the Competition reads the list.
 - `stageIds` are the Stages they judge; without it, or empty, every Stage judges
   score, one added later too. To change it, take the judge off and assign them
   again: they are the same judge, with the scores and recusals they had.
-- Whoever is in an Entrant may judge the others, never their own.
+- Whoever is in an Entrant may judge the others, never their own. Core knows
+  that by the account the Entrant's Tickets belong to: a judge who is in a team
+  with a guest's Ticket not linked to their account is not recognized, so the
+  organizers see to that themselves.
 - A judge taken off scores no more and sees nothing. What they gave stays and
-  counts.
+  counts, unless an organizer leaves it out (`scoresExcluded`): then nobody's
+  average or normalization has it, as if the judge had never scored. A judge who
+  gave everybody 1 at random is taken off and left out.
+- What is left out is not deleted, and is taken back in the same way, both until
+  the first result is published (`409 result_published`). It is for a judge who
+  was taken off (`409 judge_assigned`), and not done by an organizer who competes
+  (`403 competes_here`). Assigned again, the judge is still left out, with what
+  they give from then on, until an organizer takes them back in.
 - A cancelled Competition takes no judge, nor does one whose Event ended more
   than 30 days ago (`409 judging_ended`), when the staff's rights end too.
-- Each assignment and each judge taken off is in the Competition's
-  [history](competitions.md#history), by the assignment and not the person.
+- Each assignment, each judge taken off and each time their scores were left out
+  or taken back in is in the Competition's [history](competitions.md#history), by
+  the assignment and not the person.
 
 The search by a name is the staff's: enabled Members, at most 10, `email` the
 school e-mail masked. A query with an `@` finds the person who has an account
@@ -125,7 +137,8 @@ are to score, each with its state for every judge:
 | `recused` | they recused themselves from the Entrant |
 | `own_entrant` | they are in the Entrant |
 
-A judge who was taken off is there for what they scored. Before the first result
+A judge who was taken off is there for what they scored, with `scoresExcludedAt`
+when that is left out of the scores. Before the first result
 is published the answer has no points. After it, `given` is what each judge
 gave, with the comment.
 
@@ -184,6 +197,12 @@ The score of an Entrant by criteria:
 3. The score is the sum of weight × that, plus the Entrant's bonuses, minus its
    penalties. By `mlh-stack` it is the sum of the picks.
 
+With a normalization an Entrant's score depends on the others the same judges
+scored: when one leaves, or their submission is taken out, the scores of the rest
+may change, and with them who is ahead. A judge gave ada 2, bob 4 and cem 10; by
+`minmax` bob has (4 − 2) / (10 − 2) = 0.25. Without cem he has
+(4 − 2) / (4 − 2) = 1. By `none` nobody's score changes.
+
 A number is rounded to thousandths, a half up, as everywhere: a normalized
 point, and the score once, from the exact averages. The averages of the table
 are rounded for the reader, so they may add up to 0.001 more or less. By `zscore`
@@ -221,10 +240,13 @@ without the weight, `judges` how many judges' points are in it.
   without any, and the scores of the one before are out of the table; `asOf`
   still shows them. A version handed in after the first result was published (an
   organizer can still send one) is scored by nobody and changes nothing.
-- What the judges gave stays in the table when the judge is taken off, and when
-  an organizer rejects, hides or disqualifies the submission. To take an Entrant
-  out of the result, disqualify the Entrant
-  ([competitions.md](competitions.md#entrants)).
+- What the judges gave a submission an organizer rejected, hid or disqualified
+  does not count, and does again once it is accepted or `pending`. Only what was
+  decided before the first result was published says so: a decision after it
+  changes no score.
+- What the judges gave stays in the table when a judge is taken off, but for one
+  whose scores are left out ([Judges](#judges)), and when an organizer empties the
+  submission on its people's request.
 - What a judge gave an Entrant they are in never counts, also when they joined
   it afterwards.
 - `partiallyJudged` marks an Entrant whose judges are not complete, of any Stage
@@ -233,14 +255,23 @@ without the weight, `judges` how many judges' points are in it.
 - Nobody outside sees any of it before the publication, and after it the public
   result has the score and not the criteria. A published version does not change.
 
+An organizer who competes would know there whom to beat. Until the first result is
+published the Stage's table, its file, a result it is part of, an advancement
+from it by rank or score and a decision on its ties are `403 competes_here` for
+whoever is in an active Entrant, also while judging is off. Another organizer
+previews and publishes the result. A Stage scored by hand is open to them as it
+always was.
+
 An organizer who judges the Stage would see there what the others gave. So while
-something in their queue of the Stage is not scored, its table, its file, a
-result it is part of and an advancement from it by rank or score are
+something in their queue of the Stage is not scored, the same are
 `403 judges_here` for them. They open once every submission is scored or its
 Entrant recused from, and close again with a new submission or version. Changing
 a score afterwards closes nothing; the history says it was changed. So no
 publication waits for a judge: the organizer can take themselves off the judges,
-which the history says too, or another one publishes.
+or another one publishes. That way out is a way around it too, for one who may
+assign judges: off the judges, read the table, on again and score. Nothing stops
+it but the history, which has both. And with `COMPETITION_JUDGING` off nobody
+scores, so nothing is kept from them.
 
 Sources: [Devpost, "Setting up judging"](https://help.devpost.com/article/131-setting-up-judging)
 (every criterion 1–5), [MLH, "Judging

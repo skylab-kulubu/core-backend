@@ -36,6 +36,8 @@ func judgingError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", judgingInputDetails[reason], "competition_invalid", fiber.Map{"reason": string(reason)})
 	case errors.Is(err, competition.ErrJudgeAssigned):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu kişi zaten bu yarışmanın jürisinde.", "judge_assigned")
+	case errors.Is(err, competition.ErrJudgeStillAssigned):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu kişi hâlâ jüride. Puanlarını saymamak için önce jüriden çıkarın.", "judge_assigned")
 	case errors.Is(err, competition.ErrJudgeNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Bu kişi bu yarışmanın jürisinde değil.", "judge_not_found")
 	case errors.Is(err, competition.ErrJudgingEnded):
@@ -156,7 +158,7 @@ func (h *CompetitionJudgingHandler) Assign(c fiber.Ctx) error {
 // Revoke is DELETE /v1/competitions/{id}/judges/{judgeId}.
 //
 //	@Summary		Jüri üyesini çıkar
-//	@Description	Kişi o andan sonra teslimleri göremez ve puan veremez. Verdiği puanlar durur ve sayılır. Çıkarma yarışmanın geçmişine yazılır; kişi sonra yeniden atanabilir. İptal edilmiş yarışmada da çalışır. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler.
+//	@Description	Kişi o andan sonra teslimleri göremez ve puan veremez. Verdiği puanlar durur ve sayılır; sayılmasın isteniyorsa ardından PATCH. Çıkarma yarışmanın geçmişine yazılır; kişi sonra yeniden atanabilir. İptal edilmiş yarışmada da çalışır. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler.
 //	@ID				revokeCompetitionJudge
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -176,6 +178,44 @@ func (h *CompetitionJudgingHandler) Revoke(c fiber.Ctx) error {
 	}
 	return h.onID(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		return nil, fiber.StatusNoContent, h.svc.Revoke(c.Context(), p, id, judgeID)
+	})
+}
+
+// JudgeScoresInput is whether what a judge gave is left out of the scores.
+type JudgeScoresInput struct {
+	ScoresExcluded *bool `json:"scoresExcluded"`
+}
+
+// ExcludeScores is PATCH /v1/competitions/{id}/judges/{judgeId}.
+//
+//	@Summary		Çıkarılan jüri üyesinin puanlarını sayma
+//	@Description	scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez; kimin yaptığı yarışmanın geçmişine yazılır. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.
+//	@ID				excludeCompetitionJudgeScores
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Accept			json
+//	@Param			id		path	string				true	"Yarışma"	format(uuid)
+//	@Param			judgeId	path	string				true	"Jüri kaydının kimliği (id), kişinin değil"	format(uuid)
+//	@Param			body	body	JudgeScoresInput	true	"Puanlar sayılmasın mı"
+//	@Success		204		"Kaydedildi"
+//	@Failure		400		{object}	openapi.Problem	"id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Jüri atama yetkisi yok (forbidden) ya da çağıran bu yarışmada yarışıyor (competes_here)"
+//	@Failure		404		{object}	openapi.Problem	"Jüri kaydı bu yarışmada yok (judge_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+//	@Failure		409		{object}	openapi.Problem	"Kişi hâlâ jüride (judge_assigned), sonuç ilan edilmiş (result_published) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Router			/competitions/{id}/judges/{judgeId} [patch]
+func (h *CompetitionJudgingHandler) ExcludeScores(c fiber.Ctx) error {
+	judgeID, ok := pathID(c, "judgeId")
+	if !ok {
+		return badID(c, "judgeId")
+	}
+	var in JudgeScoresInput
+	if err := decodeStrict(c.Body(), &in); err != nil || in.ScoresExcluded == nil {
+		return badBody(c)
+	}
+	return h.onID(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		return nil, fiber.StatusNoContent, h.svc.ExcludeScores(c.Context(), p, id, judgeID, *in.ScoresExcluded)
 	})
 }
 

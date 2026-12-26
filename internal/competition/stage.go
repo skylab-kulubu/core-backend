@@ -169,7 +169,7 @@ type ItemInput struct {
 // decided on them, on the Competition, its Stages included, and on its ledger
 // as they are while the store holds the Competition, and says what it changed, a row of
 // the lifecycle record each: none when nothing did.
-type StageChange func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error)
+type StageChange func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error)
 
 // VerdictInput is what became of an Entrant's submission to an Item.
 type VerdictInput struct {
@@ -371,9 +371,10 @@ func (i Item) sameRow(b Item) bool {
 // rescoreNeedsReason reports whether a change of how the Stage is scored
 // changes a result somebody may have seen: the Competition runs or is over,
 // or there is something in the Stage to score.
-func rescoreNeedsReason(status Status, stage Stage, ledger []Entry) bool {
+func rescoreNeedsReason(status Status, stage Stage, l stageLedger) bool {
 	return status == StatusRunning || status == StatusClosed ||
-		slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == stage.ID && row.RevokedAt == nil })
+		slices.ContainsFunc(l.entries, func(row Entry) bool { return row.StageID == stage.ID && row.RevokedAt == nil }) ||
+		slices.ContainsFunc(l.judged, func(given JudgedScore) bool { return given.StageID == stage.ID && given.RevokedAt == nil })
 }
 
 // hashItem adds a result on an Item to a result's digest.
@@ -415,9 +416,9 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 	if utf8.RuneCountInString(reason) > MaxReasonRunes {
 		return Competition{}, ErrReasonTooLong
 	}
-	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error) {
 		status := c.Status
-		rows, rescore, err := change(stage, ledger)
+		rows, rescore, err := change(stage, ledger.entries)
 		rows = slices.DeleteFunc(rows, func(d audit.Data) bool { return len(d.Fields) == 0 })
 		if err != nil || len(rows) == 0 {
 			return nil, err

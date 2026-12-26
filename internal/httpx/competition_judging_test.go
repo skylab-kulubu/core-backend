@@ -194,6 +194,7 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	sample(yk, get, progressPath, progress+"/judging", "", fiber.StatusForbidden, `"competes_here"`)
 	store.refusal = nil
 	sample(yk, get, boardPath, one+"/leaderboard", "", fiber.StatusOK, `"rows":[]`)
+	sample(yk, fiber.MethodPatch, "/competitions/{id}/stages/{stageId}", progress, `{"strategy":"rubric","config":{"preset":"weighted"}}`, fiber.StatusOK, `"rubric"`)
 	store.unscored = []uuid.UUID{stage}
 	for path, target := range map[string]string{boardPath: one + "/leaderboard", filePath: one + "/leaderboard.csv", previewPath: one + "/results/preview"} {
 		sample(yk, get, path, target, "", fiber.StatusForbidden, `"judges_here"`)

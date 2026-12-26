@@ -131,14 +131,27 @@ func (s *PostgresStore) JudgedScores(ctx context.Context, competitionID uuid.UUI
 	return queryJudgedScores(ctx, s.pool, competitionID)
 }
 
+// queryJudgedScores takes what an organizer decided on a version from the
+// history: the version has the last decision alone, and one from after the first
+// result was published moves no score.
 func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) ([]JudgedScore, error) {
 	rows, err := q.Query(ctx, `
-		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, s.scores, COALESCE(s.pick, 0), s.recorded_at, LEAST(s.revoked_at, later.submitted_at)
+		WITH decided AS (
+			SELECT DISTINCT ON (a.data->>'stageId', a.data->>'entrantId', a.data->>'version')
+				(a.data->>'stageId')::uuid AS stage_id, (a.data->>'entrantId')::uuid AS entrant_id, (a.data->>'version')::int AS version, a.data->>'to' AS status, a.at
+			FROM competition_audit_events a
+			WHERE a.competition_id = $1 AND a.kind = 'submission_status'
+			  AND NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = a.competition_id AND r.published_at < a.at)
+			ORDER BY a.data->>'stageId', a.data->>'entrantId', a.data->>'version', a.at DESC)
+		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, s.scores, COALESCE(s.pick, 0), s.recorded_at,
+			LEAST(s.revoked_at, later.submitted_at, gone.at, j.scores_excluded_at)
 		FROM competition_judge_scores s
 		JOIN competition_judges j ON j.id = s.judge_id
 		JOIN competition_submission_versions v ON v.id = s.version_id
 		LEFT JOIN competition_submission_versions later
 			ON later.stage_id = v.stage_id AND later.entrant_id = v.entrant_id AND later.version = v.version + 1 AND `+judgedSQL("later")+`
+		LEFT JOIN decided gone
+			ON gone.stage_id = v.stage_id AND gone.entrant_id = v.entrant_id AND gone.version = v.version AND gone.status NOT IN ('pending', 'accepted')
 		WHERE j.competition_id = $1 AND NOT EXISTS (
 			SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE m.entrant_id = v.entrant_id AND t.owner_id = j.user_id)
