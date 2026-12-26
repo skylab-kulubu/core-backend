@@ -18,7 +18,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -40,10 +39,7 @@ func (p *invitationPost) TeamInvitation(_ context.Context, _, to string, in mail
 // with e's people in a PostgreSQL users table and in e.accounts.
 func (e *delegationEnv) postgresDeps(delegated bool) (httpx.Deps, *identity.TeamDelegation, authz.Policy) {
 	e.t.Helper()
-	pool := testpostgres.Start(e.t)
-	if err := migrate.Apply(e.t.Context(), pool); err != nil {
-		e.t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(e.t)
 	e.pool, e.rows, e.accounts = pool, user.NewPostgresStore(pool), identity.NewMemoryAccounts()
 	for name, id := range e.people {
 		if _, _, err := user.NewService(e.rows).Ensure(e.t.Context(), id, user.Profile{Email: strings.ToLower(name) + "@example.test", FirstName: name, LastName: "Kişi"}); err != nil {

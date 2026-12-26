@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -30,11 +29,8 @@ type noticeChoice struct {
 // Event is recorded, while the Notification is off too; a change of
 // anything else records nothing.
 func TestTheEditorsAnswerDecidesAndIsRecorded(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	svc := event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
 	editorID := uuid.New()

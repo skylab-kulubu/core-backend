@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // The subtests share one database; each leaves its request completed, so the
 // next one's worker claims only its own.
 func TestPostgresErasureSaga(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 
 	t.Run("waits for every service before anonymizing or deleting", func(t *testing.T) {

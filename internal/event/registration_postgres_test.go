@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -14,11 +13,8 @@ import (
 // closure columns on create and update, and an update that leaves them out
 // (a whole-Event write from Update) writes what it is given.
 func TestPostgresStoreDerivesRegistrationOpen(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	now := time.Now()
 	for _, tc := range registrationCases() {

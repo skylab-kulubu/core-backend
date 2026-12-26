@@ -9,17 +9,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresUploadRejectsInactiveSubjectBeforeR2Put(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	uploaderID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, uploaderID, user.Profile{Email: "rejected-upload@example.test"}); err != nil {
@@ -48,11 +44,8 @@ func TestPostgresUploadRejectsInactiveSubjectBeforeR2Put(t *testing.T) {
 }
 
 func TestStagingSweeperNeverDeletesPublishedMedia(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	uploaderID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, uploaderID, user.Profile{Email: "published-upload@example.test"}); err != nil {
@@ -90,11 +83,8 @@ func TestStagingSweeperNeverDeletesPublishedMedia(t *testing.T) {
 }
 
 func TestStagingSweeperPersistsBoundedRetryAfterR2Failure(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := media.NewPostgresStore(pool)
 	users := user.NewPostgresStore(pool)
 	uploaderID := uuid.New()

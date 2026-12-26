@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -31,11 +30,8 @@ type copyDatabase struct {
 
 func newCopyDatabase(t *testing.T) copyDatabase {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	actor, staff := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{actor: "yk@example.test", staff: "kapi@example.test"} {

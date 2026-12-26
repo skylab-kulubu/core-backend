@@ -21,7 +21,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -127,10 +126,7 @@ const (
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	r := &rig{t: t, pool: pool, realm: &realm{accounts: map[uuid.UUID]identity.AccountUser{}}, sky: &skyNotify{status: http.StatusCreated},
 		store: mailoutbox.NewPostgresStore(pool), now: time.Date(2026, 12, 22, 13, 20, 0, 0, time.UTC)}
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}

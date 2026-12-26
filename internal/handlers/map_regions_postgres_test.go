@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mapregion"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -20,10 +19,7 @@ import (
 // a box a live region has, 400 for a body that is not a request, 403 for
 // anyone else and 401 signed out; GET lists them.
 func TestPostgresMapRegionRoutes(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	h := NewMapRegionHandler(&mapregion.Service{Store: mapregion.NewPostgresStore(pool), Authz: authz.NewAuthorizer(authz.DefaultPolicy()),
 		Address: func(key string) string { return "https://cdn.example.test/" + key }})
 	app := func(ident authn.Identity) *fiber.App {

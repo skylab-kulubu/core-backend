@@ -17,7 +17,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/skykit-go/events"
 )
@@ -56,10 +55,7 @@ func (accountsOf) AddressHoldersPage(context.Context, int, int) (identity.Addres
 // of a credential, and none with SECURITY_NOTIFICATION off, though what was
 // queued before still goes.
 func TestCredentialEventReachesSkyNotify(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	type notification struct {
 		Type       string            `json:"type"`
 		Variables  map[string]string `json:"variables"`

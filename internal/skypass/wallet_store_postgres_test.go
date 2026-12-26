@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -18,11 +17,8 @@ import (
 // only moves forward (one use per code, also under concurrent scans), and
 // the account reference guard.
 func TestPostgresWalletStore(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	ada := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, ada, user.Profile{Email: "wallet-ada@example.test", FirstName: "Ada"}); err != nil {

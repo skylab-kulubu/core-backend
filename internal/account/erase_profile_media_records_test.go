@@ -16,7 +16,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/transit"
 	"github.com/skylab-kulubu/core-backend/internal/transit/transittest"
@@ -41,11 +40,8 @@ type recordsFixture struct {
 
 func newRecordsFixture(t *testing.T) *recordsFixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &recordsFixture{
 		pool: pool, users: user.NewPostgresStore(pool), media: media.NewPostgresStore(pool),
 		public: media.NewMemoryBlob(), private: media.NewMemoryBlob(), subject: uuid.New(),

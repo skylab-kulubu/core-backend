@@ -7,17 +7,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestAnonymizationRemovesTeamNoticeRecipient(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, person, user.Profile{Email: person.String() + "@example.test"}); err != nil {

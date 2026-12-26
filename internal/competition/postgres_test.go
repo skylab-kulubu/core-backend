@@ -13,7 +13,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -23,11 +22,8 @@ import (
 // the tests act as written as users (actor columns reference them).
 func postgresFixture(t *testing.T) (fixture, *pgxpool.Pool) {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	for _, id := range []string{agcLeader.ID, agcMember.ID, ykMember.ID} {
 		if _, _, err := users.Upsert(ctx, user.User{ID: uuid.MustParse(id), Email: id + "@example.test", FirstName: "Org"}); err != nil {

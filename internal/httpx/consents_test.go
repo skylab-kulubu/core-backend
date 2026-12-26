@@ -22,7 +22,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -64,10 +63,7 @@ type consentEnv struct {
 // consents touch: users, Events, Tickets and the consents themselves.
 func newConsentEnv(t *testing.T, enabled bool) consentEnv {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	keys := testauth.New(t)
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	dir := identity.NewMemory()

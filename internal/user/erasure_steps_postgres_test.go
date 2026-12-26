@@ -8,17 +8,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresServiceErasureCheckpointKeepsCountsUnderTheLeaseFence(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "counts@example.test"}); err != nil {
@@ -98,11 +94,8 @@ func TestPostgresServiceErasureCheckpointKeepsCountsUnderTheLeaseFence(t *testin
 }
 
 func TestPostgresOpenDeletionRequestsListsEveryUnfinishedRequest(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	statuses := []user.DeletionRequestStatus{
 		user.DeletionRequestPending, user.DeletionRequestProcessing,
@@ -146,11 +139,8 @@ func TestPostgresOpenDeletionRequestsListsEveryUnfinishedRequest(t *testing.T) {
 // operator_recorded in the counts, and the request goes back to pending so
 // the saga goes on. Everything else is refused and writes nothing.
 func TestPostgresRecordOperatorErasureStep(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "operator@example.test"}); err != nil {
@@ -275,11 +265,8 @@ func TestPostgresRecordOperatorErasureStep(t *testing.T) {
 // A step the request has checkpointed already is never recorded over, even
 // when the request waits on that step's code.
 func TestPostgresRecordOperatorErasureStepKeepsAnExistingCheckpoint(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "kept@example.test"}); err != nil {

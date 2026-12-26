@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -16,11 +15,8 @@ import (
 // apply changes, and a run while another holds the lock does nothing and
 // says so. Both runs are recorded as the command's.
 func TestRetentionSweepCommandAgainstPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	eventID, ticketID := uuid.New(), uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO events (id, name, location, owner_team, end_date) VALUES ($1, 'old', 'YTÜ', 'SKY LAB', $2)`,
 		eventID, time.Now().Add(-100*24*time.Hour)); err != nil {
@@ -78,11 +74,8 @@ func TestRetentionSweepCommandAgainstPostgres(t *testing.T) {
 // By hand, the News rules follow NEWS_RETENTION alone: --apply deletes with it
 // while the schedule is off, and without it only counts.
 func TestRetentionSweepCommandFollowsTheNewsSwitch(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `INSERT INTO news (id, kind, source, created_at, updated_at, trashed_at)
 		VALUES (gen_random_uuid(), 'haber', 'panel', $1, $1, $1)`, time.Now().Add(-40*24*time.Hour)); err != nil {
 		t.Fatal(err)

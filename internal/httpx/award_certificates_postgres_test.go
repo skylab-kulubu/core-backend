@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -28,10 +27,7 @@ func (awardRender) PDF(context.Context, string) ([]byte, error) {
 // published result to the public verification.
 func TestAwardCertificateRoutes(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	events, tickets, users := event.NewPostgresStore(pool), ticket.NewPostgresStore(pool), user.NewPostgresStore(pool)
 	svc := certificate.NewServiceWithOptions(certificate.NewPostgresStore(pool), tickets, events, users, az, awardRender{}, nil, certificate.Options{PublicAPIOrigin: "https://api.example.test"})

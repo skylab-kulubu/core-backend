@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,10 +15,7 @@ import (
 // upsert answers it, so the second writes that number back to Keycloak and
 // not its own.
 func TestUpsertNeverReplacesAStoredSkyNumber(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	for name, store := range map[string]user.Store{"postgres": user.NewPostgresStore(pool), "memory": user.NewMemoryStore()} {
 		ctx := context.Background()
 		id := uuid.New()

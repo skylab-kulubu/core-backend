@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -17,11 +16,8 @@ import (
 // writes nothing, -apply links and turns linking on, -undo takes it back.
 // No line names a person or an address.
 func TestGuestAccountLinkCommandRuns(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	ada, bob, eventID := uuid.New(), uuid.New(), uuid.New()
 	for _, q := range []struct {
 		sql  string

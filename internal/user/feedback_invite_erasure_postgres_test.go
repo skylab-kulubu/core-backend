@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // Tickets' and their addresses' guest Tickets'. Other people's stay, and so
 // do the counts.
 func TestAnonymizationDeletesTheFeedbackInvites(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "kisi@example.test", other: "baska@example.test"} {

@@ -88,16 +88,39 @@ func TestStartGivesEachTestADatabaseOfItsOwnOnTheNamedServer(t *testing.T) {
 			t.Fatalf("both tests got the database %q", names[0])
 		}
 		// A connection the test leaves open does not keep its database.
-		if _, err := pgx.Connect(ctx, Start(t).Config().ConnString()); err != nil {
+		pool := Start(t)
+		names = append(names, pool.Config().ConnConfig.Database)
+		if _, err := pgx.Connect(ctx, pool.Config().ConnString()); err != nil {
 			t.Fatal(err)
 		}
 	})
 
 	var left int
-	if err := server.QueryRow(ctx, `SELECT count(*) FROM pg_database WHERE datname LIKE 'coretest\_%'`).Scan(&left); err != nil {
+	if err := server.QueryRow(ctx, `SELECT count(*) FROM pg_database WHERE datname = ANY($1)`, names).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 0 {
 		t.Fatalf("%d test databases left after the tests' cleanup", left)
+	}
+}
+
+// The copies of the migrated template share nothing: what one test writes, or
+// drops from the schema, no other sees. An empty database has no schema.
+func TestStartMigratedGivesEachTestItsOwnCopy(t *testing.T) {
+	ctx := context.Background()
+	first, second, empty := StartMigrated(t), StartMigrated(t), Start(t)
+	if _, err := first.Exec(ctx, `INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'ada@example.com'); DROP TABLE events CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	var tables, users int
+	const count = `SELECT count(*) FROM pg_tables WHERE schemaname = 'public'`
+	if err := second.QueryRow(ctx, count+` AND tablename IN ('users', 'events')`).Scan(&tables); err != nil || tables != 2 {
+		t.Fatalf("the second database has %d of the two tables: %v", tables, err)
+	}
+	if err := second.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil || users != 0 {
+		t.Fatalf("the second database has %d users, want none: %v", users, err)
+	}
+	if err := empty.QueryRow(ctx, count).Scan(&tables); err != nil || tables != 0 {
+		t.Fatalf("the empty database has %d tables: %v", tables, err)
 	}
 }

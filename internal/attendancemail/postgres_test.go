@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/attendancemail"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -37,10 +36,7 @@ const pgDay = "2031-03-14"
 func newPGEnv(t *testing.T) pgEnv {
 	t.Helper()
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	e := pgEnv{pool: pool, events: event.NewPostgresStore(pool), tickets: ticket.NewPostgresStore(pool), users: user.NewPostgresStore(pool), queue: attendancemail.NewPostgresQueue(pool)}
 	start := time.Date(2031, 3, 14, 7, 0, 0, 0, time.UTC)
 	end := start.Add(10 * time.Hour)

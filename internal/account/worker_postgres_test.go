@@ -13,17 +13,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/account"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresWorkerPersistsProgressAcrossRestart(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "worker@example.com", FirstName: "Worker"}); err != nil {
@@ -70,11 +66,8 @@ func TestPostgresWorkerPersistsProgressAcrossRestart(t *testing.T) {
 }
 
 func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	stepCounts := func(requestID uuid.UUID) map[string]string {
 		t.Helper()
@@ -196,11 +189,7 @@ func TestPostgresServiceErasureKeepsProofAndHonoursTheFence(t *testing.T) {
 // The subtests share one database; each leaves its request completed or in
 // manual intervention, so the next one's worker claims only its own.
 func TestPostgresErasureTimestamps(t *testing.T) {
-	pool := testpostgres.Start(t)
-	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	store := user.NewPostgresStore(pool)
 
 	t.Run("a retry stamps the change time, not the next attempt", func(t *testing.T) {
@@ -217,11 +206,8 @@ func TestPostgresErasureTimestamps(t *testing.T) {
 }
 
 func TestPostgresWatchdogGaugesMatchTheFixtures(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
 	fixtures := []struct {

@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -17,11 +16,8 @@ import (
 // value, a withdrawal per "off" (a newer one replaces a waiting one and
 // clears its claim), the claim fence, and erasure of all three.
 func TestPostgresTrackingStore(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := commpref.NewPostgresStore(pool)
 	person := uuid.New()
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)

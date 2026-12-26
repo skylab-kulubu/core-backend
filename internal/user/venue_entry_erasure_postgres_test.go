@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -15,11 +14,8 @@ import (
 // erasing the door staff's account forgets who wrote it and keeps the
 // entry.
 func TestAnonymizationClearsTheVenueEntryWriter(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	staff := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, staff, user.Profile{Email: "kapi@example.test"}); err != nil {
@@ -55,11 +51,8 @@ func TestAnonymizationClearsTheVenueEntryWriter(t *testing.T) {
 // So is who wrote a Check-in, and who wrote or took back a door mark taken
 // back (door_undos): erasing the account forgets them, the rows stay.
 func TestAnonymizationClearsTheDoorWriters(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	staff := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, staff, user.Profile{Email: "kapi@example.test"}); err != nil {

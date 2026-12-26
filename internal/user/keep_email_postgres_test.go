@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -14,11 +13,8 @@ import (
 // Account Center's access token carries no e-mail claim. A request made with it
 // must not erase the address a token with the claim stored earlier.
 func TestPostgresEnsureKeepsTheEmailWhenTheTokenCarriesNone(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	id := uuid.New()
 

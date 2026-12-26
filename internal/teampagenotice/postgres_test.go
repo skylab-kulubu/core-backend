@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teampagenotice"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -15,11 +14,8 @@ import (
 // The ledger claims a person once, releases a claim, and loses the
 // person's row when their account is erased.
 func TestPostgresLedgerAndAccountErasure(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	l := teampagenotice.NewPostgresLedger(pool)
 	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	ada, grace := uuid.New(), uuid.New()

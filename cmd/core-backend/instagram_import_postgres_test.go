@@ -23,7 +23,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/instagramimport"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -92,11 +91,8 @@ func testImage(t *testing.T, kind string, shade uint8) []byte {
 // memory, the Event and Media services as the server makes them.
 func newImportFixture(t *testing.T) *importFixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &importFixture{pool: pool, actor: uuid.New(), dir: t.TempDir(), clock: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, 'yk-uyesi@example.com')`, f.actor); err != nil {
 		t.Fatal(err)

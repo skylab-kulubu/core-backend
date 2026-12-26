@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -25,11 +24,8 @@ import (
 // the team that becomes the Owner team; a write whose Owner team moved
 // meanwhile is a conflict.
 func TestCoOrganizersPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	ada, adder := uuid.New(), uuid.New()
 	for id, profile := range map[uuid.UUID]user.Profile{
@@ -192,11 +188,8 @@ func TestCoOrganizersPostgres(t *testing.T) {
 // a "leaders" team, nor anyone 30 days after the Event, team or person, nor
 // anyone else (media.CoOrganizerSeats).
 func TestHasCoOrganizerSeatPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	current, ended := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{current, ended} {
