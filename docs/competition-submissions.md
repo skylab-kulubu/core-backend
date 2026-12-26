@@ -43,6 +43,7 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 | `POST submissions` | the Entrant's own people; with `entrantId` an organizer | a new version of `links`, `files` or both |
 | `GET submissions` | an organizer | every Entrant's last version, the latest sent first; `?entrantId=` every version of one |
 | `POST submissions/{submissionId}/status` | an organizer | the decision on an Entrant's last version |
+| `DELETE submissions/{submissionId}/content` | an organizer | empties one version, for its people |
 | `POST submissions/{submissionId}/files/{mediaId}/link` | who sees the version | a five-minute read link, once the scan found the file clean; recorded |
 
 An organizer is whoever edits the Competition, its staff included, and is not
@@ -90,6 +91,26 @@ sends no other version until it is put back to `pending`; that alone also works
 on one whose content is gone, or they could never hand in again. The
 Competition's history keeps the decision (`submission_status`), not the reason:
 that goes with the submission.
+
+## Removing one
+
+Somebody asks to have what they handed in taken out: a wrong file with personal
+data in it, or the winner's project the Club keeps. They ask an organizer; an
+Entrant cannot do it themselves, nor an organizer for a Competition they compete
+in. `DELETE …/content` empties one version, the last or an earlier one, at any
+time and for good: its links, files and reason go, and who handed it in and
+decided on it. Its number, status and time stay, with `content_removed_at`, as
+after the retention period. A second call changes nothing.
+
+Unlike a decision it does not wait for the Competition: it works on a cancelled
+or archived one, and for a Stage that was taken out. The Media routes delete none
+of these files (404), so this is the only way to remove one.
+
+A file carried into another version stays there until that one is emptied too. In
+none any more, it is let go and purged as any detached Media, 30 days later. The
+Entrant may hand in again while the Stage takes submissions. The Competition's
+history keeps who emptied which version (`submission_removed`), not what was in
+it.
 
 ## For an Entrant
 

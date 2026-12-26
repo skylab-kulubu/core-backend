@@ -43,6 +43,43 @@ func (s *PostgresSubmissions) Get(ctx context.Context, competitionID, stageID, s
 	return found[0], nil
 }
 
+// RemoveContent holds the Competition's row as SetStatus does, whatever became
+// of the Competition or the Stage. Who handed the version in and who decided on
+// it go too, as in the retention sweep, which passes over one already emptied.
+func (s *PostgresSubmissions) RemoveContent(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, by audit.Actor) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := lockCompetition(ctx, tx, competitionID); err != nil {
+			return err
+		}
+		if by.ID != nil {
+			if err := refuseCompetitor(ctx, tx, competitionID, *by.ID); err != nil {
+				return err
+			}
+		}
+		var entrant uuid.UUID
+		var version int
+		var gone bool
+		err := tx.QueryRow(ctx, `SELECT entrant_id, version, content_removed_at IS NOT NULL FROM competition_submission_versions
+			WHERE id = $1 AND stage_id = $2 AND competition_id = $3 FOR NO KEY UPDATE`, submissionID, stageID, competitionID).Scan(&entrant, &version, &gone)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSubmissionNotFound
+		}
+		if err != nil || gone {
+			return err
+		}
+		for _, sql := range []string{
+			`DELETE FROM competition_submission_files WHERE version_id = $1`,
+			`UPDATE competition_submission_versions SET links = '{}', status_reason = '', submitted_by = NULL, status_by = NULL, content_removed_at = now()
+				WHERE id = $1`,
+		} {
+			if _, err := tx.Exec(ctx, sql, submissionID); err != nil {
+				return err
+			}
+		}
+		return audit.Record(ctx, tx, competitionID, audit.SubmissionRemoved, by, audit.Data{StageID: &stageID, EntrantID: &entrant, Version: version})
+	}))
+}
+
 // SetStatus writes under the Competition's row, which a submission holds
 // shared: no newer version comes while this one is decided on.
 func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, in SubmissionStatusInput, by audit.Actor) (out StageSubmission, err error) {

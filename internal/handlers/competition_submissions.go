@@ -91,6 +91,9 @@ func (h *CompetitionSubmissionHandler) onStage(c fiber.Ctx, do func(p authz.Prin
 	if err != nil {
 		return submissionError(c, err)
 	}
+	if out == nil {
+		return c.SendStatus(status)
+	}
 	return c.Status(status).JSON(out)
 }
 

@@ -3770,6 +3770,15 @@ $guard$)
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
 		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	// And of a submission emptied on request.
+	20261226130000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	20261226130100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

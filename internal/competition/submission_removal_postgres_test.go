@@ -114,14 +114,20 @@ func TestPostgresAnOrganizerRemovesWhatWasHandedIn(t *testing.T) {
 	if err := h.remove(agcLeader, third); err != nil {
 		t.Errorf("of a cancelled Competition: %v", err)
 	}
+	for _, sql := range []string{`UPDATE competition_submission_versions SET stage_id = $2 WHERE id = $1`,
+		`UPDATE competition_stages SET archived_at = now() WHERE id = $2 AND $1::uuid IS NOT NULL`} {
+		if _, err := h.pool.Exec(ctx, sql, graces.ID, h.final); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := h.svc.Archive(ctx, agcLeader, h.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.remove(agcLeader, graces); err != nil {
-		t.Errorf("of an archived Competition: %v", err)
+	if err := h.subs.RemoveContent(ctx, agcLeader, h.id, h.final, graces.ID); err != nil {
+		t.Errorf("of an archived Competition and Stage: %v", err)
 	}
 	if v := h.version(t, graces); v.content {
-		t.Errorf("of an archived Competition: %+v", v)
+		t.Errorf("of an archived Competition and Stage: %+v", v)
 	}
 }
 

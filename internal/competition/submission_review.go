@@ -60,6 +60,9 @@ type SubmissionReview interface {
 	// SetStatus decides on an Entrant's last version: ErrSubmissionNotFound,
 	// ErrSubmissionChanged, ErrCompetesHere.
 	SetStatus(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, in SubmissionStatusInput, by audit.Actor) (StageSubmission, error)
+	// RemoveContent empties one version, writing nothing for one already
+	// emptied: ErrSubmissionNotFound, ErrCompetesHere.
+	RemoveContent(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, by audit.Actor) error
 }
 
 // organizer is the person and the Competition they edit.
@@ -92,6 +95,21 @@ func (s *Submissions) SetStatus(ctx context.Context, p authz.Principal, id, stag
 		return StageSubmission{}, err
 	}
 	return s.store.SetStatus(ctx, c.ID, stageID, submissionID, in, by)
+}
+
+// RemoveContent takes the links, files and reason out of one version, the last
+// or an earlier one: for whoever asks an organizer to have theirs taken out, so
+// it waits for nothing and works on a cancelled or archived Competition too
+// (as HideName).
+func (s *Submissions) RemoveContent(ctx context.Context, p authz.Principal, id, stageID, submissionID uuid.UUID) error {
+	if _, err := ownID(p); err != nil {
+		return err
+	}
+	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Update, true)
+	if err != nil {
+		return err
+	}
+	return s.store.RemoveContent(ctx, c.ID, stageID, submissionID, by)
 }
 
 // organizersFileLink is FileLink for whoever is not in the Stage: ErrNotFound
