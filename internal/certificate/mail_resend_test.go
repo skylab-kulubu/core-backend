@@ -87,6 +87,43 @@ func TestResendMailRepeatedAndLimited(t *testing.T) {
 	}
 }
 
+// resendWaits are a certificate's resends by age, oldest first, the limit they
+// fill and how long until one may go: until the oldest that fills the window
+// leaves it, and with both full the longer wait.
+func resendWaits(t *testing.T, refuse func(t *testing.T, ages []time.Duration) error) {
+	t.Helper()
+	for _, tc := range []struct {
+		name string
+		ages []time.Duration
+		err  error
+		wait time.Duration
+	}{
+		{"hour full", []time.Duration{50 * time.Minute, 30 * time.Minute, 10 * time.Minute}, certificate.ErrResendLimited, 10 * time.Minute},
+		{"day full", []time.Duration{22 * time.Hour, 20 * time.Hour, 10 * time.Hour, 5 * time.Hour, 3 * time.Hour, 2 * time.Hour}, certificate.ErrResendDailyLimited, 2 * time.Hour},
+		{"both, the day later", []time.Duration{20 * time.Hour, 10 * time.Hour, 5 * time.Hour, 30 * time.Minute, 20 * time.Minute, 10 * time.Minute}, certificate.ErrResendDailyLimited, 4 * time.Hour},
+		{"both, the hour later", []time.Duration{23*time.Hour + 50*time.Minute, 10 * time.Hour, 5 * time.Hour, 30 * time.Minute, 20 * time.Minute, 10 * time.Minute}, certificate.ErrResendDailyLimited, 30 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var refused *ticket.ResendRefusedError
+			err := refuse(t, tc.ages)
+			if !errors.Is(err, tc.err) || !errors.As(err, &refused) || refused.RetryAfter > tc.wait || refused.RetryAfter < tc.wait-time.Minute {
+				t.Fatalf("%v %+v, want %v in %s", err, refused, tc.err, tc.wait)
+			}
+		})
+	}
+}
+
+func TestResendMailRefusedSaysHowLong(t *testing.T) {
+	t.Parallel()
+	f := mailSetup(t)
+	f.process(t)
+	resendWaits(t, func(_ *testing.T, ages []time.Duration) error {
+		f.store.SetResends(f.certs[0].ID, ages)
+		_, err := f.svc.ResendMail(context.Background(), f.leader, f.certs[0].Serial, "")
+		return err
+	})
+}
+
 // The same on PostgreSQL, and requests at once: one key queues one mail, and
 // the limit holds.
 func TestPostgresResendMail(t *testing.T) {
@@ -185,6 +222,18 @@ func TestPostgresResendMail(t *testing.T) {
 	if _, err := resend(""); !errors.Is(err, certificate.ErrResendDailyLimited) {
 		t.Fatalf("seventh in a day: %v", err)
 	}
+	resendWaits(t, func(t *testing.T, ages []time.Duration) error {
+		exec(`DELETE FROM certificate_mail_resends`)
+		// One that found a mail waiting does not count.
+		exec(`INSERT INTO certificate_mail_resends (certificate_id, queued) SELECT id, false FROM certificates`)
+		for _, age := range ages {
+			if _, err := pool.Exec(ctx, `INSERT INTO certificate_mail_resends (certificate_id, queued, created_at) VALUES ($1, true, now() - make_interval(secs => $2))`, cert.ID, age.Seconds()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := resend("")
+		return err
+	})
 	gone := certificate.Mail{ID: uuid.New(), CertificateID: uuid.New(), EventID: ev.ID, Reason: certificate.MailReasonResend}
 	if _, err := store.ResendMail(ctx, gone, "", ticket.DefaultResendLimits); !errors.Is(err, certificate.ErrNotFound) {
 		t.Fatalf("no such certificate: %v", err)

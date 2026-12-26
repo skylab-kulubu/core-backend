@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -139,7 +140,7 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 		}
 		send()
 	}
-	if status, got := post(leader, one, ``); status != fiber.StatusTooManyRequests || got.Code != "certificate_resend_rate_limited" || retryAfter != "3600" {
+	if status, got := post(leader, one, ``); status != fiber.StatusTooManyRequests || got.Code != "certificate_resend_rate_limited" || !retryWithin(retryAfter, time.Hour) {
 		t.Fatalf("fourth in an hour %d %+v, Retry-After %q", status, got, retryAfter)
 	}
 	key = strings.Repeat("k", 129)

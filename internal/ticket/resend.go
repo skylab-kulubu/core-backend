@@ -67,6 +67,31 @@ type ResendLimits struct {
 // DefaultResendLimits are three an hour and six a day.
 var DefaultResendLimits = ResendLimits{PerWindow: ResendLimit, Window: ResendWindow, PerDay: ResendDailyLimit, DayWindow: ResendDayWindow}
 
+// ResendRefusedError is a resend over its limits: Err is the limit, and
+// RetryAfter how long until one may go. Both windows slide: a full one has
+// room again once its oldest counted resend leaves it.
+type ResendRefusedError struct {
+	Err        error
+	RetryAfter time.Duration
+}
+
+func (e *ResendRefusedError) Error() string { return e.Err.Error() }
+
+func (e *ResendRefusedError) Unwrap() error { return e.Err }
+
+// RefuseResend refuses a resend while a window is full: window and day are how
+// long each stays full, zero or less for one with room. With both full the
+// longer one is waited for.
+func RefuseResend(window, day time.Duration, limited, daily error) error {
+	switch {
+	case day > 0:
+		return &ResendRefusedError{Err: daily, RetryAfter: max(window, day)}
+	case window > 0:
+		return &ResendRefusedError{Err: limited, RetryAfter: window}
+	}
+	return nil
+}
+
 // ResendStore keeps the resends (PostgresStore).
 type ResendStore interface {
 	NotificationsOn() bool

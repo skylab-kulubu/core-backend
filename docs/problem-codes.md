@@ -257,7 +257,7 @@ path ID takes precedence over a malformed body.
 | 400 | `invalid_query` | On `GET /v1/certificate-assets/{id}/preview`, `max` must be a number from 16 to 4000. The response includes `param` set to `max`. |
 | 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
 | 400 | `request_key_too_long` | On `POST /v1/certificates/{serial}/mail/resend`, the `Idempotency-Key` is longer than 128 characters. |
-| 429 | `certificate_resend_rate_limited` | On `POST /v1/certificates/{serial}/mail/resend`, the certificate was sent again three times in the last hour or six in the last 24 hours. `Retry-After` is 3600; `detail` says which. |
+| 429 | `certificate_resend_rate_limited` | On `POST /v1/certificates/{serial}/mail/resend`, the certificate was sent again three times in the last hour or six in the last 24 hours. `Retry-After` is the seconds until one may go; `detail` says which. |
 
 An unavailable mail queue still returns 503 `certificate_mail_unavailable`
 before the service checks the scope. Repeating an `all` request within

@@ -32,9 +32,10 @@ with the variables of the moment (its page, QR and code), and while
   for the same Ticket answers as the first time (`"replayed": true`) and
   writes nothing again; a double click sends one mail. Only its SHA-256 is
   kept.
-- **`429 ticket_resend_rate_limited`** (`Retry-After: 3600`): three resends
-  of the Ticket in the last hour, or six in the last 24 hours (a renewal
-  with its mail counts).
+- **`429 ticket_resend_rate_limited`**: three resends of the Ticket in the
+  last hour, or six in the last 24 hours (a renewal with its mail counts).
+  `Retry-After` is the seconds until one may go: both windows slide, and with
+  both full it is the longer wait.
 - **`503 audit_unavailable`**: the Team audit row could not be opened
   (below); nothing was sent.
 - **`409`**: `ticket_notification_off` while `TICKET_CREATED_NOTIFICATION` is

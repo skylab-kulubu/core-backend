@@ -28198,7 +28198,7 @@
         },
         "/certificates/{serial}/mail/resend": {
             "post": {
-                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Sertifika başına saatte 3, günde 6 gönderim, anahtarlı ya da anahtarsız; aşılınca 429 certificate_resend_rate_limited (Retry-After 3600). İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Sertifika başına saatte 3, günde 6 gönderim, anahtarlı ya da anahtarsız; aşılınca 429 certificate_resend_rate_limited (Retry-After: yeniden gönderilebileceği ana kadar saniye). İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "resendCertificateMail",
                 "parameters": [
                     {
@@ -70400,7 +70400,7 @@
         },
         "/tickets/{id}/notification": {
             "post": {
-                "description": "Panelin \"Bileti yeniden gönder\"i: biletin \"Biletin hazır\" postası yeniden kuyruğa girer (resend: kaçıncı gönderim). Yalnız yayımlanmış, bitmemiş etkinliğin etkin bileti, bilet postaları açıkken. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Bilet başına saatte 3, günde 6 gönderim; aşılınca 429 ticket_resend_rate_limited (Retry-After 3600). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable ve posta gitmez. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Panelin \"Bileti yeniden gönder\"i: biletin \"Biletin hazır\" postası yeniden kuyruğa girer (resend: kaçıncı gönderim). Yalnız yayımlanmış, bitmemiş etkinliğin etkin bileti, bilet postaları açıkken. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Bilet başına saatte 3, günde 6 gönderim; aşılınca 429 ticket_resend_rate_limited (Retry-After: yeniden gönderilebileceği ana kadar saniye). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable ve posta gitmez. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "resendTicket",
                 "parameters": [
                     {
