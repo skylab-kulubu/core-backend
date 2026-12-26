@@ -40,16 +40,16 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 | `GET submission-settings` | whoever reads the Competition as an organizer | the settings, or `null` |
 | `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
 | `GET submissions/mine` | the Entrant's own people | the settings, whether they may hand in now and why not, and every version, the last one first |
-| `POST submissions` | the Entrant's own people; with `entrantId` an organizer | a new version of `links`, `files` or both |
+| `POST submissions` | the Entrant's own people; with `entrantId` an organizer | a new version of `links`, `files` or both; `basedOnVersion` is the last one read |
 | `GET submissions` | an organizer | every Entrant's last version, the latest sent first; `?entrantId=` every version of one. Of an archived Competition or Event and of a Stage taken out too |
-| `POST submissions/{submissionId}/status` | an organizer | the decision on an Entrant's last version |
+| `POST submissions/{submissionId}/status` | an organizer | the decision on an Entrant's last version; `basedOnStatus` is the status read |
 | `DELETE submissions/{submissionId}/content` | who may archive the Competition | empties one version, for its people |
 | `POST submissions/{submissionId}/files/{mediaId}/link` | who sees the version | a five-minute read link, once the scan found the file clean; recorded |
 
 An organizer is whoever edits the Competition, its staff included, and is not
 one of its Entrants: one who competes sees and sends their own like anyone else,
-and gets 403 `competes_here` for the rest. The privileged readers do not see
-submissions.
+and gets 403 `competes_here` for the rest. The Competition's history gives them
+no `submission_…` row either. The privileged readers do not see submissions.
 
 An Entrant's own people are the person, or whoever is in the team now, by their
 own active Ticket. Everyone else gets the same 404 as for a Competition that does
@@ -72,6 +72,12 @@ guest hands nothing in themselves.
   up to 20. The same links and files from the same person as the last version are
   that version again (200, nothing written), also after the close: their first
   answer got lost.
+- **Over the version one has read.** `basedOnVersion` is the number of the last
+  one, 0 for none. When there is another by now nothing is written: 409
+  `submission_changed` with `lastVersion` and, when there is one, its
+  `lastStatus`. So an organizer who sends for an Entrant does not put an old file
+  over what the Entrant sent meanwhile. Without it the new version comes after
+  whatever there is.
 - **Links** are text. `https` with a host, no user name, no space or invisible
   character, 500 characters, 5 of them. Core never opens, checks or previews one.
 - **Files** are uploaded first (`POST /v1/media`, `purpose=competition_submission`)
@@ -86,11 +92,16 @@ An organizer sets the last version to `accepted`, `rejected`, `hidden` or
 `disqualified`, or back to `pending`. All but `accepted` and `pending` need a
 reason. The Entrant reads the status and the reason, never who decided. It writes
 no score and moves nobody in the ranking. A newer version meanwhile, or one whose
-content is gone, is 409 `submission_changed`. After `disqualified` the Entrant
-sends no other version until it is put back to `pending`; that alone also works
-on one whose content is gone, or they could never hand in again. The
-Competition's history keeps the decision (`submission_status`), not the reason:
-that goes with the submission.
+content is gone, is 409 `submission_changed`, with `lastVersion` and
+`lastStatus`. So is a status other than `basedOnStatus`, the one the organizer
+read: another's rejection and its reason are not lost to a decision made before
+it was seen. Without `basedOnStatus` the last decision stands. The same status
+and reason again are no other decision (200, nothing written).
+
+After `disqualified` the Entrant sends no other version until it is put back to
+`pending`; that alone also works on one whose content is gone, or they could
+never hand in again. The Competition's history keeps the decision
+(`submission_status`), not the reason: that goes with the submission.
 
 ## Removing one
 

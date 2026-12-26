@@ -151,6 +151,9 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 				return nil
 			}
 		}
+		if w.BasedOnVersion != nil && *w.BasedOnVersion != next-1 {
+			return changedTo(last)
+		}
 		settings, err := querySubmissionSettings(ctx, tx, w.StageID)
 		if err != nil {
 			return err
@@ -182,6 +185,14 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 		return StageSubmission{}, false, writeErr(err)
 	}
 	return out, created, nil
+}
+
+// changedTo is SubmissionChanged with the last version, nil for none.
+func changedTo(last *StageSubmission) error {
+	if last == nil {
+		return SubmissionChanged{}
+	}
+	return SubmissionChanged{Version: last.Version, Status: last.Status}
 }
 
 func (w SubmissionWrite) fileIDs() []uuid.UUID {

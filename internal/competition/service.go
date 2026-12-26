@@ -687,7 +687,11 @@ func (s *service) History(ctx context.Context, p authz.Principal, id uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	return s.store.History(ctx, c.ID)
+	history, err := s.store.History(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.historyFor(ctx, p, c.ID, history)
 }
 
 func allowed(status Status, in []Status) bool {

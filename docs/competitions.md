@@ -1156,6 +1156,9 @@ that lapsed.
 | `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 
+- One who competes in the Competition is given no `submission_…` row, as they
+  read no other Entrant's submissions
+  ([competition-submissions.md](competition-submissions.md#routes)).
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right

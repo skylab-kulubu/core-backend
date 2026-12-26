@@ -109,10 +109,14 @@ func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stag
 		// or who: otherwise its Entrant could never hand in again.
 		back := out.Status == SubmissionDisqualified && in.Status == SubmissionPending
 		if out.ID != submissionID || out.ContentRemoved && !back {
-			return ErrSubmissionChanged
+			return changedTo(&out)
 		}
+		// Again, its answer lost.
 		if out.Status == in.Status && out.StatusReason == in.Reason {
 			return nil
+		}
+		if in.BasedOnStatus != "" && in.BasedOnStatus != out.Status {
+			return changedTo(&out)
 		}
 		from := out.Status
 		// The retention sweep may have emptied it since.
@@ -123,7 +127,7 @@ func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stag
 			WHERE id = $1 AND (content_removed_at IS NULL OR $5)
 			RETURNING status, status_reason, status_at`, submissionID, in.Status, in.Reason, by.ID, back).Scan(&out.Status, &out.StatusReason, &out.StatusAt)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrSubmissionChanged
+			return changedTo(&out)
 		}
 		if err != nil {
 			return err

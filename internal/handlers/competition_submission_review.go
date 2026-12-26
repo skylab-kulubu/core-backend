@@ -44,7 +44,7 @@ func (h *CompetitionSubmissionHandler) List(c fiber.Ctx) error {
 // /v1/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status.
 //
 //	@Summary		Teslimin durumunu belirle
-//	@Description	Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; içeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				setCompetitionSubmissionStatus
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -59,7 +59,7 @@ func (h *CompetitionSubmissionHandler) List(c fiber.Ctx) error {
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403				{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404				{object}	openapi.Problem	"Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found); teslim yok (submission_not_found)"
-//	@Failure		409				{object}	openapi.Problem	"Teslim o arada değişti (submission_changed) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409				{object}	openapi.Problem	"Teslim o arada değişti (submission_changed; lastVersion, lastStatus) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status [post]
 func (h *CompetitionSubmissionHandler) SetStatus(c fiber.Ctx) error {

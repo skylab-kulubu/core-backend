@@ -204,8 +204,13 @@ func TestOpenAPISampleCompetitionSubmissions(t *testing.T) {
 	sample(yk, post, statusPath, status, `{"status":"won"}`, fiber.StatusBadRequest, `"submission_status_invalid"`)
 	sample(me, post, statusPath, status, `{"status":"accepted"}`, fiber.StatusForbidden, `"forbidden"`)
 	sample(yk, post, statusPath, submit+"/"+uuid.NewString()+"/status", `{"status":"accepted"}`, fiber.StatusNotFound, `"submission_not_found"`)
-	store.refusal = competition.ErrSubmissionChanged
-	sample(yk, post, statusPath, status, `{"status":"accepted"}`, fiber.StatusConflict, `"submission_changed"`)
+	sample(yk, post, statusPath, status, `{"status":"accepted","basedOnStatus":"won"}`, fiber.StatusBadRequest, `"submission_status_invalid"`)
+	store.refusal = competition.SubmissionChanged{Version: 2, Status: competition.SubmissionRejected}
+	sample(yk, post, statusPath, status, `{"status":"accepted","basedOnStatus":"pending"}`, fiber.StatusConflict, `"submission_changed"`, `"status":409`, `"lastVersion":2`, `"lastStatus":"rejected"`)
+	store.refusal = competition.SubmissionChanged{}
+	if got := sample(yk, post, submitPath, submit, `{"entrantId":"`+person.String()+`","basedOnVersion":1,"links":["https://x.test"]}`, fiber.StatusConflict, `"submission_changed"`, `"lastVersion":0`); strings.Contains(string(got), "lastStatus") {
+		t.Errorf("no version has a status: %s", got)
+	}
 	store.refusal = nil
 	content := submit + "/" + store.mine[0].ID.String() + "/content"
 	sample(yk, del, contentPath, content, "", fiber.StatusNoContent)

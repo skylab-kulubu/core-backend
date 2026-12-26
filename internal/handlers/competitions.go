@@ -712,7 +712,7 @@ func (h *CompetitionHandler) Restore(c fiber.Ctx) error {
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id		path		string	true	"Yarışma"	format(uuid)
-//	@Success		200		{array}		competition.HistoryEvent
+//	@Success		200		{array}		competition.HistoryEvent	"Geçmiş, en yenisi önce. submission_ ile başlayan satırlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
 //	@Failure		400		{object}	openapi.Problem	"id geçersiz"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı okuma yetkisi yok"

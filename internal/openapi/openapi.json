@@ -10623,6 +10623,10 @@
             },
             "competition.SubmissionInput": {
                 "properties": {
+                    "basedOnVersion": {
+                        "example": 1,
+                        "type": "integer"
+                    },
                     "entrantId": {
                         "type": "string"
                     },
@@ -10723,6 +10727,16 @@
             },
             "competition.SubmissionStatusInput": {
                 "properties": {
+                    "basedOnStatus": {
+                        "enum": [
+                            "pending",
+                            "accepted",
+                            "rejected",
+                            "hidden",
+                            "disqualified"
+                        ],
+                        "type": "string"
+                    },
                     "reason": {
                         "type": "string"
                     },
@@ -32173,7 +32187,7 @@
                                 }
                             }
                         },
-                        "description": "OK"
+                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
                     },
                     "400": {
                         "content": {
@@ -35704,7 +35718,7 @@
                 ]
             },
             "post": {
-                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Bu yarışmacının bu aşamadaki sürümlerinde olan bir dosya, kim yüklemiş olursa olsun, yeni sürüme taşınabilir; başka her dosyayı çağıran yüklemiş olmalı ve dosya hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; 20 sürüm sınırı düzenleyici için geçerli değildir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_sent). entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.",
+                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Bu yarışmacının bu aşamadaki sürümlerinde olan bir dosya, kim yüklemiş olursa olsun, yeni sürüme taşınabilir; başka her dosyayı çağıran yüklemiş olmalı ve dosya hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; 20 sürüm sınırı düzenleyici için geçerli değildir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_sent). basedOnVersion isteğe bağlıdır: ekranda görülen son sürümün numarası, hiç yokken 0; o arada başka sürüm geldiyse hiçbir şey yazılmaz, 409 submission_changed (lastVersion, lastStatus). entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.",
                 "operationId": "submitToCompetitionStage",
                 "parameters": [
                     {
@@ -35809,7 +35823,7 @@
                                 }
                             }
                         },
-                        "description": "Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit"
+                        "description": "Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit; ya da son sürüm basedOnVersion değil (submission_changed; lastVersion, lastStatus)"
                     },
                     "413": {
                         "content": {
@@ -36195,7 +36209,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status": {
             "post": {
-                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; içeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "setCompetitionSubmissionStatus",
                 "parameters": [
                     {
@@ -36300,7 +36314,7 @@
                                 }
                             }
                         },
-                        "description": "Teslim o arada değişti (submission_changed) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Teslim o arada değişti (submission_changed; lastVersion, lastStatus) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {

@@ -54,6 +54,7 @@ func submissionError(c fiber.Ctx, err error) error {
 	}
 	var refusal competition.SubmitRefusal
 	var reason competition.InvalidReason
+	var changed competition.SubmissionChanged
 	switch {
 	case errors.As(err, &refusal):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", submitRefusalDetails[refusal], string(refusal))
@@ -63,8 +64,12 @@ func submissionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusUnprocessableEntity, "Unprocessable Content", "Dosyayı yeniden yükleyip tekrar deneyin.", "file_invalid")
 	case errors.Is(err, competition.ErrSubmissionNotFound):
 		return problemDetailCode(c, fiber.StatusNotFound, "Not Found", "Bu aşamada böyle bir teslim yok.", "submission_not_found")
-	case errors.Is(err, competition.ErrSubmissionChanged):
-		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Teslim siz bakarken değişti. Son hâlini açıp yeniden deneyin.", "submission_changed")
+	case errors.As(err, &changed):
+		last := fiber.Map{"lastVersion": changed.Version}
+		if changed.Status != "" {
+			last["lastStatus"] = changed.Status
+		}
+		return problemWithFields(c, fiber.StatusConflict, "Conflict", "Teslim siz bakarken değişti. Son hâlini açıp yeniden deneyin.", "submission_changed", last)
 	case errors.Is(err, competition.ErrCompetesHere):
 		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Yarıştığınız yarışmanın teslimlerini siz yönetemezsiniz.", "competes_here")
 	}
@@ -183,7 +188,7 @@ func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
 // Submit is POST /v1/competitions/{id}/stages/{stageId}/submissions.
 //
 //	@Summary		Aşamanın görevini teslim et
-//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Bu yarışmacının bu aşamadaki sürümlerinde olan bir dosya, kim yüklemiş olursa olsun, yeni sürüme taşınabilir; başka her dosyayı çağıran yüklemiş olmalı ve dosya hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; 20 sürüm sınırı düzenleyici için geçerli değildir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_sent). entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.
+//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına yeni bir sürüm yazar; geçerli olan son sürümdür, eskiler durur. links en çok 5 https adresidir (en çok 500 karakter; core açmaz ve önizlemez), files önce POST /v1/media ile purpose=competition_submission yüklenen Media kimlikleridir (sayısı, türü ve boyutu aşamanın ayarında). Bu yarışmacının bu aşamadaki sürümlerinde olan bir dosya, kim yüklemiş olursa olsun, yeni sürüme taşınabilir; başka her dosyayı çağıran yüklemiş olmalı ve dosya hiçbir şeye bağlı olmamalı; değilse 422 file_invalid. Son teslim, kayıt yazılırken sunucunun saatiyle denetlenir. Son sürümün aynısı yeniden gelirse yeni sürüm yazılmaz, 200 ile o sürüm döner (son teslimden sonra da). entrantId verilirse düzenleyici o yarışmacı adına gönderir (submittedAs organizer): hesabı olmayan misafir ya da kendisi gönderemeyen için. Son teslimden sonra ve kapanmış yarışmada da olur, sürüm late olarak işaretlenir; 20 sürüm sınırı düzenleyici için geçerli değildir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_sent). basedOnVersion isteğe bağlıdır: ekranda görülen son sürümün numarası, hiç yokken 0; o arada başka sürüm geldiyse hiçbir şey yazılmaz, 409 submission_changed (lastVersion, lastStatus). entrantId'siz istekte aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi; entrantId ile yarışmayı düzenleyebilen ve orada yarışmayanlar.
 //	@ID				submitToCompetitionStage
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -198,7 +203,7 @@ func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi; entrantId ile: düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); entrantId ile aşama yok (stage_not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit"
+//	@Failure		409		{object}	openapi.Problem	"Şu an teslim alınmıyor: competition_status, submissions_not_taken, submission_not_open, submission_closed, submission_disqualified, submission_limit; ya da son sürüm basedOnVersion değil (submission_changed; lastVersion, lastStatus)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Dosya ne yarışmacının bu aşamadaki sürümlerinde ne de çağıranın bunun için yüklediği bir dosya, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid)"
 //	@Router			/competitions/{id}/stages/{stageId}/submissions [post]
