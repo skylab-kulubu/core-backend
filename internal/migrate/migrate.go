@@ -3794,10 +3794,10 @@ $guard$)
 			SELECT count(*) FROM pg_trigger
 			WHERE NOT tgisinternal AND (
 				tgrelid = to_regclass('public.competition_judges') AND tgname IN (
-					'competition_judges_require_active_subject', 'competition_judges_require_active_assigner', 'competition_judges_require_active_revoker')
+					'competition_judges_require_active_subject', 'competition_judges_require_active_assigner', 'competition_judges_require_active_revoker', 'competition_judges_require_active_excluder')
 				OR tgrelid = to_regclass('public.competition_judge_scores') AND tgname = 'competition_judge_scores_append_only'
 				OR tgrelid = to_regclass('public.competition_judge_recusals') AND tgname = 'competition_judge_recusals_append_only')
-		  ) = 5`,
+		  ) = 6`,
 	// The lifecycle record's kinds and basis of the judging, NOT VALID in the
 	// first and validated in the second.
 	20261226310000: `
@@ -3805,7 +3805,7 @@ $guard$)
 		WHERE (
 			SELECT count(*) FROM pg_constraint
 			WHERE conrelid = to_regclass('public.competition_audit_events') AND (
-				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_rescored''%'
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
 				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
 		) = 2`,
 	20261226310100: `
@@ -3813,7 +3813,7 @@ $guard$)
 		WHERE (
 			SELECT count(*) FROM pg_constraint
 			WHERE conrelid = to_regclass('public.competition_audit_events') AND convalidated AND (
-				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_rescored''%'
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
 				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
 		) = 2`,
 }

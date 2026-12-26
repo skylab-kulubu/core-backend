@@ -6,7 +6,8 @@ DO $$
 BEGIN
     LOCK TABLE competition_audit_events IN ACCESS EXCLUSIVE MODE;
     IF EXISTS (SELECT 1 FROM competition_audit_events
-        WHERE kind IN ('judge_assigned', 'judge_revoked', 'judge_recused', 'judge_rescored') OR actor_basis = 'judge') THEN
+        WHERE kind IN ('judge_assigned', 'judge_revoked', 'judge_recused', 'judge_rescored', 'judge_scores_excluded', 'judge_scores_restored')
+            OR actor_basis = 'judge') THEN
         RAISE EXCEPTION 'the lifecycle record has the judging of a competition; rolling back 20261226310000 would refuse its rows';
     END IF;
     ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_kind_check;

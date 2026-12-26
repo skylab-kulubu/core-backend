@@ -40,8 +40,8 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 // detached; their own uploads are purged by erase_profile_media
 // (media.RecordAccountErasure). What they uploaded or handed in as an organizer
 // for somebody else is that Entrant's and stays, also where its people sent it
-// again.
-func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) error {
+// again. The versions something was taken out of are the answer.
+func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) ([]uuid.UUID, error) {
 	const nobodyLeft = `EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
 		AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[]) AND CASE WHEN t.ticket_type = 'REGISTERED'
@@ -61,15 +61,15 @@ func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, t
 	} {
 		rows, err := tx.Query(ctx, sql, id, tickets)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if touched, err = pgx.AppendRows(touched, rows, pgx.RowTo[uuid.UUID]); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE competition_submission_versions v SET status_reason = '', content_removed_at = now()
 		WHERE v.id = ANY($1) AND v.content_removed_at IS NULL AND v.links = '{}'
 			AND NOT EXISTS (SELECT 1 FROM competition_submission_files f WHERE f.version_id = v.id)`, touched)
-	return err
+	return touched, err
 }

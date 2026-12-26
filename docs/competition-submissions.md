@@ -97,7 +97,8 @@ that goes with the submission.
 Somebody asks to have what they handed in taken out: a wrong file with personal
 data in it, or the winner's project the Club keeps. They ask an organizer.
 `DELETE …/content` empties one version, the last or an earlier one, at any time:
-its links, files and reason go, and who handed it in and decided on it. Its
+its links, files and reason go, who handed it in and decided on it, and what the
+judges wrote about it, not their points. Its
 number, status and time stay, with `content_removed_at`, as after the retention
 period. A second call changes nothing.
 
