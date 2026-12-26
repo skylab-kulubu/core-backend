@@ -84,7 +84,8 @@ outside it: such a point does not count. An Entrant no judge scored has no score
 
 Equal scores are told apart by `higher_item`, the default: who is ahead on the
 first criterion of the list, between equal ones on the next, and so on. So the
-most important criterion goes first. `mlh-stack` has nothing to tell them apart
+most important criterion goes first, and another order is another rule of the
+score: it asks for a reason once there are scores. `mlh-stack` has nothing to tell them apart
 by; they share the rank until an organizer decides
 ([competitions.md](competitions.md)).
 

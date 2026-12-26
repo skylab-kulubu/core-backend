@@ -437,7 +437,7 @@ Entrant is named twice.
 | `composite_kind_invalid` | composite | `kind` is not `last_stage`, `weighted_sum` or `rank_points`. |
 | `composite_needs_stages` | composite | Another kind than `last_stage` for a Competition with one Stage. |
 | `normalization_invalid` | composite | `weighted_sum` without `none`, `max` or `minmax`, or a normalization with another kind. |
-| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets of one, as they are. |
+| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets or normalizations of one, as they are. |
 | `stage_weights_invalid` | composite | The weights are not one for each Stage, 0–100, with a sum of 100, or they come with another kind. |
 | `rank_points_invalid` | composite | `rank_points` without 1–100 points, none below 0, or points with another kind. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
