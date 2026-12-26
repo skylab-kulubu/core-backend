@@ -91,6 +91,9 @@ func (h *CompetitionSubmissionHandler) onStage(c fiber.Ctx, do func(p authz.Prin
 	if err != nil {
 		return submissionError(c, err)
 	}
+	if out == nil {
+		return c.SendStatus(status)
+	}
 	return c.Status(status).JSON(out)
 }
 
@@ -191,7 +194,7 @@ func (h *CompetitionSubmissionHandler) Mine(c fiber.Ctx) error {
 //	@Param			body	body		competition.SubmissionInput	true	"Bağlantılar ve dosyalar; entrantId yalnız düzenleyici için"
 //	@Success		201		{object}	competition.StageSubmission
 //	@Success		200		{object}	competition.StageSubmission	"Son sürümün aynısı; yeni sürüm yazılmadı"
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil (unknown_entrant)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil ya da kişileri artık yok (unknown_entrant)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi; entrantId ile: düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); entrantId ile aşama yok (stage_not_found)"

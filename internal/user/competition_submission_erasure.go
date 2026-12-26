@@ -26,38 +26,50 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 
 // eraseCompetitionSubmissions takes what the person handed in for a
 // Competition out of core (docs/competition-submissions.md "Account
-// erasure"). tickets are theirs, before they lose their owner. The links,
-// files and reasons go of every version
+// erasure"). tickets are theirs, before they lose their owner. What goes:
 //
-//   - of an Entrant nobody but them is in, or only holders already gone
-//     (holderGoneSQL in internal/competition), whoever handed it in;
-//   - they handed in as one of a team.
+//   - the links and files of every version of an Entrant nobody but them is
+//     in, or only holders already gone (holderGoneSQL in
+//     internal/competition), whoever handed it in;
+//   - of a team, the links they handed in, and the files they uploaded
+//     whoever handed them in. A teammate's file stays, also in a version of
+//     theirs: it may be the one that counts.
 //
-// A file of theirs that a teammate or an organizer handed in again goes too,
-// and that version's links stay. Each version's number, time and status stay without
-// them. A file let go is detached; their own uploads are purged by
-// erase_profile_media (media.RecordAccountErasure). What they uploaded or
-// handed in as an organizer for somebody else is that Entrant's and stays,
-// also where its people sent it again.
+// A version left with nothing loses its reason too and is marked emptied. Each
+// version's number, time and status stay without them. A file let go is
+// detached; their own uploads are purged by erase_profile_media
+// (media.RecordAccountErasure). What they uploaded or handed in as an organizer
+// for somebody else is that Entrant's and stays, also where its people sent it
+// again.
 func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) error {
-	const theirs = `(v.submitted_by = $1 AND v.submitted_as = 'entrant'
-		OR EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
-			AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
-				WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[]) AND CASE WHEN t.ticket_type = 'REGISTERED'
-					THEN EXISTS (SELECT 1 FROM users hu WHERE hu.id = t.owner_id AND hu.account_state = 'active')
-					ELSE btrim(COALESCE(t.guest_first_name, '') || COALESCE(t.guest_last_name, '')) <> '' END))`
+	const nobodyLeft = `EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
+		AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
+			WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[]) AND CASE WHEN t.ticket_type = 'REGISTERED'
+				THEN EXISTS (SELECT 1 FROM users hu WHERE hu.id = t.owner_id AND hu.account_state = 'active')
+				ELSE btrim(COALESCE(t.guest_first_name, '') || COALESCE(t.guest_last_name, '')) <> '' END)`
+	var touched []uuid.UUID
 	for _, sql := range []string{
 		`DELETE FROM competition_submission_files f USING competition_submission_versions v
-		WHERE v.id = f.version_id AND (` + theirs + `
+		WHERE v.id = f.version_id AND (` + nobodyLeft + `
 			OR EXISTS (SELECT 1 FROM media u WHERE u.id = f.media_id AND u.uploaded_by = $1)
 				AND NOT EXISTS (SELECT 1 FROM competition_submission_files g JOIN competition_submission_versions o ON o.id = g.version_id
-					WHERE g.media_id = f.media_id AND o.submitted_as = 'organizer' AND o.submitted_by = $1))`,
-		`UPDATE competition_submission_versions v SET links = '{}', status_reason = '', content_removed_at = now()
-		WHERE v.content_removed_at IS NULL AND ` + theirs,
+					WHERE g.media_id = f.media_id AND o.submitted_as = 'organizer' AND o.submitted_by = $1))
+		RETURNING v.id`,
+		`UPDATE competition_submission_versions v SET links = '{}'
+		WHERE v.content_removed_at IS NULL AND (v.submitted_by = $1 AND v.submitted_as = 'entrant' OR ` + nobodyLeft + `)
+		RETURNING v.id`,
 	} {
-		if _, err := tx.Exec(ctx, sql, id, tickets); err != nil {
+		rows, err := tx.Query(ctx, sql, id, tickets)
+		if err != nil {
+			return err
+		}
+		if touched, err = pgx.AppendRows(touched, rows, pgx.RowTo[uuid.UUID]); err != nil {
 			return err
 		}
 	}
-	return nil
+	_, err := tx.Exec(ctx, `
+		UPDATE competition_submission_versions v SET status_reason = '', content_removed_at = now()
+		WHERE v.id = ANY($1) AND v.content_removed_at IS NULL AND v.links = '{}'
+			AND NOT EXISTS (SELECT 1 FROM competition_submission_files f WHERE f.version_id = v.id)`, touched)
+	return err
 }

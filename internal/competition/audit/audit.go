@@ -74,6 +74,8 @@ const (
 	// SubmissionStatus their decision on what an Entrant handed in.
 	SubmissionSent   Kind = "submission_sent"
 	SubmissionStatus Kind = "submission_status"
+	// SubmissionRemoved is what an Entrant handed in, emptied by an organizer.
+	SubmissionRemoved Kind = "submission_removed"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
@@ -107,9 +109,9 @@ type Data struct {
 	// StageID is the Stage whose setting or Items an edit changed, that was
 	// added or archived, or that was advanced from (stage_*,
 	// advancement_revoked); Stage is its name then. It is also a
-	// submission's (submission_sent, submission_status). ItemID is the Item of an
-	// edit, and ConfigVersion the Stage's after it, absent when
-	// it is still scored the same (updated).
+	// submission's (submission_sent, submission_status, submission_removed).
+	// ItemID is the Item of an edit, and ConfigVersion the Stage's after it,
+	// absent when it is still scored the same (updated).
 	StageID       *uuid.UUID `json:"stageId,omitempty"`
 	Stage         string     `json:"stage,omitempty" example:"Final"`
 	ItemID        *uuid.UUID `json:"itemId,omitempty"`
@@ -117,8 +119,8 @@ type Data struct {
 	// EntrantID is whose status changed (entrant_status), whose name was
 	// taken off (name_hidden) or shown again (name_shown), who the Award was
 	// given to or taken from (award_given, award_taken), whose submission was
-	// sent or decided on (submission_sent, submission_status: neither what is
-	// in it nor the reason), or the team
+	// sent, decided on or emptied (submission_sent, submission_status,
+	// submission_removed: neither what is in it nor the reason), or the team
 	// (member_joined, member_left, entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// TicketID is the member's (member_joined, member_left, and name_hidden
@@ -132,7 +134,7 @@ type Data struct {
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`
 	// Version is the published result's (published), or the submission's
-	// (submission_sent, submission_status).
+	// (submission_sent, submission_status, submission_removed).
 	Version int `json:"version,omitempty" example:"2"`
 	// WithEvent is a status that changed because the Event was cancelled,
 	// or its cancellation undone (status).

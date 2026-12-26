@@ -1639,6 +1639,7 @@ func New(deps Deps) *fiber.App {
 		app.Get("/v1/competitions/:id/stages/:stageId/submissions", submissions.List)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
+		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
 	}
 
