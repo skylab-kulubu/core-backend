@@ -42,7 +42,7 @@ func (h *IdentityHandler) WithAccounts(accounts *identity.UserAccounts) *Identit
 type addMemberBody struct {
 	UserID uuid.UUID `json:"userId" validate:"required"`
 	// UnverifiedAck: the caller confirmed the warning that the person is not
-	// YTÜ-linked (grup-yonetimi 07). Optional; it never decides the add.
+	// YTÜ-linked. Optional; it never decides the add.
 	UnverifiedAck bool `json:"unverifiedAck"`
 } //	@name	GroupMemberAdd
 
@@ -1113,7 +1113,7 @@ func (h *IdentityHandler) ListClientRoles(c fiber.Ctx) error {
 // ListUsers answers GET /v1/users?q=&role=.
 //
 //	@Summary		Kişileri listele
-//	@Description	Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan üye ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).
+//	@Description	Keycloak'taki kişiler; silinmiş ya da silinmekte olanlar listede yok, ötekiler status active ile döner. q ad, soyad ve e-postada arar. role=skyforms:… verilirse yalnız o Forms rolünü taşıyanlar. Yetki: users:read, users:manage ya da Privileged okuyucu (global:read); users:read taşıyan servis hesabı da okur. users:manage ve Privileged okuyucu kaydın tamamını, yalnız users:read taşıyan sınırlı kaydı (id, e-posta, ad, soyad, fotoğraf, status, displayName) görür. Okuma yetkisi olmayan kayıtlı kişi ya da Forms koltuğu sahibi yalnız role=skyforms:access ile koltuk sahiplerini arar (açıksa): q en az 3 harf (daha kısası boş liste), en çok 10 kişi, e-posta q'nun kendisi değilse maskeli, kişi başına dakikada 30 arama (aşılınca 429 rate_limited).
 //	@ID				listUsers
 //	@Tags			Kişiler
 //	@Security		keycloak

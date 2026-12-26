@@ -416,7 +416,7 @@ type State struct {
 	// Roles are client roles as "client:role".
 	Roles []string `json:"roles,omitempty"`
 	// UnverifiedAck is set on a member.add to a Privileged Group of a
-	// person who is not YTÜ-linked (grup-yonetimi 07): whether the caller
+	// person who is not YTÜ-linked: whether the caller
 	// confirmed the panel's warning. Absent on every other row.
 	UnverifiedAck *bool `json:"unverifiedAck,omitempty"`
 	// Client and Role are the app role of an app.assign or app.unassign

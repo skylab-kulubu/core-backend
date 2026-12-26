@@ -145,10 +145,10 @@ type clubMembersResolveAnswer struct {
 // "erasing", "member", "yk", "enabled", "firstName"?, "lastName"?}]}, in the
 // order asked.
 //
-//	@Summary		Üyeleri çöz
-//	@Description	SkyMail, adını verdiği kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) Üye mi, YK'da mı ve hesabı açık mı olduğunu sorar; yanıt sorulan sırayla. core'un cevap vermediği kişi yalnız sub ve found false. Silinmekte olan kişide erasing true, öteki bayraklar false ve ad yok. Ad yalnız Üye ya da YK için. Adres ya da Group yolu yok. Yetki: members:read taşıyan servis hesabı (SkyMail). İstemci (azp) başına dakikada 60 istek, üç üye ucu birlikte; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Summary		Kayıtlı kişileri çöz
+//	@Description	SkyMail, adını verdiği kişilerin (Keycloak sub, küçük harfli UUID, her biri bir kez, en çok 100) kayıtlı kişi mi, YK'da mı ve hesabı açık mı olduğunu sorar; yanıt sorulan sırayla. core'un cevap vermediği kişi yalnız sub ve found false. Silinmekte olan kişide erasing true, öteki bayraklar false ve ad yok. Ad yalnız kayıtlı kişi ya da YK için. Adres ya da Group yolu yok. Yetki: members:read taşıyan servis hesabı (SkyMail). İstemci (azp) başına dakikada 60 istek, /members uçları birlikte; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveMembers
-//	@Tags			Üyeler
+//	@Tags			Kişiler
 //	@Security		keycloakApp[members:read]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Accept			json
@@ -160,7 +160,7 @@ type clubMembersResolveAnswer struct {
 //	@Failure		403		{object}	openapi.Problem				"Servis hesabı değil (members_service_only) ya da members:read yok (members_role_missing)"
 //	@Failure		413		{object}	openapi.Problem				"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem				"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
-//	@Failure		503		{object}	openapi.Problem				"Üye sorusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
+//	@Failure		503		{object}	openapi.Problem				"Kişi sorusu kurulu değil (members_unavailable) ya da kişi dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members/resolve [post]
 func (h *ClubMembersHandler) Resolve(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -241,9 +241,9 @@ type clubMembersYKPage struct {
 // <sub>|null}, by subject; ask again with after=next until next is null.
 //
 //	@Summary		YK üyelerini listele
-//	@Description	YK'daki kişiler, kimliğe göre sayfa sayfa: after=next ile next null olana dek sorulur. Kapalı hesap enabled false ile listelenir; YK dışındaki Üye ve silinmekte olan YK üyesi listelenmez. Adres yok. Yetki: members:read taşıyan servis hesabı (SkyMail). İstemci (azp) başına dakikada 60 istek, üç üye ucu birlikte; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	YK'daki kişiler, kimliğe göre sayfa sayfa: after=next ile next null olana dek sorulur. Kapalı hesap enabled false ile listelenir; YK dışındaki kayıtlı kişi ve silinmekte olan YK üyesi listelenmez. Adres yok. Yetki: members:read taşıyan servis hesabı (SkyMail). İstemci (azp) başına dakikada 60 istek, /members uçları birlikte; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listYKMembers
-//	@Tags			Üyeler
+//	@Tags			Kişiler
 //	@Security		keycloakApp[members:read]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Produce		json
@@ -254,7 +254,7 @@ type clubMembersYKPage struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil (members_service_only) ya da members:read yok (members_role_missing)"
 //	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited; maxRequests, windowSeconds, retryAfterSeconds)"
-//	@Failure		503		{object}	openapi.Problem	"Üye sorusu kurulu değil (members_unavailable) ya da üye dizini cevap vermiyor (members_directory_unavailable)"
+//	@Failure		503		{object}	openapi.Problem	"Kişi sorusu kurulu değil (members_unavailable) ya da kişi dizini cevap vermiyor (members_directory_unavailable)"
 //	@Router			/members/yk [get]
 func (h *ClubMembersHandler) YK(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -319,10 +319,10 @@ type clubMembersSearchResult struct {
 // given name and subject, for choosing whom to give a club address; the
 // school e-mail masked.
 //
-//	@Summary		Üye ara
-//	@Description	Adında q'nun her kelimesi geçen etkin Üyeler (Türkçe harfli ya da harfsiz yazılabilir), soyada, ada ve kimliğe göre; okul e-postası maskeli. Kulüp adresi verilecek kişiyi seçmek için (SkyMail). İstemci başına dakikada bütçe; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Summary		Kayıtlı kişi ara
+//	@Description	Adında q'nun her kelimesi geçen, hesabı açık kayıtlı kişiler (Türkçe harfli ya da harfsiz yazılabilir), soyada, ada ve kimliğe göre; okul e-postası maskeli. Kulüp adresi verilecek kişiyi seçmek için (SkyMail). İstemci başına dakikada bütçe; aşılınca 429 members_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				searchMembers
-//	@Tags			Üyeler
+//	@Tags			Kişiler
 //	@Security		keycloakApp[members:read]
 //	@x-badges		[{"name":"Uygulama izni (yalnız servis hesabı)"}]
 //	@Produce		json
@@ -333,7 +333,7 @@ type clubMembersSearchResult struct {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Servis hesabı değil ya da members:read yok"
 //	@Failure		429		{object}	openapi.Problem	"İstemci başına bütçe aşıldı (members_rate_limited)"
-//	@Failure		503		{object}	openapi.Problem	"Üye dizini cevap vermiyor"
+//	@Failure		503		{object}	openapi.Problem	"Kişi dizini cevap vermiyor"
 //	@Router			/members [get]
 func (h *ClubMembersHandler) Search(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")

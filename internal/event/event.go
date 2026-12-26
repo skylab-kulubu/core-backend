@@ -99,7 +99,7 @@ type Event struct {
 	StartDate          *time.Time `json:"startDate,omitempty"`
 	EndDate            *time.Time `json:"endDate,omitempty"`
 	Linkedin           string     `json:"linkedin,omitempty"`
-	// Active is derived (ADR 0066): published and not ended (ActiveAt).
+	// Active is derived: published and not ended (ActiveAt).
 	// The store answers it; a write never sets it.
 	Active bool `json:"active"`
 	// Status is the stored status; only the status endpoints change it.

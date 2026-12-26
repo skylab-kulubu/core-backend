@@ -62,7 +62,7 @@ func NewPersonTeamsHandler(teams PersonTeamsSource) *PersonTeamsHandler {
 // address, no count.
 //
 //	@Summary		Kişinin ekiplerini getir
-//	@Description	Kişinin içinde olduğu ve lideri olduğu ekipler, yol sırasıyla (docs/team-delegation.md): role leader (ekibin ya da üstündeki bir ekibin lider grubunda) ya da member. TEAM_DELEGATION açık da kapalı da aynı yanıt. Başka kişi, adres ya da sayı yok; core'un tanımadığı kişiye boş liste. İki izin yolu var: SkyNotify'ın servis hesabı audience:read ile (ekip e-postası, ADR-0067 eki) ya da Forms'un servis hesabı users:read ile (formun sahip ekibi, ADR-0075 eki); users:read'i başka bir ürünün servis hesabı taşısa da 403 alır. İstemci (azp) başına dakikada 600 istek; aşılınca 429 person_teams_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	Kişinin içinde olduğu ve lideri olduğu ekipler, yol sırasıyla (docs/team-delegation.md): role leader (ekibin ya da üstündeki bir ekibin lider grubunda) ya da member. TEAM_DELEGATION açık da kapalı da aynı yanıt. Başka kişi, adres ya da sayı yok; core'un tanımadığı kişiye boş liste. İki izin yolu var: SkyNotify'ın servis hesabı audience:read ile (ekip e-postası) ya da Forms'un servis hesabı users:read ile (formun sahip ekibi); users:read'i başka bir ürünün servis hesabı taşısa da 403 alır. İstemci (azp) başına dakikada 600 istek; aşılınca 429 person_teams_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				listPersonTeams
 //	@Tags			Ekipler
 //	@Security		keycloakApp[audience:read]
