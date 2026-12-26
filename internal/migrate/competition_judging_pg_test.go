@@ -71,6 +71,7 @@ func TestJudgingMigration(t *testing.T) {
 	}{
 		{"competition_judges_person_key", judge, []any{uuid.New(), r.competition, r.user, []uuid.UUID{}}},
 		{"competition_judges_revoked_check", `UPDATE competition_judges SET revoked_by = user_id`, nil},
+		{"competition_judges_scores_excluded_check", `UPDATE competition_judges SET scores_excluded_by = user_id`, nil},
 		{"competition_judge_scores_live_key", card, []any{uuid.New(), row, version, `{}`, 1, ""}},
 		{"competition_judge_scores_scores_check", card, []any{uuid.New(), row, version, `[]`, nil, ""}},
 		{"competition_judge_scores_pick_check", card, []any{uuid.New(), row, version, `{}`, 0, ""}},
@@ -98,14 +99,14 @@ func TestJudgingMigration(t *testing.T) {
 
 	leaving := uuid.New()
 	must(`INSERT INTO users (id, email) VALUES ($1, 'leaving@example.test')`, leaving)
-	must(`UPDATE competition_judges SET user_id = $1, assigned_by = $1, revoked_by = $1, revoked_at = now()`, leaving)
+	must(`UPDATE competition_judges SET user_id = $1, assigned_by = $1, revoked_by = $1, revoked_at = now(), scores_excluded_by = $1, scores_excluded_at = now()`, leaving)
 	must(`UPDATE users SET account_state = 'deletion_pending' WHERE id = $1`, leaving)
-	for _, column := range []string{"user_id", "assigned_by", "revoked_by"} {
+	for _, column := range []string{"user_id", "assigned_by", "revoked_by", "scores_excluded_by"} {
 		if code, name := pgCode(exec(`UPDATE competition_judges SET `+column+` = $1`, leaving)); code != "23514" || name != "active_account_reference" {
 			t.Errorf("%s: %s %s", column, code, name)
 		}
 	}
-	for _, column := range []string{"user_id", "assigned_by", "revoked_by"} {
+	for _, column := range []string{"user_id", "assigned_by", "revoked_by", "scores_excluded_by"} {
 		must(`UPDATE competition_judges SET ` + column + ` = NULL`)
 	}
 
@@ -139,6 +140,8 @@ func TestJudgingRecordMigration(t *testing.T) {
 		{"judge_revoked", "staff", "competition_audit_events_kind_check"},
 		{"judge_recused", "judge", "competition_audit_events_kind_check"},
 		{"judge_rescored", "judge", "competition_audit_events_kind_check"},
+		{"judge_scores_excluded", "leader", "competition_audit_events_kind_check"},
+		{"judge_scores_restored", "privileged", "competition_audit_events_kind_check"},
 		{"updated", "judge", "competition_audit_events_actor_basis_check"},
 	}
 	if err := exec(readDown(t, judgingRecordDown)); err != nil {
@@ -153,7 +156,7 @@ func TestJudgingRecordMigration(t *testing.T) {
 			t.Fatalf("%s by %s after down: refused by %q", row.kind, basis, got)
 		}
 	}
-	// A kind of its own change, kept either way.
+	// What the migration before it lets in stays.
 	if err := exec(record, r.competition, "submission_removed", "leader"); err != nil {
 		t.Fatalf("a submission emptied on request, after down: %v", err)
 	}
