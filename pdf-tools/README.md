@@ -7,7 +7,7 @@ writes them back as WOFF2. Core finds it at `PDF_TOOLS_URL`; with that
 unset, the features that need it stay off. Like Gotenberg it is on the
 internal network only, with no route from outside.
 
-Python 3.12; PDFium (pypdfium2) reads and renders, pikepdf (qpdf) edits;
+Python 3.15; PDFium (pypdfium2) reads and renders, pikepdf (qpdf) edits;
 OTS (opentype-sanitizer, the checker browsers run on web fonts) and fontTools
 check and convert fonts.
 The image is `ghcr.io/skylab-kulubu/core-pdf-tools`, built by core-backend's
@@ -265,7 +265,7 @@ these settings (`http://pdf-tools:8080` inside the compose network,
 
 ```sh
 cd pdf-tools
-python3.12 -m venv .venv
+python3.15 -m venv .venv
 .venv/bin/pip install --require-hashes --no-deps -r requirements.txt -r requirements-test.txt
 .venv/bin/python -m pytest -q tests
 ```
