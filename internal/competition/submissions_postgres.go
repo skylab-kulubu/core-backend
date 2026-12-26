@@ -162,6 +162,9 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 		if refusal := settings.refusal(w.as(), status, last, now); refusal != "" {
 			return refusal
 		}
+		if err := mayHandIn(ctx, tx, w, entrant); err != nil {
+			return err
+		}
 		if err := settings.take(w); err != nil {
 			return err
 		}
@@ -175,25 +178,35 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 	return out, created, nil
 }
 
-// writeSubmission writes the Entrant's version, whose row the caller holds.
-// ErrFileInvalid when a file is linked to anything but this Entrant's
-// submissions for this Stage.
-func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID, version int, at time.Time, late bool) (StageSubmission, error) {
-	files := make([]uuid.UUID, len(w.Files))
+func (w SubmissionWrite) fileIDs() []uuid.UUID {
+	ids := make([]uuid.UUID, len(w.Files))
 	for i, f := range w.Files {
-		files[i] = f.MediaID
+		ids[i] = f.MediaID
 	}
-	var taken bool
+	return ids
+}
+
+// mayHandIn is ErrFileInvalid unless each file is in one of the Entrant's
+// versions for the Stage already, whoever uploaded it, or is the person's own
+// upload that nothing holds.
+func mayHandIn(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID) error {
+	var refused bool
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM media_attachments a
-			WHERE a.media_id = ANY($1) AND NOT (a.owner_service = 'core' AND a.owner_type = 'competition_submission'
-				AND a.owner_id IN (SELECT v.id::text FROM competition_submission_versions v WHERE v.stage_id = $2 AND v.entrant_id = $3)))`,
-		files, w.StageID, entrant).Scan(&taken); err != nil {
-		return StageSubmission{}, err
+		SELECT EXISTS (SELECT 1 FROM media m WHERE m.id = ANY($1)
+			AND NOT EXISTS (SELECT 1 FROM competition_submission_files f JOIN competition_submission_versions v ON v.id = f.version_id
+				WHERE f.media_id = m.id AND v.stage_id = $2 AND v.entrant_id = $3)
+			AND (m.uploaded_by IS DISTINCT FROM $4 OR EXISTS (SELECT 1 FROM media_attachments a WHERE a.media_id = m.id)))`,
+		w.fileIDs(), w.StageID, entrant, w.Person).Scan(&refused); err != nil {
+		return err
 	}
-	if taken {
-		return StageSubmission{}, ErrFileInvalid
+	if refused {
+		return ErrFileInvalid
 	}
+	return nil
+}
+
+// writeSubmission writes the Entrant's version, whose row the caller holds.
+func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant uuid.UUID, version int, at time.Time, late bool) (StageSubmission, error) {
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, links, late, submitted_by, submitted_as, submitted_at)
@@ -203,7 +216,7 @@ func writeSubmission(ctx context.Context, tx pgx.Tx, w SubmissionWrite, entrant 
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO competition_submission_files (version_id, media_id, position)
-		SELECT $1, media_id, position FROM unnest($2::uuid[]) WITH ORDINALITY AS f (media_id, position)`, id, files); err != nil {
+		SELECT $1, media_id, position FROM unnest($2::uuid[]) WITH ORDINALITY AS f (media_id, position)`, id, w.fileIDs()); err != nil {
 		return StageSubmission{}, err
 	}
 	written, err := querySubmissions(ctx, tx, w.StageID, entrant, 1)

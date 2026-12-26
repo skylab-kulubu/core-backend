@@ -74,10 +74,10 @@ guest hands nothing in themselves.
 - **Links** are text. `https` with a host, no user name, no space or invisible
   character, 500 characters, 5 of them. Core never opens, checks or previews one.
 - **Files** are uploaded first (`POST /v1/media`, `purpose=competition_submission`)
-  by the person who hands them in, and deleted after a day if they are not. Only
-  the caller's own, linked to nothing but this Entrant's versions for this Stage;
-  every other one is the same 422 `file_invalid`. A file may be sent again in the
-  next version.
+  by the person who hands them in, and deleted after a day if they are not. A
+  file in one of this Entrant's versions for this Stage goes on into the next
+  one, whoever uploaded it. Of others only the caller's own upload, linked to
+  nothing, is taken; the rest are all the same 422 `file_invalid`.
 
 ## Deciding
 
@@ -105,16 +105,19 @@ Event.
 `anonymize_core` empties the links, files and reason of every version
 
 - of an Entrant nobody but the person is in: their own, a team of one, a
-  guest's Ticket with one of their addresses, whoever handed it in;
+  guest's Ticket with one of their addresses, whoever handed it in. A teammate
+  whose account or guest data went before counts as nobody;
 - they handed in as one of a team.
 
-A file of theirs that a teammate handed in again goes too; that version's links
-and the teammate's own files stay. The version, its number, time and status stay
-without them, with `content_removed_at`, and whoever they were as an organizer
-(who handed in, judged, wrote the settings) is forgotten. Their uploads are
-purged at once by `erase_profile_media`, but for a file they handed in as an
-organizer for another Entrant, which is that Entrant's and stays without their
-name.
+A file of theirs that a teammate or an organizer handed in again goes too; that
+version's links and its other files stay. The version, its number, time and
+status stay without them, with `content_removed_at`, and whoever they were as an
+organizer (who handed in, judged, wrote the settings) is forgotten. Their
+uploads are purged at once by `erase_profile_media`, but for a file they handed
+in as an organizer for another Entrant, which is that Entrant's, also in the
+versions its people sent it again in, and stays without their name. A file an
+organizer uploaded for the person is let go with the version and purged as any
+detached Media, 30 days later.
 
 It holds the person's Competitions while it runs, as whoever hands something in
 holds the same row shared, so nothing of theirs lands afterwards.

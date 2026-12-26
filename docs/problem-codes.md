@@ -332,7 +332,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_closed` | | The Stage's close has passed, by core's clock. |
 | 409 | `submission_disqualified` | | The Entrant's last submission was disqualified; it sends no other. |
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most there is. |
-| 422 | `file_invalid` | | A file handed in is not one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
+| 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
 | 404 | `submission_not_found` | | The submission an organizer decides on is not the Stage's. |
 | 409 | `submission_changed` | | The submission is not the Entrant's last any more, or its content is gone. Reload it. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of. |

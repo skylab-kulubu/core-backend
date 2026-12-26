@@ -65,7 +65,7 @@ const (
 
 // ErrFileInvalid is the one answer for every file the caller may not hand in,
 // so that it tells nothing of another's.
-var ErrFileInvalid = errors.New("competition: a file is not one the caller uploaded for this")
+var ErrFileInvalid = errors.New("competition: a file is neither the Entrant's here nor the caller's to hand in")
 
 // SubmitRefusal is why an Entrant may not hand in now, as the API's code.
 type SubmitRefusal string
@@ -326,7 +326,7 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	}
 	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, Person: person, Links: links, Files: []SubmissionFile{}}
 	for _, fileID := range in.Files {
-		file, err := s.ownFile(ctx, person, fileID)
+		file, err := s.uploadedFile(ctx, fileID)
 		if err != nil {
 			return StageSubmission{}, false, err
 		}
@@ -335,10 +335,10 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	return s.store.Submit(ctx, w)
 }
 
-// ownFile is a file the person uploaded for a submission and that may be
-// linked; every other one is ErrFileInvalid. Whether it is in use elsewhere
-// the store reads as it writes.
-func (s *Submissions) ownFile(ctx context.Context, person, id uuid.UUID) (SubmissionFile, error) {
+// uploadedFile is a file uploaded for a submission and that may be linked;
+// every other one is ErrFileInvalid. Whether it is the caller's to hand in the
+// store reads as it writes.
+func (s *Submissions) uploadedFile(ctx context.Context, id uuid.UUID) (SubmissionFile, error) {
 	m, err := s.media.Store.Get(ctx, id)
 	if errors.Is(err, media.ErrNotFound) {
 		return SubmissionFile{}, ErrFileInvalid
@@ -346,7 +346,7 @@ func (s *Submissions) ownFile(ctx context.Context, person, id uuid.UUID) (Submis
 	if err != nil {
 		return SubmissionFile{}, err
 	}
-	if m.Purpose != media.PurposeCompetitionSubmission || m.UploadedBy != person {
+	if m.Purpose != media.PurposeCompetitionSubmission {
 		return SubmissionFile{}, ErrFileInvalid
 	}
 	var refused *media.LinkRefusal
