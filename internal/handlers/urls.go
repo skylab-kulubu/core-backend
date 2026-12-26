@@ -398,7 +398,7 @@ func (h *URLHandler) FormStats(c fiber.Ctx) error {
 	return c.JSON(stats)
 }
 
-// withSource narrows a listing to one kind of link (form, event, personal);
+// withSource narrows a listing to one kind of link (form, event, news, personal);
 // an empty filter keeps everything.
 func withSource(items []shorturl.URL, source string) []shorturl.URL {
 	source = strings.ToLower(strings.TrimSpace(source))
@@ -450,13 +450,13 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 // ListMine is GET /v1/urls: the links the caller created.
 //
 //	@Summary		Kendi kısa bağlantılarını listele
-//	@Description	Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal bağlantıyı yöneten tarafa göre süzer (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.
+//	@Description	Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal bağlantıyı yöneten tarafa göre süzer; formun bağlantısı formId, etkinliğinki eventId, bir haberin ortak bağlantısı newsId taşır (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.
 //	@ID				listMyShortLinks
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
-//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,news,personal)
 //	@Success		200			{array}		shorturl.URL
 //	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz ya da kişinin kimliği uuid değil"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -486,13 +486,13 @@ func (h *URLHandler) ListMine(c fiber.Ctx) error {
 // ListAll is GET /v1/urls/all: every link.
 //
 //	@Summary		Bütün kısa bağlantıları listele
-//	@Description	Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
+//	@Description	Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
 //	@ID				listShortLinks
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
-//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,news,personal)
 //	@Success		200			{array}		shorturl.URL
 //	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -522,7 +522,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 // Restore is POST /v1/urls/{id}/restore: a disabled link back in use.
 //
 //	@Summary		Kapatılmış kısa bağlantıyı geri aç
-//	@Description	Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				restoreShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -533,7 +533,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id}/restore [post]
 func (h *URLHandler) Restore(c fiber.Ctx) error {
@@ -628,7 +628,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 // Update is PATCH /v1/urls/{id}: another target or alias.
 //
 //	@Summary		Kısa bağlantıyı değiştir
-//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Haberin ortak bağlantısınınki de değişmez; hedefi haberin sayfasını kendisi izler. Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				updateShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -641,7 +641,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404		{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form ya da haber yönetiyor (managed)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [patch]
 func (h *URLHandler) Update(c fiber.Ctx) error {
@@ -667,7 +667,7 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 // Delete is DELETE /v1/urls/{id}: the link disabled, not erased.
 //
 //	@Summary		Kısa bağlantıyı kapat
-//	@Description	Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				deleteShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -678,7 +678,7 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [delete]
 func (h *URLHandler) Delete(c fiber.Ctx) error {

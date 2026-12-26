@@ -59,17 +59,19 @@ type recipientsResolveItem struct {
 } //	@name	RecipientsResolveItem
 
 type recipientsResolveBody struct {
-	Channel    string                   `json:"channel" validate:"required" enums:"email" example:"email"`
+	Channel    string                   `json:"channel" validate:"required" enums:"email,push" example:"email"`
 	Category   string                   `json:"category" validate:"required" example:"club:duyuru"`
 	Recipients *[]recipientsResolveItem `json:"recipients" validate:"required"`
 } //	@name	RecipientsResolveRequest
 
 // recipientsResolveRow is recipientsResolveResult as it is sent, for the
-// document: {"matched": false} alone, or the rest with matched true.
+// document: matched and yearMember on every recipient, the rest with matched
+// true.
 type recipientsResolveRow struct {
 	Matched        bool    `json:"matched"`
 	Sub            *string `json:"sub,omitempty" format:"uuid" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 	Member         *bool   `json:"member,omitempty"`
+	YearMember     bool    `json:"yearMember"`
 	Allowed        bool    `json:"allowed,omitempty"`
 	Reason         *string `json:"reason,omitempty" enums:"inactive,opted_out,ambiguous"`
 	UnsubscribeURL string  `json:"unsubscribeUrl,omitempty" example:"https://api.example.com/v1/communication-preferences/unsubscribe?t=…"`
@@ -81,14 +83,17 @@ type recipientsResolveAnswer struct {
 	Results []recipientsResolveRow `json:"results"`
 } //	@name	RecipientsResolveAnswer
 
-// recipientsResolveResult is one answer: {"matched": false} alone for a
-// recipient core does not know; "reason" null for an allowed person, as
+// recipientsResolveResult is one answer: "yearMember" on every one, and
+// nothing else with "matched": false for a recipient core does not know;
+// "reason" null for an allowed person, as
 // tracking/resolve answers it; "sub" and "member" left out for an ambiguous
-// address and "unsubscribeUrl" for a person the mail may not go to.
+// address and "unsubscribeUrl" for a person the mail may not go to and for a
+// push.
 type recipientsResolveResult struct {
 	Matched        bool
 	Sub            *string
 	Member         *bool
+	YearMember     bool
 	Allowed        bool
 	Reason         *string
 	UnsubscribeURL string
@@ -96,26 +101,31 @@ type recipientsResolveResult struct {
 
 func (r recipientsResolveResult) MarshalJSON() ([]byte, error) {
 	if !r.Matched {
-		return []byte(`{"matched":false}`), nil
+		return json.Marshal(struct {
+			Matched    bool `json:"matched"`
+			YearMember bool `json:"yearMember"`
+		}{false, r.YearMember})
 	}
 	return json.Marshal(struct {
 		Matched        bool    `json:"matched"`
 		Sub            *string `json:"sub,omitempty"`
 		Member         *bool   `json:"member,omitempty"`
+		YearMember     bool    `json:"yearMember"`
 		Allowed        bool    `json:"allowed"`
 		Reason         *string `json:"reason"`
 		UnsubscribeURL string  `json:"unsubscribeUrl,omitempty"`
-	}{r.Matched, r.Sub, r.Member, r.Allowed, r.Reason, r.UnsubscribeURL})
+	}{r.Matched, r.Sub, r.Member, r.YearMember, r.Allowed, r.Reason, r.UnsubscribeURL})
 }
 
 // Resolve is POST /v1/audiences/recipients/resolve
-// {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…,
+// {"channel":"email","category":"club:duyuru"|"team:<groupId>:haber"|…, or
+// {"channel":"push","category":"event:updates"|"event:reminders"|"event:messages",
 // "recipients":[{"email":…}|{"sub":…}, 1–1000, each once]} → {"results":
-// [{"matched":false} | {"matched":true,"sub","member","allowed","reason",
-// "unsubscribeUrl"}]}, in the order asked.
+// [{"matched":false,"yearMember"} | {"matched":true,"sub","member",
+// "yearMember","allowed","reason","unsubscribeUrl"}]}, in the order asked.
 //
 //	@Summary		Seçilen alıcıları çöz
-//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. Yanıt sorulan sırayla: tanınmayan alıcı yalnız {"matched": false}; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify, göndericinin seçtiği alıcılardan hangilerinin core'un tanıdığı bir kişi olduğunu ve e-postanın her birine gidip gidemeyeceğini sorar. recipients 1–1000 öğe, her biri ya email ya sub (küçük harfli UUID); category club:duyuru, team:<groupId>:haber gibi. channel push yalnız etkinlik bildirimlerini alır (category event:updates, event:reminders ya da event:messages); izinli kişide unsubscribeUrl yoktur. Yanıt sorulan sırayla: her alıcıda matched ve yearMember; tanınmayan alıcıda başka alan yok; tanınan kişide member (kulüp üyesi: bir ekibin, alt ekibin, lider grubunun ya da yönetimin üyesi; yalnız /UYELER kökünde duran, kendi kaydolmuş hesap değildir; en çok 5, Keycloak yanıt vermezken 15 dakika eski), allowed, izinliyse reason null ve unsubscribeUrl (abonelikten çıkış bağlantısı), değilse reason inactive (hesap kapalı ya da siliniyor), opted_out (kanal ya da kategori kapalı) ya da ambiguous (adres birden çok hesabın doğrulanmış adresi; sub ve member yok). yearMember, alıcının bugünün üyelik yılının üyesi olup olmadığıdır ve her soruda veritabanından okunur: kişinin o yılki kaydı geçerliyse ya da sorulan adres hesabı henüz olmayan bir üyenin kaydındaysa true (bu yüzden matched false iken de true olabilir); belirsiz adreste, bugün hiçbir üyelik yılında değilken ve üyelik yılı kapalıyken false. member ile yearMember birbirinden bağımsızdır, ikisi de allowed'ı değiştirmez. Yetki: audience:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 recipients_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveRecipients
 //	@Tags			Duyuru alıcıları
 //	@Security		keycloakApp[audience:read]
@@ -153,11 +163,7 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 	if err := decoder.Decode(&body); err != nil || body.Recipients == nil {
 		return recipientsResolveError(c, commpref.ErrInvalid)
 	}
-	channel, err := commpref.ParseChannel(body.Channel)
-	if err != nil {
-		return recipientsResolveError(c, err)
-	}
-	category, err := commpref.ParseCategory(body.Category)
+	category, channel, err := commpref.ParseSwitch(body.Category, body.Channel)
 	if err != nil {
 		return recipientsResolveError(c, err)
 	}
@@ -188,14 +194,17 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 	}
 	results := make([]recipientsResolveResult, 0, len(decisions))
 	counts := map[commpref.RecipientReason]int{}
-	matched, allowed := 0, 0
+	matched, allowed, yearMembers := 0, 0, 0
 	for _, d := range decisions {
+		if d.YearMember {
+			yearMembers++
+		}
 		if !d.Matched {
-			results = append(results, recipientsResolveResult{})
+			results = append(results, recipientsResolveResult{YearMember: d.YearMember})
 			continue
 		}
 		matched++
-		r := recipientsResolveResult{Matched: true, Allowed: d.Allowed}
+		r := recipientsResolveResult{Matched: true, YearMember: d.YearMember, Allowed: d.Allowed}
 		if d.Sub != uuid.Nil {
 			sub := d.Sub.String()
 			member := d.Member
@@ -212,9 +221,9 @@ func (h *RecipientsResolveHandler) Resolve(c fiber.Ctx) error {
 		results = append(results, r)
 	}
 	// Counts only: never an address, a subject or a link.
-	obslog.Printf(c.Context(), log.Default(), `{"event":"recipients_resolve","client":%q,"scope":%q,"kind":%q,"asked":%d,"matched":%d,"allowed":%d,"inactive":%d,"opted_out":%d,"ambiguous":%d}`,
+	obslog.Printf(c.Context(), log.Default(), `{"event":"recipients_resolve","client":%q,"scope":%q,"kind":%q,"asked":%d,"matched":%d,"allowed":%d,"inactive":%d,"opted_out":%d,"ambiguous":%d,"year_members":%d}`,
 		ident.Client, category.Scope, category.Kind, len(decisions), matched, allowed,
-		counts[commpref.RecipientInactive], counts[commpref.RecipientOptedOut], counts[commpref.RecipientAmbiguous])
+		counts[commpref.RecipientInactive], counts[commpref.RecipientOptedOut], counts[commpref.RecipientAmbiguous], yearMembers)
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	return c.JSON(fiber.Map{"results": results})
 }

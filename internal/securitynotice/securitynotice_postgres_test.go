@@ -200,6 +200,15 @@ func (r *rig) credential(id uuid.UUID, credential string, removed bool, at time.
 	}
 }
 
+func (r *rig) signInAccount(id uuid.UUID, removed bool, at time.Time) {
+	r.t.Helper()
+	if err := pgx.BeginFunc(r.t.Context(), r.pool, func(tx pgx.Tx) error {
+		return r.notices.SignInAccountChanged(r.t.Context(), tx, id, removed, at)
+	}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // sent sends what is due and answers what SkyNotify took, sorted by type.
 func (r *rig) sent() []request {
 	r.t.Helper()
@@ -330,6 +339,35 @@ func TestConsoleChangeIsToldOnce(t *testing.T) {
 	r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
 }
 
+// An account linked or removed in the console is told once, and not to someone
+// signing up or gone.
+func TestConsoleSignInAccountIsTold(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	for what, want := range map[identity.AccountChange]string{
+		identity.AccountChangeIdentityLinked:  "Hesabına yönetici tarafından bir giriş hesabı (Microsoft gibi) bağlandı, artık onunla da giriş yapılabilir.",
+		identity.AccountChangeIdentityRemoved: "Hesabına bağlı giriş hesaplarından biri yönetici tarafından kaldırıldı.",
+	} {
+		event := string(what)
+		r.console(event, id, what, r.now)
+		got := r.sent()
+		if len(got) != 1 || got[0].Variables["EventDetail"] != want {
+			t.Fatalf("%s: told %+v", what, got)
+		}
+		r.alert(got[0], id, "Bir yönetici hesabını değiştirdi")
+		if again, err := r.notices.ConsoleChanged(t.Context(), event, id, what, r.now); !again || err != nil {
+			t.Fatalf("%s: the same event: again %t, %v", what, again, err)
+		}
+	}
+	r.console("gone", uuid.New(), identity.AccountChangeIdentityLinked, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="no_account"} 1`)
+	opened := r.now.Add(-14 * time.Minute)
+	r.change(id, func(u *identity.AccountUser) { u.CreatedAt = &opened })
+	r.console("sign-up", id, identity.AccountChangeIdentityLinked, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
+	r.nothing("nobody else is told")
+}
+
 func TestConsoleChangeNotTold(t *testing.T) {
 	r := newRig(t)
 	id, erased := r.person(oldPrimary, ""), r.person("silinen@example.test", "")
@@ -407,6 +445,29 @@ func TestCredentialEventNotTold(t *testing.T) {
 	if got := r.sent(); len(got) != 1 {
 		t.Fatalf("told %d times", len(got))
 	}
+}
+
+func TestSignInAccountEventIsTold(t *testing.T) {
+	r := newRig(t)
+	id := r.person(oldPrimary, "")
+	for removed, title := range map[bool]string{false: "Giriş hesabı bağlandı", true: "Giriş hesabı kaldırıldı"} {
+		r.signInAccount(id, removed, r.now)
+		got := r.sent()
+		if len(got) != 1 {
+			t.Fatalf("%s: told %d times", title, len(got))
+		}
+		r.alert(got[0], id, title)
+	}
+	r.nothing("a second pass")
+
+	r.signInAccount(id, false, r.now.Add(-24*time.Hour-time.Second))
+	r.metric(`skylab_security_notices_not_told_total{reason="too_old"} 1`)
+	// The Microsoft account offered right after a sign-up is a part of it.
+	opened := r.now.Add(-14 * time.Minute)
+	r.change(id, func(u *identity.AccountUser) { u.CreatedAt = &opened })
+	r.signInAccount(id, false, r.now)
+	r.metric(`skylab_security_notices_not_told_total{reason="sign_up"} 1`)
+	r.nothing("an old link and a sign-up's")
 }
 
 func TestCredentialEventWaitsForKeycloak(t *testing.T) {

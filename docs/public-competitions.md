@@ -183,6 +183,10 @@ The table to show while a Competition runs, at the same address after it:
 - **After `freezeAt`, or the end, nothing tells that something was written**:
   not a row, not the order, not a field, and not the `ETag`. The answer has no
   "last updated" time for that reason; do not show one that suggests it.
+- Of a Competition with several Stages it is the table of the last one somebody
+  advanced to before that table stood still, with `stage`, that Stage's name,
+  when it has one: who did not advance is not in it ([competitions.md](competitions.md) "Several Stages").
+  The published version is the whole Competition's and has no `stage`.
 - No parameter changes the table: `stage`, `asOf` and any other are ignored.
 - Read it every ten seconds while it is `live`, once a minute otherwise.
 

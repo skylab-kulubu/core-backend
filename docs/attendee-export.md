@@ -61,8 +61,9 @@ no-store`, `X-Content-Type-Options: nosniff`.
 
 ## Reports
 
-The person columns open every report: Ad, Soyad, E-posta, Üye/Misafir. A
-member's name and address are their account's; an erased account writes
+The person columns open every report: Ad, Soyad, E-posta, Hesabıyla/Misafir
+("Hesabıyla": registered with a SKY LAB account). A member's name and
+address are their account's; an erased account writes
 "Silinmiş kullanıcı" and nothing else. The reports about the people
 themselves (`attendees`, `session`, `entries`) follow them with Telefon,
 Üniversite, Bölüm and Sınıf: a guest's phone, university, department and

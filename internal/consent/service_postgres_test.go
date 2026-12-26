@@ -3,6 +3,7 @@ package consent_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/url"
 	"strings"
@@ -122,7 +123,14 @@ func TestGuestGrantWaitsForItsConfirmationAndKeepsNoIP(t *testing.T) {
 		t.Fatalf("links %v", mails[0].vars)
 	}
 	for _, link := range mails[0].vars {
-		if strings.Contains(link, "ada") {
+		// The token is random base64, which may spell "ada": what it holds
+		// is read.
+		token := tokenOf(t, link)
+		held, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Replace(link, token, "", 1), "ada") || bytes.Contains(bytes.ToLower(held), []byte("ada@")) {
 			t.Fatalf("a link carries the address: %s", link)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/testjson"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -362,7 +363,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 		t.Fatalf("penalty %d %s", penalty.status, penalty.raw)
 	}
 	board = competitionCall(t, app, fiber.MethodGet, base+"/leaderboard", "")
-	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["rawScore"] != 50.0 || row["adjustments"] != -7.5 {
+	if row := board.body["rows"].([]any)[0].(map[string]any); row["score"] != 42.5 || row["rawScore"] != 50.0 || row["adjustments"] != -7.5 || row["tieReopened"] != false {
 		t.Errorf("row after the penalty %v", row)
 	}
 	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, " "+key+" "); got.status != fiber.StatusCreated || got.body["id"] != penalty.body["id"] {
@@ -374,7 +375,7 @@ func TestCompetitionHTTPFlow(t *testing.T) {
 	if got := competitionCallWithKey(t, app, base+"/adjustments", fine, strings.Repeat("k", 129)); got.status != fiber.StatusBadRequest || got.body["code"] != "request_key_too_long" {
 		t.Errorf("too long a key %d %s", got.status, got.raw)
 	}
-	if got := competitionCall(t, app, fiber.MethodGet, base+"/adjustments", ""); len(got.list) != 1 {
+	if got := competitionCall(t, app, fiber.MethodGet, base+"/adjustments", ""); len(got.list) != 1 || got.list[0].(map[string]any)["lapsed"] != false {
 		t.Errorf("adjustments %s", got.raw)
 	}
 	undo := base + "/adjustments/" + penalty.body["id"].(string) + "/revoke"
@@ -489,7 +490,7 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 	if got := competitionCall(t, organizer, "POST", one+"/open", ""); got.status != fiber.StatusOK {
 		t.Fatalf("open %d %s", got.status, got.raw)
 	}
-	if got := competitionCall(t, organizer, "POST", one+"/scores", `{"entrantId":"`+entrantID+`","points":73291.5}`); got.status != fiber.StatusCreated {
+	if got := competitionCall(t, organizer, "POST", one+"/scores", `{"entrantId":"`+entrantID+`","points":73291.5}`); got.status != fiber.StatusCreated || !testjson.HasNumber(t, []byte(got.raw), 73291.5) {
 		t.Fatalf("score %d %s", got.status, got.raw)
 	}
 
@@ -498,7 +499,7 @@ func TestMyCompetitionsHTTP(t *testing.T) {
 	if got.status != fiber.StatusOK || len(got.list) != 1 {
 		t.Fatalf("mine %d %s", got.status, got.raw)
 	}
-	if strings.Contains(got.raw, "73291") {
+	if testjson.HasNumber(t, []byte(got.raw), 73291.5) {
 		t.Errorf("an unpublished score is in the answer: %s", got.raw)
 	}
 	row := got.list[0].(map[string]any)

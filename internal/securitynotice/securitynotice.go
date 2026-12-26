@@ -1,9 +1,10 @@
 // Package securitynotice tells a person that their account changed: their
-// password, a passkey, an authenticator app or an e-mail address, whether
-// they changed it or an administrator did (docs/account-security-notices.md).
+// password, a passkey, an authenticator app, a linked sign-in account or an
+// e-mail address, whether they changed it or an administrator did
+// (docs/account-security-notices.md).
 //
-// A change reaches it one of four ways: a credential event of Keycloak's
-// (CredentialChanged), the user sync's comparison of the addresses
+// A change reaches it one of four ways: an event of Keycloak's
+// (CredentialChanged, SignInAccountChanged), the user sync's comparison of the addresses
 // (TellAddressChanges), core's own administrator writes (AccountChanged) and
 // an administrator's in Keycloak's console (ConsoleChanged). Each queues a
 // mail_outbox row of kind security_notice, which DeliverMail sends.
@@ -94,6 +95,23 @@ func (n *Notices) CredentialChanged(ctx context.Context, tx pgx.Tx, person uuid.
 		n.notTold(otherCredential)
 		return nil
 	}
+	return n.eventFound(ctx, tx, person, what, at)
+}
+
+// SignInAccountChanged queues, in the event's transaction tx, that a sign-in
+// account of an identity provider was linked to person's account, or removed.
+// A repeat of the event never gets here (consumed_events). No error names the
+// person.
+func (n *Notices) SignInAccountChanged(ctx context.Context, tx pgx.Tx, person uuid.UUID, removed bool, at time.Time) error {
+	what := signInAccountLinked
+	if removed {
+		what = signInAccountRemoved
+	}
+	return n.eventFound(ctx, tx, person, what, at)
+}
+
+// eventFound queues what a user event of at says; one without a time is now's.
+func (n *Notices) eventFound(ctx context.Context, tx pgx.Tx, person uuid.UUID, what change, at time.Time) error {
 	if at.IsZero() {
 		at = n.now()
 	}

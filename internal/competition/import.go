@@ -130,7 +130,7 @@ type ImportedEntrant struct {
 // ImportRefusal are the rows of one name in the file that cannot be written
 // for one reason.
 type ImportRefusal struct {
-	Code string `json:"code" enums:"entrant_not_found,not_entrant,entrant_ambiguous,email_ambiguous,entrant_inactive,own_entrant,duplicate_entrant,score_exists,verdict_changed,revoked_before,points_invalid,rank_invalid,time_invalid,verdict_unknown,unknown_item,verdict_outside_stage,verdict_in_future,verdict_time_required" example:"entrant_not_found"`
+	Code string `json:"code" enums:"entrant_not_found,not_entrant,entrant_ambiguous,email_ambiguous,entrant_inactive,entrant_not_in_stage,own_entrant,duplicate_entrant,score_exists,verdict_changed,revoked_before,points_invalid,rank_invalid,time_invalid,verdict_unknown,unknown_item,verdict_outside_stage,verdict_in_future,verdict_time_required" example:"entrant_not_found"`
 	// Source is whom the rows name, as the file does, an e-mail masked.
 	Source string `json:"source" example:"a***@example.com"`
 	// Item is the question of an unknown_item.
@@ -452,6 +452,8 @@ func (r importRequest) resolve(s ImportState, entrants importEntrants, row impor
 		return refused(code, "")
 	case entrant.Status != EntrantActive:
 		return refused(ImportEntrantInactive, "")
+	case !s.Stage.has(entrant.ID):
+		return refused(string(ErrNotInStage), "")
 	case inEntrant(r.p, *entrant):
 		return refused(ImportOwnEntrant, "")
 	case row.code != "" && row.code != ImportVerdictUnknown:

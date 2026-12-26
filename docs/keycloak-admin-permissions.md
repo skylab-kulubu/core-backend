@@ -23,6 +23,7 @@ The point is to let the public edge refuse `/admin` on Keycloak's public name (K
 | Person card accounts ([user-accounts.md](user-accounts.md)) | `GET /users/{id}/credentials`, `GET /users/{id}/federated-identity`, `GET /users/{id}/sessions`, `GET /attack-detection/brute-force/users/{id}`, `GET /users?email=…&exact=true`, `GET /users?q=schoolEmail:…` / `q=personalEmail:…`, the roles held in effect (`GET /users/{id}/role-mappings/realm/composite`, `GET /users/{id}/role-mappings/clients/{client}/composite` per client; `GET /clients` kept ten minutes) | `view-users` (`view-clients` for the client list) |
 | Person card writes | `PUT /users/{id}` (`enabled` alone; `emailVerified` / `requiredActions` alone; or the whole profile with the e-mail, names and attributes), `PUT /users/{id}/reset-password`, `PUT /users/{id}/execute-actions-email`, `PUT /users/{id}/send-verify-email`, `DELETE /users/{id}/credentials/{credential}`, `DELETE /users/{id}/federated-identity/{provider}`, `DELETE /attack-detection/brute-force/users/{id}` | `manage-users` |
 | Sign-in events | `GET /events?user={id}&type=LOGIN&type=LOGIN_ERROR…&max=10` | `view-events` (granted by e-skylab-keycloak's service-roles step; without it the card says the events cannot be read, nothing fails) |
+| The password an account's update set ([console-audit.md](console-audit.md#an-accounts-update)) | `GET /users/{id}/credentials`, `GET /events?user={id}&type=UPDATE_CREDENTIAL&dateFrom=…&max=20` | `view-users`, `view-events` |
 
 Core never writes under `/clients`.
 
