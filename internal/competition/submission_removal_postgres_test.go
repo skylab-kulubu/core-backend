@@ -55,8 +55,8 @@ func (h handingIn) removals(t *testing.T) (out []int) {
 }
 
 // An organizer empties one version, on its people's request: an earlier one or
-// the last, whatever became of the Competition. Its place, status and time
-// stay, and the other versions with what they hold.
+// the last, also of a cancelled Competition. Its place, status and time stay, and
+// the other versions with what they hold.
 func TestPostgresAnOrganizerRemovesWhatWasHandedIn(t *testing.T) {
 	h := newHandingIn(t, "Ada", "Grace")
 	ctx := t.Context()
@@ -104,34 +104,96 @@ func TestPostgresAnOrganizerRemovesWhatWasHandedIn(t *testing.T) {
 		t.Errorf("handed in again: %+v", again)
 	}
 
-	// What somebody asked to have taken out does not wait for the Competition,
-	// its close or its Stage.
 	third := h.mine(t, ada).Submissions[0]
-	graces := h.sent(t, h.people["Grace"], link("https://example.com/g"))
 	if _, err := h.svc.Cancel(ctx, agcLeader, h.id, "Ertelendi"); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.remove(agcLeader, third); err != nil {
 		t.Errorf("of a cancelled Competition: %v", err)
 	}
-	for _, sql := range []string{`UPDATE competition_submission_versions SET stage_id = $2 WHERE id = $1`,
-		`UPDATE competition_stages SET archived_at = now() WHERE id = $2 AND $1::uuid IS NOT NULL`} {
-		if _, err := h.pool.Exec(ctx, sql, graces.ID, h.final); err != nil {
-			t.Fatal(err)
+}
+
+// What somebody asked to have taken out does not wait for what is archived to
+// come back: an organizer finds it in the list and empties it. Everyone else is
+// answered as before: what is archived is not there.
+func TestPostgresWhatIsArchivedIsFoundAndEmptied(t *testing.T) {
+	h := newHandingIn(t, "Ada", "Grace")
+	ctx := t.Context()
+	ada := h.people["Ada"]
+	h.set(t, h.final, openSettings())
+	advanced := h.advance(t, h.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: h.ids("Ada")})
+	file := h.upload(t, ada, "application/pdf", 8)
+	if _, _, err := h.subs.Submit(ctx, ada, h.id, h.final, competition.SubmissionInput{Files: []uuid.UUID{file}}); err != nil {
+		t.Fatal(err)
+	}
+	h.sent(t, ada, link("https://example.com/1"))
+	h.sent(t, ada, link("https://example.com/2"))
+	staff := h.member(t, &club{}, "Linus", "Torvalds")
+	h.assigned(t, h.id, staff)
+	entrant := h.entrants["Ada"]
+	// emptied finds the versions of the Stage in the list and empties one;
+	// refused is what the list says to others.
+	emptied := func(where string, stage uuid.UUID, at, want int, refused error) {
+		t.Helper()
+		if _, err := h.subs.Mine(ctx, ada, h.id, stage); !errors.Is(err, competition.ErrNotFound) {
+			t.Errorf("%s: its Entrant reads: %v", where, err)
+		}
+		for name, p := range map[string]authz.Principal{"its Entrant": ada, "a member": agcMember} {
+			if _, err := h.subs.List(ctx, p, h.id, stage, nil); !errors.Is(err, refused) {
+				t.Errorf("%s: %s lists: %v", where, name, err)
+			}
+		}
+		if last, err := h.subs.List(ctx, staff, h.id, stage, nil); err != nil || len(last) != 1 {
+			t.Errorf("%s: its staff list %+v, %v", where, last, err)
+		}
+		all, err := h.subs.List(ctx, agcLeader, h.id, stage, &entrant)
+		if err != nil || len(all) != want || all[at].ContentRemoved {
+			t.Fatalf("%s: %+v, %v", where, all, err)
+		}
+		if err := h.subs.RemoveContent(ctx, agcLeader, h.id, stage, all[at].ID); err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
+		if v := h.version(t, all[at]); v.content || v.files != 0 {
+			t.Errorf("%s: %+v", where, v)
+		}
+		if all, err = h.subs.List(ctx, agcLeader, h.id, stage, &entrant); err != nil || !all[at].ContentRemoved {
+			t.Errorf("%s, afterwards: %+v, %v", where, all, err)
 		}
 	}
+
+	h.undo(t, advanced.ID)
+	if _, err := h.svc.ArchiveStage(ctx, agcLeader, h.id, h.final, "Final yapılmadı"); err != nil {
+		t.Fatal(err)
+	}
+	history, err := h.svc.History(ctx, agcLeader, h.id)
+	if err != nil || history[0].Kind != audit.StageArchived {
+		t.Fatalf("history: %+v, %v", history, err)
+	}
+	emptied("a Stage taken out", *history[0].Data.StageID, 0, 1, competition.ErrForbidden)
+
 	if err := h.svc.Archive(ctx, agcLeader, h.id); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.subs.RemoveContent(ctx, agcLeader, h.id, h.final, graces.ID); err != nil {
-		t.Errorf("of an archived Competition and Stage: %v", err)
+	emptied("an archived Competition", h.first, 0, 2, competition.ErrNotFound)
+	if _, err := h.svc.Restore(ctx, agcLeader, h.id); err != nil {
+		t.Fatal(err)
 	}
-	if v := h.version(t, graces); v.content {
-		t.Errorf("of an archived Competition and Stage: %+v", v)
+	if err := h.events.Archive(ctx, h.event.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	emptied("an archived Event", h.first, 1, 2, competition.ErrNotFound)
+
+	if _, err := h.subs.List(ctx, agcLeader, h.id, uuid.New(), nil); !errors.Is(err, competition.ErrStageNotFound) {
+		t.Errorf("no Stage: %v", err)
+	}
+	if _, err := h.subs.List(ctx, agcLeader, uuid.New(), h.first, nil); !errors.Is(err, competition.ErrNotFound) {
+		t.Errorf("no Competition: %v", err)
 	}
 }
 
-func TestPostgresOnlyWhoDecidesOnASubmissionRemovesIt(t *testing.T) {
+// It cannot be undone, so it is for who may archive the Competition and hide a
+// name: its staff decide on a submission, and empty none.
+func TestPostgresOnlyWhoArchivesTheCompetitionRemovesASubmission(t *testing.T) {
 	h := newHandingIn(t, "Ada", "Grace")
 	ctx := t.Context()
 	sub := h.sent(t, h.people["Ada"], link("https://example.com"))
@@ -143,6 +205,11 @@ func TestPostgresOnlyWhoDecidesOnASubmissionRemovesIt(t *testing.T) {
 	if _, err := h.svc.AddEntrants(ctx, ykMember, h.id, []uuid.UUID{tk.ID}); err != nil {
 		t.Fatal(err)
 	}
+	staff := h.member(t, &club{}, "Linus", "Torvalds")
+	h.assigned(t, h.id, staff)
+	if _, err := h.subs.SetStatus(ctx, staff, h.id, h.first, sub.ID, competition.SubmissionStatusInput{Status: competition.SubmissionAccepted}); err != nil {
+		t.Fatalf("its staff decide: %v", err)
+	}
 	service := ykMember
 	service.ID, service.ServiceAccount = uuid.NewString(), true
 	for name, refused := range map[string]struct {
@@ -153,6 +220,7 @@ func TestPostgresOnlyWhoDecidesOnASubmissionRemovesIt(t *testing.T) {
 		"its own Entrant":           {h.people["Ada"], h.first, sub.ID, competition.ErrForbidden},
 		"another Entrant":           {h.people["Grace"], h.first, sub.ID, competition.ErrForbidden},
 		"a member":                  {agcMember, h.first, sub.ID, competition.ErrForbidden},
+		"its staff":                 {staff, h.first, sub.ID, competition.ErrForbidden},
 		"an organizer who competes": {agcLeader, h.first, sub.ID, competition.ErrCompetesHere},
 		"a service account":         {service, h.first, sub.ID, competition.ErrForbidden},
 		"another Stage's":           {ykMember, h.final, sub.ID, competition.ErrSubmissionNotFound},
