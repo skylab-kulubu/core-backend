@@ -290,6 +290,10 @@ type LeaderboardRow struct {
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`
+	// PartiallyJudged is whether fewer judges scored the Entrant than the
+	// Stage asks for, or one of them not on every criterion; absent when not,
+	// and in a Stage judges do not score.
+	PartiallyJudged bool `json:"partiallyJudged,omitempty"`
 }
 
 // HistoryEvent is a row of a Competition's lifecycle record

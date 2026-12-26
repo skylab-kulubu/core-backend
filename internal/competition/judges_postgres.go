@@ -17,7 +17,11 @@ type PostgresJudging struct{ pool *pgxpool.Pool }
 func NewPostgresJudging(pool *pgxpool.Pool) *PostgresJudging { return &PostgresJudging{pool: pool} }
 
 func (s *PostgresJudging) Judges(ctx context.Context, competitionID uuid.UUID) ([]Judge, error) {
-	rows, err := s.pool.Query(ctx, `
+	return queryJudges(ctx, s.pool, competitionID)
+}
+
+func queryJudges(ctx context.Context, q querier, competitionID uuid.UUID) ([]Judge, error) {
+	rows, err := q.Query(ctx, `
 		SELECT j.id, j.user_id, COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			j.stage_ids, j.assigned_at, g.id, COALESCE(g.account_state, ''), COALESCE(g.first_name, ''), COALESCE(g.last_name, ''), j.revoked_at
 		FROM competition_judges j

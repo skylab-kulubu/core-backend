@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"errors"
-	"log"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -31,9 +30,6 @@ var judgingInputDetails = map[competition.InvalidReason]string{
 }
 
 func judgingError(c fiber.Ctx, err error) error {
-	if handled, answer := privateProblem(c, err, log.Printf); handled {
-		return answer
-	}
 	var reason competition.InvalidReason
 	switch {
 	case errors.As(err, &reason) && judgingInputDetails[reason] != "":
@@ -53,7 +49,7 @@ func judgingError(c fiber.Ctx, err error) error {
 	case errors.Is(err, identity.ErrClubMembersUnavailable):
 		return directoryUnavailable(c)
 	}
-	return competitionError(c, err)
+	return submissionError(c, err)
 }
 
 // onID runs do for the caller and the :id Competition or submission; its answer
@@ -97,6 +93,33 @@ func (h *CompetitionJudgingHandler) Judges(c fiber.Ctx) error {
 	return h.onID(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
 		judges, err := h.svc.Judges(c.Context(), p, id)
 		return judges, fiber.StatusOK, err
+	})
+}
+
+// Progress is GET /v1/competitions/{id}/stages/{stageId}/judging.
+//
+//	@Summary		Jürinin ilerlemesini getir
+//	@Description	Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.
+//	@ID				getCompetitionJudging
+//	@Tags			Yarışmalar
+//	@Security		keycloak
+//	@Produce		json
+//	@Param			id		path		string	true	"Yarışma"	format(uuid)
+//	@Param			stageId	path		string	true	"Aşama"	format(uuid)
+//	@Success		200		{object}	competition.JudgingProgress
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz (invalid_id)"
+//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da çağıran bu yarışmada yarışıyor (competes_here)"
+//	@Failure		404		{object}	openapi.Problem	"Aşama yok ya da jürili değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+//	@Router			/competitions/{id}/stages/{stageId}/judging [get]
+func (h *CompetitionJudgingHandler) Progress(c fiber.Ctx) error {
+	stageID, ok := pathID(c, "stageId")
+	if !ok {
+		return badID(c, "stageId")
+	}
+	return h.onID(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
+		progress, err := h.svc.Progress(c.Context(), p, id, stageID)
+		return progress, fiber.StatusOK, err
 	})
 }
 

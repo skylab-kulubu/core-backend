@@ -136,6 +136,9 @@ type ScoreBreakdown struct {
 	// Items are the results on the Stage's Items, in their order; absent in
 	// a Stage without any.
 	Items []scoring.ItemResult `json:"items,omitempty"`
+	// PartiallyJudged is the row's on the leaderboard, of any Stage in a score
+	// made of several.
+	PartiallyJudged bool `json:"partiallyJudged,omitempty"`
 	// Stages is what each Stage gave to a score made of several, which is all
 	// the row says of them then; absent where one Stage decides.
 	Stages []StageScore `json:"stages,omitempty"`
@@ -215,6 +218,9 @@ const (
 	// WarningMissingStageScores: Entrants in a result made of several Stages
 	// without a score in one of them, which gives them nothing there.
 	WarningMissingStageScores = "missing_stage_scores"
+	// WarningPartiallyJudged: Entrants whose score is of fewer judges than
+	// the Stage asks for, or of one who did not score every criterion.
+	WarningPartiallyJudged = "partially_judged"
 	// WarningLastStageEmpty: nobody advanced to the last of several Stages, so
 	// a publication is refused (ErrLastStageEmpty). It names no Entrant.
 	WarningLastStageEmpty = "last_stage_empty"
@@ -222,7 +228,7 @@ const (
 
 // ResultWarning is what the organizer should see before publishing.
 type ResultWarning struct {
-	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores,last_stage_empty" example:"shared_ranks"`
+	Code       string      `json:"code" enums:"unscored_entrants,shared_ranks,team_too_small,team_too_large,ranks_without_award,awards_without_entrant,recipients_not_in_result,organizer_awards,missing_stage_scores,partially_judged,last_stage_empty" example:"shared_ranks"`
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 	// AwardIDs are the Awards of awards_without_entrant; absent in the
 	// others.
@@ -300,7 +306,9 @@ type draft struct {
 	shared        []uuid.UUID
 	// missing are the rows without a score in one of the Stages of a
 	// composite.
-	missing  []uuid.UUID
+	missing []uuid.UUID
+	// partial are the rows partially judged.
+	partial  []uuid.UUID
 	awarding awarding
 }
 
@@ -338,15 +346,18 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		e := byID[place.EntrantID]
 		row := ResultRow{
 			Position: i + 1, Rank: *place.Rank, EntrantID: e.ID, TeamName: e.TeamName, NameState: NameShown, NameHiddenInSeries: e.NameHiddenInSeries, Members: resultMembers(e),
-			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, PenaltySeconds: place.PenaltySeconds, Items: place.Items},
+			Score: *place.Score, ScoreBreakdown: ScoreBreakdown{RawScore: *place.RawScore, Adjustments: place.Adjustments, PenaltyTime: place.PenaltyTime, PenaltySeconds: place.PenaltySeconds, Items: place.Items, PartiallyJudged: place.PartiallyJudged},
 			tieKeys: standings[i].TieKeys,
 		}
 		if parts != nil {
 			// The last Stage's penalties are in what that Stage gave.
-			row.ScoreBreakdown = ScoreBreakdown{RawScore: row.Score, Stages: parts[e.ID]}
+			row.ScoreBreakdown = ScoreBreakdown{RawScore: row.Score, Stages: parts[e.ID], PartiallyJudged: place.PartiallyJudged}
 			if slices.ContainsFunc(row.Stages, func(s StageScore) bool { return s.Score == nil }) {
 				d.missing = append(d.missing, e.ID)
 			}
+		}
+		if row.PartiallyJudged {
+			d.partial = append(d.partial, e.ID)
 		}
 		switch {
 		case e.NameHidden:
@@ -378,6 +389,9 @@ func (l stageLedger) draft(c Competition) (draft, error) {
 		}
 		for _, part := range row.Stages {
 			fmt.Fprintf(places, "stage %s %d\n", part.StageID, int64(part.Points))
+		}
+		if row.PartiallyJudged {
+			fmt.Fprintf(places, "partially judged\n")
 		}
 	}
 	d.standingsHash = digestOf(places)
@@ -416,6 +430,9 @@ func (l stageLedger) digest(c Competition) string {
 	}
 	for _, a := range sortedByID(l.adjustments, func(a Adjustment) uuid.UUID { return a.ID }) {
 		fmt.Fprintf(h, "adjustment %s %t\n", a.ID, a.RevokedAt == nil)
+	}
+	for _, given := range sortedByID(l.judged, func(j JudgedScore) uuid.UUID { return j.ID }) {
+		fmt.Fprintf(h, "judged %s %t\n", given.ID, given.RevokedAt == nil)
 	}
 	for _, a := range l.awards {
 		from, to := 0, 0
@@ -520,6 +537,9 @@ func (s *service) ledger(ctx context.Context, competitionID uuid.UUID) (l stageL
 	if l.awards, err = s.store.Awards(ctx, competitionID); err != nil {
 		return stageLedger{}, err
 	}
+	if l.judged, err = s.store.JudgedScores(ctx, competitionID); err != nil {
+		return stageLedger{}, err
+	}
 	return l, nil
 }
 
@@ -549,6 +569,15 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	if err := s.allow(p, ev, authz.Read); err != nil {
 		return ResultPreview{}, err
 	}
+	var of []uuid.UUID
+	for i, st := range c.Stages {
+		if i == len(c.Stages)-1 || c.composite().Kind != scoring.LastStage {
+			of = append(of, st.ID)
+		}
+	}
+	if err := s.scoredTheirs(ctx, p, c.ID, of...); err != nil {
+		return ResultPreview{}, err
+	}
 	l, err := s.ledger(ctx, c.ID)
 	if err != nil {
 		return ResultPreview{}, err
@@ -573,6 +602,9 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	}
 	if len(d.missing) > 0 {
 		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningMissingStageScores, EntrantIDs: d.missing})
+	}
+	if len(d.partial) > 0 {
+		out.Warnings = append(out.Warnings, ResultWarning{Code: WarningPartiallyJudged, EntrantIDs: d.partial})
 	}
 	small, large := teamsOutOfSize(c, d.rows)
 	if len(small) > 0 {

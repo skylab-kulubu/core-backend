@@ -377,6 +377,7 @@ one that is not a UUID or comes with a `period`.
 | 404 | `judge_not_found` | | The judge is not the Competition's, or was taken off. |
 | 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions, and no judge scores any more. Correct the Event's date if it is wrong. |
 | 409 | `result_published` | | A judge's score or recusal once a result of the Competition is published. |
+| 403 | `judges_here` | | An organizer who judges a Stage asks for its table or file, the preview of a result it is part of, or an advancement from it by rank or score, with a submission left to score. They score it, recuse themselves from it, or leave the judges. |
 | 409 | `pick_taken` | | The judge gave that place to another submission of the Stage. They take that one back first (`pick: null`). |
 | 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |

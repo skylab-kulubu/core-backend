@@ -349,7 +349,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**) |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard[?stageId=&asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `stageId` is the Stage, the first one without it. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
+| `GET /v1/competitions/{id}/leaderboard[?stageId=&asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); in a Stage judges score, `items` is what they gave on each criterion and `partiallyJudged` whether not all of them did ([competition-judging.md](competition-judging.md#the-table)); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `stageId` is the Stage, the first one without it. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
 | `GET /v1/competitions/{id}/leaderboard.csv[?stageId=&withEmail=true]` | | `200` the leaderboard as a CSV file. See **The leaderboard as a file** below |
 | `GET /v1/competitions/{id}/me/leaderboard` | | `200` the table a person who is in the Competition may see. See **Who sees the table** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
@@ -619,7 +619,8 @@ next one is published from the ledger as it is then.
 `GET …/leaderboard.csv` is the leaderboard for a spreadsheet: the place, the
 name as shown, the kind, the score, the penalties and bonuses, the penalty
 time (minutes by the ICPC rules, seconds by the AtCoder ones) and a column a
-question. UTF-8 with a byte order mark,
+question, or a judged criterion, with one that says whose judges are not
+complete. UTF-8 with a byte order mark,
 semicolons and decimal commas, as Excel opens it on a Turkish system; a name
 that looks like a formula stays a text. It has no e-mail address.
 `withEmail=true` adds them, a team's of all its members: that needs the right
@@ -1303,7 +1304,9 @@ in the last of several Stages, which names nobody. `unscored_entrants` are activ
 Entrants left out for want of a score, `shared_ranks` those that share a
 rank, `team_too_small` and `team_too_large` the teams of the result with fewer
 members than `teamMin` or more than `teamMax`, `missing_stage_scores` those
-without a score in one Stage of a composite result (**Several Stages**); each
+without a score in one Stage of a composite result (**Several Stages**),
+`partially_judged` those whose judges are not complete
+([competition-judging.md](competition-judging.md#the-table)); each
 names its `entrantIds`. The others come only with an Award
 (**Awards**) and a ranked Entrant:
 
@@ -1315,7 +1318,7 @@ names its `entrantIds`. The others come only with an Award
 | `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, its staff, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
-and adjustment (tiebreaks too) and whether it is live, every Entrant, its
+and adjustment (tiebreaks too) and whether it is live, what the judges gave, every Entrant, its
 status and who is in a team, the Awards and who they are given to, and the last published version.
 `POST …/results` sends it back, and core computes it again in the transaction
 that writes, holding the Competition's row. So an organizer publishes what they saw or nothing, and of

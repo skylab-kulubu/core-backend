@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,13 @@ func querySeats(ctx context.Context, q querier, person uuid.UUID, competitionID 
 			&s.event.ID, &s.event.Name, &s.event.StartDate, &s.event.EndDate, &s.published)
 		return s, err
 	})
+}
+
+// judgedSQL is whether judges score the version: one handed in after the first
+// result was published is scored by nobody, and takes no score off the one
+// before it.
+func judgedSQL(version string) string {
+	return `NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = ` + version + `.competition_id AND r.published_at < ` + version + `.submitted_at)`
 }
 
 // queryDocket is the Competition's, with one judge's cards and recusals, or
@@ -65,7 +73,7 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, v.status IN ('pending', 'accepted') AND v.content_removed_at IS NULL
 		FROM competition_submission_versions v
 		WHERE v.competition_id = $1 AND v.version = (SELECT max(l.version) FROM competition_submission_versions l
-			WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id)
+			WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id AND `+judgedSQL("l")+`)
 		ORDER BY v.submitted_at, v.id`, competitionID)
 	if err != nil {
 		return d, err
@@ -98,19 +106,102 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 	}
 	var card judgeCard
 	var kept []byte
-	_, err = pgx.ForEachRow(rows, []any{&judge, &about, &card.id, &kept, &card.pick, &card.comment, &card.at}, func() error {
-		var thousandths map[uuid.UUID]int64
-		if err := json.Unmarshal(kept, &thousandths); err != nil {
-			return err
-		}
-		card.points = make(map[uuid.UUID]scoring.Points, len(thousandths))
-		for item, points := range thousandths {
-			card.points[item] = scoring.Points(points)
-		}
+	_, err = pgx.ForEachRow(rows, []any{&judge, &about, &card.id, &kept, &card.pick, &card.comment, &card.at}, func() (err error) {
+		card.points, err = pointsOf(kept)
 		d.cards[[2]uuid.UUID{judge, about}] = card
-		return nil
+		return err
 	})
 	return d, err
+}
+
+// pointsOf reads competition_judge_scores.scores.
+func pointsOf(kept []byte) (map[uuid.UUID]scoring.Points, error) {
+	var thousandths map[uuid.UUID]int64
+	if err := json.Unmarshal(kept, &thousandths); err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]scoring.Points, len(thousandths))
+	for item, points := range thousandths {
+		out[item] = scoring.Points(points)
+	}
+	return out, nil
+}
+
+func (s *PostgresStore) JudgedScores(ctx context.Context, competitionID uuid.UUID) ([]JudgedScore, error) {
+	return queryJudgedScores(ctx, s.pool, competitionID)
+}
+
+func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) ([]JudgedScore, error) {
+	rows, err := q.Query(ctx, `
+		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, s.scores, COALESCE(s.pick, 0), s.recorded_at, LEAST(s.revoked_at, later.submitted_at)
+		FROM competition_judge_scores s
+		JOIN competition_judges j ON j.id = s.judge_id
+		JOIN competition_submission_versions v ON v.id = s.version_id
+		LEFT JOIN competition_submission_versions later
+			ON later.stage_id = v.stage_id AND later.entrant_id = v.entrant_id AND later.version = v.version + 1 AND `+judgedSQL("later")+`
+		WHERE j.competition_id = $1 AND NOT EXISTS (
+			SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
+			WHERE m.entrant_id = v.entrant_id AND t.owner_id = j.user_id)
+		ORDER BY s.recorded_at, s.id`, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (g JudgedScore, err error) {
+		var kept []byte
+		if err := row.Scan(&g.ID, &g.StageID, &g.JudgeID, &g.EntrantID, &kept, &g.Pick, &g.RecordedAt, &g.RevokedAt); err != nil {
+			return g, err
+		}
+		g.Points, err = pointsOf(kept)
+		return g, err
+	})
+}
+
+func (s *PostgresJudging) Unscored(ctx context.Context, person, competitionID uuid.UUID) (out []uuid.UUID, err error) {
+	err = s.read(ctx, func(tx pgx.Tx) error {
+		seats, err := querySeats(ctx, tx, person, &competitionID)
+		if err != nil || len(seats) == 0 || seats[0].refusal() != nil {
+			return err
+		}
+		d, err := queryDocket(ctx, tx, competitionID, &seats[0].id)
+		if err != nil {
+			return err
+		}
+		queues, err := d.queues(seats[0])
+		for _, q := range queues {
+			if slices.ContainsFunc(q.Submissions, func(sub JudgingSubmission) bool { return !sub.Scored }) {
+				out = append(out, q.ID)
+			}
+		}
+		return err
+	})
+	return out, err
+}
+
+func (s *PostgresJudging) Progress(ctx context.Context, competitionID, stageID, reader uuid.UUID) (out JudgingProgress, err error) {
+	err = s.read(ctx, func(tx pgx.Tx) error {
+		if err := refuseCompetitor(ctx, tx, competitionID, reader); err != nil {
+			return err
+		}
+		d, err := queryDocket(ctx, tx, competitionID, nil)
+		if err != nil {
+			return err
+		}
+		at := slices.IndexFunc(d.stages, func(st Stage) bool { return st.ID == stageID })
+		if at < 0 {
+			return ErrStageNotFound
+		}
+		judges, err := queryJudges(ctx, tx, competitionID)
+		if err != nil {
+			return err
+		}
+		var published bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, competitionID).Scan(&published); err != nil {
+			return err
+		}
+		out, err = d.progress(judges, d.stages[at], published)
+		return err
+	})
+	return out, err
 }
 
 func (s *PostgresJudging) JudgesNow(ctx context.Context, person uuid.UUID) (bool, error) {

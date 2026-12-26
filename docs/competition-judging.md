@@ -6,7 +6,8 @@ an organizer assigns to one Competition, a club member or a guest of the club
 with an account. Being a judge gives no other right to the Competition.
 
 On this page: [who judges](#judges), [what a judge does](#judging),
-[how it becomes a score](#scoring).
+[how far they are](#progress), [how it becomes a score](#scoring) and
+[who sees it](#the-table).
 
 Not the score ledger. A row of the ledger (`competition_submissions`,
 [competitions.md](competitions.md)) is what an organizer typed in or imported.
@@ -91,7 +92,8 @@ added and when its scale leaves what they gave outside it.
   goes to one submission (`409 pick_taken`), so to swap two, take one back first.
 - Until the first result is published a judge may change what they gave. The
   history says that they did, not what it was.
-- A comment has at most 2000 characters. Only who wrote it reads it.
+- A comment has at most 2000 characters. Until the first result is published
+  only who wrote it reads it.
 - No answer says what another judge gave, or who handed a submission in.
 - Recusing needs no reason and is not taken back. It is about the Entrant: every
   version, in every Stage. What the judge gave it no longer counts.
@@ -103,6 +105,27 @@ A Competition is judged while it is `open`, `running` or `closed`
 is `409 submission_changed` to its judges.
 
 An organizer who is a judge too has these routes as any judge.
+
+## Progress
+
+`GET /v1/competitions/{id}/stages/{stageId}/judging` is for whoever sees the
+Stage's submissions as an organizer, staff included: not for one who competes
+(`403 competes_here`). A Stage judges do not score is `404 stage_not_found`.
+
+It answers the Stage with what it asks for, its judges and the submissions there
+are to score, each with its state for every judge:
+
+| `state` | |
+|---|---|
+| `scored` | the judge gave everything the Stage asks for now |
+| `incomplete` | they scored it, and a criterion was added or rescaled since |
+| `pending` | not yet |
+| `recused` | they recused themselves from the Entrant |
+| `own_entrant` | they are in the Entrant |
+
+A judge who was taken off is there for what they scored. Before the first result
+is published the answer has no points. After it, `given` is what each judge
+gave, with the comment.
 
 ## Data
 
@@ -184,6 +207,37 @@ first criterion of the list, between equal ones on the next, and so on. So the
 most important criterion goes first. `mlh-stack` has nothing to tell them apart
 by; they share the rank until an organizer decides
 ([competitions.md](competitions.md)).
+
+## The table
+
+The scores are the organizers', on the leaderboard, its file and the preview of
+the result, as any Stage's. `items` are the criteria: `points` is the average
+without the weight, `judges` how many judges' points are in it.
+
+- Only the last version's scores count. A version the Entrant hands in starts
+  without any, and the scores of the one before are out of the table; `asOf`
+  still shows them. A version handed in after the first result was published (an
+  organizer can still send one) is scored by nobody and changes nothing.
+- What the judges gave stays in the table when the judge is taken off, and when
+  an organizer rejects, hides or disqualifies the submission. To take an Entrant
+  out of the result, disqualify the Entrant
+  ([competitions.md](competitions.md#entrants)).
+- What a judge gave an Entrant they are in never counts, also when they joined
+  it afterwards.
+- `partiallyJudged` marks an Entrant whose judges are not complete, of any Stage
+  in a result made of several. The preview lists them as `partially_judged`; it
+  stops no publication.
+- Nobody outside sees any of it before the publication, and after it the public
+  result has the score and not the criteria. A published version does not change.
+
+An organizer who judges the Stage would see there what the others gave. So while
+something in their queue of the Stage is not scored, its table, its file, a
+result it is part of and an advancement from it by rank or score are
+`403 judges_here` for them. They open once every submission is scored or its
+Entrant recused from, and close again with a new submission or version. Changing
+a score afterwards closes nothing; the history says it was changed. So no
+publication waits for a judge: the organizer can take themselves off the judges,
+which the history says too, or another one publishes.
 
 Sources: [Devpost, "Setting up judging"](https://help.devpost.com/article/131-setting-up-judging)
 (every criterion 1–5), [MLH, "Judging

@@ -389,6 +389,9 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 	for _, p := range r.Subtasks {
 		fmt.Fprintf(w, "subtask %d\n", int64(p))
 	}
+	if r.Judges != nil {
+		fmt.Fprintf(w, "judges %d\n", *r.Judges)
+	}
 	// PenaltyTime is left out: it cannot change without the minute, the
 	// attempts or the row's, and older versions have none.
 }
@@ -469,7 +472,7 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 // Strategies leaves out the judges' while judging is off (WithJudging). A Stage
 // they score already stays one.
 func (s *service) Strategies() []string {
-	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && !s.judging })
+	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && s.judges == nil })
 }
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {

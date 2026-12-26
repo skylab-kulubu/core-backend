@@ -238,8 +238,8 @@ type service struct {
 	people StaffPeople
 	// publicOff is whether the public pages are off (WithPublic).
 	publicOff bool
-	// judging is whether judges score (WithJudging).
-	judging bool
+	// judges is set while judges score (WithJudging).
+	judges JudgeQueues
 }
 
 // Option configures the Service.
@@ -257,11 +257,11 @@ func WithPublic(p *Public) Option {
 	return func(s *service) { s.publicOff = p == nil }
 }
 
-// WithJudging says whether a Stage may be scored by judges
-// (docs/competition-judging.md). Without it, or with it off, no Stage is made
-// one.
-func WithJudging(on bool) Option {
-	return func(s *service) { s.judging = on }
+// WithJudging lets a Stage be scored by judges (docs/competition-judging.md),
+// and keeps its table from one who has something left in judges. Without it no
+// Stage is made one.
+func WithJudging(judges JudgeQueues) Option {
+	return func(s *service) { s.judges = judges }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -371,7 +371,7 @@ func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competiti
 	c.markOutside(ev.StartDate, ev.EndDate)
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
 	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
-	c.Can.AssignJudges = s.judging && c.Can.AssignStaff
+	c.Can.AssignJudges = s.judges != nil && c.Can.AssignStaff
 	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
 	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
 		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))
@@ -1004,7 +1004,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, TieReopened: r.TieReopened}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, PartiallyJudged: r.PartiallyJudged, TieReopened: r.TieReopened}
 		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}

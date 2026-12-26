@@ -406,6 +406,12 @@ func (s *service) Advance(ctx context.Context, p authz.Principal, id, stageID uu
 	if err != nil {
 		return Advancement{}, err
 	}
+	if in.Rule != AdvanceManual {
+		// The answer, a refusal too, says who is ahead in the Stage.
+		if err := s.scoredTheirs(ctx, p, id, stageID); err != nil {
+			return Advancement{}, err
+		}
+	}
 	made := uuid.New()
 	c, err := s.changeStages(ctx, p, id, scoreStatuses, func(c Competition, l stageLedger, past []Advancement, by audit.Actor) (StagesWrite, error) {
 		at, err := c.stageAt(stageID)

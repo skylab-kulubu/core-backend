@@ -93,6 +93,12 @@ type JudgeStore interface {
 	// RevokeJudge takes the judge off (ErrJudgeNotFound).
 	RevokeJudge(ctx context.Context, competitionID, judgeID uuid.UUID, by audit.Actor) error
 
+	JudgeQueues
+	// Progress is the Stage's, for a reader who is no Entrant of the
+	// Competition (ErrCompetesHere); ErrStageNotFound for one judges do not
+	// score.
+	Progress(ctx context.Context, competitionID, stageID, reader uuid.UUID) (JudgingProgress, error)
+
 	// Queue is what the person has to judge now, JudgesNow whether there is a
 	// Competition they judge.
 	Queue(ctx context.Context, person uuid.UUID) ([]JudgingCompetition, error)

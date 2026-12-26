@@ -89,6 +89,7 @@ type stageLedger struct {
 	entries     []Entry
 	adjustments []Adjustment
 	awards      []Award
+	judged      []JudgedScore
 }
 
 // rank computes the Stage's live ranking: the active Entrants with a score,
@@ -174,6 +175,11 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 		in.Adjustments = append(in.Adjustments, scoring.Adjustment{
 			EntrantID: a.EntrantID, Value: a.effect(), OccurredAt: a.OccurredAt,
 		})
+	}
+	for _, given := range l.judged {
+		if given.StageID == stage.ID && given.RevokedAt == nil {
+			in.Judged = append(in.Judged, given.JudgeScore)
+		}
 	}
 	standings, err := strategy.Standings(in)
 	return standings, chain, err

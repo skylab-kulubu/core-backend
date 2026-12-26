@@ -26,6 +26,9 @@ const MaxJudgeCommentRunes = 2000
 var (
 	// ErrResultPublished is judging a Competition once a result is published.
 	ErrResultPublished = errors.New("competition: the result is published")
+	// ErrJudgesHere is an organizer who judges the Stage and has something left
+	// to score there: its table would show them the others' scores.
+	ErrJudgesHere = errors.New("competition: the organizer has submissions to score here")
 	// ErrPickTaken is a place the judge gave another Entrant of the Stage.
 	ErrPickTaken = errors.New("competition: the judge gave the place to another entrant")
 )
@@ -132,6 +135,81 @@ type JudgeCardInput struct {
 type JudgePointsInput struct {
 	ItemID uuid.UUID       `json:"itemId"`
 	Points *scoring.Points `json:"points" swaggertype:"number" example:"4"`
+}
+
+// JudgedScore is what a judge gave what an Entrant handed in, as the standings
+// read it.
+type JudgedScore struct {
+	ID, StageID uuid.UUID
+	scoring.JudgeScore
+	RecordedAt time.Time
+	// RevokedAt is when it stopped counting, nil while it does: the judge
+	// changed it, or the Entrant handed in another version before the first
+	// result was published.
+	RevokedAt *time.Time
+}
+
+// JudgeQueues is what is left for the judges to score.
+type JudgeQueues interface {
+	// Unscored are the Stages of the Competition where the person has a
+	// submission to score; none once nobody scores there.
+	Unscored(ctx context.Context, person, competitionID uuid.UUID) ([]uuid.UUID, error)
+}
+
+// scoredTheirs is ErrJudgesHere while the caller has something to score in one
+// of the Stages.
+func (s *service) scoredTheirs(ctx context.Context, p authz.Principal, competitionID uuid.UUID, stages ...uuid.UUID) error {
+	person, ok := personID(p)
+	if s.judges == nil || !ok {
+		return nil
+	}
+	left, err := s.judges.Unscored(ctx, person, competitionID)
+	if err == nil && slices.ContainsFunc(left, func(id uuid.UUID) bool { return slices.Contains(stages, id) }) {
+		err = ErrJudgesHere
+	}
+	return err
+}
+
+// JudgingProgress is how far the judges of a Stage are.
+type JudgingProgress struct {
+	Stage JudgingStage `json:"stage"`
+	// Judges are the ones of the Stage, then the ones taken off who scored
+	// something that is listed here.
+	Judges []Judge `json:"judges"`
+	// Submissions are what the Entrants handed in last and may be judged, the
+	// first sent first.
+	Submissions []JudgedSubmission `json:"submissions"`
+}
+
+// JudgedSubmission is a submission and what became of it with each judge.
+type JudgedSubmission struct {
+	ID          uuid.UUID     `json:"id"`
+	EntrantID   uuid.UUID     `json:"entrantId"`
+	EntrantName string        `json:"entrantName" example:"Kediler"`
+	Version     int           `json:"version" example:"2"`
+	SubmittedAt time.Time     `json:"submittedAt"`
+	Judges      []JudgedState `json:"judges"`
+}
+
+// What became of a submission with a judge.
+const (
+	// JudgedScored: they gave everything the Stage asks for now.
+	// JudgedIncomplete: they scored it, and not all of that.
+	JudgedScored     = "scored"
+	JudgedIncomplete = "incomplete"
+	JudgedPending    = "pending"
+	JudgedRecused    = "recused"
+	// JudgedOwn: they are in the Entrant.
+	JudgedOwn = "own_entrant"
+)
+
+// JudgedState is what became of a submission with one judge.
+type JudgedState struct {
+	JudgeID uuid.UUID `json:"judgeId"`
+	State   string    `json:"state" enums:"scored,incomplete,pending,recused,own_entrant" example:"scored"`
+	// Given is what they gave, once a result is published; absent before, and
+	// without a score.
+	Given *JudgeCard `json:"given,omitempty"`
 }
 
 // judgeSeat is a person's place as a judge of a Competition they may see.
@@ -242,6 +320,55 @@ func (d docket) queues(s judgeSeat) ([]JudgingQueue, error) {
 	return out, nil
 }
 
+// progress is how far the judges are with the Stage; what they gave is in it
+// when published says so.
+func (d docket) progress(judges []Judge, st Stage, published bool) (JudgingProgress, error) {
+	// What there is to score, for a judge who is nobody.
+	all, err := d.queue(judgeSeat{}, st)
+	if err != nil {
+		return JudgingProgress{}, err
+	}
+	out := JudgingProgress{Stage: all.JudgingStage, Judges: []Judge{}, Submissions: []JudgedSubmission{}}
+	for _, sub := range all.Submissions {
+		out.Submissions = append(out.Submissions, JudgedSubmission{ID: sub.ID, EntrantID: sub.EntrantID, EntrantName: sub.EntrantName,
+			Version: sub.Version, SubmittedAt: sub.SubmittedAt, Judges: []JudgedState{}})
+	}
+	for _, j := range judges {
+		seat := judgeSeat{id: j.ID, stageIDs: j.StageIDs}
+		if j.UserID != nil {
+			seat.person = *j.UserID
+		}
+		judges := j.RevokedAt == nil && seat.judges(st)
+		for i := range out.Submissions {
+			sub := &out.Submissions[i]
+			card, given := d.cards[[2]uuid.UUID{j.ID, sub.ID}]
+			state := JudgedState{JudgeID: j.ID, State: JudgedPending}
+			switch {
+			case owns(seat.person, d.entrants[sub.EntrantID]):
+				state.State, given = JudgedOwn, false
+			case d.recused[[2]uuid.UUID{j.ID, sub.EntrantID}]:
+				state.State = JudgedRecused
+			case given && out.Stage.complete(card):
+				state.State = JudgedScored
+			case given:
+				state.State = JudgedIncomplete
+			}
+			if given && published {
+				state.Given = new(out.Stage.shown(card))
+			}
+			if judges || given {
+				sub.Judges = append(sub.Judges, state)
+			}
+		}
+		if judges || slices.ContainsFunc(out.Submissions, func(sub JudgedSubmission) bool {
+			return slices.ContainsFunc(sub.Judges, func(s JudgedState) bool { return s.JudgeID == j.ID })
+		}) {
+			out.Judges = append(out.Judges, j)
+		}
+	}
+	return out, nil
+}
+
 // sheet is what a judge gives in the Stage, which judges score.
 func (st Stage) sheet() (JudgingStage, error) {
 	out := JudgingStage{ID: st.ID, Name: st.Name, Criteria: []JudgingCriterion{}}
@@ -324,6 +451,16 @@ func (s *Judging) JudgesNow(ctx context.Context, p authz.Principal) (bool, error
 		return false, nil
 	}
 	return s.store.JudgesNow(ctx, person)
+}
+
+// Progress is how far the judges of the Stage are, for the organizers who see
+// its submissions (Submissions.List): not for one who competes.
+func (s *Judging) Progress(ctx context.Context, p authz.Principal, id, stageID uuid.UUID) (JudgingProgress, error) {
+	person, c, _, err := s.submissions.organizer(ctx, p, id)
+	if err != nil {
+		return JudgingProgress{}, err
+	}
+	return s.store.Progress(ctx, c.ID, stageID, person)
 }
 
 // Submission is one of the caller's queue: the version submissionID names.

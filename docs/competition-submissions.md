@@ -6,7 +6,8 @@ organizers see every Entrant's and say what became of each.
 
 Not the score ledger. A row of the ledger (`competition_submissions`,
 [competitions.md](competitions.md)) is a score or a verdict; what is handed in
-gives no score by itself.
+gives no score by itself. Judges may score it
+([competition-judging.md](competition-judging.md)).
 
 ## Data
 

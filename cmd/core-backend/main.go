@@ -1739,8 +1739,11 @@ func main() {
 	}
 	// Who scores that (docs/competition-judging.md).
 	var competitionJudging *competition.Judging
+	var judged []competition.Option
 	if judgingOn {
-		competitionJudging = competition.NewJudging(competitionSubmissions, competition.NewPostgresJudging(pool), clubMembers, users)
+		judges := competition.NewPostgresJudging(pool)
+		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
+		judged = append(judged, competition.WithJudging(judges))
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
@@ -2012,7 +2015,7 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults), competition.WithJudging(judgingOn)),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
