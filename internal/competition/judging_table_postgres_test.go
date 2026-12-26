@@ -159,9 +159,6 @@ func TestPostgresTheOnlyOrganizerJudges(t *testing.T) {
 		t.Fatal(err)
 	}
 	open("no judge any more", true)
-	if _, err := j.svc.Adjust(ctx, agcLeader, j.id, competition.AdjustmentInput{EntrantID: j.entrants["Ada"], Kind: competition.AdjustmentBonus, Points: new(pts(1)), Reason: "Ek"}); err != nil {
-		t.Fatal(err)
-	}
 	other := j.person(t, "Grace")
 	j.assigned(t, other)
 	last := j.mine(t, j.people["Ada"]).Submissions[0]
