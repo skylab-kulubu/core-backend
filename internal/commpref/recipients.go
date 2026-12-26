@@ -133,7 +133,10 @@ type RecipientDecision struct {
 	// address nobody's account holds too (then not Matched), never for an
 	// ambiguous one. It decides nothing here.
 	YearMember bool
-	Allowed    bool
+	// Unproven is whether an account has the address asked without having
+	// verified it; only for one not Matched. It decides nothing here.
+	Unproven bool
+	Allowed  bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
@@ -590,6 +593,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		}
 		switch len(holders) {
 		case 0:
+			out[i].Unproven = index.unproven[normalizeAddress(q.Email)]
 			continue
 		case 1:
 			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}

@@ -32,6 +32,8 @@ document](openapi.md).
 | `POST /v1/memberships` | record | a payment, with an `Idempotency-Key` |
 | `POST /v1/memberships/{id}/cancel` | manage | no body |
 | `POST /v1/memberships/{id}/resend-mail` | record | no body; while the [mails](#mails) are on |
+| `GET /v1/memberships/renewal-mail` | manage | whom the [renewal mail](#the-renewal-mail) would go to, in numbers; while it is on |
+| `POST /v1/memberships/renewal-mail` | manage | sends it, with an `Idempotency-Key` |
 | `GET /v1/users/{id}/memberships` | read | a person's records and whether they are a Year member |
 | `GET /v1/users/me/membership` | anyone signed in | their own |
 
@@ -40,6 +42,7 @@ document](openapi.md).
 | read | `membership.read` | who records, and Privileged readers (DK, `global:read`) |
 | record | `membership.record` | who manages, and `membership:record` |
 | send the mail again | `membership.mail` | who records, while the [mails](#mails) are on |
+| send the renewal mail | `membership.renewalMail` | who manages, while the [renewal mail](#the-renewal-mail) is on |
 | manage | `membership.manage` | ADMIN and YK, or `membership:manage` in the `both` and `roles` modes |
 
 `membership:record` is for whoever stands at the desk, and is read in every
@@ -114,6 +117,7 @@ A year is a Season with a membership year: columns of `seasons`.
 | `membership_fee_kurus` | the fee, more than 0 |
 | `membership_payment_note` | how to pay, at most 300 characters; NULL for none |
 | `membership_updated_by`, `membership_updated_at` | the last change |
+| `membership_renewal_sent_at`, `membership_renewal_sent_count`, `membership_renewal_request_hash` | the last sending of the [renewal mail](#the-renewal-mail) for this year |
 
 The days and the fee are set together or not at all. A year is named by its
 days, not by the Season's name: "2026–2027", or "2027" when both days are in
@@ -304,6 +308,82 @@ cancellation's mail is not counted and is not sent again.
 To turn it on: seed the three types in SkyNotify, then set
 `CLUB_MEMBERSHIP_NOTIFICATION=on`.
 
+## The renewal mail
+
+With `CLUB_MEMBERSHIP_RENEWAL_MAIL=on`, and `CLUB_MEMBERSHIP=on` too, whoever
+manages the memberships may mail last year's members this year's fee and how
+to pay it. **It never goes by itself**: no day, no new year and no setting
+sends it, only `POST /v1/memberships/renewal-mail`. Code:
+`internal/membership/renewal.go`.
+
+This year is the one today is in, last year the latest one that ended before
+it. Without the first nothing is sent (`422 membership_renewal_no_year`), nor
+without the second (`422 membership_renewal_no_previous_year`).
+
+**Who gets it.** Last year's members, each person once. The records of one
+account, those with an address it verified, and those with one address are one
+person's. A person without an account gets it at the address of their record.
+Not mailed, each counted once:
+
+| `skipped` | |
+|---|---|
+| `renewed` | they have a record this year: on the account, with an address of it, or with the address of last year's record |
+| `waiting` | their mail of the last sending has not left yet |
+| `unreachable` | the account is closed or being erased; an account has the address without having verified it, or two have it |
+| `optedOut` | the account turned the club's announcements (`club:duyuru`) off |
+
+A cancelled or erased record is no member's. Who turned the announcements off
+without an account is known to SkyNotify alone: they count among `recipients`
+and SkyNotify sends them nothing.
+
+**It is an announcement.** An account's mail has core's unsubscribe link, one
+without an account SkyNotify's own. Turning the News e-mails off from their
+link stops this mail and the other way round. In the Account Center the
+switches that stop it are the club-wide `duyuru` (`club:duyuru`) and the
+e-mail master (`all`); no other does. SkyNotify is given the account's
+verified addresses and when its person last turned the announcements on
+themselves (`account_addresses`, `turned_on_at`): whoever turned them off
+before opening the account stays without.
+
+**Sending it again.** It may be sent any day of the year and as often as wanted.
+Each sending goes to everybody who has not renewed by then, who was mailed
+before among them; the preview's `lastSent` says when the last one was and to
+how many. `people` counts whom it was sent to, not whom it reached. A person
+whose mail still waits is not queued twice.
+
+**Once for a sending.** Each mail goes under its queue row's own key, so a try
+whose answer was lost, or a core that stopped midway, does not mail twice;
+SkyNotify keeps a key 72 hours and the queue stops trying before that
+([mail-outbox.md](mail-outbox.md)). A mail given up is not tried again: its
+person gets the next sending. Two records that turn out to be one person's
+while their mails wait are one mail.
+
+**Two at once.** The body has `lastSentAt`, the last sending the sender saw. If
+there is a later one the answer is `409 membership_renewal_already_sent` with
+`lastSent`, and nothing is sent; of two at the same moment the second one gets
+it. The last sending's `Idempotency-Key` answers `200` with `replayed: true`,
+so a double click is one sending.
+
+**Queued, then asked again.** The sending queues a row for each person in
+[`mail_outbox`](mail-outbox.md), three seconds apart, in one transaction with
+its row in the [Team audit record](team-audit.md)
+(`club_membership.renewal_mail`). As each mail leaves it is asked again whether
+its person still gets it: who renewed, turned the announcements off or whose
+record was cancelled meanwhile does not. While the verified addresses cannot be
+read the mail waits.
+
+| SkyNotify type | Where | Variables |
+|---|---|---|
+| `club.membership-renewal` | e-mail | `YearLabel`, `PreviousYearLabel`, `Amount`, `PaymentLines` (the payment note, a list of its lines; empty for none) |
+
+The subject and the text are the template's, in SkyNotify; the preview names
+its `type` and the year's own values.
+
+To turn it on: SkyNotify's release that takes a recipient without an account,
+its own unsubscribe link (`SKYNOTIFY_UNSUBSCRIBE_LINK`), the type seeded, then
+`CLUB_MEMBERSHIP_RENEWAL_MAIL=on`. Off, the routes answer 404 and what still
+waits is settled unsent.
+
 ## States and numbers
 
 | State | A record that |
@@ -343,6 +423,10 @@ first and in the second, and the fee may have changed during the year.
 | 409 | `membership_not_unlinked` | the mail of a record that is not `unlinked`, or has no address any more |
 | 409 | `membership_mail_limit` | the record's three mails went |
 | 429 | `membership_mail_too_soon` | less than 24 hours since its last mail, or one still waits |
+| 422 | `membership_renewal_no_year` | the renewal mail: today is in no year |
+| 422 | `membership_renewal_no_previous_year` | the renewal mail: no year ended before this one |
+| 422 | `membership_renewal_no_recipients` | the renewal mail: nobody is left to mail |
+| 409 | `membership_renewal_already_sent` | the renewal mail was sent since the sender looked; `lastSent` holds when and to how many |
 | 409 | `idempotency_conflict` | the key was used for something else |
 | 400 | `request_key_too_long` | a key of more than 128 characters |
 | 429 | `membership_record_limit` | 300 records of one person in 24 hours |

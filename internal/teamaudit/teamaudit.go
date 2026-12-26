@@ -130,6 +130,10 @@ const (
 	// payment note's text. A record and its cancellation write no row here:
 	// the record names who made them.
 	ActionMembershipYear Action = "club_membership.year"
+	// ActionMembershipRenewalMail is the mail that asks last year's members to
+	// renew, sent (docs/club-membership.md "The renewal mail"): no Group and
+	// no person. after carries State.RenewalMail, nobody it goes to.
+	ActionMembershipRenewalMail Action = "club_membership.renewal_mail"
 	// The user.* actions are a person's account changed from the panel's
 	// person card (docs/user-accounts.md): the target is the person
 	// (TargetUserID), with no Group (GroupID and GroupPath empty). before
@@ -185,7 +189,7 @@ var Actions = []Action{
 	ActionRaffleDraw, ActionRaffleForfeit,
 	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
-	ActionMembershipYear,
+	ActionMembershipYear, ActionMembershipRenewalMail,
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
 	ActionUserRequiredActions, ActionUserCredentialRemove, ActionUserIdentityUnlink,
@@ -236,7 +240,9 @@ func (a Action) IsKeycloak() bool {
 
 // targetless reports whether the action's target is neither a Group nor a
 // person: Keycloak's configuration or a club membership year.
-func (a Action) targetless() bool { return a.IsKeycloak() || a == ActionMembershipYear }
+func (a Action) targetless() bool {
+	return a.IsKeycloak() || a == ActionMembershipYear || a == ActionMembershipRenewalMail
+}
 
 // Outcome is how the write ended.
 type Outcome string
@@ -480,6 +486,9 @@ type State struct {
 	// MembershipYear is a club_membership.year row's year; absent on every
 	// other row.
 	MembershipYear *MembershipYearInfo `json:"membershipYear,omitempty"`
+	// RenewalMail is a club_membership.renewal_mail row's; absent on every
+	// other row.
+	RenewalMail *RenewalMailInfo `json:"renewalMail,omitempty"`
 	// Operation and ResourceType are Keycloak's names of a console change
 	// (CREATE, UPDATE, DELETE, ACTION; GROUP, CLIENT, CLIENT_ROLE …), on a
 	// via console row; Composites the roles a role's composites gained or
@@ -557,6 +566,13 @@ type MembershipYearInfo struct {
 	EndsOn      string `json:"endsOn"`
 	FeeKurus    int    `json:"feeKurus"`
 	NoteChanged bool   `json:"noteChanged,omitempty"`
+}
+
+// RenewalMailInfo is the renewal mail as it was sent: the Season of the year
+// to renew for and how many people it was sent to.
+type RenewalMailInfo struct {
+	SeasonID string `json:"seasonId"`
+	People   int    `json:"people"`
 }
 
 // SourceFormRespondents is ImportCounts.Source of a form respondents'
@@ -866,6 +882,12 @@ func (s *State) normalize() *State {
 			year := *s.MembershipYear
 			year.StartsOn, year.EndsOn = cut(year.StartsOn, MaxIdentifier), cut(year.EndsOn, MaxIdentifier)
 			out.MembershipYear = &year
+		}
+	}
+	if s.RenewalMail != nil {
+		if _, err := uuid.Parse(s.RenewalMail.SeasonID); err == nil {
+			info := *s.RenewalMail
+			out.RenewalMail = &info
 		}
 	}
 	for _, name := range RecordedAttributes {
