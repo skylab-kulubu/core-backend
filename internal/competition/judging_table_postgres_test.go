@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -45,6 +46,63 @@ func (j jury) progress(t *testing.T) []string {
 		}
 	}
 	return out
+}
+
+// counted is the database through a pool that counts what is sent to it.
+func (j jury) counted(t *testing.T) (*pgxpool.Pool, *countedReads) {
+	t.Helper()
+	reads := new(countedReads)
+	config := j.pool.Config()
+	config.ConnConfig.Tracer = reads
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool, reads
+}
+
+// inTheFinal has judges score the final too; what it returns puts Entrants in it.
+func (j jury) inTheFinal(t *testing.T) func(names ...string) competition.Advancement {
+	t.Helper()
+	j.score(t, j.final, `{"preset":"devpost"}`)
+	j.set(t, j.final, openSettings())
+	return func(names ...string) competition.Advancement {
+		t.Helper()
+		return j.advance(t, j.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: j.ids(names...)})
+	}
+}
+
+// scoredInTheFinal has a judge score what each hands in for it.
+func (j jury) scoredInTheFinal(t *testing.T, names ...string) {
+	t.Helper()
+	item, err := j.svc.CreateItem(t.Context(), agcLeader, j.id, j.final, competition.ItemInput{Key: new("sunum"), Name: new("sunum"), Reason: "Kriter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace, j.final)
+	for _, name := range names {
+		sub, _, err := j.subs.Submit(t.Context(), j.people[name], j.id, j.final, link("https://example.com/"+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.gives(t, grace, sub, competition.JudgeCardInput{Scores: []competition.JudgePointsInput{{ItemID: item.ID, Points: new(pts(4))}}})
+	}
+}
+
+// finalists are the ones whose submission the final's progress has.
+func (j jury) finalists(t *testing.T) string {
+	t.Helper()
+	progress, err := j.judging.Progress(t.Context(), agcLeader, j.id, j.final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := []uuid.UUID{}
+	for _, sub := range progress.Submissions {
+		of = append(of, sub.EntrantID)
+	}
+	return j.named(of)
 }
 
 // What counts is what the judges gave the last version, whoever they are now,
@@ -333,6 +391,72 @@ func TestPostgresAJudgesScoresAreLeftOut(t *testing.T) {
 	j.wantTable(t, "published", without)
 }
 
+// The list of judges does not tell an organizer who competes what the history
+// does not: that a judge's scores were left out. Nor does the answer to
+// assigning one again.
+func TestPostgresWhoCompetesIsNotToldOfScoresLeftOut(t *testing.T) {
+	j := newJury(t, "Ada", "Bob")
+	ctx := t.Context()
+	grace, can := j.person(t, "Grace"), j.person(t, "Can")
+	j.assigned(t, grace)
+	off := j.assigned(t, can)
+	j.gives(t, can, j.sent(t, j.people["Bob"], link("https://example.com/Bob")), j.card(1, 0, ""))
+	if err := j.judging.Revoke(ctx, agcLeader, j.id, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := j.judging.ExcludeScores(ctx, agcLeader, j.id, off.ID, true, "Herkese 1 verdi"); err != nil {
+		t.Fatal(err)
+	}
+	ada := authz.Principal{ID: j.people["Ada"].ID, Groups: agcLeader.Groups}
+	reads := func(what string, p authz.Principal, told bool) {
+		t.Helper()
+		judges, err := j.judging.Judges(ctx, p, j.id)
+		if err != nil || len(judges) != 2 || judges[1].ID != off.ID || judges[1].RevokedAt == nil {
+			t.Fatalf("%s: %+v, %v", what, judges, err)
+		}
+		if got := judges[1].ScoresExcludedAt != nil; got != told {
+			t.Errorf("%s: told %t, want %t", what, got, told)
+		}
+	}
+	reads("one who does not compete", agcLeader, true)
+	reads("one who competes", ada, false)
+	again, err := j.judging.Assign(ctx, ada, j.id, competition.JudgeInput{UserID: *off.UserID})
+	if err != nil || again.ID != off.ID || again.ScoresExcludedAt != nil {
+		t.Errorf("assigned by one who competes: %+v, %v", again, err)
+	}
+	if err := j.judging.Revoke(ctx, ada, j.id, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.svc.Withdraw(ctx, ykMember, j.id, j.entrants["Ada"], "Gelemiyor"); err != nil {
+		t.Fatal(err)
+	}
+	reads("one who competed", ada, true)
+}
+
+// A Competition without a judge's score, as every one scored by hand, costs no
+// read of what the organizers decided.
+func TestPostgresNoScoresNoDecisions(t *testing.T) {
+	j := newJury(t, "Ada")
+	counted, sent := j.counted(t)
+	reads := func() int64 {
+		t.Helper()
+		before := sent.Load()
+		if _, err := competition.NewPostgresStore(counted).JudgedScores(t.Context(), j.id); err != nil {
+			t.Fatal(err)
+		}
+		return sent.Load() - before
+	}
+	if got := reads(); got != 1 {
+		t.Errorf("%d reads without a score, want 1", got)
+	}
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	j.gives(t, grace, j.sent(t, j.people["Ada"], link("https://example.com/Ada")), j.card(4, 4, ""))
+	if got := reads(); got != 2 {
+		t.Errorf("%d reads with one, want 2", got)
+	}
+}
+
 // Whoever gets the Competition second is told of the other's write: a judge
 // that the result is out, whoever publishes that a score came in, and that a
 // judge's scores were left out.
@@ -538,44 +662,93 @@ func TestPostgresProgressHasWhoCameBack(t *testing.T) {
 	}
 }
 
+// It has whoever counted in any result: one who was out of the first, in the
+// second, and is out again. That takes no more reads the more results there are.
+func TestPostgresProgressHasEveryResult(t *testing.T) {
+	names := []string{"Ada", "Dora"}
+	j := newJury(t, names...)
+	j.alone(t)
+	ctx := t.Context()
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	for i, name := range names {
+		j.gives(t, grace, j.sent(t, j.people[name], link("https://example.com/"+name)), j.card(5-float64(i), 4, name))
+	}
+	counted, sent := j.counted(t)
+	reads := func() int64 {
+		t.Helper()
+		before := sent.Load()
+		if _, err := competition.NewPostgresJudging(counted).Progress(ctx, j.id, j.first, uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+		return sent.Load() - before
+	}
+	if _, err := j.svc.Disqualify(ctx, agcLeader, j.id, j.entrants["Dora"], "Kural"); err != nil {
+		t.Fatal(err)
+	}
+	j.publish(t, j.id, "")
+	once := reads()
+	if _, err := j.svc.Reinstate(ctx, agcLeader, j.id, j.entrants["Dora"], "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	j.publish(t, j.id, "İtiraz")
+	if _, err := j.svc.Withdraw(ctx, agcLeader, j.id, j.entrants["Dora"], "Çekildi"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Ada Grace Jüri scored Ada", "Dora Grace Jüri scored Dora"}
+	if got := j.progress(t); !slices.Equal(got, want) {
+		t.Errorf("out again: %q, want %q", got, want)
+	}
+	j.publish(t, j.id, "Çekildi")
+	if got := j.progress(t); !slices.Equal(got, want) {
+		t.Errorf("out of the third result: %q, want %q", got, want)
+	}
+	if got := reads(); got != once {
+		t.Errorf("%d reads with three results, %d with one", got, once)
+	}
+}
+
+// Whoever counted at no moment is not in it: in the final but disqualified when
+// the result was published, and put back when they were not in it any more.
+func TestPostgresProgressHasNobodyWhoNeverCounted(t *testing.T) {
+	j := newJury(t, "Ada", "Bob")
+	ctx := t.Context()
+	in := j.inTheFinal(t)
+	both := in("Ada", "Bob")
+	j.scoredInTheFinal(t, "Ada", "Bob")
+	if _, err := j.svc.Disqualify(ctx, agcLeader, j.id, j.entrants["Ada"], "Kural"); err != nil {
+		t.Fatal(err)
+	}
+	j.publish(t, j.id, "")
+	j.undo(t, both.ID)
+	if _, err := j.svc.Reinstate(ctx, agcLeader, j.id, j.entrants["Ada"], "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	bob := in("Bob")
+	if got := j.finalists(t); got != "Bob" {
+		t.Errorf("the final has %q, want only Bob", got)
+	}
+	// In it again, she counts now.
+	j.undo(t, bob.ID)
+	in("Ada", "Bob")
+	if got := j.finalists(t); got != "Ada Bob" {
+		t.Errorf("with Ada again, the final has %q", got)
+	}
+}
+
 // So it is with who is in a later Stage: whoever was when the first result was
 // published, and whoever is now.
 func TestPostgresProgressHasWhoAdvancedSince(t *testing.T) {
 	j := newJury(t, "Ada", "Bob")
-	ctx := t.Context()
-	j.score(t, j.final, `{"preset":"devpost"}`)
-	item, err := j.svc.CreateItem(ctx, agcLeader, j.id, j.final, competition.ItemInput{Key: new("sunum"), Name: new("sunum"), Reason: "Kriter"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	grace := j.person(t, "Grace")
-	j.assigned(t, grace, j.final)
-	j.set(t, j.final, openSettings())
-	in := func(names ...string) competition.Advancement {
-		return j.advance(t, j.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: j.ids(names...)})
-	}
+	in := j.inTheFinal(t)
 	both := in("Ada", "Bob")
-	for _, name := range []string{"Ada", "Bob"} {
-		sub, _, err := j.subs.Submit(ctx, j.people[name], j.id, j.final, link("https://example.com/"+name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		j.gives(t, grace, sub, competition.JudgeCardInput{Scores: []competition.JudgePointsInput{{ItemID: item.ID, Points: new(pts(4))}}})
-	}
+	j.scoredInTheFinal(t, "Ada", "Bob")
 	j.undo(t, both.ID)
 	ada := in("Ada")
 	j.publish(t, j.id, "")
 	j.undo(t, ada.ID)
 	in("Bob")
-	progress, err := j.judging.Progress(ctx, agcLeader, j.id, j.final)
-	if err != nil {
-		t.Fatal(err)
-	}
-	of := []uuid.UUID{}
-	for _, sub := range progress.Submissions {
-		of = append(of, sub.EntrantID)
-	}
-	if got := j.named(of); got != "Ada Bob" {
+	if got := j.finalists(t); got != "Ada Bob" {
 		t.Errorf("the final has %q", got)
 	}
 }

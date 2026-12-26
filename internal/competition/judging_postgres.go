@@ -175,10 +175,6 @@ func (s *PostgresStore) JudgedScores(ctx context.Context, competitionID uuid.UUI
 }
 
 func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) ([]JudgedScore, error) {
-	gone, err := queryGone(ctx, q, competitionID)
-	if err != nil {
-		return nil, err
-	}
 	rows, err := q.Query(ctx, `
 		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, v.version, s.scores, COALESCE(s.pick, 0), s.recorded_at,
 			LEAST(s.revoked_at, later.submitted_at, j.scores_excluded_at)
@@ -194,18 +190,32 @@ func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (g JudgedScore, err error) {
+	var of []versionKey
+	scores, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (g JudgedScore, err error) {
 		var version int
 		var kept []byte
 		if err := row.Scan(&g.ID, &g.StageID, &g.JudgeID, &g.EntrantID, &version, &kept, &g.Pick, &g.RecordedAt, &g.RevokedAt); err != nil {
 			return g, err
 		}
-		if at, out := gone[versionKey{g.StageID, g.EntrantID, version}]; out && (g.RevokedAt == nil || at.Before(*g.RevokedAt)) {
-			g.RevokedAt = &at
-		}
+		of = append(of, versionKey{g.StageID, g.EntrantID, version})
 		g.Points, err = pointsOf(kept)
 		return g, err
 	})
+	// Without a score, as where nobody judges, no decision moves one.
+	if err != nil || len(scores) == 0 {
+		return scores, err
+	}
+	gone, err := queryGone(ctx, q, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range scores {
+		g := &scores[i]
+		if at, out := gone[of[i]]; out && (g.RevokedAt == nil || at.Before(*g.RevokedAt)) {
+			g.RevokedAt = &at
+		}
+	}
+	return scores, nil
 }
 
 func (s *PostgresJudging) Unscored(ctx context.Context, person, competitionID uuid.UUID) (out []uuid.UUID, err error) {
@@ -242,22 +252,27 @@ func (s *PostgresJudging) Progress(ctx context.Context, competitionID, stageID, 
 		if at < 0 {
 			return ErrStageNotFound
 		}
+		stage := d.stages[at]
 		judges, err := queryJudges(ctx, tx, competitionID)
 		if err != nil {
 			return err
 		}
-		var published *time.Time
-		if err := tx.QueryRow(ctx, `SELECT min(published_at) FROM competition_results WHERE competition_id = $1`, competitionID).Scan(&published); err != nil {
+		rows, err := tx.Query(ctx, `SELECT published_at FROM competition_results WHERE competition_id = $1`, competitionID)
+		if err != nil {
 			return err
 		}
-		if published != nil {
+		results, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+		if err != nil {
+			return err
+		}
+		if len(results) > 0 {
 			past, err := queryPast(ctx, tx, competitionID)
 			if err != nil {
 				return err
 			}
-			d = d.asPublished(past, *published)
+			d, stage = d.asPublished(stage, past, results)
 		}
-		out, err = d.progress(judges, d.stages[at], published != nil)
+		out, err = d.progress(judges, stage, len(results) > 0)
 		return err
 	})
 	return out, err
