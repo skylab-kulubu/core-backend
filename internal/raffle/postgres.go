@@ -79,6 +79,7 @@ const pastWinnersSQL = `
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 func pastWinners(ctx context.Context, q querier, eventID uuid.UUID) (map[uuid.UUID]bool, error) {
@@ -102,28 +103,66 @@ func (s *Postgres) PastWinners(ctx context.Context, eventID uuid.UUID) (map[uuid
 	return pastWinners(ctx, s.pool, eventID)
 }
 
-func (s *Postgres) Draw(ctx context.Context, eventID uuid.UUID, build func(map[uuid.UUID]bool) (Raffle, error)) (Raffle, error) {
-	tx, err := s.pool.Begin(ctx)
+// byRequest is the id of the raffle by drew on the Event with requestHash;
+// ErrNotFound for none.
+func byRequest(ctx context.Context, q querier, eventID, by uuid.UUID, requestHash string) (uuid.UUID, error) {
+	if requestHash == "" {
+		return uuid.Nil, ErrNotFound
+	}
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id FROM event_raffles WHERE event_id = $1 AND drawn_by = $2 AND request_hash = $3`,
+		eventID, by, requestHash).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	return id, err
+}
+
+func (s *Postgres) ByRequest(ctx context.Context, eventID, by uuid.UUID, requestHash string) (Raffle, error) {
+	id, err := byRequest(ctx, s.pool, eventID, by, requestHash)
 	if err != nil {
 		return Raffle{}, err
+	}
+	return s.Get(ctx, eventID, id)
+}
+
+func (s *Postgres) Draw(ctx context.Context, eventID, by uuid.UUID, requestHash string, build func(map[uuid.UUID]bool) (Raffle, error)) (Raffle, bool, error) {
+	id, replayed, err := s.draw(ctx, eventID, by, requestHash, build)
+	if err != nil {
+		return Raffle{}, false, err
+	}
+	r, err := s.Get(ctx, eventID, id)
+	return r, replayed, err
+}
+
+// draw is Draw up to the raffle's id: its transaction has ended when it
+// answers.
+func (s *Postgres) draw(ctx context.Context, eventID, by uuid.UUID, requestHash string, build func(map[uuid.UUID]bool) (Raffle, error)) (id uuid.UUID, replayed bool, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// One draw of the Event at a time: the next reads the winners this one
 	// keeps.
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('event_raffle:' || $1::text, 0))`, eventID); err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
+	}
+	// The same request, sent at once, drew while this one waited.
+	if id, err := byRequest(ctx, tx, eventID, by, requestHash); !errors.Is(err, ErrNotFound) {
+		return id, err == nil, err
 	}
 	past, err := pastWinners(ctx, tx, eventID)
 	if err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
 	}
 	r, err := build(past)
 	if err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
 	}
 	criteria, err := json.Marshal(r.Criteria)
 	if err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
 	}
 	var drawnBy *uuid.UUID
 	if r.DrawnBy != nil {
@@ -131,11 +170,11 @@ func (s *Postgres) Draw(ctx context.Context, eventID uuid.UUID, build func(map[u
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO event_raffles (id, event_id, title, criteria, eligible_ticket_ids, eligible_count,
-			winner_count, alternate_count, list_hash, seed, algorithm, drawn_by, drawn_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+			winner_count, alternate_count, list_hash, seed, algorithm, drawn_by, drawn_at, request_hash)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NULLIF($14, ''))`,
 		r.ID, r.EventID, r.Title, criteria, r.eligible, r.EligibleCount,
-		r.WinnerCount, r.AlternateCount, r.ListHash, r.Seed, r.Algorithm, drawnBy, r.DrawnAt); err != nil {
-		return Raffle{}, err
+		r.WinnerCount, r.AlternateCount, r.ListHash, r.Seed, r.Algorithm, drawnBy, r.DrawnAt, requestHash); err != nil {
+		return uuid.Nil, false, err
 	}
 	batch := &pgx.Batch{}
 	for _, e := range r.Entries {
@@ -143,12 +182,12 @@ func (s *Postgres) Draw(ctx context.Context, eventID uuid.UUID, build func(map[u
 			r.ID, e.Position, e.TicketID, e.Status)
 	}
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Raffle{}, err
+		return uuid.Nil, false, err
 	}
-	return s.Get(ctx, eventID, r.ID)
+	return r.ID, false, nil
 }
 
 const summaryCols = `r.id, r.title, r.criteria, r.eligible_count, r.winner_count, r.alternate_count, r.drawn_at,
