@@ -31,7 +31,7 @@ func newJury(t *testing.T, names ...string) jury {
 	j := jury{handingIn: newHandingIn(t, names...), club: &club{}}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	j.svc = competition.NewService(j.store, j.events, az, competition.WithStaffPeople(j.club), competition.WithJudging(true))
-	j.judging = competition.NewJudging(j.store, j.events, az, competition.NewPostgresJudging(j.pool), j.club, user.NewPostgresStore(j.pool))
+	j.judging = competition.NewJudging(j.subs, competition.NewPostgresJudging(j.pool), j.club, user.NewPostgresStore(j.pool))
 	j.score(t, j.first, `{"preset":"weighted"}`)
 	item := func(key, config string) competition.Item {
 		created, err := j.svc.CreateItem(t.Context(), agcLeader, j.id, j.first, competition.ItemInput{Key: &key, Name: &key, Config: json.RawMessage(config), Reason: "Kriter"})

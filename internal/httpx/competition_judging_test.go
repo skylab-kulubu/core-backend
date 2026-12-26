@@ -15,15 +15,55 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
-// judgeStore keeps one judge.
+// judgeStore keeps one judge, and one submission in the queue of person.
 type judgeStore struct {
 	judges  []competition.Judge
 	refusal error
+
+	person uuid.UUID
+	view   competition.JudgingView
+}
+
+func (s *judgeStore) Queue(_ context.Context, person uuid.UUID) ([]competition.JudgingCompetition, error) {
+	if person != s.person {
+		return []competition.JudgingCompetition{}, nil
+	}
+	return []competition.JudgingCompetition{{Competition: s.view.Competition, Event: s.view.Event,
+		Stages: []competition.JudgingQueue{{JudgingStage: s.view.Stage, Submissions: []competition.JudgingSubmission{s.view.JudgingSubmission}}}}}, nil
+}
+
+func (s *judgeStore) JudgesNow(_ context.Context, person uuid.UUID) (bool, error) {
+	return person == s.person, nil
+}
+
+func (s *judgeStore) Submission(_ context.Context, person, submissionID uuid.UUID) (competition.JudgingView, error) {
+	if person != s.person || submissionID != s.view.ID {
+		return competition.JudgingView{}, competition.ErrNotFound
+	}
+	return s.view, s.refusal
+}
+
+func (s *judgeStore) Score(ctx context.Context, person, submissionID uuid.UUID, in competition.JudgeCardInput) (competition.JudgeCard, error) {
+	if _, err := s.Submission(ctx, person, submissionID); err != nil {
+		return competition.JudgeCard{}, err
+	}
+	card := competition.JudgeCard{Comment: in.Comment, RecordedAt: time.Now(), Scores: []competition.JudgePoints{}}
+	for _, given := range in.Scores {
+		card.Scores = append(card.Scores, competition.JudgePoints{ItemID: given.ItemID, Points: *given.Points})
+	}
+	s.view.Given = &card
+	return card, nil
+}
+
+func (s *judgeStore) Recuse(ctx context.Context, person, submissionID uuid.UUID) error {
+	_, err := s.Submission(ctx, person, submissionID)
+	return err
 }
 
 func (s *judgeStore) Judges(context.Context, uuid.UUID) ([]competition.Judge, error) {
@@ -66,7 +106,7 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	deps.ParseToken = keys.Parse()
 	deps.Events = event.NewService(events, az)
 	deps.Competitions = competition.NewService(competitions, events, az, competition.WithJudging(true))
-	deps.CompetitionJudging = competition.NewJudging(competitions, events, az, store, nil, users)
+	deps.CompetitionJudging = competition.NewJudging(competition.NewSubmissions(competitions, events, az, nil, competition.SubmissionMedia{}), store, nil, users)
 	app := httpx.New(deps)
 	yk, other := groupToken(t, keys, uuid.NewString(), "/UYELER/YK"), groupToken(t, keys, uuid.NewString())
 	eventID := competitionsSampleEvent(t, app, yk)
@@ -125,6 +165,79 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	sample(yk, del, onePath, judge, "", fiber.StatusNotFound, `"judge_not_found"`)
 }
 
+// What a judge does, each call and refusal checked against the document.
+func TestOpenAPISampleJudgingQueue(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	start, file := time.Now(), uuid.New()
+	criterion := competition.JudgingCriterion{ItemID: uuid.New(), Key: "tasarim", Name: "Tasarım", Weight: 3000, Min: 1000, Max: 5000}
+	store := &judgeStore{person: uuid.New(), view: competition.JudgingView{
+		JudgingSubmission: competition.JudgingSubmission{ID: uuid.New(), EntrantID: uuid.New(), EntrantName: "Kediler", Version: 2, SubmittedAt: start},
+		Competition:       competition.StaffCompetitionInfo{ID: uuid.New(), Name: "Jam", Status: competition.StatusRunning},
+		Event:             competition.MyCompetitionEvent{ID: uuid.New(), Name: "Jam günü", StartDate: &start},
+		Stage:             competition.JudgingStage{ID: uuid.New(), Name: "Jüri", Criteria: []competition.JudgingCriterion{criterion}},
+		Links:             []string{"https://example.com/oyun"},
+		Files:             []competition.SubmissionFile{{MediaID: file, Name: "oyun.zip", Type: "application/zip", Size: 8, Scan: competition.ScanClean}}}}
+	az := authz.NewAuthorizer(authz.DefaultPolicy())
+	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
+	links := &submissionLinks{}
+	deps := memoryDeps()
+	deps.ParseToken = keys.Parse()
+	deps.Authz = az
+	deps.CompetitionJudging = competition.NewJudging(competition.NewSubmissions(competition.NewMemoryStore(events, tickets, users), events, az, nil,
+		competition.SubmissionMedia{Links: links}), store, nil, users)
+	app := httpx.New(deps)
+	judge, other := groupToken(t, keys, store.person.String()), groupToken(t, keys, uuid.NewString())
+	const get, post, put = fiber.MethodGet, fiber.MethodPost, fiber.MethodPut
+	sample := func(token, method, path, target, body string, status int, says ...string) {
+		t.Helper()
+		resp := competitionsSampleCall(t, app, token, method, target, body)
+		if cache := resp.Header.Get(fiber.HeaderCacheControl); !strings.Contains(cache, "no-store") && status != fiber.StatusBadRequest && status != fiber.StatusUnauthorized {
+			t.Errorf("%s %s may be cached: %q", method, target, cache)
+		}
+		got := competitionsSampleStatus(t, method, path, resp, status)
+		for _, want := range says {
+			if !strings.Contains(string(got), want) {
+				t.Errorf("%s %s %s: %s does not say %s", method, target, body, got, want)
+			}
+		}
+	}
+	const capabilities, queue = "/users/me/capabilities", "/judging/queue"
+	sample(judge, get, capabilities, "/v1"+capabilities, "", fiber.StatusOK, `"competition.judge":true`)
+	sample(other, get, capabilities, "/v1"+capabilities, "", fiber.StatusOK, `"competition.judge":false`)
+	sample("", get, queue, "/v1"+queue, "", fiber.StatusUnauthorized)
+	sample(other, get, queue, "/v1"+queue, "", fiber.StatusOK, `[]`)
+	sample(judge, get, queue, "/v1"+queue, "", fiber.StatusOK, `"entrantName":"Kediler"`, `"weight":3`, `"scored":false`)
+
+	const onePath, scoresPath, recusePath, linkPath = "/judging/submissions/{id}", "/judging/submissions/{id}/scores", "/judging/submissions/{id}/recuse", "/judging/submissions/{id}/files/{mediaId}/link"
+	one := "/v1/judging/submissions/" + store.view.ID.String()
+	link := one + "/files/" + file.String() + "/link"
+	body := `{"scores":[{"itemId":"` + criterion.ItemID.String() + `","points":4.5}],"comment":"Güzel"}`
+	sample(judge, get, onePath, "/v1/judging/submissions/x", "", fiber.StatusBadRequest, `"invalid_id"`)
+	sample(judge, get, onePath, one, "", fiber.StatusOK, `"given":null`, `"oyun.zip"`)
+	sample(judge, put, scoresPath, one+"/scores", body, fiber.StatusOK, `"points":4.5`, `"Güzel"`)
+	sample(judge, get, onePath, one, "", fiber.StatusOK, `"comment":"Güzel"`)
+	sample(judge, put, scoresPath, one+"/scores", `{"points":4}`, fiber.StatusBadRequest, `"invalid_body"`)
+	sample(judge, put, scoresPath, one+"/scores", strings.Replace(body, "4.5", "4.5555", 1), fiber.StatusBadRequest, `"invalid_points"`)
+	sample(judge, post, linkPath, link, "", fiber.StatusCreated)
+	sample(judge, post, linkPath, one+"/files/x/link", "", fiber.StatusBadRequest, `"invalid_id"`)
+	links.err = media.ErrMediaScanning
+	sample(judge, post, linkPath, link, "", fiber.StatusConflict, `"media_scanning"`)
+	sample(judge, post, recusePath, one+"/recuse", "", fiber.StatusNoContent)
+	for _, route := range [][4]string{{get, onePath, one, ""}, {put, scoresPath, one + "/scores", body}, {post, recusePath, one + "/recuse", ""}, {post, linkPath, link, ""}} {
+		sample(other, route[0], route[1], route[2], route[3], fiber.StatusNotFound, `"not_found"`)
+	}
+	for refusal, code := range map[error]string{competition.ErrSubmissionChanged: "submission_changed", competition.ErrResultPublished: "result_published",
+		competition.ErrPickTaken: "pick_taken", competition.ErrJudgingEnded: "judging_ended", competition.ErrStatus: "competition_status"} {
+		store.refusal = refusal
+		sample(judge, put, scoresPath, one+"/scores", body, fiber.StatusConflict, `"`+code+`"`)
+	}
+	for _, reason := range []competition.InvalidReason{competition.ErrJudgeScores, competition.ErrJudgePick, competition.ErrJudgeCommentTooLong} {
+		store.refusal = reason
+		sample(judge, put, scoresPath, one+"/scores", body, fiber.StatusBadRequest, `"competition_invalid"`, `"`+string(reason)+`"`)
+	}
+}
+
 // Off (COMPETITION_JUDGING), the routes are not there, no Competition says its
 // judges may be assigned, and no Stage may be scored by them.
 func TestCompetitionJudgingIsOffByDefault(t *testing.T) {
@@ -152,6 +265,14 @@ func TestCompetitionJudgingIsOffByDefault(t *testing.T) {
 		if status, body := call(route[0], one+route[1], `{}`); status != fiber.StatusNotFound {
 			t.Errorf("%s %s: %d %s", route[0], route[1], status, body)
 		}
+	}
+	for _, target := range []string{"/v1/judging/queue", "/v1/judging/submissions/" + uuid.NewString()} {
+		if status, body := call(fiber.MethodGet, target, ""); status != fiber.StatusNotFound {
+			t.Errorf("%s: %d %s", target, status, body)
+		}
+	}
+	if status, body := call(fiber.MethodGet, "/v1/users/me/capabilities", ""); status == fiber.StatusOK && strings.Contains(body, "competition.judge") {
+		t.Errorf("a capability while off: %s", body)
 	}
 	if _, body := call(fiber.MethodGet, "/v1/competition-strategies", ""); strings.Contains(body, "rubric") {
 		t.Errorf("offered while off: %s", body)

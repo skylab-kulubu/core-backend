@@ -320,9 +320,36 @@ func TestRubricStackGoldenTable(t *testing.T) {
 	// Five picks give 5 points for the first.
 	p.config, p.cards = `{"preset": "mlh-stack", "picks": 5}`, []string{"ali ada 1", "can bob 5", "ali bob 2"}
 	p.want(t, "1 ada 5", "1 bob 5", "- cem", "- dan", "- ece", "- fay")
-	// With fewer picks since, one past them gives nothing.
+	// With fewer picks since, one past them does not count.
 	p.config = `{"preset": "mlh-stack", "picks": 1}`
-	p.want(t, "1 ada 1", "2 bob 0", "- cem", "- dan", "- ece", "- fay")
+	p.want(t, "1 ada 1", "- bob", "- cem", "- dan", "- ece", "- fay")
+	// Nor do points given while the Stage had criteria.
+	in := p.input(t)
+	in.Judged = append(in.Judged, JudgeScore{JudgeID: named("jüri efe"), EntrantID: named("cem"), Points: map[uuid.UUID]Points{named("Teknik"): 4 * Scale}})
+	if got := p.rows(t, in); !slices.Contains(got, "- cem") {
+		t.Errorf("rows %q", got)
+	}
+}
+
+func TestRubricSheet(t *testing.T) {
+	t.Parallel()
+	in := panel{criteria: []string{`Teknik {"weight": 0.5, "scale": [0, 5]}`, "Sunum"}}.input(t)
+	bare := panel{criteria: []string{"Teknik", "Sunum"}}.input(t)
+	for config, tc := range map[string]struct {
+		items []Item
+		picks int
+		on    []Criterion
+	}{
+		`{"preset": "weighted"}`:              {in.Items, 0, []Criterion{{Weight: 500, Low: 0, High: 5000}, {Weight: 1000, Low: 1000, High: 10_000}}},
+		`{"preset": "devpost"}`:               {bare.Items, 0, []Criterion{{Weight: 1000, Low: 1000, High: 5000}, {Weight: 1000, Low: 1000, High: 5000}}},
+		`{"preset": "mlh-stack"}`:             {nil, 3, nil},
+		`{"preset": "mlh-stack", "picks": 5}`: {in.Items, 5, nil},
+	} {
+		picks, on, err := Rubric{}.Sheet(json.RawMessage(config), tc.items)
+		if err != nil || picks != tc.picks || !slices.Equal(on, tc.on) {
+			t.Errorf("%s: %d picks, %+v, %v", config, picks, on, err)
+		}
+	}
 }
 
 // A criterion added or rescaled after somebody judged: what they gave outside
