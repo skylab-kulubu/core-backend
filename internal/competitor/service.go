@@ -141,6 +141,8 @@ func actor(p authz.Principal) uuid.UUID {
 	return id
 }
 
+// Create adds an old record. No route calls it since POST /v1/competitors is
+// closed; it goes with the competitors table.
 func (s *service) Create(ctx context.Context, p authz.Principal, in CreateInput) (Competitor, error) {
 	if in.UserID == uuid.Nil || in.EventID == uuid.Nil {
 		return Competitor{}, ErrCreateFieldsRequired

@@ -74,10 +74,34 @@ func TestCompetitorRequestProblems(t *testing.T) {
 	if got.body["param"] != "lifecycle" || strings.Contains(got.raw, "private-value") {
 		t.Fatalf("lifecycle: %s", got.raw)
 	}
-	for _, body := range []string{"{", `{}`, `{"userId":"bad"}`, `{"userId":"` + uuid.NewString() + `"}`, `{"eventId":"` + uuid.NewString() + `"}`} {
-		wantCode(t, body, callCoded(t, app, fiber.MethodPost, base, body), fiber.StatusBadRequest, "invalid_body")
-	}
 	wantCode(t, "update", callCoded(t, app, fiber.MethodPut, base+"/"+uuid.NewString(), "{"), fiber.StatusBadRequest, "invalid_body")
+}
+
+// No old record is added: whoever is signed in is sent to the Competition's
+// Entrants, whatever they ask for, and nothing is written.
+func TestCompetitorsAreAddedNoMore(t *testing.T) {
+	t.Parallel()
+	events := event.NewMemoryStore()
+	comps := competitor.NewMemoryStore(events)
+	ev, err := events.Create(t.Context(), event.Event{Name: "Hack", Location: "YTÜ", OwnerTeam: "WEBLAB", Status: event.StatusPublished})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/v1/competitors"
+	valid := `{"userId":"` + partialMember().ID.String() + `","eventId":"` + ev.ID.String() + `"}`
+	wantCode(t, "anonymous", callCoded(t, competitorApp(t, authn.Identity{}, events, comps), fiber.MethodPost, path, valid), fiber.StatusUnauthorized, "")
+	for name, ident := range map[string]authn.Identity{"a Leader": weblabLeader(), "a member": partialMember()} {
+		for _, body := range []string{valid, "{", ""} {
+			got := callCoded(t, competitorApp(t, ident, events, comps), fiber.MethodPost, path, body)
+			wantCode(t, name+" "+body, got, fiber.StatusGone, "competitors_closed")
+			if detail, _ := got.body["detail"].(string); !strings.Contains(detail, "POST /v1/competitions/{id}/entrants") {
+				t.Errorf("%s is not told where: %s", name, got.raw)
+			}
+		}
+	}
+	if left, err := comps.List(t.Context()); err != nil || len(left) != 0 {
+		t.Fatalf("written %+v %v", left, err)
+	}
 }
 
 // A store can refuse reinstatement without identifying an account state.
@@ -111,8 +135,6 @@ func TestCompetitorConflictProblems(t *testing.T) {
 	first, other, own := register(uuid.New()), register(uuid.New()), register(leader.ID)
 	const base = "/v1/competitors"
 	body := `{"userId":"` + other.UserID.String() + `","eventId":"` + ev.ID.String() + `"}`
-	wantCode(t, "member", callCoded(t, member, fiber.MethodPost, base, body), fiber.StatusForbidden, "")
-	wantCode(t, "create", callCoded(t, app, fiber.MethodPost, base, body), fiber.StatusConflict, "competitor_exists")
 	wantCode(t, "update", callCoded(t, app, fiber.MethodPut, base+"/"+first.ID.String(), body), fiber.StatusConflict, "competitor_exists")
 	wantCode(t, "own score", callCoded(t, app, fiber.MethodPut, base+"/"+own.ID.String(), `{"userId":"`+other.UserID.String()+`","score":1}`), fiber.StatusForbidden, "own_competitor")
 	if err := comps.Withdraw(ctx, other.ID, &leader.ID); err != nil {
@@ -140,7 +162,7 @@ func TestCompetitorConflictProblems(t *testing.T) {
 	wantCode(t, "archived", callCoded(t, app, fiber.MethodPost, path, ""), fiber.StatusConflict, "event_archived")
 }
 
-func TestCompetitorSelfRegisterAndPublicReadHTTP(t *testing.T) {
+func TestCompetitorOwnReadHTTP(t *testing.T) {
 	t.Parallel()
 	events := event.NewMemoryStore()
 	comps := competitor.NewMemoryStore(events)
@@ -152,30 +174,12 @@ func TestCompetitorSelfRegisterAndPublicReadHTTP(t *testing.T) {
 	ident := authn.Identity{ID: userID, Profile: user.Profile{Email: "ada@example.com"}}
 	app := competitorApp(t, ident, events, comps)
 
-	req := httptest.NewRequest(fiber.MethodPost, "/v1/competitors", strings.NewReader(
-		`{"userId":"`+userID.String()+`","eventId":"`+ev.ID.String()+`","score":40}`,
-	))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := app.Test(req)
+	created, err := comps.Create(t.Context(), competitor.Competitor{UserID: userID, EventID: ev.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.StatusCode != fiber.StatusCreated {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("create status %d body %s", resp.StatusCode, body)
-	}
-	var created competitor.Competitor
-	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
-		t.Fatal(err)
-	}
-	if created.Score != nil {
-		t.Fatalf("self register kept score %+v", created)
-	}
-	if created.Event == nil || created.Event.Name != "Hack" || created.EventID != ev.ID {
-		t.Fatalf("embedded event %+v", created.Event)
-	}
 
-	resp, err = app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/competitors/me", nil))
+	resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/v1/competitors/me", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

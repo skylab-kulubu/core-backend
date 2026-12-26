@@ -9,10 +9,13 @@ the organizers' live table, and publishes the result in versions
 ([public-competitions.md](public-competitions.md) shows them to anyone). A
 **Series** adds the published results of a team's Competitions up. A person
 reads the Competitions they are in with `GET /v1/competitions/me` (**A
-person's own list** below). The old `/v1/competitors…` routes stay;
-since 2026-11-23 only who manages the Event's Competitions (this rule)
-writes someone else's competitor there (a plain member enters and
-withdraws only themselves:
+person's own list** below). The old `/v1/competitors…` routes read, edit,
+withdraw and bring back the records there are, but add none: `POST
+/v1/competitors` is `410 competitors_closed`
+(`http_server_request_duration_seconds_count{method="POST",route="/v1/competitors",status_code="410"}`
+in `/v1/metrics` counts who still tries, [observability.md](observability.md)).
+Only who manages the Event's Competitions (this rule) writes someone else's
+competitor there (a plain member withdraws only themselves:
 [team-delegation.md](team-delegation.md) "Team settings").
 
 ## Who

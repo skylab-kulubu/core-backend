@@ -252,10 +252,10 @@ attributes (`GET /v1/groups/{id}`).
   team's Leaders and coordinators and a Leader of a Team above, and the
   members while `competitionManagers` is `members`. Editing the Event is
   not enough: the members the Event policy lets edit the Team's Events
-  (`GECEKODU`) enter and withdraw only themselves, as any member. A
-  person still enters and withdraws themselves as a competitor
-  (`POST /v1/competitors` with their own `userId`, `DELETE` of their own
-  row), with no score and no win, and brings back (`reinstate`) only a row
+  (`GECEKODU`) withdraw only themselves, as any member. A
+  person still withdraws themselves as a competitor (`DELETE` of their own
+  row; nobody is added, `POST /v1/competitors` is `410 competitors_closed`)
+  and brings back (`reinstate`) only a row
   they withdrew themselves: one the managers withdrew comes back only
   through a manager. Nobody writes the score or the win of their own
   competitor, a Leader and Privileged included (`403 own_competitor`, as the

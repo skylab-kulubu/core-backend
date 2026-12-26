@@ -287,15 +287,15 @@ source template selected by UUID still returns 404.
 
 The Competitor routes use `invalid_id` with `param` set to `id`, `eventId`,
 `userId` or `seasonId`. An invalid `lifecycle` on `GET /v1/competitors`
-returns `invalid_query` with that parameter name. Creation and update
-return `invalid_body` when the body cannot be decoded. Creation also
-requires nonzero `userId` and `eventId` values. An update keeps either
-ID when omitted.
+returns `invalid_query` with that parameter name. An update returns
+`invalid_body` when the body cannot be decoded and keeps `userId` and
+`eventId` when omitted.
 
 | Status | `code` | Meaning |
 |---|---|---|
+| 410 | `competitors_closed` | `POST /v1/competitors`, for any signed-in caller and any body: no old record is added any more. A person enters one of the Event's Competitions with `POST /v1/competitions/{id}/entrants`. |
 | 409 | `competitor_exists` | The person already has an entry in the target Event, including a withdrawn entry. |
-| 409 | `account_not_active` | Creation, update or reinstatement was refused because no active account has the entry's `userId`: it never existed, its deletion is pending, or it was deleted. An update of a pending deletion's entry is refused even when only the score changes. |
+| 409 | `account_not_active` | Update or reinstatement was refused because no active account has the entry's `userId`: it never existed, its deletion is pending, or it was deleted. An update of a pending deletion's entry is refused even when only the score changes. |
 | 409 | `event_archived` | The Event must be restored before reinstating a Competitor. |
 
 Reinstating an entry without a user link still returns 409 without a
