@@ -253,6 +253,8 @@ func TestPostgresAStageWithoutSettingsTakesNothing(t *testing.T) {
 	}
 }
 
+// Of files not among the Entrant's own for the Stage yet, only what the caller
+// uploaded and nothing holds is taken.
 func TestPostgresASubmissionTakesOnlyTheCallersOwnFreeFiles(t *testing.T) {
 	h := newHandingIn(t, "Ada", "Grace")
 	ada, grace := h.people["Ada"], h.people["Grace"]
@@ -271,7 +273,16 @@ func TestPostgresASubmissionTakesOnlyTheCallersOwnFreeFiles(t *testing.T) {
 		SELECT id, $1, 1 FROM competition_submission_versions`, used); err != nil {
 		t.Fatal(err)
 	}
-	for name, file := range map[string]uuid.UUID{"another's": hers, "none": uuid.New(), "another purpose": other, "in use": used} {
+	// Ada's own again, handed in for another Stage.
+	final := h.upload(t, ada, "application/pdf", 8)
+	if _, err := h.pool.Exec(t.Context(), `WITH v AS (INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, submitted_by, submitted_as, submitted_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, 1, $4, 'entrant', now()) RETURNING id)
+		INSERT INTO competition_submission_files (version_id, media_id, position) SELECT id, $5, 0 FROM v`, h.id, h.final, h.entrants["Ada"], ada.ID, final); err != nil {
+		t.Fatal(err)
+	}
+	loose := h.upload(t, grace, "application/zip", 1<<20+1)
+	for name, file := range map[string]uuid.UUID{"another's": hers, "another's that nothing holds": loose, "none": uuid.New(), "another purpose": other,
+		"in use": used, "another Stage's": final} {
 		if _, _, err := h.submit(ada, competition.SubmissionInput{Files: []uuid.UUID{file}}); !errors.Is(err, competition.ErrFileInvalid) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -343,6 +354,15 @@ func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	if err != nil || len(mine.Submissions) != 3 || mine.Submissions[0].Version != 3 || mine.EntrantID != team.ID {
 		t.Fatalf("the team's: %+v, %v", mine, err)
 	}
+	// A file of the team's goes on into a teammate's version; one Ada only
+	// uploaded does not.
+	graces := h.upload(t, grace, "application/pdf", 8)
+	if fourth, _, err := subs.Submit(ctx, grace, c.ID, stage, competition.SubmissionInput{Files: []uuid.UUID{graces, file}}); err != nil || len(fourth.Files) != 2 {
+		t.Fatalf("a teammate's file carried on: %+v, %v", fourth, err)
+	}
+	if _, _, err := subs.Submit(ctx, grace, c.ID, stage, competition.SubmissionInput{Files: []uuid.UUID{h.upload(t, ada, "application/pdf", 8)}}); !errors.Is(err, competition.ErrFileInvalid) {
+		t.Fatalf("a teammate's upload the team never handed in: %v", err)
+	}
 	joining := f.registered(t, "Alan", "Turing")
 	alan := authz.Principal{ID: joining.OwnerID.String()}
 	if _, err := subs.Mine(ctx, alan, c.ID, stage); !errors.Is(err, competition.ErrNotFound) {
@@ -351,11 +371,12 @@ func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, team.ID, competition.TeamInput{AddTicketIDs: []uuid.UUID{joining.ID}, RemoveTicketIDs: []uuid.UUID{tickets[0].ID}, Reason: "Değişti"}); err != nil {
 		t.Fatal(err)
 	}
-	if mine, err := subs.Mine(ctx, alan, c.ID, stage); err != nil || len(mine.Submissions) != 3 {
+	if mine, err := subs.Mine(ctx, alan, c.ID, stage); err != nil || len(mine.Submissions) != 4 {
 		t.Fatalf("who joined later: %+v, %v", mine, err)
 	}
-	if fourth, _, err := subs.Submit(ctx, alan, c.ID, stage, link("https://example.com/4")); err != nil || fourth.Version != 4 {
-		t.Fatalf("who joined later submits: %+v, %v", fourth, err)
+	// With the file of the one who left.
+	if fifth, _, err := subs.Submit(ctx, alan, c.ID, stage, competition.SubmissionInput{Files: []uuid.UUID{file}}); err != nil || fifth.Version != 5 {
+		t.Fatalf("who joined later submits: %+v, %v", fifth, err)
 	}
 	if _, err := subs.Mine(ctx, ada, c.ID, stage); !errors.Is(err, competition.ErrNotFound) {
 		t.Fatalf("who left the team: %v", err)
@@ -399,6 +420,20 @@ func TestPostgresASubmissionThatWaitedForTheCloseIsRefused(t *testing.T) {
 	if err := <-done; !errors.Is(err, competition.RefusedClosed) {
 		t.Fatalf("after the wait: %v", err)
 	}
+}
+
+// A file archived while the submission waits its turn is one that may not be
+// handed in, not an error of ours.
+func TestPostgresAFileGoneMeanwhileIsRefused(t *testing.T) {
+	h := newHandingIn(t, "Ada")
+	ada := h.people["Ada"]
+	file := h.upload(t, ada, "application/pdf", 8)
+	waited(t, h.pool, h.id, holdCompetition, `UPDATE media SET deleted_at = now() WHERE purpose = 'competition_submission' AND $1::uuid IS NOT NULL`, func() error {
+		if _, _, err := h.submit(ada, competition.SubmissionInput{Files: []uuid.UUID{file}}); !errors.Is(err, competition.ErrFileInvalid) {
+			return fmt.Errorf("the submission: %v", err)
+		}
+		return nil
+	})
 }
 
 // Two sent for the last place of the Entrant's versions take it once.

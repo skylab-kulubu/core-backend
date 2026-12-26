@@ -15,7 +15,7 @@ import (
 // (docs/competition-submissions.md "Account erasure"): everything of an
 // Entrant nobody else is in, or only people whose accounts went before, a
 // guest's too; and of a team, the versions they handed in and the files they
-// uploaded. A teammate's own version, another
+// uploaded, whoever handed them in again. A teammate's own version, another
 // Entrant's and every version's number, time and status stay, without them.
 func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	pool := testpostgres.Start(t)
@@ -80,7 +80,7 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	team := entrant("team", holder{owner: &person}, holder{owner: &mate})
 	last := entrant("team", holder{owner: &person}, holder{owner: &gone})
 	other := entrant("individual", holder{owner: &mate})
-	carried, mates := media(person), media(mate)
+	carried, mates, given := media(person), media(mate), media(person)
 	type left struct {
 		links bool
 		files int
@@ -93,10 +93,14 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 		// Their file, handed in again by the teammate with one of their own.
 		version(team, 2, mate, "entrant", carried, mates): {true, 1},
 		version(team, 3, organizer, "organizer"):          {true, 0},
+		// And by an organizer for the team.
+		version(team, 4, organizer, "organizer", carried): {true, 0},
 		// Their teammate's account went before theirs: nobody is left in it.
 		version(last, 1, organizer, "organizer", media(organizer)): {},
 		// As an organizer they handed in and judged for somebody else.
-		version(other, 1, person, "organizer", media(person)): {true, 1},
+		version(other, 1, person, "organizer", given): {true, 1},
+		// And the Entrant sent that file again.
+		version(other, 2, mate, "entrant", given): {true, 1},
 	}
 	for i, id := range []uuid.UUID{gone, person} {
 		var kept bool
