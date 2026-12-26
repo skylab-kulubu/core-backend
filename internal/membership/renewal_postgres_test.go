@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -185,7 +186,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	d.book.verify("adresle@posta.test", elsewhere)
 
 	next := d.season("2027")
-	if _, _, err := d.store.SetYear(t.Context(), next, membership.YearSettings{StartsOn: "2027-10-01", EndsOn: "2028-09-30", FeeKurus: 2500, PaymentNote: "Kulüp odasında"}, d.yk); err != nil {
+	if _, _, err := d.store.SetYear(t.Context(), next, membership.YearSettings{StartsOn: "2027-10-01", EndsOn: "2028-09-30", FeeKurus: 2500, PaymentNote: "Kulüp odasında\r\nIBAN: TR00"}, d.yk); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,7 +228,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	}
 	letters := d.mailed("sent", stays.String(), later.String(), twice.String(), "hesapsiz@posta.test")
 	for _, l := range letters {
-		if want := map[string]any{"YearLabel": "2027–2028", "PreviousYearLabel": "2026–2027", "Amount": "25 TL", "PaymentNote": "Kulüp odasında"}; !maps.Equal(l.vars, want) {
+		if want := map[string]any{"YearLabel": "2027–2028", "PreviousYearLabel": "2026–2027", "Amount": "25 TL", "PaymentLines": []string{"Kulüp odasında", "IBAN: TR00"}}; !reflect.DeepEqual(l.vars, want) {
 			t.Errorf("says %v, want %v", l.vars, want)
 		}
 		switch l.to.Sub {

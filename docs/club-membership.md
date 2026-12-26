@@ -374,7 +374,7 @@ read the mail waits.
 
 | SkyNotify type | Where | Variables |
 |---|---|---|
-| `club.membership-renewal` | e-mail | `YearLabel`, `PreviousYearLabel`, `Amount`, `PaymentNote` (empty for none) |
+| `club.membership-renewal` | e-mail | `YearLabel`, `PreviousYearLabel`, `Amount`, `PaymentLines` (the payment note, a list of its lines; empty for none) |
 
 The subject and the text are the template's, in SkyNotify; the preview names
 its `type` and the year's own values.

@@ -478,8 +478,17 @@ func (r *Renewals) DeliverMail(ctx context.Context, ref uuid.UUID, key string) e
 			AccountAddresses: of[account], TurnedOnAt: person.reader.TurnedOnAt}
 	}
 	return r.Mail.ClubMembershipRenewal(ctx, key, to, map[string]any{
-		"YearLabel": current.Label(), "PreviousYearLabel": previous.Label(), "Amount": amount(current.FeeKurus), "PaymentNote": current.PaymentNote,
+		"YearLabel": current.Label(), "PreviousYearLabel": previous.Label(), "Amount": amount(current.FeeKurus), "PaymentLines": noteLines(current.PaymentNote),
 	})
+}
+
+// noteLines are the payment note's lines, none for no note: a mail client may
+// join lines that only a style keeps apart.
+func noteLines(note string) []string {
+	if note == "" {
+		return []string{}
+	}
+	return strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(note), "\n")
 }
 
 // renewalSentBeside is whether the sending that queued ref's mail has already
