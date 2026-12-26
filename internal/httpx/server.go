@@ -162,6 +162,10 @@ type Deps struct {
 	// (docs/club-membership.md "Mails"); nil while the mails are off, and
 	// the route is not served.
 	ClubMembershipMails handlers.ClubMembershipMails
+	// ClubMembershipRenewals sends the mail that asks last year's members to
+	// renew (docs/club-membership.md "The renewal mail"). Nil serves no route:
+	// 404.
+	ClubMembershipRenewals handlers.ClubMembershipRenewals
 	// AccessRequests serves the requests to join a Team, and the
 	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
 	// (docs/access-requests.md).
@@ -291,6 +295,17 @@ type Deps struct {
 	// (docs/public-competitions.md). Nil (PUBLIC_COMPETITIONS off) answers
 	// its routes 404.
 	PublicCompetitions *competition.Public
+
+	// CompetitionSubmissions serves what the Entrants hand in for a Stage
+	// (docs/competition-submissions.md). Nil (COMPETITION_SUBMISSIONS off)
+	// leaves its routes unserved.
+	CompetitionSubmissions *competition.Submissions
+
+	// CompetitionJudging serves who judges a Competition and what its judges
+	// do, and answers the panel's competition.judge
+	// (docs/competition-judging.md). Nil (COMPETITION_JUDGING off) leaves its
+	// routes unserved and the key out.
+	CompetitionJudging *competition.Judging
 
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
@@ -937,6 +952,9 @@ func New(deps Deps) *fiber.App {
 		if deps.ProblemReports != nil && deps.ProblemReportTeams != nil {
 			capabilities.WithProblemReports(deps.ProblemReportTeams)
 		}
+		if deps.CompetitionJudging != nil {
+			capabilities.WithCompetitionJudging(deps.CompetitionJudging)
+		}
 		if deps.ManagedTeams != nil {
 			capabilities.WithManagedTeams(deps.ManagedTeams)
 		}
@@ -957,6 +975,9 @@ func New(deps Deps) *fiber.App {
 		}
 		if deps.ClubMembershipMails != nil {
 			capabilities.WithMembershipMails()
+		}
+		if deps.ClubMembershipRenewals != nil {
+			capabilities.WithMembershipRenewals()
 		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
@@ -1426,6 +1447,11 @@ func New(deps Deps) *fiber.App {
 	if deps.ClubMembershipMails != nil {
 		app.Post("/v1/memberships/:id/resend-mail", noStore, body16K, handlers.NewClubMembershipMailHandler(deps.ClubMembershipMails, deps.Authz).Resend)
 	}
+	if deps.ClubMembershipRenewals != nil {
+		renewals := handlers.NewClubMembershipRenewalHandler(deps.ClubMembershipRenewals, log.Default())
+		app.Get("/v1/memberships/renewal-mail", noStore, renewals.Preview)
+		app.Post("/v1/memberships/renewal-mail", noStore, body16K, renewals.Send)
+	}
 
 	app.Get("/v1/seasons", seasons.List)
 	app.Post("/v1/seasons", body16K, seasons.Create)
@@ -1625,6 +1651,31 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/series/:id/competitions", body16K, comps.CreateInSeries)
 		app.Get("/v1/series/:id/leaderboard", comps.SeriesLeaderboard)
 		app.Post("/v1/competitions/:id/results/names/:entrantId/hide", body16K, comps.HideResultName)
+	}
+	if deps.CompetitionSubmissions != nil {
+		submissions := handlers.NewCompetitionSubmissionHandler(deps.CompetitionSubmissions)
+		app.Get("/v1/competitions/:id/stages/:stageId/submission-settings", submissions.Settings)
+		app.Put("/v1/competitions/:id/stages/:stageId/submission-settings", body16K, submissions.SetSettings)
+		app.Get("/v1/competitions/:id/stages/:stageId/submissions/mine", submissions.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/submissions", submissions.List)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
+		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
+	}
+	if deps.CompetitionJudging != nil {
+		judging := handlers.NewCompetitionJudgingHandler(deps.CompetitionJudging)
+		app.Get("/v1/competitions/:id/judges", judging.Judges)
+		app.Post("/v1/competitions/:id/judges", body16K, judging.Assign)
+		app.Delete("/v1/competitions/:id/judges/:judgeId", body16K, judging.Revoke)
+		app.Patch("/v1/competitions/:id/judges/:judgeId", body16K, judging.ExcludeScores)
+		app.Get("/v1/competitions/:id/stages/:stageId/judging", judging.Progress)
+		app.Get("/v1/competitions/:id/judge-candidates", handlers.LimitStaffCandidates(), judging.Candidates)
+		app.Get("/v1/judging/queue", judging.Queue)
+		app.Get("/v1/judging/submissions/:id", judging.Submission)
+		app.Put("/v1/judging/submissions/:id/scores", body16K, judging.Score)
+		app.Post("/v1/judging/submissions/:id/recuse", body16K, judging.Recuse)
+		app.Post("/v1/judging/submissions/:id/files/:mediaId/link", body16K, judging.FileLink)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

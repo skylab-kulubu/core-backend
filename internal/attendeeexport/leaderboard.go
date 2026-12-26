@@ -2,6 +2,7 @@ package attendeeexport
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +12,8 @@ import (
 
 // MakeLeaderboard is a Competition's leaderboard as a CSV file
 // (docs/competitions.md "Leaderboard"): the places and scores with the name
-// the leaderboard shows, a column for each of the Stage's questions, and the
+// the leaderboard shows, a column for each of the Stage's questions or judged
+// criteria, and the
 // e-mail addresses only when b has them.
 func MakeLeaderboard(b competition.LeaderboardExport, now time.Time) (File, error) {
 	t := Table{Sheet: "Sıralama", Columns: []Column{
@@ -28,8 +30,16 @@ func MakeLeaderboard(b competition.LeaderboardExport, now time.Time) (File, erro
 	if inSeconds {
 		t.Columns = append(t.Columns, Column{Header: "Ceza süresi (sn)", Kind: Number})
 	}
+	partly := slices.ContainsFunc(b.Rows, func(row competition.LeaderboardRow) bool { return row.PartiallyJudged })
+	if partly {
+		t.Columns = append(t.Columns, Column{Header: "Jüri puanı eksik"})
+	}
+	of := "Soru "
+	if b.Strategy == scoring.StrategyRubric {
+		of = "Kriter "
+	}
 	for _, item := range b.Items {
-		t.Columns = append(t.Columns, Column{Header: "Soru " + item.Key, Kind: Decimal})
+		t.Columns = append(t.Columns, Column{Header: of + item.Key, Kind: Decimal})
 	}
 	if b.Emails != nil {
 		t.Columns = append(t.Columns, Column{Header: "E-posta"})
@@ -49,10 +59,17 @@ func MakeLeaderboard(b competition.LeaderboardExport, now time.Time) (File, erro
 		if inSeconds {
 			cells = append(cells, whole(row.PenaltySeconds))
 		}
+		if partly {
+			missing := ""
+			if row.PartiallyJudged {
+				missing = "Evet"
+			}
+			cells = append(cells, missing)
+		}
 		for _, item := range b.Items {
-			var points any // empty for one never tried
+			var points any // empty for one never tried, or judged
 			for _, result := range row.Items {
-				if result.ItemID == item.ID && (result.Solved || result.Attempts > 0) {
+				if result.ItemID == item.ID && (result.Solved || result.Attempts > 0 || result.Judges != nil && *result.Judges > 0) {
 					points = decimal(&result.Points)
 				}
 			}

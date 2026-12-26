@@ -28,7 +28,7 @@ run counted (`TestDryRunAndApplyShareOneWhereClause`,
 `TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent`).
 
 **The News rules have a second switch.** `NEWS_RETENTION`: `dry-run` (or
-unset; default) or `apply`; any other value stops core at startup while the
+unset; default) or `apply`; `off` is `dry-run`, any other value stops core at startup while the
 sweep is on, and the command. Until it is `apply`, an apply run, the
 command's `--apply --allow-large --rule` included, only counts what the
 News rules (below) find: the rule is recorded and logged as `dry_run` (or
@@ -37,9 +37,9 @@ With it `apply`, the daily run deletes when `RETENTION_SWEEP_MODE` is `apply`
 too; the command's `--apply` deletes at any `RETENTION_SWEEP_MODE`, as for
 every rule.
 
-**So do the club membership rules**: `CLUB_MEMBERSHIP_RETENTION`, with the same
-two values, the same default and the same effect on the two club membership
-rules (below).
+**So does the club membership rule**: `CLUB_MEMBERSHIP_RETENTION`, with the same
+values, the same default and the same effect on the club membership rule
+(below).
 
 **Apply also changes two hourly cleanups**, because only apply has something
 that empties an address after a year ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md) consequences):
@@ -59,7 +59,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v37)
+## Rules (rule set v40)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -268,13 +268,14 @@ here writes to inscribed. A Media no version links any more is detached with
 the row and purged 7 days later; one that another version shows stays.
 
 Club memberships ([`club-membership.md`](club-membership.md#retention); rule set
-v37). They only count until `CLUB_MEMBERSHIP_RETENTION=apply` ([Modes](#modes)):
+v37, one rule since v38). It only counts until `CLUB_MEMBERSHIP_RETENTION=apply`
+([Modes](#modes)):
 
 | Rule | Selects | Period | Action |
 |---|---|---|---|
-| `club_membership_people` | a `club_memberships` row not cancelled that still has a name and an address: its person never opened an account | `ClubMembershipPersonPeriod`, 180 days after the end (Istanbul) of the year's last day, `seasons.membership_ends_on` | `person_name`, `person_email` and `duplicate_of` emptied, `person_expired_at` written; the payment (year, amount, day, method) stays |
-| `club_membership_cancelled_people` | the same of a cancelled row, whatever its year | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` | the same |
+| `club_membership_cancelled_people` | a cancelled `club_memberships` row that still has a name and an address, whatever its year | `ClubMembershipCancelledPersonPeriod`, 90 days after `cancelled_at` | `person_name`, `person_email` and `duplicate_of` emptied, `person_expired_at` written; the payment (year, amount, day, method) stays |
 
+A row that is not cancelled is never selected, however old its year is.
 A row linked to an account holds neither and is never selected.
 
 Problem reports (rule set v18, their screenshots v20)
@@ -329,6 +330,21 @@ A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34;
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
+
+What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v39), whatever `COMPETITION_SUBMISSIONS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_submission_files` | a `competition_submission_files` row, but one of the last version of an Entrant with an award in the last published result (the Club archive's) | `CompetitionSubmissionPeriod`, a year after the Event end; one of an Event with no date is counted as `anchorless`, never changed | row deleted; its Media is detached and purged 30 days later as any detached Media |
+| `competition_submission_content` | a `competition_submission_versions` row that still has its content, but the same last version | the same | `links` and `status_reason` emptied, `submitted_by` and `status_by` cleared, `content_removed_at` set; the version, its time and its status stay |
+
+A Competition's judges ([`competition-judging.md`](competition-judging.md#retention); rule set v40), whatever the settings say
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_judge_comments` | a `competition_judge_scores` row with a comment | `CompetitionSubmissionPeriod`, a year after the Event end, with what the comment is about; one of an Event with no date is counted as `anchorless`, never changed | `comment` emptied; the scores stay |
+| `competition_judge_people` | a `competition_judges` row that names somebody | `CompetitionStaffPeriod`, 90 days after the Event end, as the staff | `user_id`, `assigned_by`, `revoked_by` and `scores_excluded_by` cleared, `revoked_at` set where it was not; the row and its scores stay, but for what the judge gave an Entrant they are in, which never counted: revoked with them |
+| `competition_judge_record` | a `competition_audit_events` row a judge made on their own right (`actor_basis` `judge`) that names them | the same | `actor_id` cleared; the row stays, with the assignment it is about |
 
 ## Schedule, lock and periods
 
@@ -524,7 +540,7 @@ operations on age, so one run removes them again.
    as above (with `NEWS_RETENTION=apply` in the command's environment), then
    `NEWS_RETENTION=apply` and redeploy. A deleted version does not come back;
    the switch taken off stops the next run.
-5. The club membership rules the same way, with `CLUB_MEMBERSHIP_RETENTION`. An
+5. The club membership rule the same way, with `CLUB_MEMBERSHIP_RETENTION`. An
    emptied name does not come back, and such a record can no longer be linked.
 6. Rollback: `RETENTION_SWEEP_MODE=dry-run` (or `off`) and redeploy. Emptied
    fields do not come back (backups hold them for 31/90 days, [ADR 0053](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0053-erasure-is-replayed-after-a-restore-from-matching-backups.md)); the

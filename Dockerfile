@@ -16,6 +16,9 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/core-backen
 # CA) must be readable by uid 10001.
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache ca-certificates tzdata \
+# The base image still has BusyBox 1.38.0-r9; the apk upgrade takes its security
+# fix (CVE-2026-124747, 1.38.0-r12 and later). Drop it once the base image has it.
+ && apk upgrade --no-cache busybox busybox-binsh ssl_client \
  && adduser -D -H -u 10001 -s /sbin/nologin core
 WORKDIR /app
 COPY --from=builder /out/core-backend .

@@ -258,7 +258,7 @@ func runAdvance(t *testing.T, f fixture) {
 
 	// Who shares the last place goes along, in the ranking's order.
 	made := s.advance(t, s.first, top(2))
-	if got := s.named(made.EntrantIDs); got != "Ada Bora Can" && got != "Ada Can Bora" || made.Outdated || made.Basis != "leader" || made.StageID != s.first || made.ToStageID != s.final {
+	if got := s.named(made.EntrantIDs); got != "Ada Bora Can" && got != "Ada Can Bora" || made.Outdated == nil || *made.Outdated || made.Basis != "leader" || made.StageID != s.first || made.ToStageID != s.final {
 		t.Errorf("first two places: %s, %+v", got, made)
 	}
 	wantSeen(t, "the qualifier after it", s.table(t, s.first), qualifier)
@@ -274,7 +274,7 @@ func runAdvance(t *testing.T, f fixture) {
 	// A later correction changes the Stage's ranking and not who went.
 	s.score(t, s.first, "Derya 90")
 	list, err := s.svc.Advancements(ctx, agcLeader, s.id)
-	if err != nil || len(list) != 1 || !list[0].Outdated || !slices.Equal(list[0].EntrantIDs, made.EntrantIDs) {
+	if err != nil || len(list) != 1 || list[0].Outdated == nil || !*list[0].Outdated || !slices.Equal(list[0].EntrantIDs, made.EntrantIDs) {
 		t.Errorf("after a correction %+v, %v", list, err)
 	}
 	wantSeen(t, "the final keeps its Entrants", s.table(t, s.final), "1 Can 9, 2 Ada 7, - Bora")
@@ -312,7 +312,7 @@ func runAdvance(t *testing.T, f fixture) {
 	// By hand: whoever is active, with a score or without, but never oneself.
 	pick := competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: s.ids("Ece", "Can")}
 	by := s.advance(t, s.first, pick)
-	if got := s.named(by.EntrantIDs); got != "Ece Can" || by.Outdated {
+	if got := s.named(by.EntrantIDs); got != "Ece Can" || by.Outdated == nil || *by.Outdated {
 		t.Errorf("picked %s, %+v", got, by)
 	}
 	wantSeen(t, "the final of the picked", s.table(t, s.final), "1 Can 9, - Ece")

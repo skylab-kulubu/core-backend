@@ -175,7 +175,7 @@ type Recipient struct {
 	// then is open again to these categories.
 	TurnedOnAt time.Time `json:"turnedOnAt,omitzero"`
 	// AllowedChannels are the channels the person's preferences allow for
-	// the send (iletişim-servisi 06): what SkyNotify's POST /v1/notifications
+	// the send: what SkyNotify's POST /v1/notifications
 	// takes as allowed_channels. Core keeps preferences for e-mail alone
 	// today, and a person whose e-mail is off is not a recipient, so it is
 	// ["email"]. The in-app inbox does not look at preferences.

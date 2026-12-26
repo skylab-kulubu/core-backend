@@ -290,6 +290,10 @@ type LeaderboardRow struct {
 	// Items are the Entrant's results on the Stage's Items, in their order;
 	// absent in a Stage without any, and without a score.
 	Items []scoring.ItemResult `json:"items,omitempty"`
+	// PartiallyJudged is whether fewer judges scored the Entrant than the
+	// Stage asks for, or one of them not on every criterion; absent when not,
+	// and in a Stage judges do not score.
+	PartiallyJudged bool `json:"partiallyJudged,omitempty"`
 }
 
 // HistoryEvent is a row of a Competition's lifecycle record
@@ -304,11 +308,12 @@ type HistoryEvent struct {
 	// ActorName is their name now, "Silinmiş kullanıcı" without an account.
 	ActorName string `json:"actorName" example:"Ayşe Işık"`
 	// Basis is what their right rested on (privileged, leader,
-	// member_setting, staff); absent for a change made with the Event's.
+	// member_setting, staff, judge); absent for a change made with the
+	// Event's.
 	Basis string `json:"basis,omitempty" example:"leader"`
-	// PersonName is who was assigned as staff or taken back, by their name
-	// now (staff_granted, staff_revoked); absent once the assignment is
-	// deleted, with their account or after the Event.
+	// PersonName is who was assigned as staff or as a judge, or taken back, by
+	// their name now (staff_granted, staff_revoked, judge_*); absent once the
+	// assignment names nobody, with their account or after the Event.
 	PersonName string     `json:"personName,omitempty" example:"Ada Lovelace"`
 	Data       audit.Data `json:"data"`
 }
@@ -338,6 +343,9 @@ type CopyWrite struct {
 	EventID  uuid.UUID
 	Name     *string
 	By       audit.Actor
+	// Judging is whether judges score (WithJudging): a judged Stage is scored by
+	// hand in the copy where they do not.
+	Judging bool
 }
 
 // CreateInput is a new Competition of an Event.

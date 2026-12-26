@@ -70,9 +70,30 @@ const (
 	StageArchived      Kind = "stage_archived"
 	StageAdvanced      Kind = "stage_advanced"
 	AdvancementRevoked Kind = "advancement_revoked"
+	// SubmissionSent is what an organizer handed in for an Entrant, and
+	// SubmissionStatus their decision on what an Entrant handed in.
+	SubmissionSent   Kind = "submission_sent"
+	SubmissionStatus Kind = "submission_status"
+	// SubmissionRemoved is what an Entrant handed in, emptied by an organizer.
+	SubmissionRemoved Kind = "submission_removed"
+	// JudgeAssigned and JudgeRevoked are a person made a judge and taken off,
+	// JudgeRecused a judge who does not judge an Entrant, and JudgeRescored one
+	// who changed what they had given an Entrant, not to what: the judge's own
+	// doings, on the basis BasisJudge.
+	JudgeAssigned Kind = "judge_assigned"
+	JudgeRevoked  Kind = "judge_revoked"
+	JudgeRecused  Kind = "judge_recused"
+	JudgeRescored Kind = "judge_rescored"
+	// JudgeScoresExcluded and JudgeScoresRestored are what a judge gave left
+	// out of the scores by an organizer, and that taken back.
+	JudgeScoresExcluded Kind = "judge_scores_excluded"
+	JudgeScoresRestored Kind = "judge_scores_restored"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
+
+// BasisJudge is what a judge's own change rests on: their assignment.
+const BasisJudge = "judge"
 
 // Actor is who made the change and what their right to it rested on
 // (authz.CompetitionBasis). Basis is empty for a change that came with the
@@ -102,29 +123,33 @@ type Data struct {
 	Changes []Change `json:"changes,omitempty"`
 	// StageID is the Stage whose setting or Items an edit changed, that was
 	// added or archived, or that was advanced from (stage_*,
-	// advancement_revoked); Stage is its name then. ItemID is the Item of an
-	// edit, and ConfigVersion the Stage's after it, absent when
-	// it is still scored the same (updated).
+	// advancement_revoked); Stage is its name then. It is also a
+	// submission's (submission_sent, submission_status, submission_removed).
+	// ItemID is the Item of an edit, and ConfigVersion the Stage's after it,
+	// absent when it is still scored the same (updated).
 	StageID       *uuid.UUID `json:"stageId,omitempty"`
 	Stage         string     `json:"stage,omitempty" example:"Final"`
 	ItemID        *uuid.UUID `json:"itemId,omitempty"`
 	ConfigVersion int        `json:"configVersion,omitempty" example:"2"`
 	// EntrantID is whose status changed (entrant_status), whose name was
 	// taken off (name_hidden) or shown again (name_shown), who the Award was
-	// given to or taken from (award_given, award_taken), or the team
+	// given to or taken from (award_given, award_taken), whose submission was
+	// sent, decided on or emptied (submission_sent, submission_status,
+	// submission_removed: neither what is in it nor the reason), or the team
 	// (member_joined, member_left, entrant_renamed).
 	EntrantID *uuid.UUID `json:"entrantId,omitempty"`
 	// TicketID is the member's (member_joined, member_left, and name_hidden
 	// and name_shown for one member of a team).
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
-	// From and To are the status before and after (status,
-	// entrant_status), Reason the cancellation's, the Entrant change's, the
-	// published version's, the hidden name's, the Stage change's or the
-	// reverted import's.
+	// From and To are the status before and after (status, entrant_status,
+	// submission_status), Reason the cancellation's, the Entrant change's, the
+	// published version's, the hidden name's, the Stage change's, the reverted
+	// import's or the judge's whose scores are left out.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`
-	// Version is the published result's (published).
+	// Version is the published result's (published), or the submission's
+	// (submission_sent, submission_status, submission_removed).
 	Version int `json:"version,omitempty" example:"2"`
 	// WithEvent is a status that changed because the Event was cancelled,
 	// or its cancellation undone (status).
@@ -145,6 +170,8 @@ type Data struct {
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`
+	// JudgeID is the assignment, never the person (judge_*).
+	JudgeID *uuid.UUID `json:"judgeId,omitempty"`
 	// ImportID is the import, StageID its Stage (results_imported,
 	// import_reverted), and Rows how many ledger rows it wrote or the revert
 	// took back.

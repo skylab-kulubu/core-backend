@@ -648,8 +648,7 @@ func (s *PostgresStore) List(ctx context.Context, q ListQuery) (ListPage, error)
 	return page, nil
 }
 
-// WithoutAccount is a member of a year whose record names no account yet. Name
-// and Email are empty once their retention passed.
+// WithoutAccount is a member of a year whose record names no account yet.
 type WithoutAccount struct {
 	ID          uuid.UUID
 	Name, Email string

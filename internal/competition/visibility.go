@@ -31,6 +31,9 @@ const (
 	// moment outside the Stage's dates or for a table that does not freeze.
 	ErrFreezeRequired InvalidReason = "stage_freeze_required"
 	ErrFreeze         InvalidReason = "stage_freeze_invalid"
+	// ErrJudgedTable is a table of the judges' scores shown to anyone but the
+	// organizers: nobody sees those before the result is published.
+	ErrJudgedTable InvalidReason = "stage_visibility_judged"
 )
 
 // What the table outside the organizers' screens is now.
@@ -250,10 +253,11 @@ type pastStatus struct {
 }
 
 // keepsPast reports whether a change of how old is scored must keep old: a
-// Stage nobody has a row in has an empty table at every moment before.
+// Stage nobody has a row in has an empty table at every moment before. The
+// ledger does not have what judges gave.
 func keepsPast(old, changed Stage, ledger []Entry) bool {
 	return old.ConfigVersion != changed.ConfigVersion &&
-		slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == old.ID })
+		(old.judged() || slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == old.ID }))
 }
 
 // at is the Stage and the ledger as they were at t: what was written, revoked
@@ -305,6 +309,12 @@ func (p Past) at(stage Stage, l stageLedger, t time.Time) (Stage, stageLedger) {
 		}
 		a.RevokedAt = live(a.RevokedAt)
 		out.adjustments = append(out.adjustments, a)
+	}
+	for _, given := range l.judged {
+		if !given.RecordedAt.After(t) {
+			given.RevokedAt = live(given.RevokedAt)
+			out.judged = append(out.judged, given)
+		}
 	}
 	return stage, out
 }
@@ -385,7 +395,8 @@ func standingRows(c Competition, until, now time.Time, ledger func() (stageLedge
 		stage, l = past.at(stage, l, until)
 	}
 	l = l.occurredBy(now)
-	l.awards = nil
+	// Nobody sees what the judges gave before the publication.
+	l.awards, l.judged = nil, nil
 	d, err := l.draft(Competition{ID: c.ID, Stages: []Stage{stage}})
 	return d.rows, err
 }
@@ -460,6 +471,9 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return Leaderboard{}, err
 	}
+	if err := s.seesJudged(ctx, p, c, stage); err != nil {
+		return Leaderboard{}, err
+	}
 	l, err := s.ledger(ctx, c.ID)
 	if err != nil {
 		return Leaderboard{}, err
@@ -473,6 +487,10 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 			return Leaderboard{}, err
 		}
 		stage, l = past.at(stage, l, *asOf)
+		// Judges may have scored it then who do not now.
+		if err := s.seesJudged(ctx, p, c, stage); err != nil {
+			return Leaderboard{}, err
+		}
 	}
 	standings, err := l.rank(stage)
 	if err != nil {

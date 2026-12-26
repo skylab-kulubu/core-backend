@@ -75,6 +75,12 @@ const (
 	// that its uploader may add to the library, and gives a read link only
 	// to those who read the resource.
 	PurposeTeamResource = "team_resource"
+	// PurposeCompetitionSubmission is a file handed in for a Competition's
+	// Stage (docs/competition-submissions.md): private, encrypted and
+	// scanned. Core links it to a version of the Entrant's submission
+	// (RoleCompetitionSubmission) once it has checked who uploaded it, and
+	// gives a read link only to the Entrant's people and the organizers.
+	PurposeCompetitionSubmission = "competition_submission"
 	// PurposeProblemReportImage is a private screenshot, linked by core
 	// after a clean scan and opened only through its report.
 	PurposeProblemReportImage = "problem_report_image"
@@ -97,7 +103,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeProblemReportImage,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeCompetitionSubmission, PurposeProblemReportImage,
 	PurposeNewsImage, PurposeNewsFile, PurposeTeamLogo,
 }
 

@@ -15,7 +15,8 @@ import (
 type TieRule string
 
 const (
-	// HigherItem is the higher best single score.
+	// HigherItem is the higher score on the first Item in the Stage's list,
+	// between equal ones on the next, and so on.
 	HigherItem TieRule = "higher_item"
 	// FewerSubmissions is fewer submissions.
 	FewerSubmissions TieRule = "fewer_submissions"

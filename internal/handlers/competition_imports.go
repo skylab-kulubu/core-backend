@@ -256,7 +256,7 @@ func (h *CompetitionHandler) RevertImport(c fiber.Ctx) error {
 // ExportLeaderboard is GET /v1/competitions/{id}/leaderboard.csv.
 //
 //	@Summary		Sıralamayı CSV olarak indir
-//	@Description	Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralamasının (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
+//	@Description	Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralamasının (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun, jürili aşamada her kriterin puanı; eksik jüri puanı varsa Jüri puanı eksik sütunu. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.
 //	@ID				exportCompetitionLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -268,7 +268,7 @@ func (h *CompetitionHandler) RevertImport(c fiber.Ctx) error {
 //	@Header			200			{string}	Content-Disposition	"attachment; dosya adı"
 //	@Failure		400			{object}	openapi.Problem	"id (invalid_id), stageId ya da withEmail (invalid_query) geçersiz ya da aşama bu yarışmanın değil (unknown_stage)"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403			{object}	openapi.Problem	"Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok"
+//	@Failure		403			{object}	openapi.Problem	"Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok, ya da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
 //	@Failure		404			{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
 //	@Router			/competitions/{id}/leaderboard.csv [get]
 func (h *CompetitionHandler) ExportLeaderboard(c fiber.Ctx) error {

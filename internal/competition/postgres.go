@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,7 +88,8 @@ func scanEntry(row pgx.Row) (Entry, error) {
 }
 
 // writeErr maps the database's refusals: an actor whose account is being
-// deleted, and a Ticket already in an Entrant.
+// deleted, a Ticket already in an Entrant, and a file that may no longer be
+// linked (the Media link guards, as in internal/news).
 func writeErr(err error) error {
 	if err == nil {
 		return nil
@@ -108,6 +110,9 @@ func writeErr(err error) error {
 			return ErrSlugTaken
 		case pg.ConstraintName == "competition_series_slug_key":
 			return ErrSeriesSlugTaken
+		case pg.ConstraintName == "competition_submission_files_media_id_fkey", pg.ConstraintName == "media_attachment_purpose_fits",
+			pg.Code == "23503" && strings.HasPrefix(pg.Message, "media ") && strings.HasSuffix(pg.Message, " is not current"):
+			return ErrFileInvalid
 		case pg.Code == "23505":
 			// Another write of the same live score got in first.
 			return ErrConflict
@@ -243,6 +248,11 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID, visi
 // lockCompetition reads the Competition for a change to it within tx,
 // archived or not: whoever changes it at the same time waits, so the change's
 // audit row says what it really changed.
+//
+// Whoever holds more than one of these rows takes them in this order, so no
+// two wait for each other: the Event, the Competition, its Series, a judge of
+// it, an Entrant, Tickets. An account's erasure does too
+// (lockCompetitionSubmissions in internal/user).
 func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
 	c, err := scanCompetition(tx.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions
 		WHERE id = $1 FOR NO KEY UPDATE`, id))
@@ -445,7 +455,8 @@ func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID
 		FROM competition_audit_events a
 		LEFT JOIN users u ON u.id = a.actor_id
 		LEFT JOIN competition_staff st ON st.competition_id = a.competition_id AND st.id::text = a.data->>'staffId'
-		LEFT JOIN users su ON su.id = st.user_id
+		LEFT JOIN competition_judges j ON j.competition_id = a.competition_id AND j.id::text = a.data->>'judgeId'
+		LEFT JOIN users su ON su.id = COALESCE(st.user_id, j.user_id)
 		WHERE a.`+column+` = $1
 		ORDER BY a.at DESC, a.id DESC`, id)
 	if err != nil {

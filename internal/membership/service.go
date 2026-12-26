@@ -140,22 +140,27 @@ func (s *Service) SetYear(ctx context.Context, p authz.Principal, seasonID uuid.
 	if id == uuid.Nil {
 		return Year{}, "", err
 	}
-	outcome, code := teamaudit.OutcomeOK, ""
-	if err != nil {
-		if code = refusalCode(err); code == "" {
-			// A lost connection may have come after the commit.
-			s.logf("club membership: audit record %s stays pending: outcome unknown", id)
-			return Year{}, "", err
-		}
-		outcome = teamaudit.OutcomeFailed
-	}
-	if finishErr := s.Audit.Finish(ctx, id, outcome, code, nil); finishErr != nil {
-		s.logf("club membership: audit record %s stays pending: %v", id, finishErr)
-	}
+	finishAudit(ctx, s.Audit, s.logf, id, err)
 	if err != nil {
 		return Year{}, "", err
 	}
 	return after, after.StateOn(DayOf(s.Store.now())), nil
+}
+
+// finishAudit closes the row id of a write that ended with err.
+func finishAudit(ctx context.Context, audit teamaudit.Writer, logf func(string, ...any), id uuid.UUID, err error) {
+	outcome, code := teamaudit.OutcomeOK, ""
+	if err != nil {
+		if code = refusalCode(err); code == "" {
+			// A lost connection may have come after the commit.
+			logf("club membership: audit record %s stays pending: outcome unknown", id)
+			return
+		}
+		outcome = teamaudit.OutcomeFailed
+	}
+	if err := audit.Finish(ctx, id, outcome, code, nil); err != nil {
+		logf("club membership: audit record %s stays pending: %v", id, err)
+	}
 }
 
 func yearRecord(seasonID uuid.UUID, startsOn, endsOn Day, fee int, noteChanged bool) *teamaudit.State {

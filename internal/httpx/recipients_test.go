@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/golang-jwt/jwt/v5"
@@ -137,8 +138,23 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	}
 	other := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
 		fmt.Sprintf(`{"channel":"email","category":"team:g-weblab:haber","recipients":[{"sub":%q}]}`, env.person))
-	if other.status != fiber.StatusOK || !strings.Contains(string(other.raw), `"allowed":true`) {
+	if other.status != fiber.StatusOK || !strings.Contains(string(other.raw), `"allowed":true`) || strings.Contains(string(other.raw), "turnedOnAt") {
 		t.Fatalf("haber: %d %s", other.status, other.raw)
+	}
+	// Turned on by the person themselves: the answer says when.
+	on := true
+	if _, err := env.prefs.Update(context.Background(), env.person, []commpref.Change{{Channel: commpref.ChannelEmail, Category: commpref.Team("g-weblab", commpref.KindNews), Enabled: &on}}); err != nil {
+		t.Fatal(err)
+	}
+	turned := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
+		`{"channel":"email","category":"team:g-weblab:haber","recipients":[{"email":"okul@std.yildiz.edu.tr"}]}`)
+	var said struct {
+		Results []struct {
+			TurnedOnAt time.Time `json:"turnedOnAt"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(turned.raw, &said); err != nil || len(said.Results) != 1 || time.Since(said.Results[0].TurnedOnAt).Abs() > time.Minute {
+		t.Fatalf("turned on: %d %s", turned.status, turned.raw)
 	}
 	// The old internal path is no route.
 	if old := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/internal/v1/audiences/recipients:resolve", body); old.status != fiber.StatusNotFound {
