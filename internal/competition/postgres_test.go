@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
@@ -367,5 +368,24 @@ func TestPostgresConcurrentScoreWritesOneWins(t *testing.T) {
 	ok, changed, _ = race(competition.ScoreInput{EntrantID: entrant, ReplacesID: &first.ID, Reason: "Düzeltme"})
 	if ok != 1 || changed != 11 || live() != 1 {
 		t.Fatalf("corrections: ok=%d changed=%d live=%d", ok, changed, live())
+	}
+}
+
+// The service reads the Series first; one archived or gone by the time the
+// store writes takes no Competition in.
+func TestPostgresASeriesThatIsGoneTakesNoCompetition(t *testing.T) {
+	f, _ := postgresFixture(t)
+	ctx := t.Context()
+	c, archived := f.create(t), f.series(t).ID
+	if err := f.svc.ArchiveSeries(ctx, agcLeader, archived); err != nil {
+		t.Fatal(err)
+	}
+	for name, id := range map[string]uuid.UUID{"archived": archived, "gone": uuid.New()} {
+		if _, err := f.store.SetSeries(ctx, c.ID, nil, &id, audit.Actor{}); !errors.Is(err, competition.ErrSeriesNotFound) {
+			t.Errorf("into a series that is %s: %v", name, err)
+		}
+	}
+	if got, err := f.store.Get(ctx, c.ID); err != nil || got.SeriesID != nil {
+		t.Errorf("the Competition afterwards: %+v, %v", got, err)
 	}
 }
