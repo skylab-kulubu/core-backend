@@ -35769,7 +35769,7 @@
                                 }
                             }
                         },
-                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil (unknown_entrant)"
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, içerik geçersiz ya da aşama almıyor (competition_invalid; reason: submission_empty, submission_too_many_links, submission_link_invalid, submission_links_not_taken, submission_too_many_files, submission_duplicate_file, submission_files_not_taken, submission_file_type_not_taken, submission_file_too_big), entrantId bu aşamanın etkin yarışmacısı değil ya da kişileri artık yok (unknown_entrant)"
                     },
                     "401": {
                         "content": {

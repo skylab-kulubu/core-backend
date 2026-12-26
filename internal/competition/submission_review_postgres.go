@@ -99,8 +99,9 @@ func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stag
 }
 
 // placeFor is ownPlace for an organizer who sends for entrant:
-// ErrUnknownEntrant when it is not an active one of the Stage's,
-// ErrCompetesHere when the organizer is one too.
+// ErrUnknownEntrant when it is not an active one of the Stage's or nobody is
+// left behind it (holderGone), for no erasure would take out what lands after
+// it; ErrCompetesHere when the organizer is one too.
 func placeFor(entrant uuid.UUID) func(context.Context, querier, uuid.UUID, uuid.UUID, uuid.UUID) (uuid.UUID, Status, error) {
 	return func(ctx context.Context, q querier, competitionID, stageID, person uuid.UUID) (uuid.UUID, Status, error) {
 		if err := refuseCompetitor(ctx, q, competitionID, person); err != nil {
@@ -113,7 +114,9 @@ func placeFor(entrant uuid.UUID) func(context.Context, querier, uuid.UUID, uuid.
 		var status Status
 		err = q.QueryRow(ctx, `SELECT c.status FROM competition_entrants e
 			JOIN competitions c ON c.id = e.competition_id AND c.archived_at IS NULL
-			WHERE e.id = $1 AND e.competition_id = $2 AND e.status = 'active'`, entrant, competitionID).Scan(&status)
+			WHERE e.id = $1 AND e.competition_id = $2 AND e.status = 'active'
+				AND EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
+					WHERE m.entrant_id = e.id AND NOT (`+holderGoneSQL+`))`, entrant, competitionID).Scan(&status)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && !stage.has(entrant) {
 			return uuid.Nil, "", ErrUnknownEntrant
 		}
