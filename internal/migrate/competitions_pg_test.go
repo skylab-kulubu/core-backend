@@ -234,7 +234,7 @@ func TestCompetitionsDownRefusesWhileCompetitionsExist(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 41 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'competition%'`).Scan(&n); err != nil || n != 42 {
 		t.Fatalf("triggers after up again = %d, %v", n, err)
 	}
 }
