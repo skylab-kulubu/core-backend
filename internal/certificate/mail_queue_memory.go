@@ -34,7 +34,7 @@ func (s *MemoryStore) ResendMail(_ context.Context, m Mail, requestHash string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	hour, day := 0, 0
+	var counted []time.Time
 	for _, r := range s.resends {
 		if r.certificateID != m.CertificateID {
 			continue
@@ -44,18 +44,22 @@ func (s *MemoryStore) ResendMail(_ context.Context, m Mail, requestHash string, 
 			out.Replayed = true
 			return out, nil
 		}
-		if r.queued && now.Sub(r.at) < limits.Window {
-			hour++
-		}
-		if r.queued && now.Sub(r.at) < limits.DayWindow {
-			day++
+		if r.queued {
+			counted = append(counted, r.at)
 		}
 	}
 	waiting := slices.ContainsFunc(s.mails, func(row *memoryMail) bool {
 		return row.CertificateID == m.CertificateID && row.Status == MailQueued
 	})
 	if !waiting {
-		if err := overResendLimits(limits, hour, day); err != nil {
+		// How long the nth newest stays within in, as ticket.ResendWaits.
+		wait := func(nth int, in time.Duration) time.Duration {
+			if nth <= 0 || len(counted) < nth {
+				return 0
+			}
+			return counted[len(counted)-nth].Add(in).Sub(now)
+		}
+		if err := ticket.RefuseResend(wait(limits.PerWindow, limits.Window), wait(limits.PerDay, limits.DayWindow), ErrResendLimited, ErrResendDailyLimited); err != nil {
 			return MailResend{}, err
 		}
 	}

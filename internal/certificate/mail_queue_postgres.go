@@ -65,14 +65,11 @@ func (s *PostgresStore) ResendMail(ctx context.Context, m Mail, requestHash stri
 			return err
 		}
 		if queued {
-			var hour, day int
-			if err := tx.QueryRow(ctx, `
-				SELECT count(*) FILTER (WHERE created_at > now() - make_interval(secs => $2)),
-				       count(*) FILTER (WHERE created_at > now() - make_interval(secs => $3))
-				FROM certificate_mail_resends WHERE certificate_id = $1 AND queued`, m.CertificateID, limits.Window.Seconds(), limits.DayWindow.Seconds()).Scan(&hour, &day); err != nil {
+			window, day, err := ticket.ResendWaits(ctx, tx, `SELECT created_at FROM certificate_mail_resends WHERE certificate_id = $1 AND queued`, m.CertificateID, limits)
+			if err != nil {
 				return err
 			}
-			if err := overResendLimits(limits, hour, day); err != nil {
+			if err := ticket.RefuseResend(window, day, ErrResendLimited, ErrResendDailyLimited); err != nil {
 				return err
 			}
 		}

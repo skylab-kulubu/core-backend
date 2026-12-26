@@ -3,6 +3,7 @@ package ticket
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,7 +16,7 @@ func (s *PostgresStore) NotificationsOn() bool { return s.notifyCreated.Load() }
 // QueueResend records the next resend of the Ticket and queues its
 // Notification (docs/ticket-resend.md), in one transaction that holds the
 // Ticket. A request whose hash was seen for the Ticket is answered as it
-// was, with no second row. limit resends in window: ErrResendLimited.
+// was, with no second row. One over limits: ResendRefusedError.
 func (s *PostgresStore) QueueResend(ctx context.Context, id uuid.UUID, requestHash string, limits ResendLimits) (Resend, error) {
 	var out Resend
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -79,6 +80,30 @@ func lockTicket(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return err
 }
 
+// ResendWaits is how long each of limits stays full for id, zero or less for
+// one with room: until the PerWindow-th newest resend is Window old, and the
+// PerDay-th DayWindow. resends selects the created_at of those that count for
+// $1.
+func ResendWaits(ctx context.Context, tx pgx.Tx, resends string, id uuid.UUID, limits ResendLimits) (window, day time.Duration, err error) {
+	wait := func(nth int, in time.Duration) (time.Duration, error) {
+		if nth <= 0 {
+			return 0, nil
+		}
+		var seconds float64
+		err := tx.QueryRow(ctx, `SELECT EXTRACT(EPOCH FROM created_at + make_interval(secs => $2) - now())::float8
+			FROM (`+resends+`) r ORDER BY created_at DESC OFFSET $3 LIMIT 1`, id, in.Seconds(), nth-1).Scan(&seconds)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, nil
+		}
+		return time.Duration(seconds * float64(time.Second)), err
+	}
+	if window, err = wait(limits.PerWindow, limits.Window); err != nil {
+		return 0, 0, err
+	}
+	day, err = wait(limits.PerDay, limits.DayWindow)
+	return window, day, err
+}
+
 func queueResend(ctx context.Context, tx pgx.Tx, id uuid.UUID, requestHash string, renewed bool, limits ResendLimits) (Resend, error) {
 	var hash *string
 	if requestHash != "" {
@@ -92,19 +117,16 @@ func queueResend(ctx context.Context, tx pgx.Tx, id uuid.UUID, requestHash strin
 			return Resend{}, err
 		}
 	}
-	var hour, day, last int
-	if err := tx.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE created_at > now() - make_interval(secs => $2)),
-		       count(*) FILTER (WHERE created_at > now() - make_interval(secs => $3)),
-		       COALESCE(max(n), 0)
-		FROM ticket_resends WHERE ticket_id = $1`, id, limits.Window.Seconds(), limits.DayWindow.Seconds()).Scan(&hour, &day, &last); err != nil {
+	var last int
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(max(n), 0) FROM ticket_resends WHERE ticket_id = $1`, id).Scan(&last); err != nil {
 		return Resend{}, err
 	}
-	if limits.PerDay > 0 && day >= limits.PerDay {
-		return Resend{}, ErrResendDailyLimited
+	window, day, err := ResendWaits(ctx, tx, `SELECT created_at FROM ticket_resends WHERE ticket_id = $1`, id, limits)
+	if err != nil {
+		return Resend{}, err
 	}
-	if hour >= limits.PerWindow {
-		return Resend{}, ErrResendLimited
+	if err := RefuseResend(window, day, ErrResendLimited, ErrResendDailyLimited); err != nil {
+		return Resend{}, err
 	}
 	n := last + 1
 	if _, err := tx.Exec(ctx, `INSERT INTO ticket_resends (ticket_id, n, renewed, request_hash) VALUES ($1, $2, $3, $4)`, id, n, renewed, hash); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
+
+// retryWithin reports whether a Retry-After header is want, less the time a
+// test took to get there.
+func retryWithin(header string, want time.Duration) bool {
+	seconds, err := strconv.Atoi(header)
+	wait := time.Duration(seconds) * time.Second
+	return err == nil && wait <= want && wait > want-time.Minute
+}
 
 // The panel's two actions answer: 202 with the resend's number, 429 past
 // three an hour, 409 with a code when no mail can go; the renewal 200 with
@@ -46,6 +55,7 @@ func TestTicketResendRoutes(t *testing.T) {
 	})
 	app.Post("/v1/tickets/:id/notification", h.ResendTicket)
 	app.Post("/v1/tickets/:id/access-key/rotate", h.RenewTicketLink)
+	retryAfter := ""
 	post := func(path, key string) (int, string) {
 		t.Helper()
 		req := httptest.NewRequest(fiber.MethodPost, path, nil)
@@ -56,6 +66,7 @@ func TestTicketResendRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		retryAfter = resp.Header.Get("Retry-After")
 		body, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(body)
 	}
@@ -81,8 +92,16 @@ func TestTicketResendRoutes(t *testing.T) {
 	if status, _ := post(base+"/notification", ""); status != fiber.StatusAccepted {
 		t.Fatalf("third: %d", status)
 	}
-	if status, body := post(base+"/notification", ""); status != fiber.StatusTooManyRequests || !strings.Contains(body, "ticket_resend_rate_limited") {
-		t.Fatalf("fourth: %d %s", status, body)
+	if status, body := post(base+"/notification", ""); status != fiber.StatusTooManyRequests || !strings.Contains(body, "ticket_resend_rate_limited") || !retryWithin(retryAfter, time.Hour) {
+		t.Fatalf("fourth: %d %s, Retry-After %q", status, body, retryAfter)
+	}
+	// Three more 20 hours ago: the day is full too, for four hours more.
+	if _, err := pool.Exec(ctx, `INSERT INTO ticket_resends (ticket_id, n, created_at)
+		SELECT $1, n, now() - interval '20 hours' FROM generate_series(4, 6) n`, applied.Ticket.ID); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := post(base+"/notification", ""); status != fiber.StatusTooManyRequests || !strings.Contains(body, "24 saatte 6 kez") || !retryWithin(retryAfter, 4*time.Hour) {
+		t.Fatalf("seventh in a day: %d %s, Retry-After %q", status, body, retryAfter)
 	}
 	store.NotifyCreated(false)
 	if status, body := post(base+"/access-key/rotate", ""); status != fiber.StatusConflict || !strings.Contains(body, "ticket_notification_off") {

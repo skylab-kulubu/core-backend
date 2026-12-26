@@ -151,7 +151,8 @@ type MailQueue interface {
 	// ResendMail queues m, one certificate's mail asked for again, unless the
 	// certificate has a queued mail (AlreadyQueued). A request whose hash was
 	// seen for the certificate ("" for none) is answered as it was. A mail
-	// over limits is not queued: ErrResendLimited, ErrResendDailyLimited.
+	// over limits is not queued: a ticket.ResendRefusedError of
+	// ErrResendLimited or ErrResendDailyLimited.
 	ResendMail(ctx context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error)
 	// ClaimMails takes up to limit due mails for lease, each with its
 	// certificate, counting the try. The first claim decides how the mail
@@ -411,18 +412,6 @@ func oneResend(queued bool) MailResend {
 		return MailResend{Queued: 1}
 	}
 	return MailResend{AlreadyQueued: 1}
-}
-
-// overResendLimits is why a certificate sent again hour times in
-// limits.Window and day times in limits.DayWindow is not sent once more.
-func overResendLimits(limits ticket.ResendLimits, hour, day int) error {
-	switch {
-	case limits.PerDay > 0 && day >= limits.PerDay:
-		return ErrResendDailyLimited
-	case hour >= limits.PerWindow:
-		return ErrResendLimited
-	}
-	return nil
 }
 
 // ResendEventMails queues the Event's certificate mails again: scope

@@ -1,6 +1,10 @@
 package certificate
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // ExpireJobLeases ends every running job's lease, as if its owner had held the
 // batch past the lease; the next claim takes those jobs again.
@@ -42,6 +46,17 @@ func (s *MemoryStore) AgeResends(d time.Duration) {
 	defer s.mu.Unlock()
 	for i := range s.resends {
 		s.resends[i].at = s.resends[i].at.Add(-d)
+	}
+}
+
+// SetResends makes the certificate's resends that queued a mail these, oldest
+// first, each its age ago.
+func (s *MemoryStore) SetResends(certificateID uuid.UUID, ages []time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.resends = nil
+	for _, age := range ages {
+		s.resends = append(s.resends, memoryResend{certificateID: certificateID, queued: true, at: time.Now().UTC().Add(-age)})
 	}
 }
 
