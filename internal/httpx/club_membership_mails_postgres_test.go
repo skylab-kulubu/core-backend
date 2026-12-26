@@ -129,7 +129,7 @@ func TestTheRenewalMailRoutes(t *testing.T) {
 		Year, PreviousYear         struct{ Label, PaymentNote string }
 		Type                       string
 		Recipients, WithoutAccount int
-		Skipped                    struct{ Renewed, OptedOut, AlreadySent, Unreachable int }
+		Skipped                    struct{ Renewed, OptedOut, Waiting, Unreachable int }
 		LastSent                   *sent
 	}
 	look := func() (out preview) {
@@ -149,7 +149,7 @@ func TestTheRenewalMailRoutes(t *testing.T) {
 	first := e.send(yk, fiber.MethodPost, path, `{"lastSentAt":null}`)
 	wantStatus(t, "sent", first, 202, "")
 	after := look()
-	if after.Recipients != 0 || after.Skipped.AlreadySent != 2 || after.LastSent == nil || after.LastSent.People != 2 {
+	if after.Recipients != 0 || after.Skipped.Waiting != 2 || after.LastSent == nil || after.LastSent.People != 2 {
 		t.Fatalf("after it %+v", after)
 	}
 	again := e.send(e.as("admin", authz.RoleModeGroups), fiber.MethodPost, path, `{}`)
@@ -157,7 +157,16 @@ func TestTheRenewalMailRoutes(t *testing.T) {
 	if last, _ := again.problem()["lastSent"].(map[string]any); last["sentAt"] != after.LastSent.SentAt || last["people"] != 2.0 {
 		t.Errorf("told %s", again.body)
 	}
-	wantStatus(t, "with nobody left", e.send(yk, fiber.MethodPost, path, `{"lastSentAt":"`+after.LastSent.SentAt+`"}`), 422, "membership_renewal_no_recipients")
+	seen := `{"lastSentAt":"` + after.LastSent.SentAt + `"}`
+	wantStatus(t, "while they all wait", e.send(yk, fiber.MethodPost, path, seen), 422, "membership_renewal_no_recipients")
+	if _, err := e.pool.Exec(t.Context(), `UPDATE mail_outbox SET outcome = 'sent', done_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if got := look(); got.Recipients != 2 || got.LastSent == nil || got.LastSent.SentAt != after.LastSent.SentAt || got.LastSent.People != 2 {
+		t.Fatalf("once they went %+v", got)
+	}
+	e.at("2027-10-20T00:00:00+03:00")
+	wantStatus(t, "again, knowing of the first", e.send(yk, fiber.MethodPost, path, seen), 202, "")
 	e.directory.err = errors.New("Keycloak does not answer")
 	wantStatus(t, "without the addresses", e.send(yk, fiber.MethodGet, path, ""), 503, "membership_unavailable")
 }

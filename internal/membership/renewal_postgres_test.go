@@ -174,12 +174,11 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	d.exec(`UPDATE club_memberships SET user_id = NULL, linked_at = NULL, link_source = NULL, erased_at = now() WHERE user_id = $1`, erased)
 	d.closed[closed] = true
 	// Without an account: one that stays so, one that renews, one whose
-	// address an account has not verified, one whose name and address went by
-	// age, and one whose address became an account's.
+	// address an account has not verified, and one whose address became an
+	// account's.
 	for _, address := range []string{"hesapsiz", "hesapsizyenileyen", "kaniti-yok", "sonradan", "ikikez"} {
 		d.paid(last, address)
 	}
-	gone := d.paid(last, "suresi-gecen")
 	d.unproven["kaniti-yok@posta.test"] = true
 	d.book.verify("sonradan@posta.test", later)
 	d.book.verify("ikikez@posta.test", twice)
@@ -199,7 +198,6 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 		t.Fatalf("sent on the last day: %v", err)
 	}
 	d.at("2027-10-01T00:00:00+03:00")
-	d.exec(`UPDATE club_memberships SET person_name = NULL, person_email = NULL, person_expired_at = now() WHERE id = $1`, gone.ID)
 	d.paid(next, renews)
 	d.paid(next, "hesapsizyenileyen")
 	d.paid(next, "adresle")
@@ -207,7 +205,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	d.exec(`INSERT INTO account_deletion_requests (id, subject_id) VALUES ($1, $2)`, uuid.New(), leaving)
 
 	// kalan, sonradan, ikikez and hesapsiz.
-	want := membership.Renewal{Recipients: 4, WithoutAccount: 1, Renewed: 3, OptedOut: 1, Unreachable: 3}
+	want := membership.Renewal{Recipients: 4, WithoutAccount: 1, Renewed: 3, OptedOut: 1, Unreachable: 2}
 	got := d.preview(want)
 	if got.Year.SeasonID != next || got.Previous.SeasonID != last || got.Last != nil {
 		t.Fatalf("preview %+v", got)
@@ -224,7 +222,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	if err := d.pool.QueryRow(t.Context(), `SELECT max(next_attempt_at) - min(next_attempt_at) FROM mail_outbox`).Scan(&apart); err != nil || apart != 3*membership.RenewalMailEvery {
 		t.Fatalf("%v between the first and the last, %v", apart, err)
 	}
-	if got := d.preview(membership.Renewal{Sent: 4, Renewed: 3, OptedOut: 1, Unreachable: 3}); got.Last == nil || !got.Last.At.Equal(sent.At) || got.Last.People != 4 {
+	if got := d.preview(membership.Renewal{Sent: 4, Renewed: 3, OptedOut: 1, Unreachable: 2}); got.Last == nil || !got.Last.At.Equal(sent.At) || got.Last.People != 4 {
 		t.Fatalf("last sent %+v", got.Last)
 	}
 	letters := d.mailed("sent", stays.String(), later.String(), twice.String(), "hesapsiz@posta.test")
@@ -255,9 +253,9 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	}
 }
 
-// A person is mailed once for a year, however often it is sent and even once
-// the queue has forgotten the mail.
-func TestTheRenewalMailGoesOncePerYear(t *testing.T) {
+// Each sending goes once to everybody who has not renewed by then: again to
+// who was mailed before, never twice for one sending.
+func TestTheRenewalMailIsSentAgain(t *testing.T) {
 	t.Parallel()
 	d := newRenewalDesk(t)
 	last := d.year("2026", "2026-10-01", "2027-09-30", d.yk)
@@ -301,21 +299,32 @@ func TestTheRenewalMailGoesOncePerYear(t *testing.T) {
 	if _, err := d.store.Cancel(t.Context(), wrong.ID, d.yk); err != nil {
 		t.Fatal(err)
 	}
-	d.mailed("after they changed", ayse.String())
+	letters := d.mailed("after they changed", ayse.String())
 
-	// Nobody is left; the queue forgets; somebody's late payment of last year
-	// is entered, and only they are mailed.
-	d.exec(`DELETE FROM mail_outbox`)
-	if _, _, err := d.send(d.yk, &first.At, "uc"); !errors.Is(err, membership.ErrRenewalNoRecipients) {
-		t.Fatalf("with nobody left: %v", err)
-	}
-	d.preview(membership.Renewal{Renewed: 1, OptedOut: 1, Sent: 1})
+	// Weeks later: whoever has not renewed gets it again, and a payment of
+	// last year entered since counts. Who sends sees the sending before.
+	d.at("2027-10-20T10:00:00+03:00")
 	d.record(membership.Entry{SeasonID: last, UserID: can, RecordedBy: d.yk, ReceivedOn: "2027-09-29"})
-	second, _, err := d.send(d.yk, &first.At, "dort")
-	if err != nil || second.People != 1 {
-		t.Fatalf("a second sending: %+v, %v", second, err)
+	if got := d.preview(membership.Renewal{Recipients: 2, Renewed: 1, OptedOut: 1}); got.Last == nil || !got.Last.At.Equal(first.At) || got.Last.People != 4 {
+		t.Fatalf("last sent %+v", got.Last)
 	}
-	d.mailed("the second", can.String())
+	if _, _, err := d.send(d.yk, nil, "uc"); !errors.Is(err, membership.ErrRenewalAlreadySent) {
+		t.Fatalf("again without having seen the first: %v", err)
+	}
+	second, replayed, err := d.send(d.yk, &first.At, "uc")
+	if err != nil || replayed || second.People != 2 {
+		t.Fatalf("the second sending: %+v, %v, %v", second, replayed, err)
+	}
+	// While its mail waits a person is not queued a second time.
+	if _, _, err := d.send(d.yk, &second.At, "dort"); !errors.Is(err, membership.ErrRenewalNoRecipients) {
+		t.Fatalf("with everybody's waiting: %v", err)
+	}
+	again := d.mailed("the second", ayse.String(), can.String())
+	for _, l := range again {
+		if l.to.Sub == ayse && l.key == letters[0].key {
+			t.Errorf("the second sending goes under the first one's key %q", l.key)
+		}
+	}
 }
 
 // Two who send at once: one sending, and the other is told of it.
@@ -369,17 +378,18 @@ func TestTheRenewalMailWaits(t *testing.T) {
 	}
 	key := letters[0].key
 
-	// Given up, it is owed again; SkyNotify had it all the same.
-	d.exec(`UPDATE mail_outbox SET outcome = 'expired', done_at = now()`)
-	d.preview(membership.Renewal{Recipients: 1})
+	// SkyNotify had it all the same.
+	d.answer = &mail.SendError{Status: http.StatusUnprocessableEntity, Code: "notification.idempotency_key_reused"}
+	if again := d.mailed("tried again", member.String()); again[0].key != key {
+		t.Fatalf("key %q, then %q", key, again[0].key)
+	}
+	d.answer = nil
 	if _, _, err := d.send(d.yk, &sent.At, ""); err != nil {
 		t.Fatal(err)
 	}
-	d.answer = &mail.SendError{Status: http.StatusUnprocessableEntity, Code: "notification.idempotency_key_reused"}
-	if again := d.mailed("again", member.String()); again[0].key != key {
-		t.Fatalf("key %q, then %q", key, again[0].key)
+	if next := d.mailed("sent again", member.String()); next[0].key == key {
+		t.Fatalf("another sending goes under the same key %q", key)
 	}
-	d.preview(membership.Renewal{Sent: 1})
 }
 
 // Two records that turn out to be one person's while their mails wait are one
@@ -398,5 +408,32 @@ func TestTwoRecordsOfOnePersonAreOneRenewalMail(t *testing.T) {
 	}
 	d.book.verify("oteki-adresi@posta.test", member)
 	d.mailed("one person's", member.String())
-	d.preview(membership.Renewal{Sent: 1})
+	d.preview(membership.Renewal{Recipients: 1})
+}
+
+// So are they when the first one's mail had gone by then; the next sending
+// goes to the person again, once.
+func TestTheSecondRecordsMailIsNotSentAfterTheFirsts(t *testing.T) {
+	t.Parallel()
+	d := newRenewalDesk(t)
+	last := d.year("2026", "2026-10-01", "2027-09-30", d.yk)
+	d.year("2027", "2027-10-01", "2028-09-30", d.yk)
+	member := d.person("uye")
+	own := d.paid(last, member)
+	d.paid(last, "oteki-adresi")
+	d.at("2027-10-03T10:00:00+03:00")
+	sent, _, err := d.send(d.yk, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeliverMail(t.Context(), own.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	d.exec(`UPDATE mail_outbox SET outcome = 'sent', done_at = now() WHERE ref_id = $1`, own.ID)
+	d.book.verify("oteki-adresi@posta.test", member)
+	d.mailed("after the first record's")
+	if again, _, err := d.send(d.yk, &sent.At, ""); err != nil || again.People != 1 {
+		t.Fatalf("%+v, %v", again, err)
+	}
+	d.mailed("sent again", member.String())
 }

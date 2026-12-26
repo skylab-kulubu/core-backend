@@ -10,14 +10,14 @@ import (
 
 // The outbox takes the renewal mail beside every kind before it, the
 // fingerprints record the migrations without running them again, and the down
-// refuses while a mail waits and, once one went, keeps whom it went to.
+// refuses while a mail waits and, once it was sent, keeps when and to how many.
 func TestClubMembershipRenewalMailMigration(t *testing.T) {
 	ctx := t.Context()
 	pool := postgresPool(t)
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	const version, validate = "20261226100000", "20261226100100"
+	const version, validate = "20261226200000", "20261226200100"
 	down := readDown(t, version+"_club_membership_renewal_mail.down.sql")
 	rerun := func(version string, want int) {
 		t.Helper()
@@ -47,36 +47,35 @@ func TestClubMembershipRenewalMailMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE mail_outbox SET outcome = 'sent', done_at = now() WHERE kind = 'club_membership_renewal'`); err != nil {
 		t.Fatal(err)
 	}
-	// goDown runs the down and reports whether the marks are still there.
+	// goDown runs the down and reports whether the last sending is still there.
 	goDown := func() (kept bool) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, down); err != nil {
 			t.Fatal(err)
 		}
-		var left int
-		if err := pool.QueryRow(ctx, `SELECT count(*), to_regclass('public.club_membership_renewal_mails') IS NOT NULL FROM mail_outbox`).Scan(&left, &kept); err != nil || left != len(old) {
-			t.Fatalf("%d rows left, want the %d of the other kinds: %v", left, len(old), err)
+		var left, columns int
+		if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM mail_outbox), (SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'seasons' AND column_name LIKE 'membership_renewal_%')`).Scan(&left, &columns); err != nil || left != len(old) || columns%3 != 0 {
+			t.Fatalf("%d rows and %d columns left, want the %d of the other kinds: %v", left, columns, len(old), err)
 		}
 		if insert(mailoutbox.KindClubMembershipRenewal) == nil {
 			t.Fatal("the down left the kind")
 		}
-		return kept
+		return columns == 3
 	}
-	// The mark's record and year are another test's matter.
-	if _, err := pool.Exec(ctx, `BEGIN; SET LOCAL session_replication_role = replica;
-		INSERT INTO club_membership_renewal_mails (membership_id, season_id, sent_at) VALUES (gen_random_uuid(), gen_random_uuid(), now()); COMMIT`); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO seasons (id, name, membership_renewal_sent_at, membership_renewal_sent_count) VALUES (gen_random_uuid(), '2027-2028', now(), 87)`); err != nil {
 		t.Fatal(err)
 	}
 	if !goDown() {
-		t.Fatal("the down forgot whom the mail went to")
+		t.Fatal("the down forgot the last sending")
 	}
 	rerun(version, 1)
 	rerun(validate, 1)
-	if _, err := pool.Exec(ctx, `DELETE FROM club_membership_renewal_mails`); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE seasons SET membership_renewal_sent_at = NULL, membership_renewal_sent_count = NULL`); err != nil {
 		t.Fatal(err)
 	}
 	if goDown() {
-		t.Fatal("the down left an empty table")
+		t.Fatal("the down left columns nothing is in")
 	}
 	rerun(version, 1)
 	rerun(validate, 1)

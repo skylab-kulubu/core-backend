@@ -514,22 +514,6 @@ func TestRecipientsOptOuts(t *testing.T) {
 	f.wantRefused(f.one(Team("g-projex", KindAnnouncement), sub(f.p["ytu"])), "ytu", RecipientOptedOut)
 }
 
-// Who turned the category on themselves is answered with when; who never
-// chose is not.
-func TestRecipientsSayWhenItWasTurnedOn(t *testing.T) {
-	f := newRecipientsFixture(t)
-	club := Club(KindAnnouncement)
-	f.choose("member", club, false)
-	f.advance(time.Minute)
-	f.choose("member", club, true)
-	if got := f.one(club, email("member@example.test")); !got.Allowed || !got.TurnedOnAt.Equal(f.now()) {
-		t.Errorf("turned on again: %+v, want %v", got, f.now())
-	}
-	if got := f.one(club, email("guest@example.test")); !got.Allowed || !got.TurnedOnAt.IsZero() {
-		t.Errorf("never chose: %+v", got)
-	}
-}
-
 // An Event notification's push is answered as allowed_channels says it when
 // the notification is sent, whatever the person chose, without a link and
 // without the team tree. An account that is closed is inactive first.
@@ -599,6 +583,49 @@ func TestRecipientsLinkClosesOnlyTheCategory(t *testing.T) {
 	f.wantRefused(f.one(cat, email("kisisel@example.org")), "personal", RecipientOptedOut)
 	f.wantAllowed(f.one(Team("g-weblab", KindAnnouncement), email("kisisel@example.org")), "personal")
 	f.wantAllowed(f.one(Club(KindNews), email("kisisel@example.org")), "personal")
+}
+
+// The answer says when the person turned exactly the category on themselves,
+// so that the sender's older record of a closed address gives way to it; not
+// for a default, a team above, another source, or an address that is not
+// proven theirs.
+func TestRecipientsSayWhenTheCategoryWasTurnedOn(t *testing.T) {
+	f := newRecipientsFixture(t)
+	club, front := Club(KindAnnouncement), Team("g-front", KindAnnouncement)
+	at := f.now()
+	for _, name := range []string{"member", "personal", "unverified", "disabled"} {
+		f.choose(name, club, true)
+	}
+	f.choose("member", Team("g-weblab", KindAnnouncement), true)
+	if err := f.store.Apply(context.Background(), f.p["guest"], []Change{set(club, true)}, SourceAdmin, at); err != nil {
+		t.Fatal(err)
+	}
+	f.advance(time.Hour)
+	for what, c := range map[string]struct {
+		cat  Category
+		q    RecipientQuery
+		want time.Time
+	}{
+		"by address":                {club, email("member@example.test"), at},
+		"by subject":                {club, sub(f.p["member"]), at},
+		"a proven Personal address": {club, email("kisisel@example.org"), at},
+		"an unproven address":       {club, sub(f.p["unverified"]), time.Time{}},
+		"a default":                 {club, email("ytu@example.test"), time.Time{}},
+		"an administrator":          {club, email("guest@example.test"), time.Time{}},
+		"another category":          {Club(KindNews), email("member@example.test"), time.Time{}},
+		"a team above":              {front, email("member@example.test"), time.Time{}},
+	} {
+		if d := f.one(c.cat, c.q); !d.Allowed || !d.TurnedOnAt.Equal(c.want) {
+			t.Errorf("%s: %+v, want turned on at %v", what, d, c.want)
+		}
+	}
+	if d := f.one(club, sub(f.p["disabled"])); d.Allowed || !d.TurnedOnAt.IsZero() {
+		t.Errorf("not allowed: %+v", d)
+	}
+	f.choose("member", club, false)
+	if d := f.one(club, email("member@example.test")); d.Allowed || !d.TurnedOnAt.IsZero() {
+		t.Errorf("turned off: %+v", d)
+	}
 }
 
 // The answers come in the order asked, one per recipient, addresses and
