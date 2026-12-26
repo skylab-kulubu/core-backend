@@ -23,7 +23,8 @@ var (
 	// ErrSubmissionNotFound is a submission that is not the Stage's.
 	ErrSubmissionNotFound = errors.New("competition: submission not found")
 	// ErrSubmissionChanged is a decision on a version that is not the
-	// Entrant's last any more, or whose content is gone.
+	// Entrant's last any more, or whose content is gone; a disqualified one
+	// may still be put back to pending then.
 	ErrSubmissionChanged = errors.New("competition: the submission changed since it was read")
 )
 

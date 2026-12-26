@@ -97,7 +97,8 @@ func (w SubmissionWrite) as() string {
 }
 
 // refusal is why a version after last, nil for none, may not be sent at now by
-// whoever as says; "" when it may. The window is the Entrant's own people's.
+// whoever as says; "" when it may. The window and the most versions are the
+// Entrant's own people's.
 func (s *SubmissionSettings) refusal(as string, status Status, last *StageSubmission, now time.Time) SubmitRefusal {
 	own, in := as == SubmittedByEntrant, lateSubmitStatuses
 	if own {
@@ -114,7 +115,7 @@ func (s *SubmissionSettings) refusal(as string, status Status, last *StageSubmis
 		return RefusedClosed
 	case last != nil && last.Status == SubmissionDisqualified:
 		return RefusedDisqualified
-	case last != nil && last.Version >= MaxSubmissionVersions:
+	case own && last != nil && last.Version >= MaxSubmissionVersions:
 		return RefusedLimit
 	}
 	return ""
@@ -203,11 +204,12 @@ type SubmissionInput struct {
 }
 
 // SubmissionWrite is a checked SubmissionInput the store writes for Entrant,
-// nil for the person's own.
+// nil for the person's own. By is the organizer who sends it for Entrant.
 type SubmissionWrite struct {
 	CompetitionID uuid.UUID
 	StageID       uuid.UUID
 	Entrant       *uuid.UUID
+	By            audit.Actor
 	Person        uuid.UUID
 	Links         []string
 	Files         []SubmissionFile
@@ -315,8 +317,9 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
+	var by audit.Actor
 	if in.EntrantID != nil {
-		if _, _, _, err := s.organizer(ctx, p, id); err != nil {
+		if _, _, by, err = s.organizer(ctx, p, id); err != nil {
 			return StageSubmission{}, false, err
 		}
 	}
@@ -324,7 +327,7 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
-	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, Person: person, Links: links, Files: []SubmissionFile{}}
+	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, By: by, Person: person, Links: links, Files: []SubmissionFile{}}
 	for _, fileID := range in.Files {
 		file, err := s.uploadedFile(ctx, fileID)
 		if err != nil {

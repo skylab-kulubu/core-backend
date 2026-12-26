@@ -86,16 +86,21 @@ An organizer sets the last version to `accepted`, `rejected`, `hidden` or
 reason. The Entrant reads the status and the reason, never who decided. It writes
 no score and moves nobody in the ranking. A newer version meanwhile, or one whose
 content is gone, is 409 `submission_changed`. After `disqualified` the Entrant
-sends no other version until it is put back. The Competition's history keeps the
-decision (`submission_status`), not the reason: that goes with the submission.
+sends no other version until it is put back to `pending`; that alone also works
+on one whose content is gone, or they could never hand in again. The
+Competition's history keeps the decision (`submission_status`), not the reason:
+that goes with the submission.
 
 ## For an Entrant
 
 A guest has no account, and somebody's connection dies at the last minute: an
 organizer sends the version with `entrantId`. It is marked `submittedAs`
 `organizer`, and `late` after the close. An organizer may still send for them in
-a closed Competition, not in a cancelled one. The files are ones the organizer
-uploaded, and stay the Entrant's when the organizer's account is erased.
+a closed Competition, not in a cancelled one, and past the 20 versions, which are
+the Entrant's own limit. The files are ones the organizer uploaded, or ones
+already in this Entrant's versions, and stay the Entrant's when the organizer's
+account is erased. The Competition's history keeps that they sent it
+(`submission_sent`): the Stage, the Entrant and the version, not what is in it.
 
 Copying a Competition leaves the settings out: a close is a moment of its own
 Event.

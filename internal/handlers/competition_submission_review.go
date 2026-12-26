@@ -44,7 +44,7 @@ func (h *CompetitionSubmissionHandler) List(c fiber.Ctx) error {
 // /v1/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status.
 //
 //	@Summary		Teslimin durumunu belirle
-//	@Description	Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; içeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				setCompetitionSubmissionStatus
 //	@Tags			Yarışmalar
 //	@Security		keycloak

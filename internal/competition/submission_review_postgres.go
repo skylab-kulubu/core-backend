@@ -66,7 +66,10 @@ func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stag
 			return err
 		}
 		out = last[0]
-		if out.ID != submissionID || out.ContentRemoved {
+		// An emptied one only comes back from disqualified, without a reason
+		// or who: otherwise its Entrant could never hand in again.
+		back := out.Status == SubmissionDisqualified && in.Status == SubmissionPending
+		if out.ID != submissionID || out.ContentRemoved && !back {
 			return ErrSubmissionChanged
 		}
 		if out.Status == in.Status && out.StatusReason == in.Reason {
@@ -75,9 +78,11 @@ func (s *PostgresSubmissions) SetStatus(ctx context.Context, competitionID, stag
 		from := out.Status
 		// The retention sweep may have emptied it since.
 		err = tx.QueryRow(ctx, `
-			UPDATE competition_submission_versions SET status = $2, status_reason = $3, status_by = $4, status_at = clock_timestamp()
-			WHERE id = $1 AND content_removed_at IS NULL
-			RETURNING status, status_reason, status_at`, submissionID, in.Status, in.Reason, by.ID).Scan(&out.Status, &out.StatusReason, &out.StatusAt)
+			UPDATE competition_submission_versions SET status = $2, status_at = clock_timestamp(),
+				status_reason = CASE WHEN content_removed_at IS NULL THEN $3 ELSE '' END,
+				status_by = CASE WHEN content_removed_at IS NULL THEN $4::uuid END
+			WHERE id = $1 AND (content_removed_at IS NULL OR $5)
+			RETURNING status, status_reason, status_at`, submissionID, in.Status, in.Reason, by.ID, back).Scan(&out.Status, &out.StatusReason, &out.StatusAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSubmissionChanged
 		}

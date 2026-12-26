@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 )
 
 // ownPlace is the person's active Entrant in the Stage and the Competition's
@@ -168,9 +169,14 @@ func (s *PostgresSubmissions) Submit(ctx context.Context, w SubmissionWrite) (ou
 		if err := settings.take(w); err != nil {
 			return err
 		}
-		out, err = writeSubmission(ctx, tx, w, entrant, next, now, !now.Before(settings.ClosesAt))
-		created = err == nil
-		return err
+		if out, err = writeSubmission(ctx, tx, w, entrant, next, now, !now.Before(settings.ClosesAt)); err != nil {
+			return err
+		}
+		created = true
+		if w.Entrant == nil {
+			return nil
+		}
+		return audit.Record(ctx, tx, w.CompetitionID, audit.SubmissionSent, w.By, audit.Data{StageID: &w.StageID, EntrantID: &entrant, Version: out.Version})
 	})
 	if err != nil {
 		return StageSubmission{}, false, writeErr(err)

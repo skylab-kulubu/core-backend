@@ -1,12 +1,12 @@
--- Rolling back refuses while the lifecycle record has a decision: a row of it
+-- Rolling back refuses while the lifecycle record has either kind: a row of it
 -- is never deleted.
 SET LOCAL lock_timeout = '5s';
 
 DO $$
 BEGIN
     LOCK TABLE competition_audit_events IN ACCESS EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM competition_audit_events WHERE kind = 'submission_status') THEN
-        RAISE EXCEPTION 'the lifecycle record has decisions on submissions; rolling back 20261226110000 would refuse its rows';
+    IF EXISTS (SELECT 1 FROM competition_audit_events WHERE kind IN ('submission_status', 'submission_sent')) THEN
+        RAISE EXCEPTION 'the lifecycle record has submissions sent for an Entrant or decisions on them; rolling back 20261226110000 would refuse its rows';
     END IF;
     ALTER TABLE competition_audit_events DROP CONSTRAINT IF EXISTS competition_audit_events_kind_check;
     ALTER TABLE competition_audit_events

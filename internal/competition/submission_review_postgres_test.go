@@ -164,7 +164,7 @@ func TestPostgresAnOrganizerSendsForAnEntrant(t *testing.T) {
 	}
 	var sent []uuid.UUID
 	for _, record := range history {
-		if record.Kind != audit.Kind("submission_sent") {
+		if record.Kind != audit.SubmissionSent {
 			continue
 		}
 		if record.ActorID == nil || record.ActorID.String() != agcLeader.ID || record.Basis != "leader" || record.Data.Version != 1 || *record.Data.StageID != h.first {
