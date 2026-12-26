@@ -3718,6 +3718,133 @@ $guard$)
 	20261225310100: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
+	// What Entrants hand in for a Stage (docs/competition-submissions.md):
+	// the three tables, the guards of their account links, the triggers that
+	// write the files' Media attachments, and the role tables that know
+	// their role.
+	20261226100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_submission_settings') IS NOT NULL
+		  AND to_regclass('public.competition_submission_versions') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files_media_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_submission_settings') AND tgname = 'competition_submission_settings_require_active_editor'
+				OR tgrelid = to_regclass('public.competition_submission_versions') AND tgname IN (
+					'competition_submission_versions_require_active_submitter', 'competition_submission_versions_require_active_decider'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('competition_submission_files_attachments_insert', 4),
+				('competition_submission_files_attachments_update', 16),
+				('competition_submission_files_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.competition_submission_files')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'competition_submission') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'', ''competition_submission'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'')%'
+		  )`,
+	// The lifecycle record's kinds of an organizer's submission and decision,
+	// NOT VALID in the first and validated in the second.
+	20261226110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	20261226110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	// And of a submission emptied on request.
+	20261226130000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	20261226130100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	// The mail that asks last year's members to renew
+	// (docs/club-membership.md "The renewal mail").
+	20261226200000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'seasons'
+			  AND column_name IN ('membership_renewal_sent_at', 'membership_renewal_sent_count', 'membership_renewal_request_hash')
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.mail_outbox') AND conname = 'mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership_renewal''%'
+			  OR conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.renewal_mail''%'
+		  ) = 4`,
+	// The checks 20261226200000 widened NOT VALID, validated.
+	20261226200100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND (
+				conrelid = to_regclass('public.mail_outbox') AND conname = 'mail_outbox_kind_check'
+				AND pg_get_constraintdef(oid) LIKE '%''club_membership_renewal''%'
+				OR conrelid = to_regclass('public.team_audit_records')
+				AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+				AND pg_get_constraintdef(oid) LIKE '%''club_membership.renewal_mail''%')
+		  ) = 4`,
+	// Who judges a Competition and the scores they give
+	// (docs/competition-judging.md): the three tables, the guards of their
+	// account links and what keeps the scores and recusals.
+	20261226300000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_judges') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores') IS NOT NULL
+		  AND to_regclass('public.competition_judge_recusals') IS NOT NULL
+		  AND to_regclass('public.competition_judges_user_idx') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores_live_key') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores_judge_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_judges') AND tgname IN (
+					'competition_judges_require_active_subject', 'competition_judges_require_active_assigner', 'competition_judges_require_active_revoker', 'competition_judges_require_active_excluder')
+				OR tgrelid = to_regclass('public.competition_judge_scores') AND tgname = 'competition_judge_scores_append_only'
+				OR tgrelid = to_regclass('public.competition_judge_recusals') AND tgname = 'competition_judge_recusals_append_only')
+		  ) = 6`,
+	// The lifecycle record's kinds and basis of the judging, NOT VALID in the
+	// first and validated in the second.
+	20261226310000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND (
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
+				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
+		) = 2`,
+	20261226310100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND convalidated AND (
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
+				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
+		) = 2`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

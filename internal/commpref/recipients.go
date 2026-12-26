@@ -133,12 +133,20 @@ type RecipientDecision struct {
 	// address nobody's account holds too (then not Matched), never for an
 	// ambiguous one. It decides nothing here.
 	YearMember bool
-	Allowed    bool
+	// Unproven is whether an account has the address asked without having
+	// verified it; only for one not Matched. It decides nothing here.
+	Unproven bool
+	Allowed  bool
 	// Reason is empty when Allowed or not Matched.
 	Reason RecipientReason
 	// UnsubscribeURL turns exactly the category off for Sub; only when
 	// Allowed, and never for an Event notification's push.
 	UnsubscribeURL string
+	// TurnedOnAt is when the person last turned exactly the category on
+	// themselves (turnedOnAt); zero when they never did, and never for an Event
+	// notification's push or an account whose own address is unproven. Only when
+	// Allowed.
+	TurnedOnAt time.Time
 }
 
 // addressIndex is one complete read of the verified-address directory.
@@ -153,6 +161,9 @@ type addressIndex struct {
 	// unproven are the addresses accounts have without having verified them:
 	// each is nobody's, and not free of an account either.
 	unproven map[string]bool
+	// primary are the accounts whose Primary e-mail is verified: the address
+	// a recipient known by its subject is mailed at is theirs.
+	primary map[uuid.UUID]bool
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
@@ -443,7 +454,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 		}
 	}
 	counts.linked = len(linked)
-	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, enabled: map[uuid.UUID]bool{}}
+	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, primary: map[uuid.UUID]bool{}, enabled: map[uuid.UUID]bool{}}
 	for first := 0; ; first += pageSize {
 		if first > maxAddressDirectoryRows {
 			return nil, counts, errors.New("address directory read does not end")
@@ -469,6 +480,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			// YTÜ, the Personal e-mail with its proof stamp.
 			if h.EmailVerified {
 				index.add(h.Email, h.ID, AddressPrimary)
+				index.primary[h.ID] = true
 			} else {
 				index.claim(h.Email)
 				if normalizeAddress(h.Email) != "" {
@@ -581,6 +593,7 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		}
 		switch len(holders) {
 		case 0:
+			out[i].Unproven = index.unproven[normalizeAddress(q.Email)]
 			continue
 		case 1:
 			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}
@@ -630,6 +643,9 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 			return nil, err
 		}
 		d.Allowed, d.UnsubscribeURL = true, link
+		if queries[i].Sub == uuid.Nil || index.primary[d.Sub] {
+			d.TurnedOnAt = turnedOnAt(settings[d.Sub], []string{cat.String()})
+		}
 	}
 	return out, nil
 }

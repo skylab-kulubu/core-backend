@@ -52,7 +52,7 @@ func (s *MemoryStore) ChangeStage(_ context.Context, competitionID, stageID uuid
 	old, before := slices.Clone(st.items), st
 	before.items = old
 	c := cloneCompetition(s.competitions[competitionID])
-	changed, err := change(cloneCompetition(c), &st, slices.Clone(s.entries[competitionID]))
+	changed, err := change(cloneCompetition(c), &st, stageLedger{entries: slices.Clone(s.entries[competitionID])})
 	if err != nil || len(changed) == 0 {
 		return err
 	}

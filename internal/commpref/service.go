@@ -61,6 +61,8 @@ type Service struct {
 	// otherPeople are other records of people that go with the
 	// preferences of a person Keycloak no longer has (App preferences).
 	otherPeople []PeopleRecords
+	// closures is the sender's record of closed addresses; nil: not asked.
+	closures *addressClosures
 
 	treeMu   sync.Mutex
 	cached   *Tree
@@ -125,7 +127,9 @@ func (s *Service) tree(ctx context.Context) (*Tree, error) {
 type Cell struct {
 	// Explicit is the person's own choice on this switch, null when none.
 	Explicit *bool `json:"explicit"`
-	// Enabled is the switch's value, the master switch not applied.
+	// Enabled is the switch's value, the master switch not applied. A News
+	// switch is off while the person's address is closed at the sender and they
+	// did not turn the category on since, whatever Explicit and Origin say.
 	Enabled bool   `json:"enabled"`
 	Origin  Origin `json:"origin"`
 	// From is the team the value comes from when it is not the switch's
@@ -191,14 +195,14 @@ type Screen struct {
 	// Teams are the person's teams, as trees from their top teams, every
 	// sub-team included.
 	Teams []TeamRow `json:"teams"`
-	// Following are the other teams the person made a choice on (Karar
-	// D7: following is off by default), as trees.
+	// Following are the other teams the person made a choice on
+	// (following is off by default), as trees.
 	Following []TeamRow `json:"following"`
 	// Followable are the publicly listed teams outside both lists.
 	Followable []TeamRef `json:"followable"`
 	// Tracking is whether the person is tracked (TrackingState): no
-	// channel, no category of the lists above. Kept for one release after
-	// B9 for an older Account center.
+	// channel, no category of the lists above. Kept only for an older
+	// Account center.
 	Tracking TrackingState `json:"tracking"`
 	// Partial marks the answer to a PUT that needed no team tree (tracking,
 	// Event notifications) while Keycloak did not answer: push's master
@@ -220,6 +224,7 @@ func (s *Service) Mine(ctx context.Context, person uuid.UUID) (Screen, error) {
 	if !s.Enabled() {
 		return Screen{}, ErrDisabled
 	}
+	closed := s.addressClosed(ctx, person)
 	tree, err := s.tree(ctx)
 	if err != nil {
 		return Screen{}, err
@@ -232,12 +237,14 @@ func (s *Service) Mine(ctx context.Context, person uuid.UUID) (Screen, error) {
 	if err != nil {
 		return Screen{}, err
 	}
-	return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings), nil
+	return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings, closed()), nil
 }
 
-// screen is the screen with its tracking switch.
-func (s *Service) screen(tree *Tree, m Membership, settings []Setting) Screen {
+// screen is the screen as the next News send applies it (closedAt:
+// addressClosed), with its tracking switch.
+func (s *Service) screen(tree *Tree, m Membership, settings []Setting, closedAt time.Time) Screen {
 	out := screen(tree, m, settings)
+	closeNews(&out, settings, closedAt)
 	out.Tracking = trackingState(s.TrackingMode())
 	return out
 }
@@ -439,11 +446,12 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	if err := s.store.Apply(ctx, person, changes, SourceAccountCenter, s.now().UTC()); err != nil {
 		return Screen{}, err
 	}
+	closed := s.addressClosed(ctx, person)
 	settings, err := s.store.List(ctx, person)
 	if err != nil {
 		return Screen{}, err
 	}
-	return s.screen(tree, m, settings), nil
+	return s.screen(tree, m, settings, closed()), nil
 }
 
 // partialScreen is the answer to a PUT that needed no team tree while

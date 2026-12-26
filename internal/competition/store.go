@@ -300,6 +300,10 @@ type Store interface {
 	// Adjustments are the Competition's, revoked ones included, oldest
 	// first.
 	Adjustments(ctx context.Context, competitionID uuid.UUID) ([]Adjustment, error)
+	// JudgedScores are what the Competition's judges gave, what no longer
+	// counts included, but for what one gave an Entrant they are in
+	// themselves.
+	JudgedScores(ctx context.Context, competitionID uuid.UUID) ([]JudgedScore, error)
 	// Awards are the Competition's Awards in the list's order, archived ones
 	// included.
 	Awards(ctx context.Context, competitionID uuid.UUID) ([]Award, error)

@@ -85,10 +85,12 @@ func lockSeries(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Series, error) {
 }
 
 // holdSeries keeps the Series as it is until tx, which puts a Competition into
-// it, ends.
-func holdSeries(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	err := tx.QueryRow(ctx, `SELECT id FROM competition_series WHERE id = $1 AND archived_at IS NULL FOR SHARE`, id).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
+// it, ends. So is the one the Competition comes from, nil for none: both in the
+// order of their ids, as everybody takes several.
+func holdSeries(ctx context.Context, tx pgx.Tx, id uuid.UUID, from *uuid.UUID) error {
+	held, err := collectIDs(ctx, tx, `SELECT id FROM competition_series
+		WHERE id = $1 AND archived_at IS NULL OR id = $2 ORDER BY id FOR SHARE`, id, from)
+	if err == nil && !slices.Contains(held, id) {
 		return ErrSeriesNotFound
 	}
 	return err
@@ -213,7 +215,7 @@ func (s *PostgresStore) SetSeries(ctx context.Context, competitionID uuid.UUID, 
 			return errSeriesMoved
 		}
 		if seriesID != nil {
-			if err := holdSeries(ctx, tx, *seriesID); err != nil {
+			if err := holdSeries(ctx, tx, *seriesID, old.SeriesID); err != nil {
 				return err
 			}
 		}

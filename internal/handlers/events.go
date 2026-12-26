@@ -73,7 +73,7 @@ type eventBody struct {
 	Linkedin  string           `json:"linkedin"`
 	// Status is read on create alone (draft or published; none is
 	// published). An update (event.Patch) reads neither it nor active,
-	// which is derived (ADR 0066): a client that sends the whole Event
+	// which is derived: a client that sends the whole Event
 	// back cannot change the status with it.
 	Status          string     `json:"status"`
 	Ranked          bool       `json:"ranked"`
@@ -92,8 +92,8 @@ type eventBody struct {
 	// Registration closure on create; none is open.
 	RegistrationClosed   bool       `json:"registrationClosed"`
 	RegistrationClosesAt *time.Time `json:"registrationClosesAt"`
-	// The Event's feedback on create (etkinlik geri bildirim formu, ticket
-	// 02): no mode is event, no feedbackAutoSend is true.
+	// The Event's feedback on create: no mode is event, no
+	// feedbackAutoSend is true.
 	FeedbackMode      string `json:"feedbackMode"`
 	FeedbackFormURL   string `json:"feedbackFormUrl"`
 	FeedbackFormAlias string `json:"feedbackFormAlias"`
@@ -361,7 +361,7 @@ func withoutCurrentDrafts(events []event.Event) []event.Event {
 //	@Param			team			query		string	false	"Ekip kodu: Owner team'i ya da görünür Ortak düzenleyici ekibi olduğu etkinlikler"
 //	@Param			managed			query		bool	false	"true: kişinin düzenleyebildiği etkinlikler (giriş gerekir)"
 //	@Param			period			query		string	false	"past: bitmiş etkinliklerin herkese açık sayfası"	Enums(past)
-//	@Param			season			query		string	false	"period=past: sezon kimliği"						format(uuid)
+//	@Param			season			query		string	false	"period=past: yıl kimliği"						format(uuid)
 //	@Param			before			query		string	false	"period=past: önceki sayfanın next değeri"
 //	@Param			limit			query		int		false	"period=past: sayfa boyu; 50'den büyüğü 50 sayılır"	minimum(1)	default(20)
 //	@Param			If-None-Match	header		string	false	"period=past: önceki yanıtın ETag'i"

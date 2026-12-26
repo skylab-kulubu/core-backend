@@ -72,7 +72,7 @@ type trackingResolveAnswer struct {
 // Member no longer say no (preference_off and not_member are not answered).
 //
 //	@Summary		Takip uygunluğunu çöz
-//	@Description	SkyNotify bir gönderimde kimin e-postasının izlenebileceğini (açılma, tıklama) sorar: sorulan her kişi bir kez, sorulan sırayla döner. allowed false ise reason inactive (hesap kapalı ya da siliniyor) ya da tracking_off (takip kapalı); allowed true ise reason null. Üye olmamak ya da itiraz kaydı takibi engellemez. subs zorunlu; en çok 1000 küçük harfli UUID, her biri bir kez. COMMUNICATION_PREFERENCE_KEY gerekmez. Yetki: communication-preferences:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 tracking_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
+//	@Description	SkyNotify bir gönderimde kimin e-postasının izlenebileceğini (açılma, tıklama) sorar: sorulan her kişi bir kez, sorulan sırayla döner. allowed false ise reason inactive (hesap kapalı ya da siliniyor) ya da tracking_off (takip kapalı); allowed true ise reason null. Kayıtlı kişi olmamak ya da itiraz kaydı takibi engellemez. subs zorunlu; en çok 1000 küçük harfli UUID, her biri bir kez. COMMUNICATION_PREFERENCE_KEY gerekmez. Yetki: communication-preferences:read taşıyan servis hesabı (SkyNotify). İstemci (azp) başına dakikada 600 istek; aşılınca 429 tracking_resolve_rate_limited. Kişinin token'ı rolü taşısa da 403 alır.
 //	@ID				resolveTracking
 //	@Tags			Duyuru tercihleri
 //	@Security		keycloakApp[communication-preferences:read]

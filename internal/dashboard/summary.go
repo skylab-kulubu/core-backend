@@ -110,7 +110,7 @@ type EventStat struct {
 	Location  string     `json:"location"`
 	StartDate *time.Time `json:"startDate,omitempty"`
 	EndDate   *time.Time `json:"endDate,omitempty"`
-	// Active is derived (ADR 0066): published and not ended at the
+	// Active is derived: published and not ended at the
 	// summary's time. Status is the Event's stored status.
 	Active        bool         `json:"active"`
 	Status        event.Status `json:"status"`

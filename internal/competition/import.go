@@ -460,7 +460,7 @@ func (r importRequest) resolve(s ImportState, entrants importEntrants, row impor
 		return refused(row.code, "")
 	}
 	out.entry = Entry{StageID: s.Stage.ID, EntrantID: entrant.ID, OccurredAt: momentOf(r.now), Points: row.points, ExternalRank: row.rank}
-	if s.Stage.takesItems() {
+	if s.Stage.takesVerdicts() {
 		at := slices.IndexFunc(s.Stage.items, func(i Item) bool { return i.ArchivedAt == nil && strings.EqualFold(i.Key, row.item) })
 		if at < 0 {
 			if row.code != "" {
@@ -490,7 +490,7 @@ func (r importRequest) resolve(s ImportState, entrants importEntrants, row impor
 // plan decides on every row of the file, in the file's order: what is
 // written, refused and skipped. It is pure but for the clock.
 func (r importRequest) plan(s ImportState) (ImportPreview, []Entry, error) {
-	strategy, items := s.Stage.itemStrategy()
+	strategy, items := s.Stage.verdictStrategy()
 	switch {
 	case !items && s.Stage.Strategy != scoring.SourceManual:
 		return ImportPreview{}, nil, ErrImportFormatStage
@@ -728,7 +728,7 @@ func (s *service) readImport(ctx context.Context, p authz.Principal, c Competiti
 	if err != nil {
 		return importRequest{}, err
 	}
-	file, err := parseImport(in.Format, in.File, accounts, stage.takesItems())
+	file, err := parseImport(in.Format, in.File, accounts, stage.takesVerdicts())
 	if err != nil {
 		return importRequest{}, err
 	}
@@ -817,7 +817,7 @@ func (s *service) ImportResults(ctx context.Context, p authz.Principal, id uuid.
 	}
 	var warnings []ImportWarning
 	w.Plan = func(state ImportState) ([]Entry, int, error) {
-		if state.Stage.takesItems() != stage.takesItems() {
+		if state.Stage.takesVerdicts() != stage.takesVerdicts() {
 			return nil, 0, ErrImportChanged // the file was read for the other kind of Stage
 		}
 		plan, rows, err := r.plan(state)

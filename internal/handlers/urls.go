@@ -292,7 +292,7 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 // created when it has none.
 //
 //	@Summary		Formun kısa bağlantısını oluştur
-//	@Description	Formun bağlantısı yoksa oluşturur, varsa onu döner; iki durumda da 200. Var olan bağlantının etiketi label'dan farklıysa ve bağlantıyı bir etkinlik yönetmiyorsa etiket güncellenir; adresi ve takma adı değişmez. Yeni bağlantıda url formun kimliğini içermeli (şemasızsa https:// eklenir); alias formun önerdiği okunur ad (ADR 0033): alınmışsa -2, -3 … eklenir, hiçbiri boş değilse rastgele 8 karakter. actorId Forms'un adına çalıştığı kişi: core tanıyorsa bağlantıyı oluşturan o olur, tanımıyorsa çağıran. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
+//	@Description	Formun bağlantısı yoksa oluşturur, varsa onu döner; iki durumda da 200. Var olan bağlantının etiketi label'dan farklıysa ve bağlantıyı bir etkinlik yönetmiyorsa etiket güncellenir; adresi ve takma adı değişmez. Yeni bağlantıda url formun kimliğini içermeli (şemasızsa https:// eklenir); alias formun önerdiği okunur ad: alınmışsa -2, -3 … eklenir, hiçbiri boş değilse rastgele 8 karakter. actorId Forms'un adına çalıştığı kişi: core tanıyorsa bağlantıyı oluşturan o olur, tanımıyorsa çağıran. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
 //	@ID				ensureFormShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak

@@ -95,7 +95,7 @@ func (h *CompetitionHandler) Staff(c fiber.Ctx) error {
 // GrantStaff is POST /v1/competitions/{id}/staff.
 //
 //	@Summary		Yarışmaya görevli ata
-//	@Description	Bir Üyeyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya ve yetki süresi dolmuş (etkinliğin üzerinden 30 gün geçmiş) yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
+//	@Description	Kayıtlı bir kişiyi yalnız bu yarışmanın görevlisi yapar; hangi ekipten olduğu fark etmez. Görevli yarışmayı düzenler, durumunu değiştirir, yarışmacı ekler, puan girer ve sonucu ilan eder. Yeni yarışma açamaz, yarışmayı seriye bağlayamaz, arşivleyemez, görevli atayamaz, ilan edilen addan birini kaldıramaz; etkinlikte hiçbir yetkisi olmaz ve kendi puanını giremez. Yetkisi etkinliğin bitişinden 30 gün sonra, geri alındığında ya da kişi üyelikten ayrıldığında biter. Kişi core'a en az bir kez giriş yapmış olmalıdır. Atama yarışmanın geçmişine yazılır. İptal edilmiş yarışmaya ve yetki süresi dolmuş (etkinliğin üzerinden 30 gün geçmiş) yarışmaya atanmaz. Yetki: competition:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil) ya da Ortak düzenleyici kişi; üyelere açık ekip ayarı yetmez.
 //	@ID				grantCompetitionStaff
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -104,7 +104,7 @@ func (h *CompetitionHandler) Staff(c fiber.Ctx) error {
 //	@Param			id		path		string							true	"Yarışma"	format(uuid)
 //	@Param			body	body		CompetitionStaffGrantRequest	true	"Görevli olacak kişi"
 //	@Success		201		{object}	competition.StaffMember
-//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, kişi Üye değil ya da hesabı yok (competition_invalid; reason: staff_not_member, staff_no_account)"
+//	@Failure		400		{object}	openapi.Problem	"id (invalid_id) ya da gövde (invalid_body) geçersiz, kişi kayıtlı değil ya da hesabı yok (competition_invalid; reason: staff_not_member, staff_no_account)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Görevli atama yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
@@ -152,7 +152,7 @@ func (h *CompetitionHandler) RevokeStaff(c fiber.Ctx) error {
 // StaffCandidates is GET /v1/competitions/{id}/staff-candidates.
 //
 //	@Summary		Görevli olabilecek kişileri ara
-//	@Description	Adında q'nun her kelimesi geçen, hesabı açık Üyeler; soyada, sonra ada göre, en çok 10. Türkçe harfli ya da harfsiz yazılabilir. email aynı adlı iki kişiyi ayırmak içindir: okul e-postasının maskelisi, yoksa gelmez. staff, kişinin zaten görevli olduğunu söyler. Yanıt saklanmaz (no-store). Kişi başına dakikada 30 arama. Yetki: görevli atayabilenler.
+//	@Description	Adında q'nun her kelimesi geçen, hesabı açık kayıtlı kişiler; soyada, sonra ada göre, en çok 10. Türkçe harfli ya da harfsiz yazılabilir. email aynı adlı iki kişiyi ayırmak içindir: okul e-postasının maskelisi, yoksa gelmez. staff, kişinin zaten görevli olduğunu söyler. Yanıt saklanmaz (no-store). Kişi başına dakikada 30 arama. Yetki: görevli atayabilenler.
 //	@ID				listCompetitionStaffCandidates
 //	@Tags			Yarışmalar
 //	@Security		keycloak

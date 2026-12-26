@@ -177,17 +177,25 @@ func PDFAttachment(filename string, data []byte) Attachment {
 	return Attachment{Filename: filename, ContentType: "application/pdf", ContentBase64: base64.StdEncoding.EncodeToString(data)}
 }
 
-// NotificationRecipient is one person, by Keycloak subject. AllowedChannels
+// NotificationRecipient is one person, by Keycloak subject, or by address
+// alone somebody without an account (ClubMembershipRenewal). AllowedChannels
 // is what their preferences allow. A nil pointer leaves it out, a pointer
 // to an empty list sends []. Even a required type needs explicit permission
 // for push. Its e-mail still goes whatever the list says.
 type NotificationRecipient struct {
-	Sub uuid.UUID `json:"sub"`
+	Sub uuid.UUID `json:"sub,omitzero"`
 	// Email and Name, when given, are the address and name core read for the
 	// person (SkyNotify then does not look them up in Keycloak).
 	Email           string    `json:"email,omitempty"`
 	Name            string    `json:"name,omitempty"`
 	AllowedChannels *[]string `json:"allowed_channels,omitempty"`
+	// Of an announcement to an account: core's link that turns it off, the
+	// account's verified addresses (SkyNotify sends nothing when one of them
+	// turned the announcements off before the account was there) and when the
+	// person last turned them on themselves.
+	UnsubscribeURL   string    `json:"unsubscribe_url,omitempty"`
+	AccountAddresses []string  `json:"account_addresses,omitempty"`
+	TurnedOnAt       time.Time `json:"turned_on_at,omitzero"`
 }
 
 // ErrMaybeDelivered is a send that went out and got no answer: SkyNotify may

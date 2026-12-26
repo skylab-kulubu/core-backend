@@ -416,14 +416,14 @@ func (h *CompetitionHandler) SeriesHistory(c fiber.Ctx) error {
 // SeriesLeaderboard is GET /v1/series/{id}/leaderboard.
 //
 //	@Summary		Serinin sıralaması
-//	@Description	Kişi başına toplam: yalnız ilan edilmiş son sürümler, arşivde ya da iptal edilmiş olmayan yarışmalar ve yayımlanmış etkinlikler. publicResults kapalı yarışma da sayılır (competitions[].publicResults). period dönemin slug'ı, season sezonun kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse bugünü kapsayan dönem, yoksa son başlayan dönem, o da yoksa bütün yarışmalar. Hesabıyla katılan kişi hesabıyla, misafir e-postasıyla haftalar arasında eşleşir; e-posta yanıtta yoktur. Adı silinmiş ya da gizlenmiş satır kimseyle eşleşmez, kendi satırıdır. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
+//	@Description	Kişi başına toplam: yalnız ilan edilmiş son sürümler, arşivde ya da iptal edilmiş olmayan yarışmalar ve yayımlanmış etkinlikler. publicResults kapalı yarışma da sayılır (competitions[].publicResults). period dönemin slug'ı, season yılın kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse bugünü kapsayan dönem, yoksa son başlayan dönem, o da yoksa bütün yarışmalar. Hesabıyla katılan kişi hesabıyla, misafir e-postasıyla haftalar arasında eşleşir; e-posta yanıtta yoktur. Adı silinmiş ya da gizlenmiş satır kimseyle eşleşmez, kendi satırıdır. Yetki: competition:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), serinin sahip ekibinin ya da üstündeki bir ekibin Lideri ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan sahip ekibin üyesi.
 //	@ID				getSeriesLeaderboard
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id		path		string	true	"Seri"	format(uuid)
 //	@Param			period	query		string	false	"Dönemin slug'ı"
-//	@Param			season	query		string	false	"Sezon"	format(uuid)
+//	@Param			season	query		string	false	"Yıl"	format(uuid)
 //	@Success		200		{object}	competition.SeriesLeaderboard
 //	@Failure		400		{object}	openapi.Problem	"id geçersiz, season kimlik değil ya da period ile birlikte (invalid_query)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"

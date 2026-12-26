@@ -246,6 +246,55 @@ func TestPostgresAccountErasurePurgesPersonalMediaAndKeepsClubMedia(t *testing.T
 	}
 }
 
+// A file handed in for a Competition is the person's and goes at once, used
+// or not, unless a submission still holds it once anonymize_core let go of
+// their own (docs/competition-submissions.md "Account erasure"): that one
+// they uploaded as an organizer for another Entrant.
+func TestPostgresAccountErasureKeepsTheFileOfAnotherEntrant(t *testing.T) {
+	db := newPrivateDatabase(t)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	p := erasedPerson{privateDatabase: db, users: user.NewPostgresStore(db.pool), person: db.uploader()}
+	var files []media.Media
+	for range 3 {
+		file, err := db.svc.UploadForPurpose(ctx, db.organizer, media.PurposeAnswerFile, uploaded("Ada_Organizer_oyun.pdf", "application/pdf", pdfFile()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		exec(`UPDATE media SET purpose = $2 WHERE id = $1`, file.ID, media.PurposeCompetitionSubmission)
+		files = append(files, file)
+	}
+	event, competition, stage := uuid.New(), uuid.New(), uuid.New()
+	exec(`INSERT INTO events (id, name, location, owner_team) VALUES ($1, 'Jam', 'YTÜ', 'AGC')`, event)
+	exec(`INSERT INTO competitions (id, event_id, name) VALUES ($1, $2, 'Jam')`, competition, event)
+	exec(`INSERT INTO competition_stages (id, competition_id, position, strategy) VALUES ($1, $2, 1, 'manual')`, stage, competition)
+	for i, as := range []string{"entrant", "organizer"} {
+		entrant, version := uuid.New(), uuid.New()
+		exec(`INSERT INTO competition_entrants (id, competition_id) VALUES ($1, $2)`, entrant, competition)
+		exec(`INSERT INTO competition_submission_versions (id, competition_id, stage_id, entrant_id, version, submitted_by, submitted_as, submitted_at)
+			VALUES ($1, $2, $3, $4, 1, $5, $6, now())`, version, competition, stage, entrant, p.person, as)
+		exec(`INSERT INTO competition_submission_files (version_id, media_id, position) VALUES ($1, $2, 0)`, version, files[i].ID)
+	}
+	request, err := p.users.RequestDeletion(ctx, p.person, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.request = request
+	p.anonymize(t)
+	p.eraseProfileMedia(t, p.buckets())
+	if !p.gone(t, files[0]) || !p.gone(t, files[2]) {
+		t.Error("their own file, or one they never handed in, was not purged")
+	}
+	if !p.kept(t, files[1]) {
+		t.Error("another Entrant's file was not kept")
+	}
+}
+
 // Both steps run again after a crash: anonymize_core records nothing new,
 // and erase_profile_media finds the purged Media purged and the club Media
 // kept, and succeeds.

@@ -282,7 +282,7 @@ func (h *TicketHandler) ListDoorEvents(c fiber.Ctx) error {
 // SearchDoorAttendees finds the Event's attendees at the door desk.
 //
 //	@Summary		Kapıda katılımcı ara
-//	@Description	Kapı masası etkinliğin etkin biletlerinin sahiplerini arar: q bilet kodu (XXXX-XXXX) ise yalnız o bilet, değilse adında ya da e-postasında q geçenler; bulunamazsa kulüp dizininde eşleşen üyelerin biletleri. Ada göre sıralı, en çok 20; q iki karakterden kısaysa boş liste. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
+//	@Description	Kapı masası etkinliğin etkin biletlerinin sahiplerini arar: q bilet kodu (XXXX-XXXX) ise yalnız o bilet, değilse adında ya da e-postasında q geçenler; bulunamazsa kulüp dizininde eşleşen kişilerin biletleri. Ada göre sıralı, en çok 20; q iki karakterden kısaysa boş liste. Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.
 //	@ID				searchDoorAttendees
 //	@Tags			Kapı
 //	@Security		keycloak
@@ -435,7 +435,7 @@ func (h *TicketHandler) Mine(c fiber.Ctx) error {
 // a status.
 //
 //	@Summary		Etkinliğin biletlerini listele
-//	@Description	Etkinliğin biletleri, sahipleriyle (üyenin adı ve e-postası; misafirin kendi alanları). status varsayılan active; waitlisted, cancelled ya da hepsi için all. Yetki: etkinliğin biletlerini okuyabilen: ticket:manage (ya da ADMIN, YK grubu; Privileged okuyucu DK, global:read de), düzenleyici ekiplerden birinin Lideri, certificate:issue taşıyan üyesi ya da etkinliği düzenleyebilen üyesi, Ortak düzenleyici kişi.
+//	@Description	Etkinliğin biletleri, sahipleriyle (hesabı olanın adı ve e-postası; misafirin kendi alanları). status varsayılan active; waitlisted, cancelled ya da hepsi için all. Yetki: etkinliğin biletlerini okuyabilen: ticket:manage (ya da ADMIN, YK grubu; Privileged okuyucu DK, global:read de), düzenleyici ekiplerden birinin Lideri, certificate:issue taşıyan üyesi ya da etkinliği düzenleyebilen üyesi, Ortak düzenleyici kişi.
 //	@ID				listEventTickets
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak
@@ -653,7 +653,7 @@ func (h *TicketHandler) CheckInMe(c fiber.Ctx) error {
 // check-in on the page the door or attendance QR opens.
 //
 //	@Summary		Misafir yoklaması al
-//	@Description	Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletinin yazıldığı e-postayla (misafir ya da üyenin hesap e-postası: birincil, okul) ya da biletinin erişim anahtarıyla (ticketKey). Giriş gerekmez; token gönderilmesi gerekmez, gönderilirse geçerli olmalı. GUEST_SELF_CHECKIN_MODE=qr iken doorToken zorunlu; ticketKey ve üyenin e-postası her kipte doorToken ister. Bilet bulunamazsa 404 guest_ticket_not_found, etkinlik kayıt alıyorsa registrationUrl ile. Başarısız istekler bütçelidir: istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına; aşılınca 429 (guest_check_in_rate_limited, retryAfterSeconds).
+//	@Description	Kapı ya da yoklama QR'ının açtığı sayfada kişi kendi yoklamasını alır: biletinin yazıldığı e-postayla (misafirin e-postası ya da hesabın e-postası: birincil, okul) ya da biletinin erişim anahtarıyla (ticketKey). Giriş gerekmez; token gönderilmesi gerekmez, gönderilirse geçerli olmalı. GUEST_SELF_CHECKIN_MODE=qr iken doorToken zorunlu; ticketKey ve hesabın e-postası her kipte doorToken ister. Bilet bulunamazsa 404 guest_ticket_not_found, etkinlik kayıt alıyorsa registrationUrl ile. Başarısız istekler bütçelidir: istemci adresi ve e-posta (ya da anahtar) başına, sonra istemci adresi başına; aşılınca 429 (guest_check_in_rate_limited, retryAfterSeconds).
 //	@ID				checkInGuest
 //	@Tags			Oturumlar
 //	@Security		keycloak

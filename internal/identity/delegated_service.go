@@ -417,7 +417,7 @@ type MemberCandidate struct {
 	// YTULinked: the person is YTÜ-linked (users.ytu_linked).
 	YTULinked bool `json:"ytuLinked"`
 	// Warnings are WarningNotYTUVerified when the Group is Privileged and
-	// the person is not YTÜ-linked (grup-yonetimi 07); empty otherwise.
+	// the person is not YTÜ-linked; empty otherwise.
 	Warnings []string `json:"warnings"`
 }
 

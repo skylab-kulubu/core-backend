@@ -185,6 +185,7 @@ func (s *Service) NotificationChannels(ctx context.Context, kind string, people 
 // readOrPartial is the screen after a write that needed no team tree; while
 // Keycloak does not answer it is the partial one, since the write stands.
 func (s *Service) readOrPartial(ctx context.Context, person uuid.UUID) (Screen, error) {
+	closed := s.addressClosed(ctx, person)
 	settings, err := s.store.List(ctx, person)
 	if err != nil {
 		return Screen{}, err
@@ -193,7 +194,7 @@ func (s *Service) readOrPartial(ctx context.Context, person uuid.UUID) (Screen, 
 	if err == nil {
 		var groups []identity.Group
 		if groups, err = s.dir.GroupsForUser(ctx, person); err == nil {
-			return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings), nil
+			return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings, closed()), nil
 		}
 	}
 	return partialScreen(s.TrackingMode(), settings), nil

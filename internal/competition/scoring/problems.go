@@ -27,17 +27,8 @@ type Problems struct{}
 func (Problems) Key() string { return StrategyProblems }
 
 func (Problems) Describe() Description {
-	d := Description{
-		Title:        "Sorular",
-		ConfigSchema: problemsSchema(),
-		ItemSchema:   itemSchema("Sorunun alabileceği ayarlar. Hangisini aldığı puanlama kuralına bağlıdır.", "points", "subtasks"),
-	}
-	for _, p := range problemsPresets {
-		d.Presets = append(d.Presets, Preset{
-			Key: p.key, Title: p.title, Config: json.RawMessage(p.config), ItemSchema: p.itemSchema(), NeedsStart: p.needsStart,
-		})
-	}
-	return d
+	return describe("Sorular", problemsProperties, problemsPresets,
+		itemSchema("Sorunun alabileceği ayarlar. Hangisini aldığı puanlama kuralına bağlıdır.", "points", "subtasks"))
 }
 
 func (Problems) Validate(config json.RawMessage) error {
@@ -72,10 +63,10 @@ func (c problemsConfig) readItem(item json.RawMessage) (itemWorth, error) {
 	}
 	worth := itemWorth{points: Scale}
 	var bad []string
-	switch c.item {
-	case "":
+	switch {
+	case len(c.items) == 0:
 		return worth, checkSettings(all, nil)
-	case "subtasks":
+	case c.items[0] == "subtasks":
 		worth.subtasks = []Points{100 * Scale}
 		if !readSetting(all, "subtasks", &worth.subtasks) || !validSubtasks(worth.subtasks) {
 			bad = append(bad, "subtasks")

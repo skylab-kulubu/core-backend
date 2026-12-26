@@ -44,8 +44,10 @@ type Adjustment struct {
 	// Lapsed is whether a tiebreak that is not revoked no longer counts,
 	// though Entrants it decided between are still tied: somebody else
 	// reached the tie, or a later tiebreak replaced it. It is computed on
-	// every read, so it goes when they are gone. Always false on the others.
-	Lapsed       bool       `json:"lapsed"`
+	// every read, so it goes when they are gone. Always false on the others,
+	// and absent in a Stage whose table the caller may not see
+	// (ErrCompetesHere, ErrJudgesHere): it says who is tied.
+	Lapsed       *bool      `json:"lapsed,omitempty"`
 	Reason       string     `json:"reason"`
 	OccurredAt   time.Time  `json:"occurredAt"`
 	RecordedAt   time.Time  `json:"recordedAt"`
@@ -89,6 +91,7 @@ type stageLedger struct {
 	entries     []Entry
 	adjustments []Adjustment
 	awards      []Award
+	judged      []JudgedScore
 }
 
 // rank computes the Stage's live ranking: the active Entrants with a score,
@@ -174,6 +177,11 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 		in.Adjustments = append(in.Adjustments, scoring.Adjustment{
 			EntrantID: a.EntrantID, Value: a.effect(), OccurredAt: a.OccurredAt,
 		})
+	}
+	for _, given := range l.judged {
+		if given.StageID == stage.ID && given.RevokedAt == nil {
+			in.Judged = append(in.Judged, given.JudgeScore)
+		}
 	}
 	standings, err := strategy.Standings(in)
 	return standings, chain, err
@@ -277,7 +285,7 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 			if !in.repeats(c, prior) {
 				return Adjustment{}, ErrIdempotencyConflict
 			}
-			return s.markLapsed(ctx, c, prior)
+			return s.markLapsed(ctx, p, c, prior)
 		}
 	}
 	if !allowed(c.Status, scoreStatuses) {
@@ -305,6 +313,12 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	reason, err := cleanReason(in.Reason)
 	if err != nil {
 		return Adjustment{}, err
+	}
+	if in.Kind == AdjustmentTiebreak {
+		// The answer, a refusal too, says who is tied in the Stage.
+		if err := s.seesJudged(ctx, p, c, stage); err != nil {
+			return Adjustment{}, err
+		}
 	}
 	entrants, err := s.store.Entrants(ctx, c.ID)
 	if err != nil {
@@ -334,15 +348,17 @@ func (s *service) Adjust(ctx context.Context, p authz.Principal, id uuid.UUID, i
 	if !in.repeats(c, written) {
 		return Adjustment{}, ErrIdempotencyConflict
 	}
+	written.Lapsed = new(false)
 	return written, nil
 }
 
 // markLapsed is the adjustment with Lapsed as it is now.
-func (s *service) markLapsed(ctx context.Context, c Competition, a Adjustment) (Adjustment, error) {
+func (s *service) markLapsed(ctx context.Context, p authz.Principal, c Competition, a Adjustment) (Adjustment, error) {
+	a.Lapsed = new(false)
 	if a.Kind != AdjustmentTiebreak || a.RevokedAt != nil {
 		return a, nil
 	}
-	list, err := s.adjustments(ctx, c)
+	list, err := s.adjustments(ctx, p, c)
 	if err != nil {
 		return Adjustment{}, err
 	}
@@ -383,7 +399,9 @@ func (s *service) RevokeAdjustment(ctx context.Context, p authz.Principal, id, a
 			return Adjustment{}, ErrOwnEntrant
 		}
 	}
-	return s.store.RevokeAdjustment(ctx, c.ID, adjustmentID, lifecycle.ActorID(p.ID), string(basis), why)
+	revoked, err := s.store.RevokeAdjustment(ctx, c.ID, adjustmentID, lifecycle.ActorID(p.ID), string(basis), why)
+	revoked.Lapsed = new(false)
+	return revoked, err
 }
 
 func (s *service) Adjustments(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Adjustment, error) {
@@ -391,22 +409,35 @@ func (s *service) Adjustments(ctx context.Context, p authz.Principal, id uuid.UU
 	if err != nil {
 		return nil, err
 	}
-	return s.adjustments(ctx, c)
+	return s.adjustments(ctx, p, c)
 }
 
-// adjustments are c's, with Lapsed as it is now.
-func (s *service) adjustments(ctx context.Context, c Competition) ([]Adjustment, error) {
+// adjustments are c's as the caller reads them, with Lapsed as it is now.
+func (s *service) adjustments(ctx context.Context, p authz.Principal, c Competition) ([]Adjustment, error) {
 	l, err := s.ledger(ctx, c.ID)
 	if err != nil {
 		return nil, err
 	}
+	for i := range l.adjustments {
+		l.adjustments[i].Lapsed = new(false)
+	}
 	for _, stage := range c.Stages {
+		closed, err := s.keepsJudged(ctx, p, c, stage)
+		if err != nil {
+			return nil, err
+		}
 		lapsed, err := l.lapsed(stage)
 		if err != nil {
 			return nil, err
 		}
 		for i := range l.adjustments {
-			l.adjustments[i].Lapsed = l.adjustments[i].Lapsed || lapsed[l.adjustments[i].ID]
+			switch a := &l.adjustments[i]; {
+			case a.StageID != stage.ID:
+			case closed:
+				a.Lapsed = nil
+			default:
+				*a.Lapsed = lapsed[a.ID]
+			}
 		}
 	}
 	return l.adjustments, nil

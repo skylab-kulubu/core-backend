@@ -81,13 +81,13 @@ func (h *EventHandler) listPast(c fiber.Ctx, team string) error {
 // Events.
 //
 //	@Summary		Etkinlik takvimini iCalendar olarak al
-//	@Description	Sitelerin abone olunabilir takvimi (RFC 5545): herkesin görebildiği, bitmemiş ya da son 90 günde bitmiş etkinlikler (yayımlanmış ve iptal edilmiş; taslak ve silinmiş yok), en çok 1000. team bir ekibin (Owner team ya da görünür Ortak düzenleyici ekip), season bir sezonun etkinlikleri; bilinmeyen ekip ya da sezon boş takvim. Giriş yok; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=300): abone istemci If-None-Match ile yeniden doğrular.
+//	@Description	Sitelerin abone olunabilir takvimi (RFC 5545): herkesin görebildiği, bitmemiş ya da son 90 günde bitmiş etkinlikler (yayımlanmış ve iptal edilmiş; taslak ve silinmiş yok), en çok 1000. team bir ekibin (Owner team ya da görünür Ortak düzenleyici ekip), season bir yılın etkinlikleri; bilinmeyen ekip ya da yıl boş takvim. Giriş yok; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=300): abone istemci If-None-Match ile yeniden doğrular.
 //	@ID				getEventCalendar
 //	@Tags			Etkinlikler
 //	@Security
 //	@Produce		text/calendar
 //	@Param			team			query		string	false	"Ekip kodu"
-//	@Param			season			query		string	false	"Sezon kimliği"	format(uuid)
+//	@Param			season			query		string	false	"Yıl kimliği"	format(uuid)
 //	@Param			If-None-Match	header		string	false	"Önceki yanıtın ETag'i"
 //	@Success		200				{string}	string	"iCalendar takvim"
 //	@Header			200				{string}	ETag	"Yanıtın sürümü"

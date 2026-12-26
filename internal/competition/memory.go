@@ -979,3 +979,8 @@ func (s *MemoryStore) Adjustments(_ context.Context, competitionID uuid.UUID) ([
 	defer s.mu.Unlock()
 	return append([]Adjustment{}, s.adjustments[competitionID]...), nil
 }
+
+// JudgedScores are none: what Entrants hand in is in the database alone.
+func (s *MemoryStore) JudgedScores(context.Context, uuid.UUID) ([]JudgedScore, error) {
+	return nil, nil
+}

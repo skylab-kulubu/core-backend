@@ -159,7 +159,7 @@ type advanceBody struct {
 //	@Success		201		{object}	competition.Advancement
 //	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), puan geçersiz (invalid_points), neden yok (reason_required), manual'da sayılan yarışmacı etkin değil (unknown_entrant) ya da iki kez sayılmış (duplicate_entrant) ya da girdi hatalı (competition_invalid; reason: advance_rule_invalid, advance_n_invalid, advance_threshold_invalid, advance_entrants_required, entrant_not_in_stage, reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da manual'da sayılan bir yarışmacının üyesi (own_entrant)"
+//	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok ya da manual'da sayılan bir yarışmacının üyesi (own_entrant), ya da top_n ve threshold'da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil ya da kaldırılmış (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
 //	@Failure		409		{object}	openapi.Problem	"Sonraki aşama yok (no_next_stage), geri alınmamış geçiş var (stage_advanced), kurala uyan yok (nobody_advances), uyanlar değişmiş (advance_changed; entrantIds) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
@@ -180,7 +180,7 @@ func (h *CompetitionHandler) Advance(c fiber.Ctx) error {
 // Advancements is GET /v1/competitions/{id}/advancements.
 //
 //	@Summary		Aşama geçişlerini listele
-//	@Description	Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamadan geçişte outdated yoktur, entrantIds ada göre sıralıdır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionAdvancements
 //	@Tags			Yarışmalar
 //	@Security		keycloak

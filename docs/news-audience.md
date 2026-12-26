@@ -244,7 +244,6 @@ goes on without them. Whose the address is follows the
 | an account verified it | that account is the member, at its own Primary e-mail and by its own choice |
 | an account has it unverified, or two accounts have it | nobody; `unverified` on `year_members` |
 | two records have it | mailed once |
-| emptied by the [retention](club-membership.md#retention) | nobody; `noAccount` |
 
 An address that is one account's verified Primary e-mail is that account's even
 when another account has it verified as its school or personal address: the mail
@@ -463,7 +462,7 @@ Answer, one result per recipient in the order asked:
 
 ```json
 {"results": [
-  {"matched": true, "sub": "…", "member": true, "yearMember": false, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…"},
+  {"matched": true, "sub": "…", "member": true, "yearMember": false, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…", "turnedOnAt": "2026-12-25T09:00:00Z"},
   {"matched": false, "yearMember": false},
   {"matched": true, "sub": "…", "member": false, "yearMember": true, "allowed": false, "reason": "opted_out"},
   {"matched": true, "yearMember": false, "allowed": false, "reason": "ambiguous"}
@@ -478,6 +477,12 @@ Answer, one result per recipient in the order asked:
   this category (`Service.UnsubscribeURL(sub, email, [category])`, the
   shape the audience route answers; one-click, RFC 8058,
   [communication-preferences.md](communication-preferences.md#the-unsubscribe-link)).
+- `turnedOnAt` only when `allowed`: when the person last turned exactly this
+  category on themselves in the Account Center, as the audience route answers it
+  ([above](#answer)). Absent when they never did, on `push`, and for a person
+  asked by `sub` whose Primary e-mail is unverified: the address they are mailed
+  at is not proven theirs. An address closed at SkyNotify before this time is
+  open again to this category.
 - `member`: whether the person is a **Member**: directly in a Team, a
   Sub-team or a Leader group, or in a Privileged root or a Group under one
   (`authz.MemberPath`, the rule of the members' seat search), whatever

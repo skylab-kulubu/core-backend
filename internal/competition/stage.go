@@ -169,7 +169,7 @@ type ItemInput struct {
 // decided on them, on the Competition, its Stages included, and on its ledger
 // as they are while the store holds the Competition, and says what it changed, a row of
 // the lifecycle record each: none when nothing did.
-type StageChange func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error)
+type StageChange func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error)
 
 // VerdictInput is what became of an Entrant's submission to an Item.
 type VerdictInput struct {
@@ -254,6 +254,18 @@ func (st Stage) itemStrategy() (scoring.ItemStrategy, bool) {
 
 func (st Stage) takesItems() bool { _, ok := st.itemStrategy(); return ok }
 
+// verdictStrategy is the Stage's strategy when it scores the verdicts on them.
+func (st Stage) verdictStrategy() (scoring.VerdictStrategy, bool) {
+	items, _ := st.itemStrategy()
+	verdicts, ok := items.(scoring.VerdictStrategy)
+	return verdicts, ok
+}
+
+func (st Stage) takesVerdicts() bool { _, ok := st.verdictStrategy(); return ok }
+
+// judged reports whether judges score the Stage (docs/competition-judging.md).
+func (st Stage) judged() bool { return st.Strategy == scoring.StrategyRubric }
+
 // liveItems are the Items that count, as the strategy reads them.
 func (st Stage) liveItems() []scoring.Item {
 	var out []scoring.Item
@@ -291,11 +303,14 @@ func (st Stage) check(ledger []Entry) error {
 	if st.FreezeAt != nil && !st.during(*st.FreezeAt) {
 		return &SettingError{Reason: ErrFreeze, Fields: []string{"freezeAt"}}
 	}
+	if st.judged() && st.Visibility != VisibilityHidden {
+		return &SettingError{Reason: ErrJudgedTable, Fields: []string{"visibility"}}
+	}
 	items, ok := strategy.(scoring.ItemStrategy)
 	if !ok {
 		return nil
 	}
-	if st.StartsAt == nil && items.NeedsStart(st.Config) {
+	if verdicts, ok := st.verdictStrategy(); ok && st.StartsAt == nil && verdicts.NeedsStart(st.Config) {
 		return &SettingError{Reason: ErrStageNeedsStart, Fields: []string{"startsAt"}}
 	}
 	for _, item := range st.liveItems() {
@@ -356,9 +371,10 @@ func (i Item) sameRow(b Item) bool {
 // rescoreNeedsReason reports whether a change of how the Stage is scored
 // changes a result somebody may have seen: the Competition runs or is over,
 // or there is something in the Stage to score.
-func rescoreNeedsReason(status Status, stage Stage, ledger []Entry) bool {
+func rescoreNeedsReason(status Status, stage Stage, l stageLedger) bool {
 	return status == StatusRunning || status == StatusClosed ||
-		slices.ContainsFunc(ledger, func(row Entry) bool { return row.StageID == stage.ID && row.RevokedAt == nil })
+		slices.ContainsFunc(l.entries, func(row Entry) bool { return row.StageID == stage.ID && row.RevokedAt == nil }) ||
+		slices.ContainsFunc(l.judged, func(given JudgedScore) bool { return given.StageID == stage.ID && given.RevokedAt == nil })
 }
 
 // hashItem adds a result on an Item to a result's digest.
@@ -373,6 +389,9 @@ func hashItem(w io.Writer, r scoring.ItemResult) {
 	}
 	for _, p := range r.Subtasks {
 		fmt.Fprintf(w, "subtask %d\n", int64(p))
+	}
+	if r.Judges != nil {
+		fmt.Fprintf(w, "judges %d\n", *r.Judges)
 	}
 	// PenaltyTime is left out: it cannot change without the minute, the
 	// attempts or the row's, and older versions have none.
@@ -397,9 +416,9 @@ func (s *service) changeStage(ctx context.Context, p authz.Principal, id, stageI
 	if utf8.RuneCountInString(reason) > MaxReasonRunes {
 		return Competition{}, ErrReasonTooLong
 	}
-	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+	return c, s.store.ChangeStage(ctx, c.ID, stageID, by, func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error) {
 		status := c.Status
-		rows, rescore, err := change(stage, ledger)
+		rows, rescore, err := change(stage, ledger.entries)
 		rows = slices.DeleteFunc(rows, func(d audit.Data) bool { return len(d.Fields) == 0 })
 		if err != nil || len(rows) == 0 {
 			return nil, err
@@ -451,8 +470,17 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 	return nil
 }
 
+// Strategies leaves out the judges' while judging is off (WithJudging). A Stage
+// they score already stays one.
+func (s *service) Strategies() []string {
+	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && s.judges == nil })
+}
+
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
 	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry) ([]audit.Data, bool, error) {
+		if in.Strategy != nil && *in.Strategy != stage.Strategy && !slices.Contains(s.Strategies(), *in.Strategy) {
+			return nil, false, &SettingError{Reason: ErrStrategyUnknown, Fields: []string{"strategy"}}
+		}
 		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion || in.BasedOn != nil && !in.BasedOn.Equal(stage.UpdatedAt) {
 			return nil, false, ErrStageChanged
 		}
@@ -620,7 +648,13 @@ func (s *service) UpdateItem(ctx context.Context, p authz.Principal, id, stageID
 			data.Changed("items.config", old.Config, item.Config)
 			rescore = true
 		}
-		if in.Position != nil && *in.Position != at+1 {
+		switch {
+		case in.Position == nil || *in.Position == at+1:
+		// The first criterion tells equal scores apart.
+		case stage.judged():
+			data.Changed("items.position", at+1, *in.Position)
+			rescore = true
+		default:
 			data.Fields = append(data.Fields, "items.position")
 		}
 		var err error
@@ -635,7 +669,7 @@ func (w VerdictWrite) check(status Status, stage Stage) error {
 	if !stage.has(w.EntrantID) {
 		return ErrNotInStage
 	}
-	strategy, ok := stage.itemStrategy()
+	strategy, ok := stage.verdictStrategy()
 	if !ok {
 		return ErrStageTakesNoItems
 	}
