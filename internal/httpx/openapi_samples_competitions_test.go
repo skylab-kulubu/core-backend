@@ -1,6 +1,7 @@
 package httpx_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competitor"
+	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 )
 
@@ -436,13 +440,14 @@ func TestOpenAPISampleSeries(t *testing.T) {
 	sample(yk, post, "/series/{id}/restore", one+"/restore", "", fiber.StatusOK, "")
 }
 
-// The old competitor rows: a person enters themselves, a YK member enters
-// someone else with a score and a win, reads them every way, edits,
-// withdraws and reinstates one.
+// The old competitor rows: none is added any more; a YK member reads the ones
+// there are every way, edits, withdraws and reinstates one.
 func TestOpenAPISampleCompetitors(t *testing.T) {
 	t.Parallel()
 	keys := testauth.New(t)
-	app := memoryApp(keys.Parse())
+	deps := memoryDeps()
+	deps.ParseToken = keys.Parse()
+	app := httpx.New(deps)
 	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
 	memberID := uuid.NewString()
 	member := groupToken(t, keys, memberID)
@@ -454,16 +459,21 @@ func TestOpenAPISampleCompetitors(t *testing.T) {
 		get, post, put, del = fiber.MethodGet, fiber.MethodPost, fiber.MethodPut, fiber.MethodDelete
 	)
 
-	competitionsSampleStatus(t, post, "/competitors",
-		call(member, post, "/v1/competitors", `{"userId":"`+memberID+`","eventId":"`+eventID+`"}`), fiber.StatusCreated)
 	otherID := uuid.NewString()
-	created := competitionsSampleStatus(t, post, "/competitors",
-		call(yk, post, "/v1/competitors", `{"userId":"`+otherID+`","eventId":"`+eventID+`","score":42.5,"isWinner":true}`), fiber.StatusCreated)
-	id := competitionsSampleField(t, created, "id")
 	competitionsSampleStatus(t, post, "/competitors",
-		call(yk, post, "/v1/competitors", `{"userId":"`+otherID+`","eventId":"`+eventID+`"}`), fiber.StatusConflict)
-	competitionsSampleStatus(t, post, "/competitors", call(yk, post, "/v1/competitors", `{"eventId":"`+eventID+`"}`), fiber.StatusBadRequest)
+		call(yk, post, "/v1/competitors", `{"userId":"`+otherID+`","eventId":"`+eventID+`"}`), fiber.StatusGone)
 	competitionsSampleStatus(t, post, "/competitors", call("", post, "/v1/competitors", `{}`), fiber.StatusUnauthorized)
+
+	// Records from before the route closed.
+	score, id := 42.5, ""
+	for _, userID := range []string{memberID, otherID} {
+		created, err := deps.Competitors.Create(context.Background(), authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}},
+			competitor.CreateInput{UserID: uuid.MustParse(userID), EventID: uuid.MustParse(eventID), Score: &score, IsWinner: userID == otherID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = created.ID.String()
+	}
 
 	competitionsSampleStatus(t, get, "/competitors", call(yk, get, "/v1/competitors", ""), fiber.StatusOK)
 	competitionsSampleStatus(t, get, "/competitors", call(member, get, "/v1/competitors", ""), fiber.StatusForbidden)

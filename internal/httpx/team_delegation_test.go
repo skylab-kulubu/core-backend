@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
@@ -79,6 +80,8 @@ type delegationEnv struct {
 	people map[string]uuid.UUID // name → subject
 	tree   *countingTree        // with delegationSetup.teamTree
 	codes  *teamcode.MemoryLedger
+	// competitors adds the old records, which no route adds any more.
+	competitors competitor.Service
 	// accounts and rows are what withInvitations reads the invited by.
 	accounts *identity.MemoryAccounts
 	rows     *user.PostgresStore
@@ -210,6 +213,7 @@ func newDelegationEnv(t *testing.T, setup delegationSetup) *delegationEnv {
 	deps.ParseToken = e.keys.Parse()
 	deps.ManagedTeams = delegation
 	deps.Media = media.NewServiceWithOptions(e.media, media.NewMemoryBlob(), az, logoCDN, media.ServiceOptions{})
+	e.competitors = deps.Competitors
 	e.app = httpx.New(deps)
 	return e
 }
