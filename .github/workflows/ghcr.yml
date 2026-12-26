@@ -100,7 +100,7 @@ jobs:
             dockerfile: pdf-tools/Dockerfile
             context: pdf-tools
             platforms: linux/amd64
-    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@554c3a3898b51b9b0d017157aed7b23f42b3f4d2 # v4.0.0 (yayımlanınca sürümün SHA'sı)
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@448aa8168a989b5b0e66f06b089c882abac9d70a # v4.0.0
     with:
       imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
       baglam: ${{ matrix.context }}
