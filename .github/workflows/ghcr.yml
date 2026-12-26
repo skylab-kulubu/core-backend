@@ -6,7 +6,8 @@ name: GHCR
 # build context).
 # main: each image is built on its own runners for linux/amd64 and linux/arm64 (the PDF tools for
 #   linux/amd64 only: a dependency publishes no Linux arm64 package) and pushed as one OCI index with an SBOM and
-#   provenance: sandbox, sha-<7>, the commit (:<40>) and tree-<git tree>; core's sandbox is deployed.
+#   provenance: sha-<7> and the commit (:<40>) at once; tree-<git tree> and sandbox, and core's
+#   sandbox deploy, once this commit's Checks run is green (its gate job).
 #   main no longer pushes latest: latest moves only with a release (surum.yml).
 # production gets only a tree a fully green full Checks run has tested (the tested job,
 # scripts/ci/tested-tree.sh, docs/ci.md), and gets main's tree-<tree> image of that tree as is (the
@@ -99,7 +100,7 @@ jobs:
             dockerfile: pdf-tools/Dockerfile
             context: pdf-tools
             platforms: linux/amd64
-    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@1222fa37b32a430a24e6ea594f1c2f85e4dcb6c8 # v3.2.1
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@676895255b61c2279f75602fd7c82cb87c2073a8 # v4.0.0 (yayımlanınca sürümün SHA'sı)
     with:
       imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
       baglam: ${{ matrix.context }}
