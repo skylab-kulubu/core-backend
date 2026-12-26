@@ -29,7 +29,7 @@ func TestRetentionSweepRefusesBadUsageAndConfiguration(t *testing.T) {
 		"stray argument":            {[]string{"apply"}, nil, "usage: core-backend retention-sweep"},
 		"unknown flag":              {[]string{"--force"}, nil, "flag provided but not defined"},
 		"bad mode":                  {nil, map[string]string{"RETENTION_SWEEP_MODE": "on"}, "RETENTION_SWEEP_MODE must be off, dry-run or apply"},
-		"bad News switch":           {nil, map[string]string{"NEWS_RETENTION": "on"}, "NEWS_RETENTION must be dry-run or apply"},
+		"bad News switch":           {nil, map[string]string{"NEWS_RETENTION": "on"}, "NEWS_RETENTION must be off, dry-run or apply"},
 		"bad interval":              {nil, map[string]string{"PERIODIC_DESTRUCTION_INTERVAL": "1y"}, "PERIODIC_DESTRUCTION_INTERVAL must be a positive duration"},
 		"no database":               {[]string{"--apply"}, nil, "retention-sweep needs DATABASE_URL"},
 	} {
@@ -70,7 +70,7 @@ func TestRetentionSweepPrintsCountsAndExitsByOutcome(t *testing.T) {
 		t.Fatalf("options %+v", runner.got)
 	}
 	for _, want := range []string{
-		"retention-sweep: dry run, nothing was changed (rule set v37, schedule RETENTION_SWEEP_MODE=dry-run)",
+		"retention-sweep: dry run, nothing was changed (rule set v39, schedule RETENTION_SWEEP_MODE=dry-run)",
 		"guest_phone   2  sweep  scrub   tickets   2026-07-07T12:00:00Z  12       0        0        10       1           5000        dry_run",
 		"url_hits_age: not applicable: click rows are kept in apply mode",
 		"run 6f0b8c4e-2a7d-4d0e-9a51-1f0c2b3d4e5f: ok",

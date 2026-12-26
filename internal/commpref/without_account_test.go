@@ -195,8 +195,8 @@ func TestAudienceWithoutAccountAgreesWithTheQuestion(t *testing.T) {
 	}
 }
 
-// Two records with one address are one recipient, and one whose address went
-// with its retention none.
+// Two records with one address are one recipient, and one without an
+// address none.
 func TestAudienceWithoutAccountOnce(t *testing.T) {
 	f := newAudienceFixture(t, false)
 	years := f.withYear("front")

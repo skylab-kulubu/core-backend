@@ -277,6 +277,8 @@ No sudo mode. A service account's token is refused (`403`).
     of `explicit`, `inherited` (an explicit choice on the team `from`),
     `default` (with `from` when the default comes from the team above the
     person is in: "üst ekipten"), and `effective` whether the message goes.
+    A News switch whose mail [a closed address](#a-closed-address) keeps back
+    has `enabled` and `effective` `false`, whatever `explicit` and `origin` say.
   - `TeamRow` is `{"groupId", "code", "displayName", "path", "member", "kinds": {"duyuru": {"email": Cell}, "haber": {"email": Cell}}, "children": [TeamRow]}`.
     On the top teams the person is in, `kinds` also has
     `"calisma": {"email": Cell}` ([Team work](#team-work)), which the master
@@ -319,6 +321,35 @@ No sudo mode. A service account's token is refused (`403`).
   is no Member out ([news-audience.md](news-audience.md#candidates)).
   Forgetting is always allowed (a hidden or deleted team's row). All items
   are written in one transaction or none.
+
+### A closed address
+
+Someone without an account gets News too (the year's members), and closes
+their address from the mail's link: that record is SkyNotify's, by address, and
+it still holds after they open an account with that address. So the screen asks
+SkyNotify (`POST /v1/news_sends/address-closure`, core's service account) when
+the caller's own addresses were last closed, and shows every News switch that
+would send nothing as off. The rule is the News send's own:
+
+- a News category (`duyuru`, `haber`; club-wide or a team's) is off when the
+  address was closed after the person last turned **that category** on
+  themselves in the Account Center (`turnedOnAt`, [news-audience.md](news-audience.md#answer)),
+  or they never did. Turning the switch on ends it for that category: the
+  answer to the `PUT` shows it on, and the next News goes. Closed again from a
+  mail, it is off again.
+- The master switch, the Event notifications and Team work are not the
+  record's and stay as they are.
+- Only the caller's own addresses are asked about, read from Keycloak for the
+  request: the Primary e-mail and their other proven ones. Without a proven
+  Primary e-mail nothing is asked; no News goes to them.
+- A bounced address is no choice of the person, so it does not turn a switch
+  off, and turning a switch on does not lift it. The Account center warns of it
+  on its own.
+- Nothing is copied: core keeps no closure. It is asked beside the screen's
+  other reads; if it is not known within a second (SkyNotify or Keycloak does not
+  answer, or SkyNotify is older than the route), the screen is the person's
+  choices alone and core logs one `news_address_closure_unknown` line, which
+  names nobody.
 
 ### The unsubscribe link
 

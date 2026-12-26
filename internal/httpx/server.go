@@ -296,6 +296,11 @@ type Deps struct {
 	// its routes 404.
 	PublicCompetitions *competition.Public
 
+	// CompetitionSubmissions serves what the Entrants hand in for a Stage
+	// (docs/competition-submissions.md). Nil (COMPETITION_SUBMISSIONS off)
+	// leaves its routes unserved.
+	CompetitionSubmissions *competition.Submissions
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -1637,6 +1642,17 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/series/:id/competitions", body16K, comps.CreateInSeries)
 		app.Get("/v1/series/:id/leaderboard", comps.SeriesLeaderboard)
 		app.Post("/v1/competitions/:id/results/names/:entrantId/hide", body16K, comps.HideResultName)
+	}
+	if deps.CompetitionSubmissions != nil {
+		submissions := handlers.NewCompetitionSubmissionHandler(deps.CompetitionSubmissions)
+		app.Get("/v1/competitions/:id/stages/:stageId/submission-settings", submissions.Settings)
+		app.Put("/v1/competitions/:id/stages/:stageId/submission-settings", body16K, submissions.SetSettings)
+		app.Get("/v1/competitions/:id/stages/:stageId/submissions/mine", submissions.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/submissions", submissions.List)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
+		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
+		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)
