@@ -10,6 +10,8 @@ SET LOCAL lock_timeout = '5s';
 -- and assigning the same person again takes the row up again, so their scores
 -- stay one judge's. The lifecycle record says who was assigned when.
 -- stage_ids is which Stages they judge, empty for the whole Competition.
+-- scores_excluded_at is since when an organizer leaves what the judge gave out
+-- of the scores, whether they still judge or not.
 -- user_id goes with the account or the retention sweep; the scores stay.
 CREATE TABLE IF NOT EXISTS competition_judges (
     id UUID PRIMARY KEY,
@@ -20,8 +22,11 @@ CREATE TABLE IF NOT EXISTS competition_judges (
     assigned_at TIMESTAMPTZ NOT NULL,
     revoked_by UUID REFERENCES users (id) ON DELETE SET NULL,
     revoked_at TIMESTAMPTZ,
+    scores_excluded_by UUID REFERENCES users (id) ON DELETE SET NULL,
+    scores_excluded_at TIMESTAMPTZ,
     CONSTRAINT competition_judges_person_key UNIQUE (competition_id, user_id),
-    CONSTRAINT competition_judges_revoked_check CHECK (revoked_at IS NOT NULL OR revoked_by IS NULL)
+    CONSTRAINT competition_judges_revoked_check CHECK (revoked_at IS NOT NULL OR revoked_by IS NULL),
+    CONSTRAINT competition_judges_scores_excluded_check CHECK (scores_excluded_at IS NOT NULL OR scores_excluded_by IS NULL)
 );
 COMMENT ON TABLE competition_judges IS
     'Who judges a Competition (docs/competition-judging.md), a row a person; one taken off is kept.';
@@ -100,3 +105,6 @@ CREATE OR REPLACE TRIGGER competition_judges_require_active_assigner
 CREATE OR REPLACE TRIGGER competition_judges_require_active_revoker
     BEFORE INSERT OR UPDATE OF revoked_by ON competition_judges
     FOR EACH ROW EXECUTE FUNCTION public.require_active_account_reference('revoked_by');
+CREATE OR REPLACE TRIGGER competition_judges_require_active_excluder
+    BEFORE INSERT OR UPDATE OF scores_excluded_by ON competition_judges
+    FOR EACH ROW EXECUTE FUNCTION public.require_active_account_reference('scores_excluded_by');

@@ -68,7 +68,7 @@ the Team setting, and not staff. The panel reads the Competition's
 | Publish the result | yes |
 | Issue the Awards' certificates | no |
 | Assign or take back staff | no |
-| Put it into a Series or take it out, archive, restore, hide a published name | no |
+| Put it into a Series or take it out, archive, restore, hide a published name, empty what an Entrant handed in ([competition-submissions.md](competition-submissions.md#removing-one)) | no |
 | Create a Competition, list the Event's, open another one | no |
 
 On the Event they get nothing: no Event, Ticket list, door, certificate or
@@ -1141,6 +1141,7 @@ that lapsed.
 | `stage_advanced`, `advancement_revoked` | Entrants went on to the next Stage, or that was taken back | `advancementId`, `stageId` and `stage`: the Stage they went from, `entrants`: how many, `reason` |
 | `submission_sent` | an organizer handed in for an Entrant ([competition-submissions.md](competition-submissions.md#for-an-entrant)) | `stageId`, `entrantId`, `version`; not what is in it |
 | `submission_status` | an organizer decided on what an Entrant handed in | `stageId`, `entrantId`, `version`, `from`, `to`; the reason is with the submission |
+| `submission_removed` | an organizer emptied a version an Entrant handed in ([competition-submissions.md](competition-submissions.md#removing-one)) | `stageId`, `entrantId`, `version`; not what was in it |
 | `status` | the status changed | `from`, `to`; `reason` of a cancellation; `withEvent: true` when the Event's cancellation, or its undoing, changed it |
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
