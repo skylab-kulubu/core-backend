@@ -134,7 +134,7 @@ func (s *PostgresStore) Create(ctx context.Context, c Competition, first Stage, 
 			return event.ErrCancelled
 		}
 		if c.SeriesID != nil {
-			if err := holdSeries(ctx, tx, *c.SeriesID); err != nil {
+			if err := holdSeries(ctx, tx, *c.SeriesID, nil); err != nil {
 				return err
 			}
 		}
@@ -251,8 +251,8 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID, visi
 //
 // Whoever holds more than one of these rows takes them in this order, so no
 // two wait for each other: the Event, the Competition, its Series, a judge of
-// it, an Entrant, Tickets. An account's erasure does too
-// (lockCompetitionSubmissions in internal/user).
+// it, an Entrant, Tickets; of several Series or Tickets the lower id first. An
+// account's erasure does too (lockCompetitionSubmissions in internal/user).
 func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
 	c, err := scanCompetition(tx.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions
 		WHERE id = $1 FOR NO KEY UPDATE`, id))
