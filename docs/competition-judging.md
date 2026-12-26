@@ -27,7 +27,7 @@ such a Stage is `manual`; one that already is keeps its scores and its table. Ac
 | `GET /v1/competitions/{id}/judges` | | `200` `[{id, userId?, name, stageIds, assignedAt, assignedBy?, assignedByName, revokedAt?, scoresExcludedAt?}]`: the judges, the longest assigned first, then the ones taken off who gave a score |
 | `POST /v1/competitions/{id}/judges` | `{userId, stageIds?}` | `201` the judge; already one: `409 judge_assigned` |
 | `DELETE /v1/competitions/{id}/judges/{judgeId}` | | `204`; `judgeId` is the assignment's `id` |
-| `PATCH /v1/competitions/{id}/judges/{judgeId}` | `{scoresExcluded}` | `204`; whether the scores of a judge who was taken off are left out |
+| `PATCH /v1/competitions/{id}/judges/{judgeId}` | `{scoresExcluded, reason?}` | `204`; whether the scores of a judge who was taken off are left out |
 | `GET /v1/competitions/{id}/judge-candidates?q=` | | `200` `[{userId, name, email?, judge}]` |
 
 Whoever assigns the Competition's staff assigns its judges
@@ -49,9 +49,11 @@ while judging is off. Whoever manages the Competition reads the list.
 - A judge taken off scores no more and sees nothing. What they gave stays and
   counts, unless an organizer leaves it out (`scoresExcluded`): then nobody's
   average or normalization has it, as if the judge had never scored. A judge who
-  gave everybody 1 at random is taken off and left out.
-- What is left out is not deleted, and is taken back in the same way, both until
-  the first result is published (`409 result_published`). It is for a judge who
+  gave everybody 1 at random is taken off and left out. That needs a `reason`
+  (`400 reason_required`, at most 1000 characters). It is in the history, which
+  the organizers read; no judge is told, and the list of judges does not have it.
+- What is left out is not deleted, and is taken back in the same way, without a
+  reason. Both go until the first result is published (`409 result_published`). It is for a judge who
   was taken off (`409 judge_assigned`), and not done by an organizer who competes
   (`403 competes_here`). Assigned again, the judge is still left out, with what
   they give from then on, until an organizer takes them back in.
@@ -102,8 +104,10 @@ added and when its scale leaves what they gave outside it.
   `invalid_points`). Where the judges pick (`picks`), `pick` is a place from 1 to
   `picks`, or `null` for a submission they looked at and did not pick; a place
   goes to one submission (`409 pick_taken`), so to swap two, take one back first.
-  The place of a submission that left the queue is free; once it is given on, the
-  first has none, also when an organizer takes the decision on it back.
+  The place of a submission that no longer counts (an organizer took it out, its
+  Entrant left) is free; once it is given on, the first has none, also when an
+  organizer takes the decision on it back. A submission whose content was removed
+  left the queue and still counts, so its place stays taken.
 - Until the first result is published a judge may change what they gave. The
   history says that they did, not what it was.
 - A comment has at most 2000 characters. Until the first result is published
@@ -140,7 +144,8 @@ are to score, each with its state for every judge:
 A judge who was taken off is there for what they scored, with `scoresExcludedAt`
 when that is left out of the scores. Before the first result is published the
 answer has no points. After it, `given` is what each judge gave, with the
-comment.
+comment, and the submissions are the ones of that moment: one that counted stays,
+though it was taken out, emptied or its Entrant left since.
 
 ## Data
 
@@ -243,7 +248,8 @@ without the weight, `judges` how many judges' points are in it.
 - What the judges gave a submission an organizer rejected, hid or disqualified
   does not count, and does again once it is accepted or `pending`. Only what was
   decided before the first result was published says so: a decision after it
-  changes no score.
+  changes no score. `asOf` has it out from the first of the decisions since it was
+  last in: rejected at 10.00 and hidden at 12.00, it does not count at 11.00.
 - What the judges gave stays in the table when a judge is taken off, but for one
   whose scores are left out ([Judges](#judges)), and when an organizer empties the
   submission on its people's request.
@@ -260,7 +266,13 @@ published the Stage's table, its file, a result it is part of, an advancement
 from it by rank or score and a decision on its ties are `403 competes_here` for
 whoever is in an active Entrant, also while judging is off. Another organizer
 previews and publishes the result. A Stage scored by hand is open to them as it
-always was.
+always was, but not at an `asOf` when judges scored it.
+
+What is open to them says no order either. In `GET …/advancements` `entrantIds`
+are by name and `outdated` is absent for an advancement from such a Stage, also
+from one judges scored only when it was made, and `lapsed` is absent from its
+adjustments in `GET …/adjustments`. So it is for an organizer who may not see the
+table as a judge, below.
 
 An organizer who judges the Stage would see there what the others gave. So while
 something in their queue of the Stage is not scored, the same are
@@ -269,8 +281,9 @@ Entrant recused from, and close again with a new submission or version. Changing
 a score afterwards closes nothing; the history says it was changed. So no
 publication waits for a judge: the organizer can take themselves off the judges,
 or another one publishes. That way out is a way around it too, for one who may
-assign judges: off the judges, read the table, on again and score. Nothing stops
-it but the history, which has both. And with `COMPETITION_JUDGING` off nobody
+assign judges: off the judges, read the table, on again and score. So is having
+the Stage scored by hand, reading an earlier `asOf` and having it judged again.
+Nothing stops either but the history, which has every step. And with `COMPETITION_JUDGING` off nobody
 scores, so nothing is kept from them.
 
 Sources: [Devpost, "Setting up judging"](https://help.devpost.com/article/131-setting-up-judging)

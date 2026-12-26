@@ -569,11 +569,9 @@ func (s *service) PreviewResult(ctx context.Context, p authz.Principal, id uuid.
 	if err := s.allow(p, ev, authz.Read); err != nil {
 		return ResultPreview{}, err
 	}
-	var of []uuid.UUID
-	for i, st := range c.Stages {
-		if i == len(c.Stages)-1 || c.composite().Kind != scoring.LastStage {
-			of = append(of, st.ID)
-		}
+	of := c.Stages
+	if c.composite().Kind == scoring.LastStage {
+		of = of[max(0, len(of)-1):]
 	}
 	if err := s.seesJudged(ctx, p, c, of...); err != nil {
 		return ResultPreview{}, err

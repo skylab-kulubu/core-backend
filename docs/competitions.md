@@ -333,7 +333,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/stages` | `{name, strategy?, config?, startsAt?, endsAt?}` | `201` the Competition with a Stage after the ones it has. See **Several Stages** below, for the five below too |
 | `POST /v1/competitions/{id}/stages/{stageId}/archive` | `{reason?}` | `200` the Competition without the Stage |
 | `POST /v1/competitions/{id}/stages/{stageId}/advance` | `{rule, n?, threshold?, entrantIds?, reason}` | `201` the advancement: who went to the next Stage |
-| `GET /v1/competitions/{id}/advancements` | | `200` every advancement, latest first, the ones taken back included |
+| `GET /v1/competitions/{id}/advancements` | | `200` every advancement, latest first, the ones taken back included; without `outdated`, and `entrantIds` by name, for whoever a judged Stage's table is closed to ([competition-judging.md](competition-judging.md#the-table)) |
 | `POST /v1/competitions/{id}/advancements/{advancementId}/revoke` | `{reason}` | `200` the advancement; already taken back: `409 competition_conflict` |
 | `PUT /v1/competitions/{id}/composite` | `{kind, normalization?, rankPoints?, weights?, reason?}` | `200` the Competition: how its result is made of the Stages |
 | `PATCH /v1/competitions/{id}/stages/{stageId}` | `{name?, strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, visibility?, freezeAt?, configVersion?, basedOn?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too, and **Who sees the table** |
@@ -346,7 +346,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/imports` | | `200` the imports, latest first, reverted ones included |
 | `POST /v1/competitions/{id}/imports/{importId}/revert` | `{reason}` | `200` the import; already reverted: `409 import_reverted` |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
-| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**) |
+| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**), absent for whoever a judged Stage's table is closed to |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `GET /v1/competitions/{id}/leaderboard[?stageId=&asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); in a Stage judges score, `items` is what they gave on each criterion and `partiallyJudged` whether not all of them did ([competition-judging.md](competition-judging.md#the-table)); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `stageId` is the Stage, the first one without it. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
@@ -1161,7 +1161,7 @@ that lapsed.
 | `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
 | `judge_assigned`, `judge_revoked` | somebody was made a judge, or taken off ([competition-judging.md](competition-judging.md)) | `judgeId`: the assignment |
-| `judge_scores_excluded`, `judge_scores_restored` | what a judge gave was left out of the scores, or taken back in | `judgeId` |
+| `judge_scores_excluded`, `judge_scores_restored` | what a judge gave was left out of the scores, or taken back in | `judgeId`; `reason` when it has one |
 | `judge_recused` | a judge does not judge an Entrant | `judgeId`, `entrantId` |
 | `judge_rescored` | a judge changed what they had given an Entrant | `judgeId`, `stageId`, `entrantId`, `version`; not the points |
 

@@ -471,7 +471,7 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 	if err != nil {
 		return Leaderboard{}, err
 	}
-	if err := s.seesJudged(ctx, p, c, stage.ID); err != nil {
+	if err := s.seesJudged(ctx, p, c, stage); err != nil {
 		return Leaderboard{}, err
 	}
 	l, err := s.ledger(ctx, c.ID)
@@ -487,6 +487,10 @@ func (s *service) LeaderboardAt(ctx context.Context, p authz.Principal, id uuid.
 			return Leaderboard{}, err
 		}
 		stage, l = past.at(stage, l, *asOf)
+		// Judges may have scored it then who do not now.
+		if err := s.seesJudged(ctx, p, c, stage); err != nil {
+			return Leaderboard{}, err
+		}
 	}
 	standings, err := l.rank(stage)
 	if err != nil {

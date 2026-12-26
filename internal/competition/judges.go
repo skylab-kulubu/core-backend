@@ -99,10 +99,11 @@ type JudgeStore interface {
 	// RevokeJudge takes the judge off (ErrJudgeNotFound).
 	RevokeJudge(ctx context.Context, competitionID, judgeID uuid.UUID, by audit.Actor) error
 	// ExcludeScores leaves what a judge who was taken off gave out of the
-	// scores, or takes it back in; done again, it changes nothing.
-	// ErrJudgeStillAssigned, ErrJudgeNotFound, ErrStatus, ErrCompetesHere for
-	// an active Entrant, ErrResultPublished once there is a result.
-	ExcludeScores(ctx context.Context, competitionID, judgeID uuid.UUID, excluded bool, by audit.Actor) error
+	// scores, or takes it back in, with the reason in the lifecycle record; done
+	// again, it changes nothing. ErrJudgeStillAssigned, ErrJudgeNotFound,
+	// ErrStatus, ErrCompetesHere for an active Entrant, ErrResultPublished once
+	// there is a result.
+	ExcludeScores(ctx context.Context, competitionID, judgeID uuid.UUID, excluded bool, reason string, by audit.Actor) error
 
 	JudgeQueues
 	// Progress is the Stage's, for a reader who is no Entrant of the
@@ -206,13 +207,17 @@ func (s *Judging) Revoke(ctx context.Context, p authz.Principal, id, judgeID uui
 }
 
 // ExcludeScores leaves what a judge who was taken off gave out of the scores,
-// or takes it back in, until the first result is published.
-func (s *Judging) ExcludeScores(ctx context.Context, p authz.Principal, id, judgeID uuid.UUID, excluded bool) error {
+// or takes it back in, until the first result is published. Leaving it out needs
+// a reason, which the Competition's history has and no judge is told.
+func (s *Judging) ExcludeScores(ctx context.Context, p authz.Principal, id, judgeID uuid.UUID, excluded bool, reason string) error {
 	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Assign, false)
 	if err != nil {
 		return err
 	}
-	return s.store.ExcludeScores(ctx, c.ID, judgeID, excluded, by)
+	if reason, err = cleanReason(reason); err != nil && (excluded || !errors.Is(err, ErrReasonRequired)) {
+		return err
+	}
+	return s.store.ExcludeScores(ctx, c.ID, judgeID, excluded, reason, by)
 }
 
 // Candidates are the Members whose name holds every word of query or, for a

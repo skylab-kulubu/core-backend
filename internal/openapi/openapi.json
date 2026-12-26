@@ -1582,7 +1582,7 @@
                         "type": "string"
                     },
                     "lapsed": {
-                        "description": "Lapsed is whether a tiebreak that is not revoked no longer counts:\nsomebody else reached the tie, or a later tiebreak replaced it. Always\nfalse on the others.",
+                        "description": "Lapsed is whether a tiebreak that is not revoked no longer counts:\nsomebody else reached the tie, or a later tiebreak replaced it. Always\nfalse on the others, and absent in a Stage whose table the caller may\nnot see (competes_here, judges_here).",
                         "example": false,
                         "type": "boolean"
                     },
@@ -6729,7 +6729,7 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status, entrant_status,\nsubmission_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's or the\nreverted import's.",
+                        "description": "From and To are the status before and after (status, entrant_status,\nsubmission_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's, the reverted\nimport's or the judge's whose scores are left out.",
                         "example": "open",
                         "type": "string"
                     },
@@ -8497,7 +8497,7 @@
                         "type": "string"
                     },
                     "entrantIds": {
-                        "description": "EntrantIDs are who advanced: by the Stage's ranking then, a manual rule's\nas the organizer named them.",
+                        "description": "EntrantIDs are who advanced: by the Stage's ranking then, a manual rule's\nas the organizer named them, and by name for whoever may not see the\nStage's table (ErrCompetesHere, ErrJudgesHere).",
                         "items": {
                             "type": "string"
                         },
@@ -8513,7 +8513,7 @@
                         "type": "integer"
                     },
                     "outdated": {
-                        "description": "Outdated is whether the rule would take others now, since a score, a\nsetting or an Entrant's status changed; false for a manual one and for\none taken back.",
+                        "description": "Outdated is whether the rule would take others now, since a score, a\nsetting or an Entrant's status changed; false for a manual one and for\none taken back, and absent for whoever may not see the Stage's table.",
                         "type": "boolean"
                     },
                     "reason": {
@@ -13498,6 +13498,10 @@
             },
             "handlers.JudgeScoresInput": {
                 "properties": {
+                    "reason": {
+                        "example": "Bütün teslimlere aynı puanı verdi",
+                        "type": "string"
+                    },
                     "scoresExcluded": {
                         "type": "boolean"
                     }
@@ -29260,7 +29264,7 @@
         },
         "/competitions/{id}/adjustments": {
             "get": {
-                "description": "Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamanın satırlarında lapsed yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionAdjustments",
                 "parameters": [
                     {
@@ -29580,7 +29584,7 @@
         },
         "/competitions/{id}/advancements": {
             "get": {
-                "description": "Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamadan geçişte outdated yoktur, entrantIds ada göre sıralıdır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionAdvancements",
                 "parameters": [
                     {
@@ -33498,7 +33502,7 @@
                 ]
             },
             "patch": {
-                "description": "scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez; kimin yaptığı yarışmanın geçmişine yazılır. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.",
+                "description": "scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez. Saymamak için neden zorunlu (reason, en çok 1000 karakter), yeniden saymak için değil; kimin yaptığı ve nedeni yarışmanın geçmişine yazılır, jüri üyesi görmez. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.",
                 "operationId": "excludeCompetitionJudgeScores",
                 "parameters": [
                     {
@@ -33546,7 +33550,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz"
+                        "description": "id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
                     },
                     "401": {
                         "content": {
@@ -36349,7 +36353,7 @@
         },
         "/competitions/{id}/stages/{stageId}/judging": {
             "get": {
-                "description": "Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.",
+                "description": "Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da, teslimler de o andakilerdir: puanı sayılan, sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.",
                 "operationId": "getCompetitionJudging",
                 "parameters": [
                     {
@@ -53812,7 +53816,7 @@
         },
         "/judging/submissions/{id}/scores": {
             "put": {
-                "description": "Çağıranın bu teslim için verdiği önceki puanın yerine geçer; önceki, yorumu silinerek kayıtta durur. scores, aşamanın her kriterini bir kez ve ölçeğinin içinde, en çok üç ondalıkla taşır. Sıra verilen aşamada (picks) scores yoktur: pick 1..picks arasındadır, bakılıp seçilmeyen teslim için null; aynı sıra tek teslime verilir. comment isteğe bağlıdır, en çok 2000 karakter; yalnız yazan görür ve etkinlikten bir yıl sonra silinir. Aynı istek yeniden gelirse bir şey değişmez. Verilmiş puanın değişmesi yarışmanın geçmişine yazılır (puanın kendisi değil). İlk ilandan sonra puan verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.",
+                "description": "Çağıranın bu teslim için verdiği önceki puanın yerine geçer; önceki, yorumu silinerek kayıtta durur. scores, aşamanın her kriterini bir kez ve ölçeğinin içinde, en çok üç ondalıkla taşır. Sıra verilen aşamada (picks) scores yoktur: pick 1..picks arasındadır, bakılıp seçilmeyen teslim için null; aynı sıra tek teslime verilir, içeriği silinen teslim de sırasını korur. comment isteğe bağlıdır, en çok 2000 karakter; yalnız yazan görür ve etkinlikten bir yıl sonra silinir. Aynı istek yeniden gelirse bir şey değişmez. Verilmiş puanın değişmesi yarışmanın geçmişine yazılır (puanın kendisi değil). İlk ilandan sonra puan verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.",
                 "operationId": "scoreJudgingSubmission",
                 "parameters": [
                     {

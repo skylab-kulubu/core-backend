@@ -45,7 +45,9 @@ func judgingError(c fiber.Ctx, err error) error {
 	case errors.Is(err, competition.ErrResultPublished):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç ilan edildi, puanlar artık değişmez.", "result_published")
 	case errors.Is(err, competition.ErrPickTaken):
-		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu sırayı başka bir teslime verdiniz. Önce onu geri alın.", "pick_taken")
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu sırayı başka bir teslime verdiniz. Önce onu geri alın; o teslim kuyruğunuzda yoksa içeriği silinmiştir, başka bir sıra verin.", "pick_taken")
+	case errors.Is(err, competition.ErrCompetesHere):
+		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Yarıştığınız yarışmada jürinin puanlarını göremez ve yönetemezsiniz. Bunu başka bir düzenleyici yapar.", "competes_here")
 	case errors.Is(err, competition.ErrSubmissionChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu teslim artık puanlanmıyor: yenisi gelmiş ya da değerlendirmeden çıkarılmış olabilir. Kuyruğu yenileyin.", "submission_changed")
 	case errors.Is(err, identity.ErrClubMembersUnavailable):
@@ -101,7 +103,7 @@ func (h *CompetitionJudgingHandler) Judges(c fiber.Ctx) error {
 // Progress is GET /v1/competitions/{id}/stages/{stageId}/judging.
 //
 //	@Summary		Jürinin ilerlemesini getir
-//	@Description	Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.
+//	@Description	Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da, teslimler de o andakilerdir: puanı sayılan, sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.
 //	@ID				getCompetitionJudging
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -181,15 +183,17 @@ func (h *CompetitionJudgingHandler) Revoke(c fiber.Ctx) error {
 	})
 }
 
-// JudgeScoresInput is whether what a judge gave is left out of the scores.
+// JudgeScoresInput is whether what a judge gave is left out of the scores, and
+// why: needed to leave it out.
 type JudgeScoresInput struct {
-	ScoresExcluded *bool `json:"scoresExcluded"`
+	ScoresExcluded *bool  `json:"scoresExcluded"`
+	Reason         string `json:"reason,omitempty" example:"Bütün teslimlere aynı puanı verdi"`
 }
 
 // ExcludeScores is PATCH /v1/competitions/{id}/judges/{judgeId}.
 //
 //	@Summary		Çıkarılan jüri üyesinin puanlarını sayma
-//	@Description	scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez; kimin yaptığı yarışmanın geçmişine yazılır. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.
+//	@Description	scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez. Saymamak için neden zorunlu (reason, en çok 1000 karakter), yeniden saymak için değil; kimin yaptığı ve nedeni yarışmanın geçmişine yazılır, jüri üyesi görmez. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.
 //	@ID				excludeCompetitionJudgeScores
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -198,7 +202,7 @@ type JudgeScoresInput struct {
 //	@Param			judgeId	path	string				true	"Jüri kaydının kimliği (id), kişinin değil"	format(uuid)
 //	@Param			body	body	JudgeScoresInput	true	"Puanlar sayılmasın mı"
 //	@Success		204		"Kaydedildi"
-//	@Failure		400		{object}	openapi.Problem	"id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz"
+//	@Failure		400		{object}	openapi.Problem	"id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Jüri atama yetkisi yok (forbidden) ya da çağıran bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404		{object}	openapi.Problem	"Jüri kaydı bu yarışmada yok (judge_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
@@ -215,7 +219,7 @@ func (h *CompetitionJudgingHandler) ExcludeScores(c fiber.Ctx) error {
 		return badBody(c)
 	}
 	return h.onID(c, func(p authz.Principal, id uuid.UUID) (any, int, error) {
-		return nil, fiber.StatusNoContent, h.svc.ExcludeScores(c.Context(), p, id, judgeID, *in.ScoresExcluded)
+		return nil, fiber.StatusNoContent, h.svc.ExcludeScores(c.Context(), p, id, judgeID, *in.ScoresExcluded, in.Reason)
 	})
 }
 
@@ -295,7 +299,7 @@ func (h *CompetitionJudgingHandler) Submission(c fiber.Ctx) error {
 // Score is PUT /v1/judging/submissions/{id}/scores.
 //
 //	@Summary		Teslime puan ver
-//	@Description	Çağıranın bu teslim için verdiği önceki puanın yerine geçer; önceki, yorumu silinerek kayıtta durur. scores, aşamanın her kriterini bir kez ve ölçeğinin içinde, en çok üç ondalıkla taşır. Sıra verilen aşamada (picks) scores yoktur: pick 1..picks arasındadır, bakılıp seçilmeyen teslim için null; aynı sıra tek teslime verilir. comment isteğe bağlıdır, en çok 2000 karakter; yalnız yazan görür ve etkinlikten bir yıl sonra silinir. Aynı istek yeniden gelirse bir şey değişmez. Verilmiş puanın değişmesi yarışmanın geçmişine yazılır (puanın kendisi değil). İlk ilandan sonra puan verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.
+//	@Description	Çağıranın bu teslim için verdiği önceki puanın yerine geçer; önceki, yorumu silinerek kayıtta durur. scores, aşamanın her kriterini bir kez ve ölçeğinin içinde, en çok üç ondalıkla taşır. Sıra verilen aşamada (picks) scores yoktur: pick 1..picks arasındadır, bakılıp seçilmeyen teslim için null; aynı sıra tek teslime verilir, içeriği silinen teslim de sırasını korur. comment isteğe bağlıdır, en çok 2000 karakter; yalnız yazan görür ve etkinlikten bir yıl sonra silinir. Aynı istek yeniden gelirse bir şey değişmez. Verilmiş puanın değişmesi yarışmanın geçmişine yazılır (puanın kendisi değil). İlk ilandan sonra puan verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.
 //	@ID				scoreJudgingSubmission
 //	@Tags			Yarışmalar
 //	@Security		keycloak

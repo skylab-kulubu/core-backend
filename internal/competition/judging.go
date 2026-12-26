@@ -145,8 +145,8 @@ type JudgedScore struct {
 	RecordedAt time.Time
 	// RevokedAt is when it stopped counting, nil while it does: the judge
 	// changed it, or, before the first result was published, the Entrant handed
-	// in another version, or an organizer took the version out or left the
-	// judge's scores out.
+	// in another version, or an organizer took the version out for good or left
+	// the judge's scores out.
 	RevokedAt *time.Time
 }
 
@@ -157,13 +157,14 @@ type JudgeQueues interface {
 	Unscored(ctx context.Context, person, competitionID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// seesJudged is whether what judges gave in one of the Stages, or anything made
-// of it, is for the caller: ErrCompetesHere for one in an active Entrant until
-// the first result is published, whether judging is still on or not, and
-// ErrJudgesHere while they have something to score there themselves.
-func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competition, stages ...uuid.UUID) error {
+// seesJudged is whether what judges gave in one of c's Stages, as they are or
+// were when the caller asks about, or anything made of it, is for the caller:
+// ErrCompetesHere for one in an active Entrant until the first result is
+// published, whether judging is still on or not, and ErrJudgesHere while they
+// have something to score there themselves.
+func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competition, stages ...Stage) error {
 	person, ok := personID(p)
-	if !ok || !slices.ContainsFunc(c.Stages, func(st Stage) bool { return st.judged() && slices.Contains(stages, st.ID) }) {
+	if !ok || !slices.ContainsFunc(stages, Stage.judged) {
 		return nil
 	}
 	if c.LatestResult == nil {
@@ -179,10 +180,20 @@ func (s *service) seesJudged(ctx context.Context, p authz.Principal, c Competiti
 		return nil
 	}
 	left, err := s.judges.Unscored(ctx, person, c.ID)
-	if err == nil && slices.ContainsFunc(left, func(id uuid.UUID) bool { return slices.Contains(stages, id) }) {
+	if err == nil && slices.ContainsFunc(stages, func(st Stage) bool { return slices.Contains(left, st.ID) }) {
 		err = ErrJudgesHere
 	}
 	return err
+}
+
+// keepsJudged is seesJudged for what is answered without the part that says who
+// is ahead.
+func (s *service) keepsJudged(ctx context.Context, p authz.Principal, c Competition, stages ...Stage) (bool, error) {
+	err := s.seesJudged(ctx, p, c, stages...)
+	if errors.Is(err, ErrCompetesHere) || errors.Is(err, ErrJudgesHere) {
+		return true, nil
+	}
+	return false, err
 }
 
 // JudgingProgress is how far the judges of a Stage are.
@@ -272,9 +283,10 @@ type lastVersion struct {
 	id, stageID, entrantID uuid.UUID
 	version                int
 	submittedAt            time.Time
-	// stands is whether it may be judged: its content is there, and no
-	// organizer rejected, hid or disqualified it.
-	stands bool
+	// stands is whether what judges give it counts: no organizer rejected, hid
+	// or disqualified it before the first result was published. emptied is
+	// whether its content was removed: it keeps its scores, and gets no more.
+	stands, emptied bool
 }
 
 // docket is what lies before a Competition's judges, read at one moment. What a
@@ -297,9 +309,34 @@ func (d docket) open(s judgeSeat, st Stage, entrantID uuid.UUID) bool {
 	return ok && s.judges(st) && !d.recused[[2]uuid.UUID{s.id, entrantID}] && !owns(s.person, e)
 }
 
-// queue are the submissions the judge is to score in the Stage: the last
-// version of every active Entrant in it, when there is something to score it
-// by.
+// takes reports whether what the seat's judge gives v in the Stage counts: the
+// last version of an active Entrant in it, whom they judge.
+func (d docket) takes(s judgeSeat, st Stage, v lastVersion) bool {
+	return v.stageID == st.ID && v.stands && d.open(s, st, v.entrantID) && st.has(v.entrantID) && d.entrants[v.entrantID].Status == EntrantActive
+}
+
+// asPublished is the docket as it was when the first result was published, at
+// t, whoever is out of the Competition or of a Stage since; what a judge scored
+// is in it without its content too.
+func (d docket) asPublished(past Past, t time.Time) docket {
+	entrants := stageLedger{entrants: slices.Collect(maps.Values(d.entrants))}
+	for i, st := range d.stages {
+		then, l := past.at(st, entrants, t)
+		d.stages[i].advanced = then.advanced
+		for _, e := range l.entrants {
+			d.entrants[e.ID] = e
+		}
+	}
+	for of := range d.cards {
+		if at := slices.IndexFunc(d.last, func(v lastVersion) bool { return v.id == of[1] }); at >= 0 {
+			d.last[at].emptied = false
+		}
+	}
+	return d
+}
+
+// queue are the submissions the judge is to score in the Stage, when there is
+// something to score them by.
 func (d docket) queue(s judgeSeat, st Stage) (JudgingQueue, error) {
 	sheet, err := st.sheet()
 	out := JudgingQueue{JudgingStage: sheet, Submissions: []JudgingSubmission{}}
@@ -307,7 +344,7 @@ func (d docket) queue(s judgeSeat, st Stage) (JudgingQueue, error) {
 		return out, err
 	}
 	for _, v := range d.last {
-		if v.stageID != st.ID || !v.stands || !d.open(s, st, v.entrantID) || !st.has(v.entrantID) || d.entrants[v.entrantID].Status != EntrantActive {
+		if v.emptied || !d.takes(s, st, v) {
 			continue
 		}
 		card, given := d.cards[[2]uuid.UUID{s.id, v.id}]

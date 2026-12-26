@@ -371,7 +371,7 @@ func TestPostgresJudgingRacesThePublication(t *testing.T) {
 		t.Errorf("the score before it: %d", got)
 	}
 	race("scores left out, held up", holdCompetition, "", func(ctx context.Context) error {
-		return j.judging.ExcludeScores(ctx, agcLeader, j.id, judge.ID, false)
+		return j.judging.ExcludeScores(ctx, agcLeader, j.id, judge.ID, false, "")
 	}, competition.ErrResultPublished)
 }
 

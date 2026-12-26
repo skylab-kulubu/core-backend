@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -43,6 +44,20 @@ func judgedSQL(version string) string {
 	return `NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = ` + version + `.competition_id AND r.published_at < ` + version + `.submitted_at)`
 }
 
+// goneSQL are the versions of the Competition $1 an organizer took out before
+// the first result was published, and since when: the first of the decisions
+// after which it was never back. They are in the history, and one from after the
+// result moves no score.
+const goneSQL = `(SELECT stage_id, entrant_id, version, min(at) AS at FROM (
+		SELECT (a.data->>'stageId')::uuid AS stage_id, (a.data->>'entrantId')::uuid AS entrant_id, (a.data->>'version')::int AS version, a.at,
+			max(a.at) FILTER (WHERE a.data->>'to' IN ('pending', 'accepted'))
+				OVER (PARTITION BY a.data->>'stageId', a.data->>'entrantId', a.data->>'version') AS back
+		FROM competition_audit_events a
+		WHERE a.competition_id = $1 AND a.kind = 'submission_status'
+		  AND NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = a.competition_id AND r.published_at < a.at)) decided
+	WHERE back IS NULL OR at > back
+	GROUP BY stage_id, entrant_id, version) gone`
+
 // queryDocket is the Competition's, with one judge's cards and recusals, or
 // with everybody's.
 func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeID *uuid.UUID) (docket, error) {
@@ -70,8 +85,9 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 		d.entrants[e.ID] = e
 	}
 	rows, err := q.Query(ctx, `
-		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, v.status IN ('pending', 'accepted') AND v.content_removed_at IS NULL
+		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, gone.at IS NULL, v.content_removed_at IS NOT NULL
 		FROM competition_submission_versions v
+		LEFT JOIN `+goneSQL+` USING (stage_id, entrant_id, version)
 		WHERE v.competition_id = $1 AND v.version = (SELECT max(l.version) FROM competition_submission_versions l
 			WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id AND `+judgedSQL("l")+`)
 		ORDER BY v.submitted_at, v.id`, competitionID)
@@ -79,7 +95,7 @@ func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeI
 		return d, err
 	}
 	if d.last, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v lastVersion, err error) {
-		err = row.Scan(&v.id, &v.stageID, &v.entrantID, &v.version, &v.submittedAt, &v.stands)
+		err = row.Scan(&v.id, &v.stageID, &v.entrantID, &v.version, &v.submittedAt, &v.stands, &v.emptied)
 		return v, err
 	}); err != nil {
 		return d, err
@@ -131,18 +147,8 @@ func (s *PostgresStore) JudgedScores(ctx context.Context, competitionID uuid.UUI
 	return queryJudgedScores(ctx, s.pool, competitionID)
 }
 
-// queryJudgedScores takes what an organizer decided on a version from the
-// history: the version has the last decision alone, and one from after the first
-// result was published moves no score.
 func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) ([]JudgedScore, error) {
 	rows, err := q.Query(ctx, `
-		WITH decided AS (
-			SELECT DISTINCT ON (a.data->>'stageId', a.data->>'entrantId', a.data->>'version')
-				(a.data->>'stageId')::uuid AS stage_id, (a.data->>'entrantId')::uuid AS entrant_id, (a.data->>'version')::int AS version, a.data->>'to' AS status, a.at
-			FROM competition_audit_events a
-			WHERE a.competition_id = $1 AND a.kind = 'submission_status'
-			  AND NOT EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = a.competition_id AND r.published_at < a.at)
-			ORDER BY a.data->>'stageId', a.data->>'entrantId', a.data->>'version', a.at DESC)
 		SELECT s.id, v.stage_id, s.judge_id, v.entrant_id, s.scores, COALESCE(s.pick, 0), s.recorded_at,
 			LEAST(s.revoked_at, later.submitted_at, gone.at, j.scores_excluded_at)
 		FROM competition_judge_scores s
@@ -150,8 +156,7 @@ func queryJudgedScores(ctx context.Context, q querier, competitionID uuid.UUID) 
 		JOIN competition_submission_versions v ON v.id = s.version_id
 		LEFT JOIN competition_submission_versions later
 			ON later.stage_id = v.stage_id AND later.entrant_id = v.entrant_id AND later.version = v.version + 1 AND `+judgedSQL("later")+`
-		LEFT JOIN decided gone
-			ON gone.stage_id = v.stage_id AND gone.entrant_id = v.entrant_id AND gone.version = v.version AND gone.status NOT IN ('pending', 'accepted')
+		LEFT JOIN `+goneSQL+` ON gone.stage_id = v.stage_id AND gone.entrant_id = v.entrant_id AND gone.version = v.version
 		WHERE j.competition_id = $1 AND NOT EXISTS (
 			SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE m.entrant_id = v.entrant_id AND t.owner_id = j.user_id)
@@ -207,11 +212,18 @@ func (s *PostgresJudging) Progress(ctx context.Context, competitionID, stageID, 
 		if err != nil {
 			return err
 		}
-		var published bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_results WHERE competition_id = $1)`, competitionID).Scan(&published); err != nil {
+		var published *time.Time
+		if err := tx.QueryRow(ctx, `SELECT min(published_at) FROM competition_results WHERE competition_id = $1`, competitionID).Scan(&published); err != nil {
 			return err
 		}
-		out, err = d.progress(judges, d.stages[at], published)
+		if published != nil {
+			past, err := queryPast(ctx, tx, competitionID)
+			if err != nil {
+				return err
+			}
+			d = d.asPublished(past, *published)
+		}
+		out, err = d.progress(judges, d.stages[at], published != nil)
 		return err
 	})
 	return out, err
@@ -261,6 +273,7 @@ func (s *PostgresJudging) read(ctx context.Context, do func(tx pgx.Tx) error) er
 // judgedSubmission is a version whose Entrant the seat's judge judges.
 type judgedSubmission struct {
 	seat      judgeSeat
+	stage     Stage
 	entrantID uuid.UUID
 	version   int
 	docket    docket
@@ -304,6 +317,7 @@ func queryJudged(ctx context.Context, q querier, person, submissionID uuid.UUID)
 		if err := out.seat.refusal(); err != nil {
 			return out, err
 		}
+		out.stage = st
 		if out.queue, err = out.docket.queue(out.seat, st); err != nil {
 			return out, err
 		}
@@ -380,8 +394,9 @@ func (s *PostgresJudging) Score(ctx context.Context, person, submissionID uuid.U
 		if err != nil {
 			return err
 		}
-		for i, other := range judged.queue.Submissions {
-			if card.pick > 0 && other.Pick == card.pick && i != judged.at {
+		for _, v := range judged.docket.last {
+			other := judged.docket.cards[[2]uuid.UUID{judged.seat.id, v.id}]
+			if card.pick > 0 && other.pick == card.pick && v.id != submissionID && judged.docket.takes(judged.seat, judged.stage, v) {
 				return ErrPickTaken
 			}
 		}
@@ -424,7 +439,7 @@ func (s *PostgresJudging) Score(ctx context.Context, person, submissionID uuid.U
 }
 
 // freePlace takes the place card has back from the submission the judge gave it
-// before, which is not in the queue now: it may come back.
+// before, which does not count now: it may come back.
 func (j judgedSubmission) freePlace(ctx context.Context, tx pgx.Tx, submissionID uuid.UUID, card judgeCard) error {
 	if card.pick == 0 {
 		return nil

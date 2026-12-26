@@ -143,8 +143,8 @@ type Data struct {
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
 	// From and To are the status before and after (status, entrant_status,
 	// submission_status), Reason the cancellation's, the Entrant change's, the
-	// published version's, the hidden name's, the Stage change's or the
-	// reverted import's.
+	// published version's, the hidden name's, the Stage change's, the reverted
+	// import's or the judge's whose scores are left out.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`

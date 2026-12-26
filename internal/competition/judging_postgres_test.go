@@ -358,8 +358,8 @@ func TestPostgresAPlaceGoesToOneSubmission(t *testing.T) {
 }
 
 // The place of a submission whose content was removed stays its own: it counts
-// as ever, so it does not go to another unsaid. An organizer who takes the
-// submission out frees it.
+// as ever, so it does not go to another unsaid. It is free once the Entrant is
+// out.
 func TestPostgresAnEmptiedSubmissionKeepsItsPlace(t *testing.T) {
 	j := newPickers(t, "Ada", "Bob")
 	grace := j.person(t, "Grace")
@@ -378,11 +378,11 @@ func TestPostgresAnEmptiedSubmissionKeepsItsPlace(t *testing.T) {
 	if got := j.rows(t, `s.pick = 1 AND s.revoked_at IS NULL`); got != 1 {
 		t.Errorf("%d first places, want the emptied one's", got)
 	}
-	if _, err := j.subs.SetStatus(t.Context(), agcLeader, j.id, j.first, adas.ID, competition.SubmissionStatusInput{Status: competition.SubmissionRejected, Reason: "Karar"}); err != nil {
+	if _, err := j.svc.Disqualify(t.Context(), agcLeader, j.id, j.entrants["Ada"], "Kural"); err != nil {
 		t.Fatal(err)
 	}
 	if err := j.picks(grace, bobs, 1); err != nil {
-		t.Errorf("once it is rejected: %v", err)
+		t.Errorf("once its Entrant is out: %v", err)
 	}
 }
 

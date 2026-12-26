@@ -98,7 +98,7 @@ func (s *PostgresJudging) RevokeJudge(ctx context.Context, competitionID, judgeI
 	}))
 }
 
-func (s *PostgresJudging) ExcludeScores(ctx context.Context, competitionID, judgeID uuid.UUID, excluded bool, by audit.Actor) error {
+func (s *PostgresJudging) ExcludeScores(ctx context.Context, competitionID, judgeID uuid.UUID, excluded bool, reason string, by audit.Actor) error {
 	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// A publication of the result holds the row, and counts the judges.
 		if err := lockToWrite(ctx, tx, competitionID, scoreStatuses, nil); err != nil {
@@ -135,6 +135,6 @@ func (s *PostgresJudging) ExcludeScores(ctx context.Context, competitionID, judg
 			WHERE id = $1`, judgeID, excluded, by.ID); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, kind, by, audit.Data{JudgeID: &judgeID})
+		return audit.Record(ctx, tx, competitionID, kind, by, audit.Data{JudgeID: &judgeID, Reason: reason})
 	}))
 }

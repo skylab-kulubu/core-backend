@@ -1387,7 +1387,7 @@ func (h *CompetitionHandler) RevokeAdjustment(c fiber.Ctx) error {
 // Adjustments is GET /v1/competitions/{id}/adjustments.
 //
 //	@Summary		Düzeltmeleri listele
-//	@Description	Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Description	Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamanın satırlarında lapsed yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
 //	@ID				listCompetitionAdjustments
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -1573,8 +1573,9 @@ type competitionAdjustmentDoc struct {
 	AheadOf []uuid.UUID `json:"aheadOf,omitempty"`
 	// Lapsed is whether a tiebreak that is not revoked no longer counts:
 	// somebody else reached the tie, or a later tiebreak replaced it. Always
-	// false on the others.
-	Lapsed     bool       `json:"lapsed" example:"false"`
+	// false on the others, and absent in a Stage whose table the caller may
+	// not see (competes_here, judges_here).
+	Lapsed     *bool      `json:"lapsed,omitempty" example:"false"`
 	Reason     string     `json:"reason" example:"Geç teslim"`
 	OccurredAt time.Time  `json:"occurredAt"`
 	RecordedAt time.Time  `json:"recordedAt"`
