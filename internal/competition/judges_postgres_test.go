@@ -240,7 +240,7 @@ func TestPostgresWhoAssignsJudges(t *testing.T) {
 
 // A Member is found by name, anybody else only by their whole address.
 func TestPostgresJudgeCandidates(t *testing.T) {
-	j := newJury(t)
+	j := newJury(t, "Bob")
 	ctx := t.Context()
 	member := j.member(t, j.club, "Ada", "Lovelace")
 	guest := j.person(t, "Grace")
