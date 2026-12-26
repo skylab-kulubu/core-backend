@@ -672,20 +672,13 @@ func (s *service) HideMemberName(ctx context.Context, p authz.Principal, id, ent
 }
 
 func (s *service) nameHiding(ctx context.Context, p authz.Principal, id, entrantID uuid.UUID, reason string) (NameHiding, error) {
-	c, err := s.store.GetIncludingArchived(ctx, id)
+	c, by, err := s.loadArchived(ctx, p, id, authz.Delete)
 	if err != nil {
-		return NameHiding{}, err
-	}
-	ev, err := s.visibleEvent(ctx, p, c.EventID, s.events.GetIncludingArchived)
-	if err != nil {
-		return NameHiding{}, err
-	}
-	if err := s.allow(p, ev, authz.Delete); err != nil {
 		return NameHiding{}, err
 	}
 	why, err := cleanReason(reason)
 	if err != nil {
 		return NameHiding{}, err
 	}
-	return NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: s.actor(p, ev)}, nil
+	return NameHiding{CompetitionID: c.ID, EntrantID: entrantID, Reason: why, By: by}, nil
 }

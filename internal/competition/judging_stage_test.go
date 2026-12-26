@@ -85,6 +85,17 @@ func runJudgedStage(t *testing.T, f fixture) {
 	_, err = pr.set(t, competition.StageInput{Config: json.RawMessage(`{"preset":"mlh-stack"}`)})
 	wantFields(t, err, competition.ErrItemConfig, "items.A.config")
 
+	// The order of the criteria tells equal scores apart: a rule of the score,
+	// kept with its values.
+	if _, err := pr.edit(t, pr.b.ID, competition.ItemInput{Position: new(1)}); err != nil {
+		t.Fatal(err)
+	}
+	history, err := pr.svc.History(ctx, agcLeader, pr.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChanges(t, history, `items.position: 2 > 1`)
+
 	pr.svc = off
 	if _, err := pr.set(t, competition.StageInput{Name: new("Jüri"), Config: json.RawMessage(`{"preset":"weighted"}`)}); err != nil {
 		t.Errorf("an edit while off: %v", err)
