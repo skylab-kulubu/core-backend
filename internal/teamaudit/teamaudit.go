@@ -474,7 +474,8 @@ type State struct {
 	// Changes is how many changes a refused write of the list asked for
 	// (its one denied row); Reason is why a row was written without a
 	// write of the list ("copy": an Event's copy carried it). It can also
-	// be "replayed" on event.message.send when another submit won the race.
+	// be "replayed" on event.message.send and raffle.draw when another
+	// submit won the race.
 	Changes int    `json:"changes,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	// Import is a ticket.import row's counts; absent on every other row.

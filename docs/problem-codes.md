@@ -642,6 +642,20 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
 
+## Raffles
+
+`POST /v1/events/{id}/raffles` ([raffle.md](raffle.md)).
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `raffle_invalid` | | the title, a criterion or a number of places is not one the raffle takes |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is longer than 128 characters |
+| 409 | `raffle_too_few_candidates` | `eligible` | fewer eligible Tickets than winners |
+| 409 | `idempotency_conflict` | | the person already used this `Idempotency-Key` for another draw of the Event |
+
+A replay of an `Idempotency-Key` is no refusal: `201` and the raffle the first
+request drew, as it is now.
+
 ## The year's members as an audience
 
 The rest of these routes' codes are in [news-audience.md](news-audience.md)
