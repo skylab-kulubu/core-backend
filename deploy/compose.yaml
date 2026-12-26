@@ -100,6 +100,8 @@ services:
       COMPETITION_RESULT_NOTIFICATION: ${COMPETITION_RESULT_NOTIFICATION:-off}
       # Mails of a yearly club membership (docs/club-membership.md).
       CLUB_MEMBERSHIP_NOTIFICATION: ${CLUB_MEMBERSHIP_NOTIFICATION:-off}
+      # The mail that asks last year's members to renew, the same document.
+      CLUB_MEMBERSHIP_RENEWAL_MAIL: ${CLUB_MEMBERSHIP_RENEWAL_MAIL:-off}
       # Privilege notice (docs/privilege-change-mail.md), the same way.
       SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY: ${SKYNOTIFY_PRIVILEGE_NOTICE_TEMPLATE_KEY-club.privilege-change}
       # Event status mails (docs/event-cancel.md), the same way.
@@ -129,6 +131,8 @@ services:
       PUBLIC_COMPETITIONS: ${PUBLIC_COMPETITIONS:-off}
       PUBLIC_COMPETITIONS_CACHE_TTL: ${PUBLIC_COMPETITIONS_CACHE_TTL:-60s}
       PUBLIC_COMPETITIONS_LIVE_TTL: ${PUBLIC_COMPETITIONS_LIVE_TTL:-10s}
+      # What entrants hand in for a stage (docs/competition-submissions.md).
+      COMPETITION_SUBMISSIONS: ${COMPETITION_SUBMISSIONS:-off}
       # Problem reports and their screenshots (docs/problem-reports.md).
       PROBLEM_REPORTS: ${PROBLEM_REPORTS:-off}
       PROBLEM_REPORT_IMAGES: ${PROBLEM_REPORT_IMAGES:-off}

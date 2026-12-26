@@ -256,11 +256,11 @@ func TestRecipientsAnUnprovenAddressIsNoYearMembers(t *testing.T) {
 		held: []string{"yeni@example.test"}})
 	club := Club(KindAnnouncement)
 	for _, address := range addresses {
-		if got := f.one(club, email(address)); got.Matched || got.YearMember {
+		if got := f.one(club, email(address)); got.Matched || got.YearMember || got.Unproven != (address != "yeni@example.test") {
 			t.Errorf("%s: %+v", address, got)
 		}
 	}
-	if got := f.one(club, email("elif@example.test")); got.Matched || !got.YearMember {
+	if got := f.one(club, email("elif@example.test")); got.Matched || !got.YearMember || got.Unproven {
 		t.Errorf("no account at all: %+v", got)
 	}
 

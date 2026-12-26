@@ -51,6 +51,11 @@ const (
 	CodeKeyReused           = "idempotency_conflict"
 	CodeAddressHasAccount   = "membership_address_has_account"
 	CodeUnavailable         = "membership_unavailable"
+
+	CodeRenewalNoYear         = "membership_renewal_no_year"
+	CodeRenewalNoPreviousYear = "membership_renewal_no_previous_year"
+	CodeRenewalNoRecipients   = "membership_renewal_no_recipients"
+	CodeRenewalAlreadySent    = "membership_renewal_already_sent"
 	// CodeInvalid is an InvalidError's.
 	CodeInvalid = "membership_invalid"
 )
@@ -93,6 +98,11 @@ var (
 	ErrKeyTooLong          = refusal(http.StatusBadRequest, CodeKeyTooLong)
 	ErrKeyReused           = refusal(http.StatusConflict, CodeKeyReused)
 	ErrAddressHasAccount   = refusal(http.StatusConflict, CodeAddressHasAccount)
+
+	ErrRenewalNoYear         = refusal(http.StatusUnprocessableEntity, CodeRenewalNoYear)
+	ErrRenewalNoPreviousYear = refusal(http.StatusUnprocessableEntity, CodeRenewalNoPreviousYear)
+	ErrRenewalNoRecipients   = refusal(http.StatusUnprocessableEntity, CodeRenewalNoRecipients)
+	ErrRenewalAlreadySent    = refusal(http.StatusConflict, CodeRenewalAlreadySent)
 )
 
 // ExistsError is ErrExists with the record the person already has that year.

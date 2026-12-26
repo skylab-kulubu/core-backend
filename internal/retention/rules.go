@@ -76,6 +76,11 @@ const (
 	// 90 days, as the Event's Co-organizer people, whose rights end with
 	// theirs.
 	CompetitionStaffPeriod = CoOrganizerPeoplePeriod
+	// CompetitionSubmissionPeriod: what an Entrant handed in for a Stage
+	// (competition_submission_versions, competition_submission_files,
+	// docs/competition-submissions.md "Retention"), the Event's end + a year
+	// (ADR-0062). An award winner's last version is the Club archive's.
+	CompetitionSubmissionPeriod = 365 * day
 	// FormRespondentPeriod: an Unticketed respondent (event_form_respondents,
 	// docs/form-respondents.md), the Event's end + 2 years, as a guest's
 	// identity (an Event without a date: the row's created_at).
@@ -170,12 +175,10 @@ const (
 	// identity (GuestIdentityPeriod): the same run, for a result published
 	// at least a day before.
 	CompetitionResultNamePeriod = day
-	// ClubMembershipPersonPeriod: the name and address of a club member who
-	// never opened an account (club_memberships, docs/club-membership.md),
-	// six months after the membership year's last day; the payment stays.
-	ClubMembershipPersonPeriod = 180 * day
-	// ClubMembershipCancelledPersonPeriod: the same of a cancelled record, 90
-	// days after it was cancelled.
+	// ClubMembershipCancelledPersonPeriod: the name and address of a cancelled
+	// club membership that was never linked to an account (club_memberships,
+	// docs/club-membership.md), 90 days after it was cancelled; the payment
+	// stays.
 	ClubMembershipCancelledPersonPeriod = 90 * day
 )
 
@@ -221,7 +224,8 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, teamNoticeRules()...)
 	rules = append(rules, competitionStaffRules()...)
 	rules = append(rules, newsRules(c)...)
-	rules = append(rules, clubMembershipRules(c)...)
+	rules = append(rules, clubMembershipRule(c))
+	rules = append(rules, competitionSubmissionRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -491,6 +495,41 @@ func coOrganizerPeopleRules() []Rule {
 		Table: "event_co_organizers", alias: "co", key: "ctid", Period: CoOrganizerPeoplePeriod,
 		where:      `co.user_id IS NOT NULL AND (SELECT ` + eventEndSQL("ce") + ` FROM events ce WHERE ce.id = co.event_id) < $1`,
 		anchorless: `co.user_id IS NOT NULL AND (SELECT ` + eventEndSQL("ce") + ` FROM events ce WHERE ce.id = co.event_id) IS NULL`,
+	}}
+}
+
+// competitionSubmissionRules are what Entrants handed in for a Stage
+// (docs/competition-submissions.md "Retention", ADR-0062), a year after the
+// Event:
+//   - competition_submission_files: a version's files go; each Media is
+//     detached and purged as any detached Media.
+//   - competition_submission_content: its links and reason go, with who
+//     handed it in and who judged it; its number, time and status stay
+//     (content_removed_at says so).
+//
+// The last version of an Entrant with an award in the last published result
+// is the Club archive's and stays; their earlier ones go. An Event with no
+// date is counted and left.
+func competitionSubmissionRules() []Rule {
+	const archived = `(sv.version = (SELECT max(sl.version) FROM competition_submission_versions sl
+				WHERE sl.stage_id = sv.stage_id AND sl.entrant_id = sv.entrant_id)
+			AND EXISTS (SELECT 1 FROM competition_result_rows sw WHERE sw.entrant_id = sv.entrant_id AND sw.awards <> '[]'::jsonb
+				AND sw.result_id = (SELECT sr.id FROM competition_results sr WHERE sr.competition_id = sv.competition_id ORDER BY sr.version DESC LIMIT 1)))`
+	ended := `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = sv.competition_id)`
+	ofFile := func(due string) string {
+		return `EXISTS (SELECT 1 FROM competition_submission_versions sv WHERE sv.id = sf.version_id AND ` + due + ` AND NOT ` + archived + `)`
+	}
+	return []Rule{{
+		Name: "competition_submission_files", Version: 1, Kind: KindSweep, Action: ActionDelete,
+		Table: "competition_submission_files", alias: "sf", key: "ctid", Period: CompetitionSubmissionPeriod,
+		where:      ofFile(ended + ` < $1`),
+		anchorless: ofFile(ended + ` IS NULL`),
+	}, {
+		Name: "competition_submission_content", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_submission_versions", alias: "sv", key: "id", Period: CompetitionSubmissionPeriod,
+		where:      `sv.content_removed_at IS NULL AND ` + ended + ` < $1 AND NOT ` + archived,
+		anchorless: `sv.content_removed_at IS NULL AND ` + ended + ` IS NULL AND NOT ` + archived,
+		set:        `links = '{}', status_reason = '', submitted_by = NULL, status_by = NULL, content_removed_at = now()`,
 	}}
 }
 
@@ -883,32 +922,21 @@ func newsRules(c Config) []Rule {
 	return rules
 }
 
-// clubMembershipRules empty the name and address of the club memberships that
-// were never linked to an account (docs/club-membership.md "Retention"). A
-// linked record holds neither: it lasts as long as its account. Until
-// CLUB_MEMBERSHIP_RETENTION=apply the rules only count.
-func clubMembershipRules(c Config) []Rule {
-	rules := []Rule{
-		{
-			Name: "club_membership_people", Period: ClubMembershipPersonPeriod,
-			// The year's last day counts to its end, in Istanbul.
-			where: `m.person_email IS NOT NULL AND m.cancelled_at IS NULL AND EXISTS (SELECT 1 FROM seasons s
-				WHERE s.id = m.season_id AND (s.membership_ends_on + 1)::timestamp AT TIME ZONE 'Europe/Istanbul' < $1)`,
-		},
-		{
-			Name: "club_membership_cancelled_people", Period: ClubMembershipCancelledPersonPeriod,
-			where: `m.person_email IS NOT NULL AND m.cancelled_at < $1`,
-		},
+// clubMembershipRule empties the name and address of a cancelled club
+// membership that was never linked to an account (docs/club-membership.md
+// "Retention"). One that stands is never emptied by age. Until
+// CLUB_MEMBERSHIP_RETENTION=apply the rule only counts.
+func clubMembershipRule(c Config) Rule {
+	rule := Rule{
+		Name: "club_membership_cancelled_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "club_memberships", alias: "m", key: "id", Period: ClubMembershipCancelledPersonPeriod,
+		where: `m.person_email IS NOT NULL AND m.cancelled_at < $1`,
+		set:   `person_name = NULL, person_email = NULL, duplicate_of = NULL, person_expired_at = now()`,
 	}
-	for i := range rules {
-		rules[i].Version, rules[i].Kind, rules[i].Action = 1, KindSweep, ActionScrub
-		rules[i].Table, rules[i].alias, rules[i].key = "club_memberships", "m", "id"
-		rules[i].set = `person_name = NULL, person_email = NULL, duplicate_of = NULL, person_expired_at = now()`
-		if !c.ClubMembershipApply {
-			rules[i].CountOnly = ClubMembershipEnv + " is not " + string(ModeApply)
-		}
+	if !c.ClubMembershipApply {
+		rule.CountOnly = ClubMembershipEnv + " is not " + string(ModeApply)
 	}
-	return rules
+	return rule
 }
 
 // auditRules count what core's hourly cleanups should already have removed,
