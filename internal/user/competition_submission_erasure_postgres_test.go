@@ -13,8 +13,9 @@ import (
 
 // What a person handed in for a Competition goes with their account
 // (docs/competition-submissions.md "Account erasure"): everything of an
-// Entrant nobody else is in, a guest's too; and of a team, the versions they
-// handed in and the files they uploaded. A teammate's own version, another
+// Entrant nobody else is in, or only people whose accounts went before, a
+// guest's too; and of a team, the versions they handed in and the files they
+// uploaded. A teammate's own version, another
 // Entrant's and every version's number, time and status stay, without them.
 func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	pool := testpostgres.Start(t)
@@ -23,8 +24,8 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	users := user.NewPostgresStore(pool)
-	person, mate, organizer := uuid.New(), uuid.New(), uuid.New()
-	for id, email := range map[uuid.UUID]string{person: "person@example.test", mate: "mate@example.test", organizer: "org@example.test"} {
+	person, mate, gone, organizer := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for id, email := range map[uuid.UUID]string{person: "person@example.test", mate: "mate@example.test", gone: "gone@example.test", organizer: "org@example.test"} {
 		if _, _, err := user.NewService(users).Ensure(ctx, id, user.Profile{Email: email}); err != nil {
 			t.Fatal(err)
 		}
@@ -77,6 +78,7 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	alone := entrant("individual", holder{owner: &person})
 	guest := entrant("individual", holder{guest: "Person@Example.test"})
 	team := entrant("team", holder{owner: &person}, holder{owner: &mate})
+	last := entrant("team", holder{owner: &person}, holder{owner: &gone})
 	other := entrant("individual", holder{owner: &mate})
 	carried, mates := media(person), media(mate)
 	type left struct {
@@ -91,14 +93,22 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 		// Their file, handed in again by the teammate with one of their own.
 		version(team, 2, mate, "entrant", carried, mates): {true, 1},
 		version(team, 3, organizer, "organizer"):          {true, 0},
+		// Their teammate's account went before theirs: nobody is left in it.
+		version(last, 1, organizer, "organizer", media(organizer)): {},
 		// As an organizer they handed in and judged for somebody else.
 		version(other, 1, person, "organizer", media(person)): {true, 1},
 	}
-	if _, err := users.RequestDeletion(ctx, person, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := users.AnonymizeAccount(ctx, person, time.Now().UTC(), nil); err != nil {
-		t.Fatal(err)
+	for i, id := range []uuid.UUID{gone, person} {
+		var kept bool
+		if err := pool.QueryRow(ctx, `SELECT content_removed_at IS NULL FROM competition_submission_versions WHERE entrant_id = $1`, last).Scan(&kept); err != nil || !kept {
+			t.Errorf("after %d of the team's two accounts the submission is kept: %v (%v)", i, kept, err)
+		}
+		if _, err := users.RequestDeletion(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := users.AnonymizeAccount(ctx, id, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for id, want := range want {
 		var links, reason, removed, named bool

@@ -166,6 +166,9 @@ func (s *service) IssueReadLink(ctx context.Context, p authz.Principal, id uuid.
 		if err != nil {
 			return ReadLink{}, err
 		}
+		if ownRecordOnly(m.Purpose) {
+			return ReadLink{}, ErrNotFound
+		}
 		if err := m.openable(); err != nil {
 			return ReadLink{}, err
 		}

@@ -48,7 +48,8 @@ Event.
 `anonymize_core` empties the links, files and reason of every version
 
 - of an Entrant nobody but the person is in: their own, a team of one, a
-  guest's Ticket with one of their addresses, whoever handed it in;
+  guest's Ticket with one of their addresses, whoever handed it in. A teammate
+  whose account or guest data went before counts as nobody;
 - they handed in as one of a team.
 
 A file of theirs that a teammate handed in again goes too; that version's links
@@ -57,7 +58,8 @@ without them, with `content_removed_at`, and whoever they were as an organizer
 (who handed in, judged, wrote the settings) is forgotten. Their uploads are
 purged at once by `erase_profile_media`, but for a file they handed in as an
 organizer for another Entrant, which is that Entrant's and stays without their
-name.
+name. A file an organizer uploaded for the person is let go with the version and
+purged as any detached Media, 30 days later.
 
 It holds the person's Competitions while it runs, as whoever hands something in
 holds the same row shared, so nothing of theirs lands afterwards.
