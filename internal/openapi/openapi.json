@@ -1271,6 +1271,7 @@
             "ClubMembershipRenewalAnswer": {
                 "properties": {
                     "people": {
+                        "description": "People is how many it was sent to, not how many got it: whoever renewed\nor turned the announcements off before their mail left is counted.",
                         "example": 87,
                         "type": "integer"
                     },
@@ -1301,6 +1302,7 @@
             "ClubMembershipRenewalSent": {
                 "properties": {
                     "people": {
+                        "description": "People is how many it was sent to, not how many got it: whoever renewed\nor turned the announcements off before their mail left is counted.",
                         "example": 87,
                         "type": "integer"
                     },
@@ -1316,11 +1318,6 @@
             },
             "ClubMembershipRenewalSkipped": {
                 "properties": {
-                    "alreadySent": {
-                        "description": "AlreadySent were mailed for this year, or wait to be.",
-                        "example": 0,
-                        "type": "integer"
-                    },
                     "optedOut": {
                         "description": "OptedOut turned the announcements off on their account. Who did so\nwithout one is known to SkyNotify alone and counts among the recipients.",
                         "example": 3,
@@ -1335,13 +1332,18 @@
                         "description": "Unreachable have a closed account, or an address that is not theirs alone.",
                         "example": 1,
                         "type": "integer"
+                    },
+                    "waiting": {
+                        "description": "Waiting are those whose mail of the last sending has not left yet.",
+                        "example": 0,
+                        "type": "integer"
                     }
                 },
                 "required": [
-                    "alreadySent",
                     "optedOut",
                     "renewed",
-                    "unreachable"
+                    "unreachable",
+                    "waiting"
                 ],
                 "type": "object"
             },
@@ -53871,7 +53873,7 @@
         },
         "/memberships/renewal-mail": {
             "get": {
-                "description": "Yenileme postası şimdi gönderilse kaç kişiye gideceği: geçen üyelik yılının bu yıl üye olmamış üyeleri, hesabını açmamış olanlar dahil (withoutAccount). Gitmeyecekler skipped içinde: yenileyen, duyuruları kapatan, bu yıl için postayı zaten alan ya da sırada olan, ulaşılamayan. Kişi adı ve adres yanıtta yoktur. Posta kendiliğinden gitmez.\nYetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.",
+                "description": "Yenileme postası şimdi gönderilse kaç kişiye gideceği: geçen üyelik yılının bu yıl üye olmamış üyeleri, hesabını açmamış olanlar dahil (withoutAccount). Gitmeyecekler skipped içinde: yenileyen, duyuruları kapatan, son gönderimdeki postası hâlâ sırada olan, ulaşılamayan. Daha önce alan ve yenilemeyen kişi gideceklerin içindedir; lastSent son gönderimin zamanı ve alıcı sayısıdır (ulaşan sayısı değil). Kişi adı ve adres yanıtta yoktur. Posta kendiliğinden gitmez.\nYetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.",
                 "operationId": "previewClubMembershipRenewalMail",
                 "responses": {
                     "200": {
@@ -53946,7 +53948,7 @@
                 ]
             },
             "post": {
-                "description": "Postayı, geçen üyelik yılının bu yıl üye olmamış üyeleri için sıraya koyar. Aynı kişiye aynı yıl için bir kez gider: yeniden gönderim yalnız henüz almamış olanlara ulaşır. Kişinin yenileyip yenilemediğine ve duyuruları kapatıp kapatmadığına postası çıkarken yeniden bakılır.\nGövdedeki lastSentAt, önizlemede görülen son gönderimdir (lastSent.sentAt). Arada başkası gönderdiyse 409 membership_renewal_already_sent döner (lastSent). Aynı Idempotency-Key yeniden göndermez, ilk yanıtı verir. Gönderen yönetim kaydına yazılır.\nYetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.",
+                "description": "Postayı, geçen üyelik yılının bu yıl üye olmamış üyeleri için sıraya koyar. Yıl içinde yeniden gönderilebilir: yenilemeyen kişi her gönderimde bir posta alır. Kişinin yenileyip yenilemediğine ve duyuruları kapatıp kapatmadığına postası çıkarken yeniden bakılır.\nGövdedeki lastSentAt, önizlemede görülen son gönderimdir (lastSent.sentAt). Arada başkası gönderdiyse 409 membership_renewal_already_sent döner (lastSent). Aynı Idempotency-Key yeniden göndermez, ilk yanıtı verir. Gönderen yönetim kaydına yazılır.\nYetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.",
                 "operationId": "sendClubMembershipRenewalMail",
                 "parameters": [
                     {

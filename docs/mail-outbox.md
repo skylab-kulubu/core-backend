@@ -96,11 +96,9 @@ or not at all while the person has another record in the year.
 The down migration refuses pending rows of these kinds and removes the settled
 ones.
 
-Migration `20261226100000` adds `club_membership_renewal`. With
-`CLUB_MEMBERSHIP_RENEWAL_MAIL` off what still waits is settled `skipped`. Its
-deliverer writes `club_membership_renewal_mails` before the row settles, so
-nobody is mailed twice for a year once the row is purged; once somebody was
-mailed, that table stays when the migration goes down.
+Migration `20261226200000` adds `club_membership_renewal`. With
+`CLUB_MEMBERSHIP_RENEWAL_MAIL` off what still waits is settled `skipped`. The
+down migration refuses pending rows of this kind and removes the settled ones.
 
 ## Team work notices
 

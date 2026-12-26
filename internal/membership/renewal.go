@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log"
 	"slices"
 	"strings"
@@ -77,7 +76,8 @@ func (r *Renewals) logf(format string, args ...any) {
 // RenewalSent is the last sending of a year's renewal mail.
 type RenewalSent struct {
 	At time.Time
-	// People is how many it was queued for.
+	// People is how many it was sent to. Fewer got it: who renewed or turned
+	// the announcements off before theirs left is still counted.
 	People int
 }
 
@@ -88,10 +88,10 @@ type Renewal struct {
 	// who have no account.
 	Recipients, WithoutAccount int
 	// Those of last year's members it would not go to: Renewed have a record
-	// this year, OptedOut turned the announcements off, Sent were mailed for
-	// this year or wait to be, Unreachable have no address that is theirs, or
-	// a closed account.
-	Renewed, OptedOut, Sent, Unreachable int
+	// this year, OptedOut turned the announcements off, the mail of the last
+	// sending still waits for Waiting, Unreachable have no address that is
+	// theirs, or a closed account.
+	Renewed, OptedOut, Waiting, Unreachable int
 	// Last is nil until it is sent for this year.
 	Last *RenewalSent
 }
@@ -102,7 +102,6 @@ type renewalFate int
 const (
 	renewalOwed renewalFate = iota
 	renewalQueued
-	renewalMailed
 	renewalRenewed
 	renewalOptedOut
 	renewalUnreachable
@@ -115,16 +114,14 @@ type lapsed struct {
 	email, name string
 	// refs are their records, the first recorded first; queued those whose
 	// mail waits.
-	refs, queued             []uuid.UUID
-	renewed, mailed, erasing bool
+	refs, queued     []uuid.UUID
+	renewed, erasing bool
 }
 
 func (p lapsed) fate() renewalFate {
 	switch {
 	case p.renewed:
 		return renewalRenewed
-	case p.mailed:
-		return renewalMailed
 	case p.erasing, p.reader.Taken, p.reader.Account == uuid.Nil && p.email == "",
 		p.reader.Account != uuid.Nil && !p.reader.Allowed && !p.reader.OptedOut:
 		return renewalUnreachable
@@ -155,24 +152,21 @@ func (s *PostgresStore) renewalYears(ctx context.Context) (current, previous Yea
 
 // renewalRecord is a record of one of the two years that stands.
 type renewalRecord struct {
-	id             uuid.UUID
-	now            bool
-	account        uuid.UUID
-	name, email    string
-	accounts       []string
-	open           bool
-	mailed, queued bool
+	id           uuid.UUID
+	now          bool
+	account      uuid.UUID
+	name, email  string
+	accounts     []string
+	open, queued bool
 }
 
 // renewalRecords are the records of the two years that stand, the first
-// recorded first. One statement: a mail that goes meanwhile is marked before
-// its queue row settles, so it is in one of the two at any moment.
+// recorded first.
 func (s *PostgresStore) renewalRecords(ctx context.Context, current, previous uuid.UUID) ([]renewalRecord, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT m.id, m.season_id = $1, m.user_id, COALESCE(m.person_name, ''), COALESCE(m.person_email, ''),
 			ARRAY(SELECT a FROM unnest(ARRAY[lower(btrim(u.email)), lower(btrim(u.school_email))]) a WHERE a <> ''),
 			m.user_id IS NULL OR (`+activeAccount+`),
-			EXISTS (SELECT 1 FROM club_membership_renewal_mails r WHERE r.season_id = $1 AND r.membership_id = m.id),
 			EXISTS (SELECT 1 FROM mail_outbox q WHERE q.kind = $3 AND q.ref_id = m.id AND q.done_at IS NULL)
 		FROM club_memberships m LEFT JOIN users u ON u.id = m.user_id
 		WHERE m.season_id IN ($1, $2) AND `+standing+`
@@ -183,7 +177,7 @@ func (s *PostgresStore) renewalRecords(ctx context.Context, current, previous uu
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (renewalRecord, error) {
 		var m renewalRecord
 		var account uuid.NullUUID
-		err := row.Scan(&m.id, &m.now, &account, &m.name, &m.email, &m.accounts, &m.open, &m.mailed, &m.queued)
+		err := row.Scan(&m.id, &m.now, &account, &m.name, &m.email, &m.accounts, &m.open, &m.queued)
 		m.account = account.UUID
 		return m, err
 	})
@@ -269,7 +263,6 @@ func (r *Renewals) lapsed(ctx context.Context, current, previous Year) ([]lapsed
 		if m.queued {
 			p.queued = append(p.queued, m.id)
 		}
-		p.mailed = p.mailed || m.mailed
 		p.erasing = p.erasing || !m.open
 		p.renewed = p.renewed || renewed[who.Account] || renewedAddress[m.email] ||
 			slices.ContainsFunc(m.accounts, func(address string) bool { return renewedAddress[address] })
@@ -316,8 +309,8 @@ func (r *Renewals) Preview(ctx context.Context, p authz.Principal) (Renewal, err
 			if person.reader.Account == uuid.Nil {
 				out.WithoutAccount++
 			}
-		case renewalQueued, renewalMailed:
-			out.Sent++
+		case renewalQueued:
+			out.Waiting++
 		case renewalRenewed:
 			out.Renewed++
 		case renewalOptedOut:
@@ -358,11 +351,11 @@ type RenewalAlreadySentError struct{ Last RenewalSent }
 func (e *RenewalAlreadySentError) Error() string { return ErrRenewalAlreadySent.Error() }
 func (e *RenewalAlreadySentError) Unwrap() error { return ErrRenewalAlreadySent }
 
-// Send queues the mail for each of last year's members it would go to now,
-// and never for one who was mailed for this year. The people are read here;
-// whether each still gets it is asked again as their mail leaves. The key of
-// the last sending answers with it, replayed true. Of two who send at once
-// the second is told of the first.
+// Send queues the mail for each of last year's members it would go to now, who
+// was mailed before among them. The people are read here; whether each still
+// gets it is asked again as their mail leaves. The key of the last sending
+// answers with it, replayed true. Of two who send at once the second is told
+// of the first.
 func (r *Renewals) Send(ctx context.Context, p authz.Principal, in RenewalRequest) (sent RenewalSent, replayed bool, err error) {
 	by, err := r.may(p)
 	if err != nil {
@@ -447,13 +440,10 @@ func (r *Renewals) Send(ctx context.Context, p authz.Principal, in RenewalReques
 
 // DeliverMail sends the mail of the person of last year's record ref, unless
 // it is not theirs to get any more: they renewed, turned the announcements
-// off, were mailed, or their record was cancelled or erased. While whose the
-// addresses are cannot be read it waits.
-//
-// The key is the person's year, not the queue row's, and the mark is written
-// once SkyNotify has the mail: a try that dies in between, or a later
-// sending, meets the key or the mark.
-func (r *Renewals) DeliverMail(ctx context.Context, ref uuid.UUID, _ string) error {
+// off, or their record was cancelled or erased. While whose the addresses are
+// cannot be read it waits. key is the queue row's: a try whose answer was lost
+// goes under it again, another sending under its own.
+func (r *Renewals) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
 	current, previous, err := r.Store.renewalYears(ctx)
 	if errors.Is(err, ErrRenewalNoYear) || errors.Is(err, ErrRenewalNoPreviousYear) {
 		return mailoutbox.ErrNothingToSend
@@ -471,6 +461,13 @@ func (r *Renewals) DeliverMail(ctx context.Context, ref uuid.UUID, _ string) err
 		return mailoutbox.ErrNothingToSend
 	}
 	person := people[i]
+	if len(person.refs) > 1 {
+		if sent, err := r.Store.renewalSentBeside(ctx, ref, person.refs); err != nil {
+			return err
+		} else if sent {
+			return mailoutbox.ErrNothingToSend
+		}
+	}
 	to := mail.NotificationRecipient{Email: person.email, Name: person.name}
 	if account := person.reader.Account; account != uuid.Nil {
 		of, err := r.Addresses.Of(ctx, account)
@@ -480,14 +477,18 @@ func (r *Renewals) DeliverMail(ctx context.Context, ref uuid.UUID, _ string) err
 		to = mail.NotificationRecipient{Sub: account, UnsubscribeURL: person.reader.UnsubscribeURL,
 			AccountAddresses: of[account], TurnedOnAt: person.reader.TurnedOnAt}
 	}
-	err = r.Mail.ClubMembershipRenewal(ctx, fmt.Sprintf("core:club-membership-renewal:%s:%s", current.SeasonID, ref), to, map[string]any{
+	return r.Mail.ClubMembershipRenewal(ctx, key, to, map[string]any{
 		"YearLabel": current.Label(), "PreviousYearLabel": previous.Label(), "Amount": amount(current.FeeKurus), "PaymentNote": current.PaymentNote,
 	})
-	var refused *mail.SendError
-	if err != nil && !(errors.As(err, &refused) && refused.KeyReused()) {
-		return err
-	}
-	_, err = r.Store.pool.Exec(ctx, `INSERT INTO club_membership_renewal_mails (membership_id, season_id, sent_at) VALUES ($1, $2, $3)
-		ON CONFLICT DO NOTHING`, ref, current.SeasonID, r.Store.now())
-	return err
+}
+
+// renewalSentBeside is whether the sending that queued ref's mail has already
+// mailed another of refs, one person's records: the rows of one sending share
+// their time. One that was given up counts, SkyNotify may have taken it.
+func (s *PostgresStore) renewalSentBeside(ctx context.Context, ref uuid.UUID, refs []uuid.UUID) (sent bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM mail_outbox q JOIN mail_outbox o ON o.kind = q.kind AND o.created_at = q.created_at
+		WHERE q.kind = $1 AND q.ref_id = $2 AND q.done_at IS NULL AND o.ref_id = ANY($3::uuid[]) AND o.outcome <> 'skipped')`,
+		string(mailoutbox.KindClubMembershipRenewal), ref, refs).Scan(&sent)
+	return sent, err
 }

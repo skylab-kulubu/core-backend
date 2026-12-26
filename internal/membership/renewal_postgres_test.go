@@ -222,7 +222,7 @@ func TestWhoIsAskedToRenew(t *testing.T) {
 	if err := d.pool.QueryRow(t.Context(), `SELECT max(next_attempt_at) - min(next_attempt_at) FROM mail_outbox`).Scan(&apart); err != nil || apart != 3*membership.RenewalMailEvery {
 		t.Fatalf("%v between the first and the last, %v", apart, err)
 	}
-	if got := d.preview(membership.Renewal{Sent: 4, Renewed: 3, OptedOut: 1, Unreachable: 2}); got.Last == nil || !got.Last.At.Equal(sent.At) || got.Last.People != 4 {
+	if got := d.preview(membership.Renewal{Waiting: 4, Renewed: 3, OptedOut: 1, Unreachable: 2}); got.Last == nil || !got.Last.At.Equal(sent.At) || got.Last.People != 4 {
 		t.Fatalf("last sent %+v", got.Last)
 	}
 	letters := d.mailed("sent", stays.String(), later.String(), twice.String(), "hesapsiz@posta.test")

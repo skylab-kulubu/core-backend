@@ -569,7 +569,7 @@ type MembershipYearInfo struct {
 }
 
 // RenewalMailInfo is the renewal mail as it was sent: the Season of the year
-// to renew for and how many people it was queued for.
+// to renew for and how many people it was sent to.
 type RenewalMailInfo struct {
 	SeasonID string `json:"seasonId"`
 	People   int    `json:"people"`

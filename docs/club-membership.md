@@ -328,8 +328,8 @@ Not mailed, each counted once:
 | `skipped` | |
 |---|---|
 | `renewed` | they have a record this year: on the account, with an address of it, or with the address of last year's record |
-| `alreadySent` | they were mailed for this year, or their mail waits |
-| `unreachable` | the account is closed or being erased; an account has the address without having verified it, or two have it; the name and address went by age |
+| `waiting` | their mail of the last sending has not left yet |
+| `unreachable` | the account is closed or being erased; an account has the address without having verified it, or two have it |
 | `optedOut` | the account turned the club's announcements (`club:duyuru`) off |
 
 A cancelled or erased record is no member's. Who turned the announcements off
@@ -338,21 +338,31 @@ and SkyNotify sends them nothing.
 
 **It is an announcement.** An account's mail has core's unsubscribe link, one
 without an account SkyNotify's own. Turning the News e-mails off from their
-link stops this mail and the other way round. SkyNotify is given the account's
+link stops this mail and the other way round. In the Account Center the
+switches that stop it are the club-wide `duyuru` (`club:duyuru`) and the
+e-mail master (`all`); no other does. SkyNotify is given the account's
 verified addresses and when its person last turned the announcements on
 themselves (`account_addresses`, `turned_on_at`): whoever turned them off
 before opening the account stays without.
 
-**Once for a year.** `club_membership_renewal_mails` keeps whose mail for a
-year went, longer than the queue does. Sending it again the same year reaches
-only those who were not mailed yet: a payment of last year entered late, or a
-mail that was given up. SkyNotify's key is the person's year, so a mail it had
-taken is not sent twice either.
+**Sending it again.** It may be sent any day of the year and as often as wanted.
+Each sending goes to everybody who has not renewed by then, who was mailed
+before among them; the preview's `lastSent` says when the last one was and to
+how many. `people` counts whom it was sent to, not whom it reached. A person
+whose mail still waits is not queued twice.
+
+**Once for a sending.** Each mail goes under its queue row's own key, so a try
+whose answer was lost, or a core that stopped midway, does not mail twice;
+SkyNotify keeps a key 72 hours and the queue stops trying before that
+([mail-outbox.md](mail-outbox.md)). A mail given up is not tried again: its
+person gets the next sending. Two records that turn out to be one person's
+while their mails wait are one mail.
 
 **Two at once.** The body has `lastSentAt`, the last sending the sender saw. If
 there is a later one the answer is `409 membership_renewal_already_sent` with
 `lastSent`, and nothing is sent; of two at the same moment the second one gets
-it. The last sending's `Idempotency-Key` answers `200` with `replayed: true`.
+it. The last sending's `Idempotency-Key` answers `200` with `replayed: true`,
+so a double click is one sending.
 
 **Queued, then asked again.** The sending queues a row for each person in
 [`mail_outbox`](mail-outbox.md), three seconds apart, in one transaction with
@@ -373,10 +383,6 @@ To turn it on: SkyNotify's release that takes a recipient without an account,
 its own unsubscribe link (`SKYNOTIFY_UNSUBSCRIBE_LINK`), the type seeded, then
 `CLUB_MEMBERSHIP_RENEWAL_MAIL=on`. Off, the routes answer 404 and what still
 waits is settled unsent.
-
-A member who never opened an account has no address any more 180 days after
-last year's end ([Retention](#retention)): a mail sent later does not reach
-them.
 
 ## States and numbers
 

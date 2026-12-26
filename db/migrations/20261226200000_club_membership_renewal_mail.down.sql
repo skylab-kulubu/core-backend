@@ -22,20 +22,18 @@ ALTER TABLE mail_outbox ADD CONSTRAINT mail_outbox_kind_check
         'team_status_reminder', 'competition_result_published',
         'club_membership_recorded', 'club_membership_cancelled'));
 
--- Once it was sent, whom the mail went to and when stay: without them a later
--- release would mail the same people again. The audit checks stay wide, as rows
--- of the new action may be there.
+-- Once it was sent, when and to how many stay: whoever sends it next is told.
+-- The audit checks stay wide, as rows of the new action may be there.
 DO $$
 BEGIN
-    IF to_regclass('public.club_membership_renewal_mails') IS NULL THEN
+    LOCK TABLE seasons IN ACCESS EXCLUSIVE MODE;
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'seasons' AND column_name = 'membership_renewal_sent_at') THEN
         RETURN;
     END IF;
-    LOCK TABLE seasons, club_membership_renewal_mails IN ACCESS EXCLUSIVE MODE;
-    IF EXISTS (SELECT 1 FROM club_membership_renewal_mails)
-        OR EXISTS (SELECT 1 FROM seasons WHERE membership_renewal_sent_at IS NOT NULL) THEN
+    IF EXISTS (SELECT 1 FROM seasons WHERE membership_renewal_sent_at IS NOT NULL) THEN
         RETURN;
     END IF;
-    DROP TABLE club_membership_renewal_mails;
     ALTER TABLE seasons
         DROP COLUMN membership_renewal_sent_at,
         DROP COLUMN membership_renewal_sent_count,

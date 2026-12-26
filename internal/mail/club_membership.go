@@ -22,9 +22,9 @@ const (
 
 const kindClubMembershipRenewal = "club_membership_renewal"
 
-// ClubMembershipRenewal sends to the renewal mail under key, the same for
-// every mail of one person's year: to an account with the link and addresses
-// it needs, or to an address alone, whose mail carries SkyNotify's own link.
+// ClubMembershipRenewal sends to the renewal mail under key: to an account
+// with the link and addresses it needs, or to an address alone, whose mail
+// carries SkyNotify's own link.
 func (s *SkyNotify) ClubMembershipRenewal(ctx context.Context, key string, to NotificationRecipient, vars map[string]any) error {
 	if s.noBaseURL() || s.Tokens == nil {
 		return ErrTemplateUnconfigured

@@ -142,8 +142,10 @@ type RecipientDecision struct {
 	// UnsubscribeURL turns exactly the category off for Sub; only when
 	// Allowed, and never for an Event notification's push.
 	UnsubscribeURL string
-	// TurnedOnAt is when Sub last turned the category on themselves
-	// (turnedOnAt); only when Allowed, zero when they never did.
+	// TurnedOnAt is when the person last turned exactly the category on
+	// themselves (turnedOnAt); zero when they never did, and never for an Event
+	// notification's push or an account whose own address is unproven. Only when
+	// Allowed.
 	TurnedOnAt time.Time
 }
 
@@ -159,6 +161,9 @@ type addressIndex struct {
 	// unproven are the addresses accounts have without having verified them:
 	// each is nobody's, and not free of an account either.
 	unproven map[string]bool
+	// primary are the accounts whose Primary e-mail is verified: the address
+	// a recipient known by its subject is mailed at is theirs.
+	primary map[uuid.UUID]bool
 	// enabled is every account read but the service accounts, with
 	// Keycloak's enabled flag.
 	enabled map[uuid.UUID]bool
@@ -449,7 +454,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 		}
 	}
 	counts.linked = len(linked)
-	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, enabled: map[uuid.UUID]bool{}}
+	index := &addressIndex{byAddress: map[string][]uuid.UUID{}, kinds: map[string]AddressKind{}, unproven: map[string]bool{}, primary: map[uuid.UUID]bool{}, enabled: map[uuid.UUID]bool{}}
 	for first := 0; ; first += pageSize {
 		if first > maxAddressDirectoryRows {
 			return nil, counts, errors.New("address directory read does not end")
@@ -475,6 +480,7 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 			// YTÜ, the Personal e-mail with its proof stamp.
 			if h.EmailVerified {
 				index.add(h.Email, h.ID, AddressPrimary)
+				index.primary[h.ID] = true
 			} else {
 				index.claim(h.Email)
 				if normalizeAddress(h.Email) != "" {
@@ -636,7 +642,10 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		if err != nil {
 			return nil, err
 		}
-		d.Allowed, d.UnsubscribeURL, d.TurnedOnAt = true, link, turnedOnAt(settings[d.Sub], []string{cat.String()})
+		d.Allowed, d.UnsubscribeURL = true, link
+		if queries[i].Sub == uuid.Nil || index.primary[d.Sub] {
+			d.TurnedOnAt = turnedOnAt(settings[d.Sub], []string{cat.String()})
+		}
 	}
 	return out, nil
 }

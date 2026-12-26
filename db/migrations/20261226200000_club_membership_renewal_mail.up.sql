@@ -3,16 +3,6 @@ SET LOCAL lock_timeout = '5s';
 -- The mail that asks last year's members to renew
 -- (docs/club-membership.md "The renewal mail").
 
--- Whose mail for a year went: membership_id is the person's record of the
--- year before, season_id the year to renew for. mail_outbox forgets its
--- settled rows; a person is mailed once for a year all the same.
-CREATE TABLE IF NOT EXISTS club_membership_renewal_mails (
-    membership_id UUID NOT NULL REFERENCES club_memberships (id) ON DELETE RESTRICT,
-    season_id UUID NOT NULL REFERENCES seasons (id) ON DELETE RESTRICT,
-    sent_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (season_id, membership_id)
-);
-
 -- When it was last sent and to how many, and the digest of that request's
 -- Idempotency-Key.
 ALTER TABLE seasons
@@ -21,7 +11,7 @@ ALTER TABLE seasons
     ADD COLUMN IF NOT EXISTS membership_renewal_request_hash TEXT;
 
 -- club_membership_renewal, ref: the club_memberships row of the year before.
--- The checks are NOT VALID (no scan under the ALTER's lock); 20261226100100
+-- The checks are NOT VALID (no scan under the ALTER's lock); 20261226200100
 -- validates them.
 -- squawk-ignore ban-drop-constraint -- the wider kind check replaces it in the same transaction; every row there is holds it
 ALTER TABLE mail_outbox DROP CONSTRAINT IF EXISTS mail_outbox_kind_check;

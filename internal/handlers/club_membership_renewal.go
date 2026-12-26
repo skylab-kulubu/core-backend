@@ -29,10 +29,12 @@ func NewClubMembershipRenewalHandler(svc ClubMembershipRenewals, logger *log.Log
 	return &ClubMembershipRenewalHandler{svc: svc, logger: logger}
 }
 
-// membershipRenewalSent is a sending: when, and for how many people.
+// membershipRenewalSent is a sending.
 type membershipRenewalSent struct {
 	SentAt time.Time `json:"sentAt" validate:"required"`
-	People int       `json:"people" validate:"required" example:"87"`
+	// People is how many it was sent to, not how many got it: whoever renewed
+	// or turned the announcements off before their mail left is counted.
+	People int `json:"people" validate:"required" example:"87"`
 } //	@name	ClubMembershipRenewalSent
 
 func newMembershipRenewalSent(s membership.RenewalSent) membershipRenewalSent {
@@ -46,8 +48,8 @@ type membershipRenewalSkipped struct {
 	// OptedOut turned the announcements off on their account. Who did so
 	// without one is known to SkyNotify alone and counts among the recipients.
 	OptedOut int `json:"optedOut" validate:"required" example:"3"`
-	// AlreadySent were mailed for this year, or wait to be.
-	AlreadySent int `json:"alreadySent" validate:"required" example:"0"`
+	// Waiting are those whose mail of the last sending has not left yet.
+	Waiting int `json:"waiting" validate:"required" example:"0"`
 	// Unreachable have a closed account, or an address that is not theirs alone.
 	Unreachable int `json:"unreachable" validate:"required" example:"1"`
 } //	@name	ClubMembershipRenewalSkipped
@@ -71,7 +73,7 @@ type membershipRenewal struct {
 // Preview answers GET /v1/memberships/renewal-mail.
 //
 //	@Summary		Üyelik yenileme postasını önizle
-//	@Description	Yenileme postası şimdi gönderilse kaç kişiye gideceği: geçen üyelik yılının bu yıl üye olmamış üyeleri, hesabını açmamış olanlar dahil (withoutAccount). Gitmeyecekler skipped içinde: yenileyen, duyuruları kapatan, bu yıl için postayı zaten alan ya da sırada olan, ulaşılamayan. Kişi adı ve adres yanıtta yoktur. Posta kendiliğinden gitmez.
+//	@Description	Yenileme postası şimdi gönderilse kaç kişiye gideceği: geçen üyelik yılının bu yıl üye olmamış üyeleri, hesabını açmamış olanlar dahil (withoutAccount). Gitmeyecekler skipped içinde: yenileyen, duyuruları kapatan, son gönderimdeki postası hâlâ sırada olan, ulaşılamayan. Daha önce alan ve yenilemeyen kişi gideceklerin içindedir; lastSent son gönderimin zamanı ve alıcı sayısıdır (ulaşan sayısı değil). Kişi adı ve adres yanıtta yoktur. Posta kendiliğinden gitmez.
 //	@Description	Yetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.
 //	@ID				previewClubMembershipRenewalMail
 //	@Tags			Kulüp üyeliği
@@ -96,7 +98,7 @@ func (h *ClubMembershipRenewalHandler) Preview(c fiber.Ctx) error {
 	out := membershipRenewal{
 		Year: newMembershipYear(r.Year, membership.YearCurrent), PreviousYear: newMembershipYear(r.Previous, membership.YearPast),
 		Type: mail.ClubMembershipRenewalType, Recipients: r.Recipients, WithoutAccount: r.WithoutAccount,
-		Skipped: membershipRenewalSkipped{Renewed: r.Renewed, OptedOut: r.OptedOut, AlreadySent: r.Sent, Unreachable: r.Unreachable},
+		Skipped: membershipRenewalSkipped{Renewed: r.Renewed, OptedOut: r.OptedOut, Waiting: r.Waiting, Unreachable: r.Unreachable},
 	}
 	if r.Last != nil {
 		last := newMembershipRenewalSent(*r.Last)
@@ -121,7 +123,7 @@ type membershipRenewalAnswer struct {
 // Send answers POST /v1/memberships/renewal-mail.
 //
 //	@Summary		Üyelik yenileme postasını gönder
-//	@Description	Postayı, geçen üyelik yılının bu yıl üye olmamış üyeleri için sıraya koyar. Aynı kişiye aynı yıl için bir kez gider: yeniden gönderim yalnız henüz almamış olanlara ulaşır. Kişinin yenileyip yenilemediğine ve duyuruları kapatıp kapatmadığına postası çıkarken yeniden bakılır.
+//	@Description	Postayı, geçen üyelik yılının bu yıl üye olmamış üyeleri için sıraya koyar. Yıl içinde yeniden gönderilebilir: yenilemeyen kişi her gönderimde bir posta alır. Kişinin yenileyip yenilemediğine ve duyuruları kapatıp kapatmadığına postası çıkarken yeniden bakılır.
 //	@Description	Gövdedeki lastSentAt, önizlemede görülen son gönderimdir (lastSent.sentAt). Arada başkası gönderdiyse 409 membership_renewal_already_sent döner (lastSent). Aynı Idempotency-Key yeniden göndermez, ilk yanıtı verir. Gönderen yönetim kaydına yazılır.
 //	@Description	Yetki: membership:manage, ADMIN ya da YK; servis hesabı kullanamaz.
 //	@ID				sendClubMembershipRenewalMail

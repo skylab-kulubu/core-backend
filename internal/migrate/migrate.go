@@ -3720,10 +3720,9 @@ $guard$)
 		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
 	// The mail that asks last year's members to renew
 	// (docs/club-membership.md "The renewal mail").
-	20261226100000: `
+	20261226200000: `
 		SELECT 1
-		WHERE to_regclass('public.club_membership_renewal_mails') IS NOT NULL
-		  AND (
+		WHERE (
 			SELECT count(*) FROM information_schema.columns
 			WHERE table_schema = 'public' AND table_name = 'seasons'
 			  AND column_name IN ('membership_renewal_sent_at', 'membership_renewal_sent_count', 'membership_renewal_request_hash')
@@ -3736,8 +3735,8 @@ $guard$)
 			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
 			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.renewal_mail''%'
 		  ) = 4`,
-	// The checks 20261226100000 widened NOT VALID, validated.
-	20261226100100: `
+	// The checks 20261226200000 widened NOT VALID, validated.
+	20261226200100: `
 		SELECT 1
 		WHERE (
 			SELECT count(*) FROM pg_constraint
