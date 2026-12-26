@@ -18,14 +18,17 @@ const (
 )
 
 // undoStageSubmissions rolls back the Competition submissions, whose triggers
-// use the Media attachments' function, so that an older down migration can
-// run; applying again brings them back.
+// use the Media attachments' function, and the judging, whose scores name
+// their versions, so that an older down migration can run; applying again
+// brings them back.
 func undoStageSubmissions(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), readDown(t, stageSubmissionsDown)); err != nil {
-		t.Fatalf("stage submissions down: %v", err)
+	for _, down := range []string{judgingDown, stageSubmissionsDown} {
+		if _, err := pool.Exec(context.Background(), readDown(t, down)); err != nil {
+			t.Fatalf("%s: %v", down, err)
+		}
 	}
-	if _, err := pool.Exec(context.Background(), `DELETE FROM schema_migrations WHERE version = `+stageSubmissionsVersion); err != nil {
+	if _, err := pool.Exec(context.Background(), `DELETE FROM schema_migrations WHERE version IN (`+stageSubmissionsVersion+`, `+judgingVersion+`)`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -150,6 +153,7 @@ func TestStageSubmissionsMigration(t *testing.T) {
 		t.Fatalf("%d attachments after the file went", n)
 	}
 	must(`DELETE FROM competition_submission_versions`)
+	must(readDown(t, judgingDown))
 	must(readDown(t, stageSubmissionsDown))
 	must(readDown(t, stageSubmissionsDown))
 	if own, _, other := fits(); own || !other {

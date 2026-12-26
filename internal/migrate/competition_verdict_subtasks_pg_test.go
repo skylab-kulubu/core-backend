@@ -117,11 +117,12 @@ func TestLateMigrationsInEitherOrder(t *testing.T) {
 	}{
 		{"the subtasks of a verdict", []string{verdictSubtasksDown}, []string{verdictSubtasksVersion, verdictSubtasksValidateVersion}},
 		{"the News e-mail", []string{newsMailVersion + "_news_mail.down.sql"}, []string{newsMailVersion, newsMailValidateVersion}},
-		// The several Stages and the decisions on submissions came last and
-		// hold the imports' kinds too: they go with them.
-		{"the imports", []string{submissionDecisionsDown, competitionAdvancementDown, competitionImportKindsDown, competitionImportsDown},
+		// The several Stages, the decisions on submissions and the judging came
+		// last and hold the imports' kinds too: they go with them.
+		{"the imports", []string{judgingRecordDown, submissionDecisionsDown, competitionAdvancementDown, competitionImportKindsDown, competitionImportsDown},
 			[]string{competitionImportsVersion, competitionImportsValidateVersion, competitionImportKindsVersion, competitionImportKindsValidateVersion,
-				competitionAdvancementVersion, competitionAdvancementValidateVersion, submissionDecisionsVersion, submissionDecisionsValidateVersion}},
+				competitionAdvancementVersion, competitionAdvancementValidateVersion, submissionDecisionsVersion, submissionDecisionsValidateVersion,
+				judgingRecordVersion, judgingRecordValidateVersion}},
 		{"the sites a News asks", []string{newsSurfacePinsDown, newsSurfaceRequestsDown}, []string{newsSurfaceRequestsVersion, newsSurfacePinsVersion}},
 		{"who sees a table", []string{competitionVisibilityDown}, []string{competitionVisibilityVersion}},
 	} {
