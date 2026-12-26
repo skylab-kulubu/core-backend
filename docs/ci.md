@@ -99,8 +99,11 @@ compared, not the commit.
 
 1. Merge into `main`: Checks runs full; GHCR (e-skylab's shared workflow,
    [ADR 0103](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0103-products-are-versioned-with-semver-and-a-release-tags-the-image-built-once-on-main.md)) builds the images once for linux/amd64 and linux/arm64 as
-   `:sha-<7>`, `:<sha>` and `:tree-<tree>` (SBOM, provenance, Trivy scan),
-   moves `:sandbox` and deploys sandbox. `:latest` moves only with a release.
+   `:sha-<7>` and `:<sha>` (SBOM, provenance, Trivy scan), next to the tests.
+   `:tree-<tree>`, `:sandbox` and the sandbox deploy wait for this commit's
+   `gate`: with a red Checks run none of them moves and the GHCR run fails.
+   Rerun Checks, and once it is green the GHCR run's failed jobs (nothing is
+   built again). `:latest` moves only with a release.
    When a manual run (`gh workflow run checks.yml --ref <branch>`) already
    tested the branch in full and the branch is squashed onto `main` unchanged
    (it was up to date with `main`), `main`'s tree is that tree: Checks
