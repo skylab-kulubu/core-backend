@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
-	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -93,6 +92,23 @@ type JudgeStore interface {
 	AssignJudge(ctx context.Context, competitionID uuid.UUID, in JudgeInput, by audit.Actor) (uuid.UUID, error)
 	// RevokeJudge takes the judge off (ErrJudgeNotFound).
 	RevokeJudge(ctx context.Context, competitionID, judgeID uuid.UUID, by audit.Actor) error
+
+	// Queue is what the person has to judge now, JudgesNow whether there is a
+	// Competition they judge.
+	Queue(ctx context.Context, person uuid.UUID) ([]JudgingCompetition, error)
+	JudgesNow(ctx context.Context, person uuid.UUID) (bool, error)
+	// Submission is a version in the person's queue. ErrNotFound when they do
+	// not judge that Entrant there, ErrSubmissionChanged when they do but this
+	// version is not to be scored any more; ErrStatus, ErrResultPublished and
+	// ErrJudgingEnded once nobody judges the Competition.
+	Submission(ctx context.Context, person, submissionID uuid.UUID) (JudgingView, error)
+	// Score keeps what the person gives a version, and what they gave before
+	// as revoked. It refuses as Submission does, and what the Stage does not
+	// take (an InvalidReason, ErrPickTaken).
+	Score(ctx context.Context, person, submissionID uuid.UUID, in JudgeCardInput) (JudgeCard, error)
+	// Recuse keeps that the person does not judge the version's Entrant, and
+	// revokes what they gave it. Done again, it changes nothing.
+	Recuse(ctx context.Context, person, submissionID uuid.UUID) error
 }
 
 // JudgeAccounts finds the active accounts with an e-mail address
@@ -101,19 +117,21 @@ type JudgeAccounts interface {
 	FindByEmail(ctx context.Context, email string) ([]user.User, error)
 }
 
-// Judging is who judges the Competitions. Assigning a judge, taking one off
-// and looking for whom to assign are the organizers' (authz.Assign), as with
-// the staff.
+// Judging is who judges the Competitions, and what they do. Assigning a judge,
+// taking one off and looking for whom to assign are the organizers'
+// (authz.Assign), as with the staff.
 type Judging struct {
 	competitions *service
+	submissions  *Submissions
 	store        JudgeStore
 	accounts     JudgeAccounts
 }
 
-// NewJudging finds Members to assign in people, and anybody by their address in
-// accounts.
-func NewJudging(competitions Store, events event.Store, az authz.Authorizer, store JudgeStore, people StaffPeople, accounts JudgeAccounts) *Judging {
-	return &Judging{competitions: &service{store: competitions, events: events, authz: az, people: people}, store: store, accounts: accounts}
+// NewJudging has judges score submissions. It finds Members to assign in
+// people, and anybody by their address in accounts.
+func NewJudging(submissions *Submissions, store JudgeStore, people StaffPeople, accounts JudgeAccounts) *Judging {
+	of := submissions.competitions
+	return &Judging{competitions: &service{store: of.store, events: of.events, authz: of.authz, people: people}, submissions: submissions, store: store, accounts: accounts}
 }
 
 func (s *Judging) Judges(ctx context.Context, p authz.Principal, id uuid.UUID) ([]Judge, error) {

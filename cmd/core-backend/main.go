@@ -1740,7 +1740,7 @@ func main() {
 	// Who scores that (docs/competition-judging.md).
 	var competitionJudging *competition.Judging
 	if judgingOn {
-		competitionJudging = competition.NewJudging(competitions, events, az, competition.NewPostgresJudging(pool), clubMembers, users)
+		competitionJudging = competition.NewJudging(competitionSubmissions, competition.NewPostgresJudging(pool), clubMembers, users)
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service

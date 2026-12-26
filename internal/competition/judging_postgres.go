@@ -1,0 +1,354 @@
+package competition
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+)
+
+// querySeats are the Competitions the person judges and may see, as Mine shows
+// an Entrant theirs, or only competitionID; the Event that starts last first.
+func querySeats(ctx context.Context, q querier, person uuid.UUID, competitionID *uuid.UUID) ([]judgeSeat, error) {
+	rows, err := q.Query(ctx, `
+		SELECT j.id, j.stage_ids, c.id, c.name, c.status, ev.id, ev.name, ev.start_date, ev.end_date,
+			EXISTS (SELECT 1 FROM competition_results r WHERE r.competition_id = c.id)
+		FROM competition_judges j
+		JOIN competitions c ON c.id = j.competition_id
+		JOIN events ev ON ev.id = c.event_id
+		WHERE j.user_id = $1 AND j.revoked_at IS NULL AND ($2::uuid IS NULL OR c.id = $2)
+		  AND c.status <> 'draft' AND c.archived_at IS NULL AND c.status_before_event_cancel IS DISTINCT FROM 'draft'
+		  AND ev.status <> 'draft' AND ev.archived_at IS NULL
+		ORDER BY ev.start_date DESC NULLS LAST, c.created_at DESC, c.id`, person, competitionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (judgeSeat, error) {
+		s := judgeSeat{person: person}
+		err := row.Scan(&s.id, &s.stageIDs, &s.competition.ID, &s.competition.Name, &s.competition.Status,
+			&s.event.ID, &s.event.Name, &s.event.StartDate, &s.event.EndDate, &s.published)
+		return s, err
+	})
+}
+
+// queryDocket is the Competition's, with one judge's cards and recusals, or
+// with everybody's.
+func queryDocket(ctx context.Context, q querier, competitionID uuid.UUID, judgeID *uuid.UUID) (docket, error) {
+	d := docket{entrants: map[uuid.UUID]Entrant{}, recused: map[[2]uuid.UUID]bool{}, cards: map[[2]uuid.UUID]judgeCard{}}
+	of := []Competition{{ID: competitionID}}
+	if err := stagesOf(ctx, q, of); err != nil {
+		return d, err
+	}
+	if err := itemsOf(ctx, q, of); err != nil {
+		return d, err
+	}
+	for _, st := range of[0].Stages {
+		if st.judged() {
+			d.stages = append(d.stages, st)
+		}
+	}
+	if len(d.stages) == 0 {
+		return d, nil
+	}
+	entrants, err := queryEntrants(ctx, q, competitionID)
+	if err != nil {
+		return d, err
+	}
+	for _, e := range entrants {
+		d.entrants[e.ID] = e
+	}
+	rows, err := q.Query(ctx, `
+		SELECT v.id, v.stage_id, v.entrant_id, v.version, v.submitted_at, v.status IN ('pending', 'accepted') AND v.content_removed_at IS NULL
+		FROM competition_submission_versions v
+		WHERE v.competition_id = $1 AND v.version = (SELECT max(l.version) FROM competition_submission_versions l
+			WHERE l.stage_id = v.stage_id AND l.entrant_id = v.entrant_id)
+		ORDER BY v.submitted_at, v.id`, competitionID)
+	if err != nil {
+		return d, err
+	}
+	if d.last, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (v lastVersion, err error) {
+		err = row.Scan(&v.id, &v.stageID, &v.entrantID, &v.version, &v.submittedAt, &v.stands)
+		return v, err
+	}); err != nil {
+		return d, err
+	}
+	rows, err = q.Query(ctx, `
+		SELECT r.judge_id, r.entrant_id FROM competition_judge_recusals r JOIN competition_judges j ON j.id = r.judge_id
+		WHERE j.competition_id = $1 AND ($2::uuid IS NULL OR j.id = $2)`, competitionID, judgeID)
+	if err != nil {
+		return d, err
+	}
+	var judge, about uuid.UUID
+	if _, err := pgx.ForEachRow(rows, []any{&judge, &about}, func() error {
+		d.recused[[2]uuid.UUID{judge, about}] = true
+		return nil
+	}); err != nil {
+		return d, err
+	}
+	rows, err = q.Query(ctx, `
+		SELECT s.judge_id, s.version_id, s.id, s.scores, COALESCE(s.pick, 0), s.comment, s.recorded_at
+		FROM competition_judge_scores s JOIN competition_judges j ON j.id = s.judge_id
+		WHERE j.competition_id = $1 AND ($2::uuid IS NULL OR j.id = $2) AND s.revoked_at IS NULL`, competitionID, judgeID)
+	if err != nil {
+		return d, err
+	}
+	var card judgeCard
+	var kept []byte
+	_, err = pgx.ForEachRow(rows, []any{&judge, &about, &card.id, &kept, &card.pick, &card.comment, &card.at}, func() error {
+		var thousandths map[uuid.UUID]int64
+		if err := json.Unmarshal(kept, &thousandths); err != nil {
+			return err
+		}
+		card.points = make(map[uuid.UUID]scoring.Points, len(thousandths))
+		for item, points := range thousandths {
+			card.points[item] = scoring.Points(points)
+		}
+		d.cards[[2]uuid.UUID{judge, about}] = card
+		return nil
+	})
+	return d, err
+}
+
+func (s *PostgresJudging) JudgesNow(ctx context.Context, person uuid.UUID) (bool, error) {
+	seats, err := querySeats(ctx, s.pool, person, nil)
+	for _, seat := range seats {
+		if seat.refusal() == nil {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
+func (s *PostgresJudging) Queue(ctx context.Context, person uuid.UUID) ([]JudgingCompetition, error) {
+	out := []JudgingCompetition{}
+	err := s.read(ctx, func(tx pgx.Tx) error {
+		seats, err := querySeats(ctx, tx, person, nil)
+		if err != nil {
+			return err
+		}
+		for _, seat := range seats {
+			if seat.refusal() != nil {
+				continue
+			}
+			d, err := queryDocket(ctx, tx, seat.competition.ID, &seat.id)
+			if err != nil {
+				return err
+			}
+			queues, err := d.queues(seat)
+			if err != nil {
+				return err
+			}
+			out = append(out, JudgingCompetition{Competition: seat.competition, Event: seat.event, Stages: queues})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// read is one moment of the database.
+func (s *PostgresJudging) read(ctx context.Context, do func(tx pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, do)
+}
+
+// judgedSubmission is a version whose Entrant the seat's judge judges.
+type judgedSubmission struct {
+	seat      judgeSeat
+	entrantID uuid.UUID
+	version   int
+	docket    docket
+	queue     JudgingQueue
+	// at is its place in the queue, below 0 when it is not in it any more.
+	at int
+}
+
+func (j judgedSubmission) card() (judgeCard, bool) {
+	card, ok := j.docket.cards[[2]uuid.UUID{j.seat.id, j.queue.Submissions[j.at].ID}]
+	return card, ok
+}
+
+// queryJudged is JudgeStore.Submission's decision, but for ErrSubmissionChanged.
+func queryJudged(ctx context.Context, q querier, person, submissionID uuid.UUID) (judgedSubmission, error) {
+	var out judgedSubmission
+	var competitionID, stageID uuid.UUID
+	err := q.QueryRow(ctx, `SELECT competition_id, stage_id, entrant_id, version FROM competition_submission_versions WHERE id = $1`, submissionID).
+		Scan(&competitionID, &stageID, &out.entrantID, &out.version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, ErrNotFound
+	}
+	if err != nil {
+		return out, err
+	}
+	seats, err := querySeats(ctx, q, person, &competitionID)
+	if err != nil {
+		return out, err
+	}
+	if len(seats) == 0 {
+		return out, ErrNotFound
+	}
+	out.seat = seats[0]
+	if out.docket, err = queryDocket(ctx, q, competitionID, &out.seat.id); err != nil {
+		return out, err
+	}
+	for _, st := range out.docket.stages {
+		if st.ID != stageID || !out.docket.open(out.seat, st, out.entrantID) {
+			continue
+		}
+		if err := out.seat.refusal(); err != nil {
+			return out, err
+		}
+		if out.queue, err = out.docket.queue(out.seat, st); err != nil {
+			return out, err
+		}
+		out.at = -1
+		for i, sub := range out.queue.Submissions {
+			if sub.ID == submissionID {
+				out.at = i
+			}
+		}
+		return out, nil
+	}
+	return out, ErrNotFound
+}
+
+func (s *PostgresJudging) Submission(ctx context.Context, person, submissionID uuid.UUID) (out JudgingView, err error) {
+	err = s.read(ctx, func(tx pgx.Tx) error {
+		judged, err := queryJudged(ctx, tx, person, submissionID)
+		if err != nil {
+			return err
+		}
+		if judged.at < 0 {
+			return ErrSubmissionChanged
+		}
+		found, err := selectSubmissions(ctx, tx, `v.id = $1`, submissionID)
+		if err != nil {
+			return err
+		}
+		out = JudgingView{JudgingSubmission: judged.queue.Submissions[judged.at], Competition: judged.seat.competition, Event: judged.seat.event,
+			Stage: judged.queue.JudgingStage, Late: found[0].Late, Links: found[0].Links, Files: found[0].Files}
+		if card, ok := judged.card(); ok {
+			given := judged.queue.shown(card)
+			out.Given = &given
+		}
+		return nil
+	})
+	return out, err
+}
+
+// holdJudged holds what decides on a judge's write until it is done: the
+// Competition (its status, Stages, teams and published result), the judge, and
+// the Entrant, who sends no other version meanwhile.
+func holdJudged(ctx context.Context, tx pgx.Tx, person, submissionID uuid.UUID) error {
+	var competitionID, entrantID uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT competition_id, entrant_id FROM competition_submission_versions WHERE id = $1`, submissionID).Scan(&competitionID, &entrantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM competitions WHERE id = $1 FOR SHARE`, competitionID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM competition_judges WHERE competition_id = $1 AND user_id = $2 FOR NO KEY UPDATE`, competitionID, person); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT 1 FROM competition_entrants WHERE id = $1 FOR SHARE`, entrantID)
+	return err
+}
+
+func (s *PostgresJudging) Score(ctx context.Context, person, submissionID uuid.UUID, in JudgeCardInput) (out JudgeCard, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := holdJudged(ctx, tx, person, submissionID); err != nil {
+			return err
+		}
+		judged, err := queryJudged(ctx, tx, person, submissionID)
+		if err != nil {
+			return err
+		}
+		if judged.at < 0 {
+			return ErrSubmissionChanged
+		}
+		card, err := judged.queue.card(in)
+		if err != nil {
+			return err
+		}
+		for i, other := range judged.queue.Submissions {
+			if card.pick > 0 && other.Pick == card.pick && i != judged.at {
+				return ErrPickTaken
+			}
+		}
+		old, given := judged.card()
+		if given && old.same(card) && old.comment == card.comment {
+			out = judged.queue.shown(old)
+			return nil
+		}
+		if card.at, err = writtenAt(ctx, tx); err != nil {
+			return err
+		}
+		if given {
+			if _, err := tx.Exec(ctx, `UPDATE competition_judge_scores SET revoked_at = $2, comment = '' WHERE id = $1`, old.id, card.at); err != nil {
+				return err
+			}
+		}
+		thousandths := make(map[uuid.UUID]int64, len(card.points))
+		for item, points := range card.points {
+			thousandths[item] = int64(points)
+		}
+		kept, err := json.Marshal(thousandths)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO competition_judge_scores (id, judge_id, version_id, scores, pick, comment, recorded_at)
+			VALUES ($1, $2, $3, $4, NULLIF($5, 0), $6, $7)`,
+			uuid.New(), judged.seat.id, submissionID, kept, card.pick, card.comment, card.at); err != nil {
+			return err
+		}
+		out = judged.queue.shown(card)
+		if !given || old.same(card) {
+			return nil
+		}
+		return audit.Record(ctx, tx, judged.seat.competition.ID, audit.JudgeRescored, judged.seat.actor(),
+			audit.Data{JudgeID: &judged.seat.id, StageID: &judged.queue.ID, EntrantID: &judged.entrantID, Version: judged.version})
+	})
+	return out, writeErr(err)
+}
+
+// actor is the judge in the Competition's history.
+func (s judgeSeat) actor() audit.Actor { return audit.Actor{ID: &s.person, Basis: audit.BasisJudge} }
+
+func (s *PostgresJudging) Recuse(ctx context.Context, person, submissionID uuid.UUID) error {
+	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := holdJudged(ctx, tx, person, submissionID); err != nil {
+			return err
+		}
+		var already bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM competition_judge_recusals r
+				JOIN competition_judges j ON j.id = r.judge_id AND j.user_id = $2 AND j.revoked_at IS NULL
+				JOIN competition_submission_versions v ON v.entrant_id = r.entrant_id AND v.id = $1)`, submissionID, person).Scan(&already); err != nil || already {
+			return err
+		}
+		judged, err := queryJudged(ctx, tx, person, submissionID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO competition_judge_recusals (id, judge_id, entrant_id, recused_at) VALUES ($1, $2, $3, clock_timestamp())`,
+			uuid.New(), judged.seat.id, judged.entrantID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE competition_judge_scores s SET revoked_at = clock_timestamp(), comment = ''
+			FROM competition_submission_versions v
+			WHERE v.id = s.version_id AND v.entrant_id = $2 AND s.judge_id = $1 AND s.revoked_at IS NULL`, judged.seat.id, judged.entrantID); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, judged.seat.competition.ID, audit.JudgeRecused, judged.seat.actor(),
+			audit.Data{JudgeID: &judged.seat.id, EntrantID: &judged.entrantID})
+	}))
+}

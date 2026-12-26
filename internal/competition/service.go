@@ -381,15 +381,12 @@ func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competiti
 // inEntrant reports whether p owns one of e's Tickets.
 func inEntrant(p authz.Principal, e Entrant) bool {
 	id, err := uuid.Parse(p.ID)
-	if err != nil {
-		return false
-	}
-	for _, m := range e.Members {
-		if m.OwnerID != nil && *m.OwnerID == id {
-			return true
-		}
-	}
-	return false
+	return err == nil && owns(id, e)
+}
+
+// owns reports whether the person owns one of e's Tickets.
+func owns(person uuid.UUID, e Entrant) bool {
+	return slices.ContainsFunc(e.Members, func(m Member) bool { return m.OwnerID != nil && *m.OwnerID == person })
 }
 
 // answer is the Competition as the API answers it: got, as the store gave it,

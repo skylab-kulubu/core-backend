@@ -317,6 +317,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
 | `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
 | `GET`, `POST /v1/competitions/{id}/judges`, `DELETE …/judges/{judgeId}`, `GET …/judge-candidates?q=` | | the judges, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md) |
+| `GET /v1/judging/queue`, `/v1/judging/submissions/{id}…` | | what a judge does, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md#judging) |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |

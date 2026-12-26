@@ -334,7 +334,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most their own people may. An organizer still sends one for them. |
 | 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
 | 404 | `submission_not_found` | | The submission an organizer decides on is not the Stage's. |
-| 409 | `submission_changed` | | The submission is not the Entrant's last any more, or its content is gone (a disqualified one may still go back to `pending`). Reload it. |
+| 409 | `submission_changed` | | The submission is not the Entrant's last any more, or its content is gone (a disqualified one may still go back to `pending`). Reload it. To its judge also: an organizer took it out, or its Entrant is out. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
@@ -375,7 +375,9 @@ one that is not a UUID or comes with a `period`.
 | 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
 | 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)). |
 | 404 | `judge_not_found` | | The judge is not the Competition's, or was taken off. |
-| 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions. Correct the Event's date if it is wrong. |
+| 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions, and no judge scores any more. Correct the Event's date if it is wrong. |
+| 409 | `result_published` | | A judge's score or recusal once a result of the Competition is published. |
+| 409 | `pick_taken` | | The judge gave that place to another submission of the Stage. They take that one back first (`pick: null`). |
 | 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
@@ -461,6 +463,9 @@ Entrant is named twice.
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
 | `judge_no_account` | assign a judge | The person never signed in to core, or their account is being deleted. |
 | `judge_stages_invalid` | assign a judge | `stageIds` names a Stage that is not the Competition's, or one twice. |
+| `judge_scores_invalid` | a judge's score | Not points for every criterion of the Stage once, each within its scale; or `scores` where the judges pick. |
+| `judge_pick_invalid` | a judge's score | `pick` is not a place the judges give, or the Stage has criteria to score. |
+| `judge_comment_too_long` | a judge's score | `comment` is longer than 2000 characters. |
 | `staff_query_too_short` | staff and judge candidates | `q` has fewer than 3 characters, or no word of 2. |
 | `staff_query_too_long` | staff and judge candidates | `q` is longer than 64 characters. |
 | `staff_not_member` | assign staff | The person is not a Member, or their account is closed. |

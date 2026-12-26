@@ -5,6 +5,9 @@ Judges score what Entrants handed in for a Stage
 an organizer assigns to one Competition, a club member or a guest of the club
 with an account. Being a judge gives no other right to the Competition.
 
+On this page: [who judges](#judges), [what a judge does](#judging),
+[how it becomes a score](#scoring).
+
 Not the score ledger. A row of the ledger (`competition_submissions`,
 [competitions.md](competitions.md)) is what an organizer typed in or imported.
 
@@ -49,6 +52,57 @@ The search by a name is the staff's: enabled Members, at most 10, `email` the
 school e-mail masked. A query with an `@` finds the person who has an account
 with exactly that address, a Member or not, and nobody by a part of one. One
 person may search 30 times a minute (`429 staff_search_rate_limited`).
+
+## Judging
+
+A judge reads what to score and gives it, on routes of their own. Everybody
+else, and a judge for what is not theirs to judge, gets the `404` of a submission
+that does not exist. No answer is cached.
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /v1/judging/queue` | | `200` the Competitions the caller judges now: `[{competition, event, stages: [{id, name, picks?, criteria, submissions}]}]` |
+| `GET /v1/judging/submissions/{id}` | | `200` one submission of the queue: its links, files and `late`, what the Stage asks for, and what the caller gave it (`given`, or `null`) |
+| `PUT /v1/judging/submissions/{id}/scores` | `{scores: [{itemId, points}], comment?}`, or `{pick, comment?}` | `200` what they gave, in place of what they gave before |
+| `POST /v1/judging/submissions/{id}/recuse` | | `204` |
+| `POST /v1/judging/submissions/{id}/files/{mediaId}/link` | | `201` a five-minute read link, once the scan found the file clean; recorded |
+
+`id` is the version's, as the queue has it. The panel shows the menu by
+`can["competition.judge"]` of `GET /v1/users/me/capabilities`: whether the caller
+judges a Competition now. The key is absent while judging is off.
+
+The queue of a Stage has the last version of every active Entrant in it, the
+first sent first, but for
+
+- the Entrant the judge is in themselves,
+- an Entrant they recused themselves from,
+- a version an organizer rejected, hid or disqualified, and one whose content is
+  gone,
+- the Stages they are not a judge of.
+
+`scored` says whether the judge gave everything the Stage asks for now. It is
+`false` again when the Entrant hands in another version, when a criterion is
+added and when its scale leaves what they gave outside it.
+
+- A judge scores every criterion at once, each within its scale, with at most
+  three decimals (`400 competition_invalid`, `judge_scores_invalid`;
+  `invalid_points`). Where the judges pick (`picks`), `pick` is a place from 1 to
+  `picks`, or `null` for a submission they looked at and did not pick; a place
+  goes to one submission (`409 pick_taken`), so to swap two, take one back first.
+- Until the first result is published a judge may change what they gave. The
+  history says that they did, not what it was.
+- A comment has at most 2000 characters. Only who wrote it reads it.
+- No answer says what another judge gave, or who handed a submission in.
+- Recusing needs no reason and is not taken back. It is about the Entrant: every
+  version, in every Stage. What the judge gave it no longer counts.
+
+A Competition is judged while it is `open`, `running` or `closed`
+(`409 competition_status`), until its first result is published
+(`409 result_published`) and at most until 30 days after its Event
+(`409 judging_ended`). A version that is not the last any more, or was taken out,
+is `409 submission_changed` to its judges.
+
+An organizer who is a judge too has these routes as any judge.
 
 ## Data
 
@@ -122,7 +176,8 @@ generous one:
 An Entrant is partially judged when fewer than `minJudges` (default 1) judges
 scored it, or when one of them did not score every criterion. The second happens
 when a criterion is added, or its scale changed so that a point given before is
-outside it: such a point does not count. An Entrant no judge scored has no score.
+outside it: such a point does not count. An Entrant no judge scored has no score. By `mlh-stack` a pick past `picks`,
+from when there were more, does not count either.
 
 Equal scores are told apart by `higher_item`, the default: who is ahead on the
 first criterion of the list, between equal ones on the next, and so on. So the

@@ -160,24 +160,41 @@ func (Rubric) TieChain(config json.RawMessage) ([]TieRule, error) {
 	return c.chain, err
 }
 
-// criterion is an Item's setting: what its judges may give, and how much it
-// counts.
-type criterion struct {
-	weight, low, high Points
+// Criterion is an Item's setting: what its judges may give, both included, and
+// how much it counts.
+type Criterion struct {
+	Weight, Low, High Points
+}
+
+// Sheet is what a judge gives an Entrant by config: points on each of items or,
+// where the judges pick, one of the first picks places.
+func (Rubric) Sheet(config json.RawMessage, items []Item) (picks int, on []Criterion, err error) {
+	c, err := readRubric(config)
+	if err != nil || c.key == PresetStack {
+		return c.picks, nil, err
+	}
+	for _, item := range items {
+		criterion, err := c.readCriterion(item.Config)
+		if err != nil {
+			return 0, nil, err
+		}
+		on = append(on, criterion)
+	}
+	return 0, on, nil
 }
 
 // readCriterion reads an Item's setting. Without one it counts 1, and is
 // scored 1–10, by devpost 1–5.
-func (c rubricConfig) readCriterion(item json.RawMessage) (criterion, error) {
+func (c rubricConfig) readCriterion(item json.RawMessage) (Criterion, error) {
 	if c.key == PresetStack {
-		return criterion{}, &SettingError{}
+		return Criterion{}, &SettingError{}
 	}
 	all, err := settings(item)
 	if err != nil {
-		return criterion{}, err
+		return Criterion{}, err
 	}
 	if c.key == PresetDevpost {
-		return criterion{weight: Scale, low: Scale, high: 5 * Scale}, checkSettings(all, nil)
+		return Criterion{Weight: Scale, Low: Scale, High: 5 * Scale}, checkSettings(all, nil)
 	}
 	weight, scale := Points(Scale), []Points{Scale, 10 * Scale}
 	var bad []string
@@ -185,9 +202,9 @@ func (c rubricConfig) readCriterion(item json.RawMessage) (criterion, error) {
 		bad = append(bad, "weight")
 	}
 	if !readSetting(all, "scale", &scale) || len(scale) != 2 || scale[0] < 0 || scale[0] >= scale[1] || scale[1] > maxCriterion {
-		return criterion{}, checkSettings(all, append(bad, "scale"), "weight", "scale")
+		return Criterion{}, checkSettings(all, append(bad, "scale"), "weight", "scale")
 	}
-	return criterion{weight: weight, low: scale[0], high: scale[1]}, checkSettings(all, bad, "weight", "scale")
+	return Criterion{Weight: weight, Low: scale[0], High: scale[1]}, checkSettings(all, bad, "weight", "scale")
 }
 
 func (Rubric) ValidateItem(config, item json.RawMessage) error {
@@ -307,13 +324,20 @@ func (Rubric) Standings(in Input) ([]Standing, error) {
 func (c rubricConfig) picked(cards map[uuid.UUID][]JudgeScore) []Standing {
 	var out []Standing
 	for entrant, given := range cards {
-		s := Standing{EntrantID: entrant, PartiallyJudged: len(given) < c.minJudges}
+		s, judges := Standing{EntrantID: entrant}, 0
 		for _, card := range given {
-			if card.Pick >= 1 && card.Pick <= c.picks {
+			// From before the judges picked, or when they picked more.
+			if len(card.Points) > 0 || card.Pick > c.picks {
+				continue
+			}
+			judges++
+			if card.Pick > 0 {
 				s.Score += Points(c.picks-card.Pick+1) * Scale
 			}
 		}
-		out = append(out, s)
+		if s.PartiallyJudged = judges < c.minJudges; judges > 0 {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -343,7 +367,7 @@ func (c rubricConfig) judged(items []Item, cards map[uuid.UUID][]JudgeScore) ([]
 					totals[entrant] = new(big.Rat)
 				}
 				averages[entrant][i], result.Points = average, rounded(average)
-				totals[entrant].Add(totals[entrant], new(big.Rat).Mul(average, big.NewRat(int64(on.weight), Scale)))
+				totals[entrant].Add(totals[entrant], new(big.Rat).Mul(average, big.NewRat(int64(on.Weight), Scale)))
 			}
 			s.Items = append(s.Items, result)
 			s.PartiallyJudged = s.PartiallyJudged || len(points) < max(c.minJudges, len(given))
@@ -379,7 +403,7 @@ func (c rubricConfig) judged(items []Item, cards map[uuid.UUID][]JudgeScore) ([]
 // counted are the points on the criterion that count, by Entrant, as the
 // normalization reads them: not one outside its scale, from before that was
 // changed.
-func (c rubricConfig) counted(item uuid.UUID, on criterion, cards map[uuid.UUID][]JudgeScore) map[uuid.UUID][]Points {
+func (c rubricConfig) counted(item uuid.UUID, on Criterion, cards map[uuid.UUID][]JudgeScore) map[uuid.UUID][]Points {
 	type own struct {
 		entrants []uuid.UUID
 		points   []Points
@@ -387,7 +411,7 @@ func (c rubricConfig) counted(item uuid.UUID, on criterion, cards map[uuid.UUID]
 	byJudge := map[uuid.UUID]own{}
 	for entrant, given := range cards {
 		for _, card := range given {
-			if p, ok := card.Points[item]; ok && p >= on.low && p <= on.high {
+			if p, ok := card.Points[item]; ok && p >= on.Low && p <= on.High {
 				j := byJudge[card.JudgeID]
 				byJudge[card.JudgeID] = own{append(j.entrants, entrant), append(j.points, p)}
 			}
