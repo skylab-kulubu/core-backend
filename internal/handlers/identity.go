@@ -767,7 +767,7 @@ func (h *IdentityHandler) MoveTeamPreview(c fiber.Ctx) error {
 // Members answers GET /v1/groups/{groupId}/members: the Group's roster.
 //
 //	@Summary		Grubun üyelerini listele
-//	@Description	Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür.
+//	@Description	Grubun ve altındaki grupların üyeleri; her kişi bir kez, oturduğu grupla (sourceGroupId, sourceGroupPath). Yetki: groups:manage ya da Privileged okuyucu (global:read) kişinin bütün kaydını görür; Ekip yetkilendirmesi (TEAM_DELEGATION) açıkken grubu yöneten Lider de okur ve kişinin yalnız kimliğini, adını, e-postasını ve fotoğrafını görür. yearMember kişinin bugünün üyelik yılında üye olup olmadığıdır: yalnız Privileged okuyuculara (YK, DK, ADMIN) ve ekibin ya da üst ekibinin Liderine gelir; başkasında ve bugünü içeren yıl yokken anahtar yanıtta hiç yoktur. Üyelik kaydetme yetkisi (membership:record) bu alanı vermez.
 //	@ID				listGroupMembers
 //	@Tags			Gruplar
 //	@Security		keycloak

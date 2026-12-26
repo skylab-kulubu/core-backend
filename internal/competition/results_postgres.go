@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -130,6 +131,9 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 		if err := keepSeriesNames(ctx, tx, c.ID); err != nil {
 			return err
 		}
+		if err := s.tellPublished(ctx, tx, version, d.rows); err != nil {
+			return err
+		}
 		if c.Status != StatusClosed {
 			if _, err := tx.Exec(ctx, `UPDATE competitions SET status = $2, closed_at = `+closedAtSQL+`, updated_at = now() WHERE id = $1`,
 				c.ID, string(StatusClosed)); err != nil {
@@ -148,12 +152,27 @@ func (s *PostgresStore) Publish(ctx context.Context, p Publication) (Result, err
 	return s.Result(ctx, p.CompetitionID, version)
 }
 
+// tellPublished queues, in the publication's transaction, that the first
+// version is out, one notice for each Entrant of it. A correction tells
+// nobody.
+func (s *PostgresStore) tellPublished(ctx context.Context, tx pgx.Tx, version int, rows []ResultRow) error {
+	if !s.tellResults || version != 1 {
+		return nil
+	}
+	entrants := make([]uuid.UUID, len(rows))
+	for i, row := range rows {
+		entrants[i] = row.EntrantID
+	}
+	_, err := mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindCompetitionResultPublished, entrants, mailoutbox.RecordNoticeDelay)
+	return err
+}
+
 func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d draft) error {
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO competition_results (id, competition_id, version, stage_id, strategy, published_by, actor_basis, reason, standings_hash)
-		VALUES ($1, $2, $3, $4, $5, (SELECT id FROM users WHERE id = $6), $7, $8, $9)`,
-		id, p.CompetitionID, version, d.stage.ID, d.stage.Strategy, p.By.ID, p.By.Basis, p.Reason, d.standingsHash); err != nil {
+		INSERT INTO competition_results (id, competition_id, version, stage_id, strategy, published_by, actor_basis, reason, standings_hash, composite)
+		VALUES ($1, $2, $3, $4, $5, (SELECT id FROM users WHERE id = $6), $7, $8, $9, $10)`,
+		id, p.CompetitionID, version, d.stage.ID, d.stage.Strategy, p.By.ID, p.By.Basis, p.Reason, d.standingsHash, d.composite); err != nil {
 		return err
 	}
 	batch := &pgx.Batch{}
@@ -190,7 +209,7 @@ func insertResult(ctx context.Context, tx pgx.Tx, p Publication, version int, d 
 }
 
 const resultVersionSQL = `
-	SELECT r.id, r.competition_id, r.version, r.stage_id, r.strategy, r.published_at, r.published_by, r.actor_basis, r.reason,
+	SELECT r.id, r.competition_id, r.version, r.stage_id, r.strategy, r.composite, r.published_at, r.published_by, r.actor_basis, r.reason,
 		(SELECT count(*) FROM competition_result_rows n WHERE n.result_id = r.id),
 		COALESCE(u.account_state, ''), COALESCE(u.first_name, ''), COALESCE(u.last_name, '')
 	FROM competition_results r
@@ -200,7 +219,7 @@ const resultVersionSQL = `
 func scanResultVersion(row pgx.Row) (ResultVersion, error) {
 	var v ResultVersion
 	var state, first, last string
-	err := row.Scan(&v.ID, &v.CompetitionID, &v.Version, &v.StageID, &v.Strategy, &v.PublishedAt, &v.PublishedBy, &v.Basis, &v.Reason,
+	err := row.Scan(&v.ID, &v.CompetitionID, &v.Version, &v.StageID, &v.Strategy, &v.Composite, &v.PublishedAt, &v.PublishedBy, &v.Basis, &v.Reason,
 		&v.Entrants, &state, &first, &last)
 	v.publisher(user.AccountState(state), first, last)
 	return v, err

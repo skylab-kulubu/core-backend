@@ -102,7 +102,7 @@ func TestURLRedirectWritesTheClientAddressToURLHits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	urls := shorturl.NewPostgresStore(pool)
+	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "club", URL: "https://skylab.com"})
 	if err != nil {
 		t.Fatal(err)

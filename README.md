@@ -361,16 +361,19 @@ The full list (about 170 variables, each with a comment) is [`.env.example`](.en
 | `EVENTS_ENABLED`, `RABBITMQ_*`, `EVENTS_FORMS_ENABLED`, `FORMS_INTERNAL_URL` | off | Integration events, Forms pulls | [integration-events](docs/integration-events.md), [form-pulls](docs/form-pulls.md) |
 | `GOTENBERG_URL`, `PDF_TOOLS_URL`, `PUBLIC_API_ORIGIN`, `PUBLIC_VERIFY_ORIGIN`, `CERTIFICATE_*` | `http://gotenberg:3000`, unset | PDFs and public addresses | [certificate-pdf-address](docs/certificate-pdf-address.md) |
 | `ACCOUNT_ACCESS_GATE_MODE`, `ACCOUNT_ACCESS_REDIS_*` | `off` | the account access gate | [account-access-gate](docs/account-access-gate.md) |
-| `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `NEWS_RETENTION`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
+| `ACCOUNT_ERASURE_*`, `ACCOUNT_DELETION_*`, `RETENTION_SWEEP_MODE`, `NEWS_RETENTION`, `CLUB_MEMBERSHIP_RETENTION`, `PERIODIC_DESTRUCTION_INTERVAL` | off | erasure and periodic destruction | [account-lifecycle](docs/account-lifecycle.md), [retention-sweep](docs/retention-sweep.md) |
 | `CONTACT_CONSENT_*`, `COMMUNICATION_*`, `APP_PREFERENCE_CLIENTS` | off while the key is unset | consents and preferences | [contact-consents](docs/contact-consents.md), [communication-preferences](docs/communication-preferences.md) |
 | `ACCESS_REVIEWS_MODE` | `off` | Access reviews | [access-reviews](docs/access-reviews.md) |
 | `TEAM_DELEGATION*`, `TEAM_WORKSPACE*`, `TEAM_NOTICES`, `TEAM_*_NOTIFICATION`, `NEWS_*`, `MANAGEMENT_TERMS_*`, `APP_ASSIGNMENTS` | off | Team features and News | [team-delegation](docs/team-delegation.md), [team-workspace](docs/team-workspace.md), [news-workflow](docs/news-workflow.md) |
 | `TEAM_INVITATIONS`, `TEAM_INVITATION_TTL` | `off`, `336h` | Inviting an e-mail address to a Team | [team-invitations](docs/team-invitations.md) |
 | `ACCESS_REQUESTS` | `off` | Asking to join a Team, and approving it | [access-requests](docs/access-requests.md) |
+| `CLUB_MEMBERSHIP` | `off` | Yearly club memberships: recording payments, the years, a person's own membership, linking a record to the account that proves its address | [club-membership](docs/club-membership.md) |
 | `PUBLIC_COMPETITIONS`, `PUBLIC_COMPETITIONS_CACHE_TTL`, `PUBLIC_COMPETITIONS_LIVE_TTL` | off, 60s, 10s | The published competition results and the open tables for anyone, how long an answer is kept in memory, and how long a live table is | [public-competitions](docs/public-competitions.md) |
 | `PROBLEM_REPORTS`, `PROBLEM_REPORT_IMAGES`, `PROBLEM_REPORT_TEAM_NOTICES` | off | Problem reports from the apps, their screenshots and the notice to the owner team | [problem-reports](docs/problem-reports.md) |
 | `SECURITY_NOTIFICATION` | `off` | telling a person that their password, a key or an e-mail address changed | [account-security-notices](docs/account-security-notices.md) |
 | `RECORD_NOTIFICATION` | `off` | telling a person what others did to their own records | [record-notices](docs/record-notices.md) |
+| `COMPETITION_RESULT_NOTIFICATION` | `off` | telling the people in a Competition that its result was published | [competitions](docs/competitions.md#telling-the-competitors) |
+| `CLUB_MEMBERSHIP_NOTIFICATION` | `off` | telling a person that their yearly club membership was recorded or cancelled, while `CLUB_MEMBERSHIP` is on | [club-membership](docs/club-membership.md#mails) |
 | `TICKET_*`, `EVENT_*_NOTIFICATION`, `ATTENDANCE_MAIL`, `DOOR_STAFF_MAIL`, `CO_ORGANIZER_MAIL`, `FEEDBACK_NOTIFICATION` | `off` | Event and Ticket mails | the matching document below |
 | `MODULES_FILE` | unset | the versions of the admin panel's runtime modules on this deployment | [shell](docs/shell.md#runtime-modules) |
 | `GITHUB_ACTIVITY_*`, `MAP_*` | unset | GitHub activity, Event maps | [github-activity](docs/github-activity.md), [event-map](docs/event-map.md) |
@@ -384,7 +387,8 @@ values ([ADR 0049](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/
 files at start-up, under a PostgreSQL advisory lock so replicas starting together migrate one after the other,
 before it listens. Each `up` file has a matching `down` file. Each file starts with `SET LOCAL lock_timeout = '5s';`
 so a migration that waits for a lock fails fast instead of holding the table's reads and writes behind it
-(`internal/migrate` tests every file newer than 20261206160000).
+(`internal/migrate` tests every file newer than 20261206160000). Such a file leaves nothing behind and the release
+before goes on serving: run the release again, it applies what is missing.
 
 **Migration job.** `core-backend migrate`, from the same image, applies the migrations and exits; the release runs it
 in a one-off container before the deploy ([ADR 0050](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0050-secrets-rotate-nightly-and-database-logins-alternate.md), [ADR 0105](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0105-production-changes-go-through-an-approved-github-pipeline-and-a-pull-agent-applies-them-on-the-server.md)). It opens no port, starts
@@ -402,7 +406,7 @@ start-up as before. With the job, the server runs with `off` and a role that onl
 
 The same binary runs one-off commands: `core-backend <command> [flags]`, for example `healthcheck`, `migrate`,
 `retention-sweep`, `replay-from-backup`, `erasure-manual-step`, `team-structure-report`, `map-check`,
-`media-scan-selftest`, `import-instagram`. Each is documented beside its feature.
+`media-scan-selftest`, `import-instagram`, `import-team-history`. Each is documented beside its feature.
 
 ## Tests
 
@@ -509,6 +513,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [team-audit](docs/team-audit.md) ·
 [team-codes](docs/team-codes.md) ·
 [team-delegation](docs/team-delegation.md) ·
+[team-history-import](docs/team-history-import.md) ·
 [team-invitations](docs/team-invitations.md) ·
 [team-membership-mail](docs/team-membership-mail.md) ·
 [team-page-consent](docs/team-page-consent.md) ·

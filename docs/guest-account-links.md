@@ -75,6 +75,11 @@ gets to see or use another person's Ticket.
 | An account is opened or an address verified | Keycloak's `REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE` (sky-account's Personal e-mail confirmation) and admin `USER` events wake the user sync ([user-sync.md](user-sync.md)); its pass ends by reading the directory anew and linking (`sync`). A verification without such an event waits for the 5-minute pass. |
 | Once | `core-backend guest-account-link -apply` turns linking on and links what there is (`bulk`). |
 
+The same pass links the club memberships recorded for an address, by the rule
+above ([club-membership.md](club-membership.md#linking)). They follow
+`CLUB_MEMBERSHIP`, not the switch below, and no form of the command touches
+them.
+
 **The switch.** `guest_account_link_settings.enabled_at`: NULL links nothing
 anywhere, not even a new Ticket. The migration leaves it off. `-apply` turns it
 on, then links; `-off` and `-undo` turn it off. Every link's own write reads

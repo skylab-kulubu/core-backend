@@ -996,7 +996,7 @@ func TestHitRetentionPhysicallyDeletesExpiredPII(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	store := shorturl.NewPostgresStore(pool)
+	store := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	created, err := store.Create(ctx, shorturl.URL{ID: uuid.New(), Alias: "retention-test", URL: "https://example.com"})
 	if err != nil {
 		t.Fatal(err)
@@ -1155,6 +1155,7 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatalf("form respondents identity trigger: %v", err)
 	}
 	for _, name := range []string{
+		"migrations/20261224920000_club_memberships.down.sql",
 		"migrations/20261223201000_access_request_mails.down.sql",
 		"migrations/20261223200000_access_requests.down.sql",
 		"migrations/20261223181000_access_review_mails.down.sql",
@@ -1174,6 +1175,7 @@ func undoAccountLifecycleDependents(t *testing.T, pool *pgxpool.Pool) {
 		"migrations/20261124150000_venue_entries.down.sql",
 		"migrations/20261012180100_account_erasure_communication_preferences_step.down.sql",
 		"migrations/20261012180000_communication_preferences.down.sql",
+		"migrations/20261225200000_competition_advancement.down.sql",
 		"migrations/20261224790000_competition_visibility.down.sql",
 		"migrations/20261224770200_competition_import_kinds.down.sql",
 		"migrations/20261224770000_competition_imports.down.sql",

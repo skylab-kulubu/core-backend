@@ -124,6 +124,12 @@ const (
 	ActionCoOrganizerAdd    Action = "co_organizer.add"
 	ActionCoOrganizerRemove Action = "co_organizer.remove"
 	ActionCoOrganizerChange Action = "co_organizer.change"
+	// ActionMembershipYear is a year's club membership settings changed
+	// (docs/club-membership.md): no Group and no person. before (absent for
+	// a first setting) and after carry State.MembershipYear, never the
+	// payment note's text. A record and its cancellation write no row here:
+	// the record names who made them.
+	ActionMembershipYear Action = "club_membership.year"
 	// The user.* actions are a person's account changed from the panel's
 	// person card (docs/user-accounts.md): the target is the person
 	// (TargetUserID), with no Group (GroupID and GroupPath empty). before
@@ -179,6 +185,7 @@ var Actions = []Action{
 	ActionRaffleDraw, ActionRaffleForfeit,
 	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
+	ActionMembershipYear,
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
 	ActionUserRequiredActions, ActionUserCredentialRemove, ActionUserIdentityUnlink,
@@ -226,6 +233,10 @@ func (a Action) IsEventMessage() bool {
 func (a Action) IsKeycloak() bool {
 	return a == ActionKeycloakClient || a == ActionKeycloakRole
 }
+
+// targetless reports whether the action's target is neither a Group nor a
+// person: Keycloak's configuration or a club membership year.
+func (a Action) targetless() bool { return a.IsKeycloak() || a == ActionMembershipYear }
 
 // Outcome is how the write ended.
 type Outcome string
@@ -466,6 +477,9 @@ type State struct {
 	Export *ExportInfo `json:"export,omitempty"`
 	// Raffle is a raffle.* row's raffle; absent on every other row.
 	Raffle *RaffleInfo `json:"raffle,omitempty"`
+	// MembershipYear is a club_membership.year row's year; absent on every
+	// other row.
+	MembershipYear *MembershipYearInfo `json:"membershipYear,omitempty"`
 	// Operation and ResourceType are Keycloak's names of a console change
 	// (CREATE, UPDATE, DELETE, ACTION; GROUP, CLIENT, CLIENT_ROLE …), on a
 	// via console row; Composites the roles a role's composites gained or
@@ -531,6 +545,18 @@ type RaffleInfo struct {
 	// Forfeited and Promoted are a raffle.forfeit's positions.
 	Forfeited int `json:"forfeited,omitempty"`
 	Promoted  int `json:"promoted,omitempty"`
+}
+
+// MembershipYearInfo is a club_membership.year row's year
+// (docs/club-membership.md): the Season it is on, its first and last day
+// (YYYY-MM-DD) and the fee. The payment note may name a person and an
+// account number, so the row says only that it changed.
+type MembershipYearInfo struct {
+	SeasonID    string `json:"seasonId"`
+	StartsOn    string `json:"startsOn"`
+	EndsOn      string `json:"endsOn"`
+	FeeKurus    int    `json:"feeKurus"`
+	NoteChanged bool   `json:"noteChanged,omitempty"`
 }
 
 // SourceFormRespondents is ImportCounts.Source of a form respondents'
@@ -716,8 +742,8 @@ func (r Record) normalize() (Record, string) {
 		if r.GroupID != "" || r.GroupPath != "" {
 			return r, "invalid_path"
 		}
-	} else if r.Action.IsKeycloak() {
-		// Keycloak's configuration: no Group, no path, no person.
+	} else if r.Action.targetless() {
+		// No Group, no path, no person.
 		if r.TargetUserID != uuid.Nil {
 			return r, "invalid_target"
 		}
@@ -737,12 +763,12 @@ func (r Record) normalize() (Record, string) {
 			return r, "invalid_group"
 		}
 	}
-	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && !r.Action.IsCoOrganizer() && !r.Action.IsEventMessage()) {
+	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.targetless() && !r.Action.IsCoOrganizer() && !r.Action.IsEventMessage()) {
 		if !strings.HasPrefix(r.GroupPath, "/") || utf8.RuneCountInString(r.GroupPath) > MaxPath || !utf8.ValidString(r.GroupPath) {
 			return r, "invalid_path"
 		}
 	}
-	if !r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && r.Action.targetsPerson() != (r.TargetUserID != uuid.Nil) {
+	if !r.Action.IsApp() && !r.Action.IsUser() && !r.Action.targetless() && r.Action.targetsPerson() != (r.TargetUserID != uuid.Nil) {
 		return r, "invalid_target"
 	}
 	r.Actor.Client = cut(r.Actor.Client, MaxIdentifier)
@@ -833,6 +859,13 @@ func (s *State) normalize() *State {
 		if _, err := uuid.Parse(s.Raffle.ID); err == nil {
 			info := *s.Raffle
 			out.Raffle = &info
+		}
+	}
+	if s.MembershipYear != nil {
+		if _, err := uuid.Parse(s.MembershipYear.SeasonID); err == nil {
+			year := *s.MembershipYear
+			year.StartsOn, year.EndsOn = cut(year.StartsOn, MaxIdentifier), cut(year.EndsOn, MaxIdentifier)
+			out.MembershipYear = &year
 		}
 	}
 	for _, name := range RecordedAttributes {

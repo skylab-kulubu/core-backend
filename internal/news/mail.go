@@ -32,6 +32,8 @@ type Mailer interface {
 type Audiences interface {
 	Enabled() bool
 	Resolve(ctx context.Context, req commpref.AudienceRequest, after uuid.UUID, limit int, countOnly bool) (commpref.AudiencePage, error)
+	// CurrentYear is the membership year whose members an e-mail may go to.
+	CurrentYear(ctx context.Context) (commpref.AudienceYear, error)
 }
 
 // MailPeople reads a person's Primary address (teammail.DirectoryPeople).
@@ -47,6 +49,9 @@ type Mail struct {
 	// Summary: the sites have News pages, so a summary has somewhere to read
 	// on. Without them SkyNotify sends the whole text instead.
 	Summary bool
+	// Totals reads what came of a News's e-mails (measures_job.go); nil, nothing
+	// is read.
+	Totals MailTotals
 }
 
 // SendMailWith turns the e-mails on (NEWS_MAIL), before anything runs. Without
@@ -67,6 +72,10 @@ type MailCapabilities struct {
 	// Summary false: a summary goes as the whole text, the sites have no page
 	// to read on yet.
 	Summary bool `json:"summary"`
+	// YearMembers is the membership year whose members the caller may e-mail;
+	// null for whoever may not choose them, while there is no year, and while
+	// the club memberships are off.
+	YearMembers *commpref.AudienceYear `json:"yearMembers"`
 }
 
 func (s *Service) mailCapabilities() MailCapabilities {
@@ -74,6 +83,38 @@ func (s *Service) mailCapabilities() MailCapabilities {
 		return MailCapabilities{}
 	}
 	return MailCapabilities{Enabled: true, Summary: s.mail.Summary}
+}
+
+// choosesAny reports whether c may e-mail anyone: everyone registered, the
+// year's members, any Team.
+func (c *caller) choosesAny() bool { return c.manage || c.approve }
+
+// currentYear is the year whose members an e-mail may go to now.
+func (s *Service) currentYear(ctx context.Context) (commpref.AudienceYear, error) {
+	if s.mail.Audiences == nil {
+		return commpref.AudienceYear{}, errYearUnavailable
+	}
+	year, err := s.mail.Audiences.CurrentYear(ctx)
+	switch {
+	case errors.Is(err, commpref.ErrYearMembersOff), errors.Is(err, commpref.ErrYearNotSet):
+		return year, errYearUnavailable
+	case err != nil:
+		return year, unavailable(err)
+	}
+	return year, nil
+}
+
+// yearStands is the year of an audience of its members, refused unless it is
+// today's: the e-mail never goes to another year's members, nor to everyone.
+func (s *Service) yearStands(ctx context.Context, a EmailAudience) (commpref.AudienceYear, error) {
+	if a.SeasonID == nil {
+		return commpref.AudienceYear{}, fieldProblem(422, CodeFieldInvalid, "email", "the year's members name their year (seasonId)")
+	}
+	year, err := s.currentYear(ctx)
+	if err == nil && year.SeasonID != *a.SeasonID {
+		err = errYearChanged
+	}
+	return year, err
 }
 
 // request is the e-mail v asks for: as its Leader passed it on, else as it was
@@ -85,12 +126,18 @@ func (v Version) request() *Email {
 	return requested(v.Email)
 }
 
-func (a EmailAudience) empty() bool { return !a.All && len(a.TeamIDs) == 0 }
+func (a EmailAudience) empty() bool { return !a.All && !a.YearMembers && len(a.TeamIDs) == 0 }
 
-// key names the audience: the same Teams in any order are one.
+// key names the audience: the same Teams in any order are one, and each
+// year's members their own.
 func (a EmailAudience) key() string {
-	if a.All {
+	switch {
+	case a.All:
 		return "members"
+	case a.YearMembers && a.SeasonID != nil:
+		return "year_members:" + a.SeasonID.String()
+	case a.YearMembers:
+		return "year_members"
 	}
 	ids := idStrings(a.TeamIDs)
 	slices.Sort(ids)
@@ -114,6 +161,8 @@ const (
 	CodeEmailTestLimit          = "news_email_test_limit"
 	CodeEmailNoAddress          = "news_email_no_address"
 	CodeEmailUnavailable        = "news_email_unavailable"
+	CodeEmailYearUnavailable    = "news_email_year_unavailable"
+	CodeEmailYearChanged        = "news_email_year_changed"
 
 	// WarnEmailOff: the approval left the e-mail out, e-mails are off.
 	WarnEmailOff = CodeEmailOff
@@ -124,6 +173,8 @@ var (
 	errAudienceRequired = fieldProblem(422, CodeEmailAudienceRequired, "email", "say who the e-mail goes to")
 	errAlreadySent      = fieldProblem(409, CodeEmailAlreadySent, "email", "this News already went, or is about to go, to this audience")
 	errNoStatement      = fieldProblem(422, CodeIncomplete, "email", "say that the e-mail's purpose is not promotion (commercialContentAbsent)")
+	errYearUnavailable  = fieldProblem(409, CodeEmailYearUnavailable, "email", "there is no membership year to e-mail the members of")
+	errYearChanged      = fieldProblem(409, CodeEmailYearChanged, "email", "the audience's membership year is not the current one: choose the audience again")
 )
 
 // email checks a draft's request. What the writer did not change passes: a
@@ -161,17 +212,21 @@ func (k check) email(ctx context.Context, next *Content) error {
 
 // emailAudience refuses an audience the caller may not choose: YK chooses any,
 // a Leader Teams they lead (their own and those below), a member none: the
-// Leader chooses as they pass the version on.
+// Leader chooses as they pass the version on. The year's members are refused
+// to anyone once their year is not today's.
 func (s *Service) emailAudience(ctx context.Context, c *caller, basis string, a EmailAudience) error {
 	refused := func(why string) error { return fieldProblem(422, CodeEmailAudienceNotAllowed, "email", why) }
-	yk := c.manage || c.approve
+	yk := c.choosesAny()
 	switch {
 	case a.empty():
 		return nil
 	case !yk && basis == BasisMember:
 		return refused("the Team's Leader chooses who the e-mail goes to")
-	case !yk && a.All:
+	case !yk && (a.All || a.YearMembers):
 		return refused("a Leader e-mails their own Teams; YK every member")
+	case a.YearMembers:
+		_, err := s.yearStands(ctx, a)
+		return err
 	}
 	for _, id := range a.TeamIDs {
 		g, found, err := c.team(ctx, id)
@@ -277,6 +332,24 @@ func (s *Service) passOn(w *wtx, v Version, in *ForwardEmail) (*Email, error) {
 		return nil, nil
 	}
 	return &out, nil
+}
+
+// approvableYear refuses the approval of an e-mail to the members of a year
+// that is not today's. It reads the year before the approval's transaction;
+// SkyNotify asks for the audience by the year again as the e-mail goes.
+func (s *Service) approvableYear(ctx context.Context, p authz.Principal, id uuid.UUID, in ApproveInput) error {
+	if s.mail == nil || in.Email == nil || !in.Email.Approved {
+		return nil
+	}
+	n, a, err := s.read(ctx, s.callerOf(p), id)
+	if err != nil || !a.Approve || n.Pending == nil || n.Pending.ID != in.VersionID {
+		// Refused with the decision itself.
+		return err
+	}
+	if e := n.Pending.request(); e != nil && e.Audience.YearMembers {
+		_, err = s.yearStands(ctx, e.Audience)
+	}
+	return err
 }
 
 // approvedMail is the request the approval keeps: nil when there is none, YK
@@ -389,9 +462,11 @@ func (w *wtx) withdrawMail(live *Email, ev Event) (bool, error) {
 
 // EmailCount answers GET /v1/news/{id}/email/count.
 type EmailCount struct {
-	Audience EmailAudience            `json:"audience"`
-	Counts   commpref.AudienceCounts  `json:"counts"`
-	Skipped  commpref.AudienceSkipped `json:"skipped"`
+	Audience EmailAudience `json:"audience"`
+	// Year names the year of the year's members; absent on the others.
+	Year    *commpref.AudienceYear   `json:"year,omitempty"`
+	Counts  commpref.AudienceCounts  `json:"counts"`
+	Skipped commpref.AudienceSkipped `json:"skipped"`
 	// Format is what was asked for; SentFormat what goes: a summary goes as the
 	// whole text while the sites have no page to read on.
 	Format     string `json:"format"`
@@ -444,6 +519,14 @@ func (s *Service) EmailCount(ctx context.Context, p authz.Principal, id uuid.UUI
 		if err := email(&Email{Audience: *asked}); err != nil {
 			return EmailCount{}, err
 		}
+		if asked.YearMembers && asked.SeasonID == nil && c.choosesAny() {
+			// Today's: what the answer names, and the request then does.
+			year, err := s.currentYear(ctx)
+			if err != nil {
+				return EmailCount{}, err
+			}
+			asked.SeasonID = &year.SeasonID
+		}
 		if audience = *asked; !sameJSON(audience, v.Email.Audience) {
 			if err := s.emailAudience(ctx, c, a.Basis, audience); err != nil {
 				return EmailCount{}, err
@@ -456,18 +539,28 @@ func (s *Service) EmailCount(ctx context.Context, p authz.Principal, id uuid.UUI
 	if s.mail.Audiences == nil || !s.mail.Audiences.Enabled() {
 		return EmailCount{}, problem(503, CodeEmailUnavailable, "the audience cannot be read")
 	}
-	req := commpref.AudienceRequest{Type: commpref.AudienceMembers, Kind: commpref.Kind(n.Kind), Visibility: commpref.VisibilityPublic}
-	if !audience.All {
+	req := commpref.AudienceRequest{Type: commpref.AudienceMembers, Kind: commpref.Kind(n.Kind), Visibility: commpref.VisibilityPublic, WithoutAccount: true}
+	switch {
+	case audience.All:
+	case audience.YearMembers:
+		if req.Type = commpref.AudienceYearMembers; audience.SeasonID != nil {
+			req.SeasonID = *audience.SeasonID
+		}
+	default:
 		req.Type, req.Teams = commpref.AudienceTeams, idStrings(audience.TeamIDs)
 	}
 	page, err := s.mail.Audiences.Resolve(ctx, req, uuid.Nil, 1, true)
 	switch {
 	case errors.Is(err, commpref.ErrUnknownTeam):
 		return EmailCount{}, fieldProblem(422, CodeTeamInvalid, "email", "an audience's Team is no Team")
+	case errors.Is(err, commpref.ErrYearMembersOff), errors.Is(err, commpref.ErrYearNotSet):
+		return EmailCount{}, errYearUnavailable
+	case errors.Is(err, commpref.ErrYearChanged):
+		return EmailCount{}, errYearChanged
 	case err != nil:
 		return EmailCount{}, unavailable(err)
 	}
-	out := EmailCount{Audience: audience, Counts: page.Counts, Skipped: page.Skipped, Format: v.Email.Format,
+	out := EmailCount{Audience: audience, Year: page.Year, Counts: page.Counts, Skipped: page.Skipped, Format: v.Email.Format,
 		SentFormat: s.mail.sentFormat(v.Email.Format)}
 	switch err := s.store.mailFree(ctx, s.store.pool, id, audience); {
 	case errors.Is(err, errAlreadySent):
@@ -564,7 +657,14 @@ func (s *Service) testVariables(ctx context.Context, c *caller, n News, v Versio
 	if preheader == "" {
 		preheader = data.Summary
 	}
-	reason, category := "SKY LAB üyesi olduğun için", "Kulüp geneli · "+label
+	reason, category := commpref.MembersReason, "Kulüp geneli · "+label
+	if v.Email.Audience.YearMembers {
+		year, err := s.yearStands(ctx, v.Email.Audience)
+		if err != nil {
+			return nil, err
+		}
+		reason = commpref.YearMembersReason(year.Label)
+	}
 	if ids := v.Email.Audience.TeamIDs; len(ids) > 0 {
 		g, found, err := c.team(ctx, ids[0])
 		if err != nil {

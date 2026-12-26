@@ -47,6 +47,9 @@ type Options struct {
 	// Notifier sends the notices through Notify (newsnotice.Sender); nil logs and
 	// counts them as unsent.
 	Notifier Notifier
+	// ShortLinks reads and opens the News's short links (shorturl.Service);
+	// nil has none.
+	ShortLinks ShortLinks
 	// Names reads the names of the people an answer names (its people):
 	// AccountNames over core's accounts; nil names no one ({}).
 	Names Names
@@ -74,6 +77,7 @@ type Service struct {
 	revalidate map[string]RevalidateHook
 	notifier   Notifier
 	names      Names
+	links      ShortLinks
 	// privilegedRoots: for who sees a hidden Team (seesTeam).
 	privilegedRoots []string
 	logf            func(string, ...any)
@@ -110,7 +114,7 @@ func NewService(o Options) (*Service, error) {
 	}
 	return &Service{mode: o.Mode, store: o.Store, dir: o.Dir, az: o.Authz, events: o.Events, seasons: o.Seasons,
 		surfaces: o.Surfaces, media: o.Media, outbox: o.Outbox, inscribed: o.Inscribed, addresses: o.Addresses, revalidate: o.Revalidate, notifier: o.Notifier,
-		names: o.Names, privilegedRoots: o.PrivilegedRoots, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
+		names: o.Names, links: o.ShortLinks, privilegedRoots: o.PrivilegedRoots, logf: o.Logf, metrics: newMetrics(), now: o.Now}, nil
 }
 
 // Mode is the switch the service runs with.

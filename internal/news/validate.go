@@ -22,9 +22,11 @@ type Events interface {
 	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
 }
 
-// Seasons reads the Seasons a News links (season.Store).
+// Seasons reads the Seasons a News links, and those its measures are summed
+// up by (season.Store).
 type Seasons interface {
 	Get(ctx context.Context, id uuid.UUID) (season.Season, error)
+	List(ctx context.Context, activeOnly bool) ([]season.Season, error)
 }
 
 // MediaRef is a Media a version names, as the check answers it for the
@@ -454,8 +456,17 @@ func email(e *Email) error {
 	if e.Format != "" && e.Format != EmailFormatFull && e.Format != EmailFormatSummary {
 		return fieldProblem(422, CodeFieldInvalid, "email", "format is full or summary")
 	}
-	if len(e.Audience.TeamIDs) > MaxEmailTeams || e.Audience.All && len(e.Audience.TeamIDs) > 0 {
-		return fieldProblem(422, CodeFieldInvalid, "email", "every member, or at most 20 Teams")
+	chosen := 0
+	for _, named := range []bool{e.Audience.All, len(e.Audience.TeamIDs) > 0, e.Audience.YearMembers} {
+		if named {
+			chosen++
+		}
+	}
+	if chosen > 1 || len(e.Audience.TeamIDs) > MaxEmailTeams {
+		return fieldProblem(422, CodeFieldInvalid, "email", "everyone registered, the year's members, or at most 20 Teams")
+	}
+	if e.Audience.SeasonID != nil && !e.Audience.YearMembers {
+		return fieldProblem(422, CodeFieldInvalid, "email", "only the year's members name a year")
 	}
 	return nil
 }

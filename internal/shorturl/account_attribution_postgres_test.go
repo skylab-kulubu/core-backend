@@ -24,7 +24,7 @@ func TestRecordHitCannotRaceAccountAnonymizationAndRestoreAttribution(t *testing
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "attribution@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	urls := shorturl.NewPostgresStore(pool)
+	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "atomic-attribution", URL: "https://example.test"})
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestRecordHitDropsUnknownSubjectBeforeDatabaseGuard(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	urls := shorturl.NewPostgresStore(pool)
+	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "unknown-attribution", URL: "https://example.test"})
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestRecordHitAndDisableUseSubjectBeforeURLLockOrder(t *testing.T) {
 	if _, _, err := user.NewService(users).Ensure(ctx, actorID, user.Profile{Email: "url-lock-order@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	urls := shorturl.NewPostgresStore(pool)
+	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "lock-order", URL: "https://example.test"})
 	if err != nil {
 		t.Fatal(err)

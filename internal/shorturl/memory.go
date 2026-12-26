@@ -59,6 +59,36 @@ func (s *MemoryStore) GetByForm(_ context.Context, formID uuid.UUID) (URL, error
 	return URL{}, ErrNotFound
 }
 
+func (s *MemoryStore) GetByNews(_ context.Context, newsID uuid.UUID) (URL, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u, ok := s.currentNewsLinkLocked(newsID); ok {
+		return u, nil
+	}
+	return URL{}, ErrNotFound
+}
+
+// currentNewsLinkLocked is the News's active shared link: the row
+// urls_current_news_idx keeps unique. Callers hold s.mu.
+func (s *MemoryStore) currentNewsLinkLocked(newsID uuid.UUID) (URL, bool) {
+	for _, u := range s.byID {
+		if u.DisabledAt == nil && u.NewsID != nil && *u.NewsID == newsID {
+			return u, true
+		}
+	}
+	return URL{}, false
+}
+
+func (s *MemoryStore) OpenNewsLink(_ context.Context, u URL) (URL, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if link, ok := s.currentNewsLinkLocked(*u.NewsID); ok {
+		return link, false, nil
+	}
+	link, err := s.createLocked(u)
+	return link, err == nil, err
+}
+
 // currentFormLinkLocked is the form's active link other than except: the row
 // urls_current_form_idx keeps unique. Callers hold s.mu.
 func (s *MemoryStore) currentFormLinkLocked(formID, except uuid.UUID) (URL, bool) {
@@ -174,6 +204,10 @@ func (s *MemoryStore) FormSources(_ context.Context, formID uuid.UUID, since tim
 func (s *MemoryStore) Create(_ context.Context, u URL) (URL, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.createLocked(u)
+}
+
+func (s *MemoryStore) createLocked(u URL) (URL, error) {
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}
@@ -303,6 +337,11 @@ func (s *MemoryStore) Restore(_ context.Context, id uuid.UUID) error {
 	}
 	if u.DisabledAt != nil && u.FormID != nil {
 		if _, taken := s.currentFormLinkLocked(*u.FormID, id); taken {
+			return ErrConflict
+		}
+	}
+	if u.DisabledAt != nil && u.NewsID != nil {
+		if _, taken := s.currentNewsLinkLocked(*u.NewsID); taken {
 			return ErrConflict
 		}
 	}

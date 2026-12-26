@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
@@ -101,22 +102,41 @@ func (s *PostgresStore) Update(ctx context.Context, in Season) (Season, error) {
 }
 
 func (s *PostgresStore) Archive(ctx context.Context, id uuid.UUID, actorID *uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE seasons
-		SET archived_at = COALESCE(archived_at, now()),
-			archived_by = CASE WHEN archived_at IS NULL THEN $2 ELSE archived_by END,
-			updated_at = CASE WHEN archived_at IS NULL THEN now() ELSE updated_at END
-		WHERE id = $1`, id, actorID)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if actorID != nil {
+		// Before the row, as whoever records a payment takes the two.
+		if err := subjectlock.Lock(ctx, tx, *actorID); err != nil {
+			return err
+		}
+	}
+	// A payment being recorded holds the row (membership.PostgresStore), so
+	// after this it is either seen below or refused.
+	var archived bool
+	err = tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL FROM seasons WHERE id = $1 FOR UPDATE`, id).Scan(&archived)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil || archived {
+		return err
+	}
+	var recorded bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM club_memberships WHERE season_id = $1)`, id).Scan(&recorded); err != nil {
+		return err
+	}
+	if recorded {
+		return ErrHasMemberships
+	}
+	if _, err := tx.Exec(ctx, `UPDATE seasons SET archived_at = now(), archived_by = $2, updated_at = now() WHERE id = $1`, id, actorID); err != nil {
 		if subjectlock.IsInactiveAccountReference(err) {
 			return ErrForbidden
 		}
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
@@ -126,6 +146,10 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
 			archived_by = NULL,
 			updated_at = CASE WHEN archived_at IS NOT NULL THEN now() ELSE updated_at END
 		WHERE id = $1`, id)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.ConstraintName == "seasons_membership_year_excl" {
+		return ErrMembershipOverlap
+	}
 	if err != nil {
 		return err
 	}
