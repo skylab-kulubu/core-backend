@@ -138,9 +138,9 @@ are to score, each with its state for every judge:
 | `own_entrant` | they are in the Entrant |
 
 A judge who was taken off is there for what they scored, with `scoresExcludedAt`
-when that is left out of the scores. Before the first result
-is published the answer has no points. After it, `given` is what each judge
-gave, with the comment.
+when that is left out of the scores. Before the first result is published the
+answer has no points. After it, `given` is what each judge gave, with the
+comment.
 
 ## Data
 

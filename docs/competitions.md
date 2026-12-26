@@ -886,7 +886,8 @@ It is a new computation over the same ledger:
 
 - `strategy`, `config`, the dates, an Item's `config` and archiving an Item
   (or taking it back) need a `reason` once the Competition is `running` or
-  `closed`, or has a live row in the Stage (`400 reason_required`). A new
+  `closed`, or has a live row or a judge's score that counts in the Stage
+  (`400 reason_required`). A new
   Item, a `key`, a `name` and a `position` change no score and need none.
 - Every change raises `configVersion`, so a preview from before it is not
   published (`409 result_changed`), and is a row of the **History**, with the
@@ -1026,8 +1027,8 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 - Equal sums rank by the place in the last Stage, so a tiebreak there decides;
   who is equal there too shares the rank.
 - The whole rule is written each time. `reason` is required once the
-  Competition runs or is closed, or a Stage has a live row. The Stages' own
-  tables do not change.
+  Competition runs or is closed, or a Stage has a live row or a judge's score
+  that counts. The Stages' own tables do not change.
 
 The preview and a published version have `composite`: the rule and the Stages
 with their names and weights of that moment; it is absent under `last_stage`.
