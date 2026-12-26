@@ -248,6 +248,11 @@ func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID, visi
 // lockCompetition reads the Competition for a change to it within tx,
 // archived or not: whoever changes it at the same time waits, so the change's
 // audit row says what it really changed.
+//
+// Whoever holds more than one of these rows takes them in this order, so no
+// two wait for each other: the Event, the Competition, its Series, an Entrant,
+// Tickets. An account's erasure does too (lockCompetitionSubmissions in
+// internal/user).
 func lockCompetition(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Competition, error) {
 	c, err := scanCompetition(tx.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions
 		WHERE id = $1 FOR NO KEY UPDATE`, id))
