@@ -5,7 +5,7 @@
 ```json
 {
   "apps": [
-    {"id": "admin", "name": "Yönetim", "description": "Üyeler ve etkinlikler", "icon": "shield-check", "url": "https://admin.yildizskylab.com"},
+    {"id": "admin", "name": "Yönetim", "description": "Kişiler ve etkinlikler", "icon": "shield-check", "url": "https://admin.yildizskylab.com"},
     {"id": "mail", "name": "Mail", "description": "Kulüp e-postası", "icon": "mail", "url": "https://mail.yildizskylab.com"},
     {"id": "account", "name": "Hesap merkezi", "description": "Profil, giriş ve güvenlik", "icon": "circle-user", "url": "https://my.yildizskylab.com"}
   ],

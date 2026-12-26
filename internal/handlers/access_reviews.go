@@ -175,7 +175,7 @@ type accessReviewStartBody struct {
 // Start answers POST /v1/access-reviews.
 //
 //	@Summary		Elle gözden geçirme başlat
-//	@Description	opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer ve en çok 30 gün sonra başlar. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Sezonun yıllık gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.
+//	@Description	opensAt gününün başından closesAt gününün sonuna (İstanbul), iki gün de sayılarak 3–60 gün sürer ve en çok 30 gün sonra başlar. opensAt bugün ise Keycloak okunur okunmaz açılır; o ana dek status opening'dir. Aynı anda tek gözden geçirme olur. Yılın gözden geçirmesini core kendisi başlatır; elle başlatılan bitmeden yıllık olan başlamaz. ACCESS_REVIEWS_MODE=dry-run iken başlatılan denemedir ve öyle kalır. Yetki: groups:manage ya da ADMIN, YK grubu.
 //	@ID				startAccessReview
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak
@@ -220,7 +220,7 @@ func (h *AccessReviewsHandler) Start(c fiber.Ctx) error {
 // Close answers POST /v1/access-reviews/{reviewId}/close.
 //
 //	@Summary		Gözden geçirmeyi erken kapat
-//	@Description	Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan (opening) doğrudan closed olur; o yıllık gözden geçirmeyse sezonunki sayılmaz ve en geç bir saat içinde yenisi başlar. Yıllık olanın hiç başlamaması için ACCESS_REVIEWS_MODE=off gerekir. Kapanan geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.
+//	@Description	Açık gözden geçirme closing olur: artık karar almaz, gerisini core'un işi yapar. Listesi henüz yazılmamış olan (opening) doğrudan closed olur; o yıllık gözden geçirmeyse yılınki sayılmaz ve en geç bir saat içinde yenisi başlar. Yıllık olanın hiç başlamaması için ACCESS_REVIEWS_MODE=off gerekir. Kapanan geri açılamaz. Yetki: groups:manage ya da ADMIN, YK grubu.
 //	@ID				closeAccessReview
 //	@Tags			Erişim gözden geçirme
 //	@Security		keycloak

@@ -195,14 +195,14 @@ type Screen struct {
 	// Teams are the person's teams, as trees from their top teams, every
 	// sub-team included.
 	Teams []TeamRow `json:"teams"`
-	// Following are the other teams the person made a choice on (Karar
-	// D7: following is off by default), as trees.
+	// Following are the other teams the person made a choice on
+	// (following is off by default), as trees.
 	Following []TeamRow `json:"following"`
 	// Followable are the publicly listed teams outside both lists.
 	Followable []TeamRef `json:"followable"`
 	// Tracking is whether the person is tracked (TrackingState): no
-	// channel, no category of the lists above. Kept for one release after
-	// B9 for an older Account center.
+	// channel, no category of the lists above. Kept only for an older
+	// Account center.
 	Tracking TrackingState `json:"tracking"`
 	// Partial marks the answer to a PUT that needed no team tree (tracking,
 	// Event notifications) while Keycloak did not answer: push's master

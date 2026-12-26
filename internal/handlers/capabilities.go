@@ -231,7 +231,7 @@ type capabilitiesAnswer struct {
 	EditableSites []editablesites.Site `json:"editableSites"`
 	// ExpiredManagementMemberships are the caller's YK, DK and Team Leader
 	// memberships whose term has expired (they are still in the Group):
-	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
+	// the panel's banner. A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
 	// PendingAccessRequests is how many waiting access requests the caller
