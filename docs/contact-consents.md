@@ -342,7 +342,12 @@ role of the `core` client, whose client is mapped to a source in
 
 - `GET /v1/consents/audience?purpose=event_invitations|promotional&after={id}&limit={1..1000}` →
   `200 {"items": [...], "next": "{id}"|null}`. Each item:
-  `{"id", "email", "subject": "account"|"address", "confirmedAt", "textVersion", "withdrawUrl", "renewalDue", "renewalRequestedAt"?, "renewUrl"?}`.
+  `{"id", "email", "subject": "account"|"address", "sub"?, "confirmedAt", "textVersion", "withdrawUrl", "renewalDue", "renewalRequestedAt"?, "renewUrl"?}`.
+  `sub` is on a person's own grant (`subject` `account`) alone: their account,
+  as `recipients/resolve` names it for each of their verified addresses, so
+  that a form answered with the School e-mail finds the consent the account
+  gave ([news-audience.md](news-audience.md#recipients)). A grant given for an
+  address names none and covers that address alone.
   Only confirmed, open grants, in id order. The same address can appear twice
   (a member's own grant and one given for the address): send one mail per
   address. Put `withdrawUrl` in the footer and the `List-Unsubscribe` header.

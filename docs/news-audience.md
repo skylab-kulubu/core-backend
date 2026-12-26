@@ -244,7 +244,6 @@ goes on without them. Whose the address is follows the
 | an account verified it | that account is the member, at its own Primary e-mail and by its own choice |
 | an account has it unverified, or two accounts have it | nobody; `unverified` on `year_members` |
 | two records have it | mailed once |
-| emptied by the [retention](club-membership.md#retention) | nobody; `noAccount` |
 
 An address that is one account's verified Primary e-mail is that account's even
 when another account has it verified as its school or personal address: the mail

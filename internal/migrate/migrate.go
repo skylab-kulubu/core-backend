@@ -3718,6 +3718,67 @@ $guard$)
 	20261225310100: `
 		SELECT 1 FROM pg_constraint
 		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
+	// What Entrants hand in for a Stage (docs/competition-submissions.md):
+	// the three tables, the guards of their account links, the triggers that
+	// write the files' Media attachments, and the role tables that know
+	// their role.
+	20261226100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_submission_settings') IS NOT NULL
+		  AND to_regclass('public.competition_submission_versions') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files_media_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_submission_settings') AND tgname = 'competition_submission_settings_require_active_editor'
+				OR tgrelid = to_regclass('public.competition_submission_versions') AND tgname IN (
+					'competition_submission_versions_require_active_submitter', 'competition_submission_versions_require_active_decider'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('competition_submission_files_attachments_insert', 4),
+				('competition_submission_files_attachments_update', 16),
+				('competition_submission_files_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.competition_submission_files')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'competition_submission') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'', ''competition_submission'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'')%'
+		  )`,
+	// The lifecycle record's kinds of an organizer's submission and decision,
+	// NOT VALID in the first and validated in the second.
+	20261226110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	20261226110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	// And of a submission emptied on request.
+	20261226130000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	20261226130100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
