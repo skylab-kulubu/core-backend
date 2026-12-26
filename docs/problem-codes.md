@@ -327,6 +327,15 @@ one that is not a UUID or comes with a `period`.
 | 409 | `entrants_exist` | | `entrantMode` does not change once the Competition has an Entrant, one that is out included. |
 | 409 | `team_name_taken` | | Another team of the Competition has the name, case aside, `İ`, `I`, `ı` and `i` being the same. |
 | 400 | `team_import_refused` | `errors`: `[{line, code}]` | A list of teams with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Teams from a list"). `import_empty` and `import_unreadable` (400), `import_too_large` and `import_too_many_rows` (413) are the attendee import's. |
+| 409 | `submissions_not_taken` | | The Stage takes no submissions ([competition-submissions.md](competition-submissions.md)). This and the next four are `submitRefusal` in the Entrant's own view too, as is `competition_status`: the Competition is neither open nor running. |
+| 409 | `submission_not_open` | | The Stage takes submissions, but not yet. |
+| 409 | `submission_closed` | | The Stage's close has passed, by core's clock. |
+| 409 | `submission_disqualified` | | The Entrant's last submission was disqualified; it sends no other. |
+| 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most their own people may. An organizer still sends one for them. |
+| 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
+| 404 | `submission_not_found` | | The submission an organizer decides on or empties is not the Stage's. |
+| 409 | `submission_changed` | `lastVersion`, `lastStatus?` | The submission is not the Entrant's last any more, its content is gone (a disqualified one may still go back to `pending`), its status is not `basedOnStatus`, or the last version is not `basedOnVersion`. The fields are the last version's now: 0 and no status when there is none. Reload it. |
+| 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
 | 400 | `missing_field` | | The import has no `basedOn`. Ask for the preview first. |
@@ -468,6 +477,21 @@ Entrant is named twice.
 | `award_position_invalid` | Awards | `position` is not a place in the list. |
 | `award_not_manual` | an Award's recipients | The Award goes by its range, not by hand. |
 | `too_many_awards` | create an Award | The Competition has 100 already, archived ones included. |
+| `submission_empty` | hand in | Neither `links` nor `files`. |
+| `submission_too_many_links` | hand in | More than 5 `links`. |
+| `submission_link_invalid` | hand in | A link is not an `https` address with a host, names a user, has a space or an invisible character, or is longer than 500 characters. |
+| `submission_links_not_taken` | hand in | The Stage takes no links. |
+| `submission_too_many_files` | hand in | More `files` than the Stage takes, or than 10. |
+| `submission_duplicate_file` | hand in | A Media is named twice. |
+| `submission_files_not_taken` | hand in | The Stage takes no files. |
+| `submission_file_type_not_taken` | hand in | A file's type is not one the Stage takes. |
+| `submission_file_too_big` | hand in | A file is bigger than the Stage takes. |
+| `submission_status_invalid` | decide on a submission | `status` is not `pending`, `accepted`, `rejected`, `hidden` or `disqualified`. |
+| `submission_window_invalid` | submission settings | No `closesAt`, or `opensAt` is not before it. |
+| `submission_takes_nothing` | submission settings | Neither `acceptsLinks` nor `acceptsFiles`. |
+| `submission_max_files_invalid` | submission settings | `maxFiles` is not 1–10. |
+| `submission_max_file_size_invalid` | submission settings | `maxFileMib` is not 1–50. |
+| `submission_file_types_invalid` | submission settings | `fileTypes` is empty or names a type submissions do not take. |
 | `invalid_input` | any | Fallback for an input error without its own reason. |
 
 Character limits count characters, not bytes. The existing

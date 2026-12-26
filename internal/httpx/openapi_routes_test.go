@@ -15,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
@@ -119,6 +120,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.ProblemReportImages = &reportImageReader{}
 	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
+	deps.CompetitionSubmissions = &competition.Submissions{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}

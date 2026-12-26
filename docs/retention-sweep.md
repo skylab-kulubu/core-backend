@@ -59,7 +59,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v37)
+## Rules (rule set v39)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -329,6 +329,13 @@ A Competition's staff ([`competitions.md`](competitions.md#staff); rule set v34;
 | Rule | Selects | Period | Action |
 |---|---|---|---|
 | `competition_staff` | a `competition_staff` row, taken back or not | `CompetitionStaffPeriod`, 90 days after the Event end, as `co_organizer_people`; one of an Event with no date is counted as `anchorless`, never changed | row deleted (a relationship row). The person's rights end 30 days after the Event, before the row goes. The lifecycle record then no longer names them |
+
+What Entrants handed in ([`competition-submissions.md`](competition-submissions.md#retention); rule set v39), whatever `COMPETITION_SUBMISSIONS` says
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_submission_files` | a `competition_submission_files` row, but one of the last version of an Entrant with an award in the last published result (the Club archive's) | `CompetitionSubmissionPeriod`, a year after the Event end; one of an Event with no date is counted as `anchorless`, never changed | row deleted; its Media is detached and purged 30 days later as any detached Media |
+| `competition_submission_content` | a `competition_submission_versions` row that still has its content, but the same last version | the same | `links` and `status_reason` emptied, `submitted_by` and `status_by` cleared, `content_removed_at` set; the version, its time and its status stay |
 
 ## Schedule, lock and periods
 
