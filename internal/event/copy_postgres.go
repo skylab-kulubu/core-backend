@@ -48,6 +48,9 @@ func (s *PostgresStore) Copy(ctx context.Context, plan CopyPlan) (Event, []strin
 		return Event{}, nil, err
 	}
 	defer tx.Rollback(ctx)
+	if err := lockEventWrites(ctx, tx); err != nil {
+		return Event{}, nil, err
+	}
 	// The source, locked against a concurrent archive: a copy is made
 	// from a current Event.
 	var sourceID uuid.UUID
