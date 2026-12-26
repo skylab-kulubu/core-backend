@@ -81,7 +81,7 @@ func startContainer(img string) (*server, error) {
 	// whichever it is, so the data stays in memory. PGDATA is spelled out
 	// because PostgreSQL 18's image keeps its data elsewhere by default
 	// (/var/lib/postgresql/18/docker). max_wal_size keeps the log of the
-	// databases' copies small.
+	// databases' copies small; max_connections is CI's.
 	cmd := exec.Command("docker", "run", "-i", "--rm", "--name", name,
 		"--tmpfs", "/var/lib/postgresql",
 		"--tmpfs", "/var/lib/postgresql/data",
@@ -89,7 +89,7 @@ func startContainer(img string) (*server, error) {
 		"-e", "POSTGRES_PASSWORD=postgres",
 		"-p", "127.0.0.1::5432",
 		img,
-		"sh", "-c", "docker-entrypoint.sh postgres -c max_wal_size=128MB 2>&1 & exec cat",
+		"sh", "-c", "docker-entrypoint.sh postgres -c max_connections=500 -c max_wal_size=128MB 2>&1 & exec cat",
 	)
 	var output logTail
 	cmd.Stdout, cmd.Stderr = &output, &output

@@ -86,5 +86,6 @@ jobs:
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/inscribed.log"; then exit 1; fi
 
       # The tests remove their own; this is for a run that was cut short.
+      # PostgreSQL's container ends with the test process (internal/testpostgres).
       - if: always()
-        run: docker ps -aq --filter name=core- | xargs -r docker rm -f -v
+        run: docker ps -aq --filter name=core-inscribed-test- --filter name=core-access-redis-test- | xargs -r docker rm -f -v
