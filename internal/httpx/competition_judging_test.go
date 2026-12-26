@@ -104,6 +104,13 @@ func (s *judgeStore) RevokeJudge(_ context.Context, _, judgeID uuid.UUID, _ audi
 	return nil
 }
 
+func (s *judgeStore) ExcludeScores(_ context.Context, _, judgeID uuid.UUID, _ bool, _ audit.Actor) error {
+	if len(s.judges) == 0 || s.judges[0].ID != judgeID {
+		return competition.ErrJudgeNotFound
+	}
+	return s.refusal
+}
+
 // The judges' routes, each call and refusal checked against the document.
 func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	t.Parallel()
@@ -194,6 +201,19 @@ func TestOpenAPISampleCompetitionJudges(t *testing.T) {
 	sample(yk, post, advancePath, progress+"/advance", `{"rule":"top_n","n":1,"reason":"x"}`, fiber.StatusForbidden, `"judges_here"`)
 
 	judge := judges + "/" + store.judges[0].ID.String()
+	const patch, out = fiber.MethodPatch, `{"scoresExcluded":true}`
+	sample(yk, patch, onePath, judge, out, fiber.StatusNoContent)
+	for refusal, code := range map[error]string{competition.ErrJudgeStillAssigned: "judge_assigned", competition.ErrResultPublished: "result_published", competition.ErrStatus: "competition_status"} {
+		store.refusal = refusal
+		sample(yk, patch, onePath, judge, out, fiber.StatusConflict, `"`+code+`"`)
+	}
+	store.refusal = competition.ErrCompetesHere
+	sample(yk, patch, onePath, judge, out, fiber.StatusForbidden, `"competes_here"`)
+	store.refusal = nil
+	sample(yk, patch, onePath, judge, `{}`, fiber.StatusBadRequest, `"invalid_body"`)
+	sample(yk, patch, onePath, judges+"/x", out, fiber.StatusBadRequest, `"invalid_id"`)
+	sample(other, patch, onePath, judge, out, fiber.StatusForbidden, `"forbidden"`)
+	sample(yk, patch, onePath, judges+"/"+uuid.NewString(), out, fiber.StatusNotFound, `"judge_not_found"`)
 	sample(yk, del, onePath, judges+"/x", "", fiber.StatusBadRequest, `"invalid_id"`)
 	sample(other, del, onePath, judge, "", fiber.StatusForbidden, `"forbidden"`)
 	sample(yk, del, onePath, judge, "", fiber.StatusNoContent)

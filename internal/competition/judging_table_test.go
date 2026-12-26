@@ -128,6 +128,81 @@ func TestJudgedTable(t *testing.T) {
 	}
 }
 
+// reads are the ways to what the judges gave in the first Stage, an answer to
+// a decision about it included.
+func (p panel) reads(ctx context.Context) map[string]func(authz.Principal) error {
+	return map[string]func(authz.Principal) error{
+		"the table": func(o authz.Principal) error {
+			_, err := p.svc.LeaderboardAt(ctx, o, p.id, &p.first, nil)
+			return err
+		},
+		"the table before": func(o authz.Principal) error {
+			_, err := p.svc.LeaderboardAt(ctx, o, p.id, &p.first, new(time.Now()))
+			return err
+		},
+		"the file": func(o authz.Principal) error {
+			_, err := p.svc.ExportLeaderboard(ctx, o, p.id, &p.first, false)
+			return err
+		},
+		"whom it takes": func(o authz.Principal) error {
+			_, err := p.svc.Advance(ctx, o, p.id, p.first, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(1), EntrantIDs: []uuid.UUID{}, Reason: "Kim önde"})
+			return err
+		},
+		"who is tied": func(o authz.Principal) error {
+			_, err := p.svc.Adjust(ctx, o, p.id, competition.AdjustmentInput{StageID: &p.first, EntrantID: p.entrants[p.names[len(p.names)-1]], Kind: competition.AdjustmentTiebreak, Reason: "Kim eşit"})
+			return err
+		},
+	}
+}
+
+// An organizer who competes sees nothing of what the judges gave the others
+// before the first result, however they ask and whether judging is still on:
+// they would know whom to beat. What is typed in they see as ever.
+func TestAnOrganizerWhoCompetesSeesNoJudgedScore(t *testing.T) {
+	t.Parallel()
+	p := newPanel(t, "Ada", "Bob")
+	ctx, on := t.Context(), p.fixture
+	p.gives(uuid.New(), "Bob", time.Now(), 4, 4)
+	ada, off := authz.Principal{ID: p.people["Ada"].ID, Groups: agcLeader.Groups}, p.decidedBy(authz.NewAuthorizer(authz.DefaultPolicy()))
+	closed := func(what string, want bool, reads map[string]func(authz.Principal) error) {
+		t.Helper()
+		for name, read := range reads {
+			if err := read(ada); errors.Is(err, competition.ErrCompetesHere) != want {
+				t.Errorf("%s: %s %v, want closed: %t", what, name, err, want)
+			}
+			if err := read(ykMember); errors.Is(err, competition.ErrCompetesHere) {
+				t.Errorf("%s: %s, for one who does not compete: %v", what, name, err)
+			}
+		}
+	}
+	closed("before the result", true, p.reads(ctx))
+	p.fixture = off
+	closed("with judging off", true, p.reads(ctx))
+	p.fixture = on
+	if err := p.reads(ctx)["whom it takes"](p.people["Bob"]); !errors.Is(err, competition.ErrForbidden) {
+		t.Errorf("one who is no organizer: %v", err)
+	}
+	preview := map[string]func(authz.Principal) error{"the result": func(o authz.Principal) error {
+		_, err := p.svc.PreviewResult(ctx, o, p.id)
+		return err
+	}, "the final's table": func(o authz.Principal) error {
+		_, err := p.svc.LeaderboardAt(ctx, o, p.id, &p.final, nil)
+		return err
+	}}
+	p.advance(t, p.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: p.ids("Ada", "Bob")})
+	p.several.score(t, p.final, "Ada 10, Bob 20")
+	closed("of the final, typed in", false, preview)
+	if _, err := p.rule(t, competition.Composite{Kind: scoring.WeightedSum, Normalization: scoring.NormalizeMax}, 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	delete(preview, "the final's table")
+	closed("of both", true, preview)
+	*p.given = nil // the store publishes what it has itself
+	p.publish(t, p.id, "")
+	closed("published", false, preview)
+	closed("published", false, p.reads(ctx))
+}
+
 // An organizer who judges sees no table with the judges' scores while there is
 // something left in their queue.
 func TestAnOrganizerWhoJudgesScoresFirst(t *testing.T) {
@@ -135,14 +210,7 @@ func TestAnOrganizerWhoJudgesScoresFirst(t *testing.T) {
 	p := newPanel(t, "Ada")
 	ctx := t.Context()
 	p.gives(uuid.New(), "Ada", time.Now(), 4, 4)
-	reads := map[string]func(authz.Principal) error{
-		"the table": func(o authz.Principal) error { _, err := p.svc.Leaderboard(ctx, o, p.id); return err },
-		"the file":  func(o authz.Principal) error { _, err := p.svc.ExportLeaderboard(ctx, o, p.id, nil, false); return err },
-		"whom it takes": func(o authz.Principal) error {
-			_, err := p.svc.Advance(ctx, o, p.id, p.first, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(1), EntrantIDs: []uuid.UUID{}, Reason: "Kim önde"})
-			return err
-		},
-	}
+	reads := p.reads(ctx)
 	p.queues[agcLeader.ID] = []uuid.UUID{p.first}
 	for name, read := range reads {
 		if err := read(agcLeader); !errors.Is(err, competition.ErrJudgesHere) {

@@ -190,6 +190,25 @@ func TestWhatAJudgeGives(t *testing.T) {
 	}
 }
 
+// Another way of scoring needs its reason once a judge gave something that
+// counts, as with a score that was typed in.
+func TestARescoreOfWhatJudgesGaveNeedsAReason(t *testing.T) {
+	t.Parallel()
+	st, now := Stage{ID: uuid.New(), Strategy: scoring.StrategyRubric}, time.Now()
+	for name, c := range map[string]struct {
+		given JudgedScore
+		want  bool
+	}{
+		"a score":             {JudgedScore{StageID: st.ID}, true},
+		"one that is changed": {JudgedScore{StageID: st.ID, RevokedAt: &now}, false},
+		"another Stage's":     {JudgedScore{StageID: uuid.New()}, false},
+	} {
+		if got := rescoreNeedsReason(StatusOpen, st, stageLedger{judged: []JudgedScore{c.given}}); got != c.want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}
+
 // From when an Entrant may be handed in for until the first result, and never
 // past the staff's 30 days.
 func TestWhenACompetitionIsJudged(t *testing.T) {

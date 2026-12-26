@@ -1,11 +1,14 @@
 package competition_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 )
 
@@ -167,4 +170,212 @@ func TestPostgresTheOnlyOrganizerJudges(t *testing.T) {
 	// Nobody scores any more, so nothing is kept from them.
 	j.assigned(t, agcLeader)
 	open("published", true)
+}
+
+// decide is what an organizer decides on the submission.
+func (j jury) decide(t *testing.T, sub competition.StageSubmission, status string) {
+	t.Helper()
+	if _, err := j.subs.SetStatus(t.Context(), agcLeader, j.id, j.first, sub.ID, competition.SubmissionStatusInput{Status: status, Reason: "Karar"}); err != nil {
+		t.Fatalf("%s: %v", status, err)
+	}
+}
+
+func (j jury) wantTable(t *testing.T, what, want string) {
+	t.Helper()
+	if got := j.table(t, j.first); got != want {
+		t.Errorf("%s: %q, want %q", what, got, want)
+	}
+}
+
+// What an organizer took out is neither in a judge's queue, nor in how far the
+// judges are, nor in the scores, the other Entrants' normalized ones included,
+// and counts again once it is back. What was published stays what it is,
+// whatever is decided afterwards.
+func TestPostgresWhatIsTakenOutIsNotScored(t *testing.T) {
+	j := newJury(t, "Ada", "Bob", "Cem")
+	j.alone(t)
+	j.score(t, j.first, `{"preset":"weighted","normalization":"minmax"}`)
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	subs := map[string]competition.StageSubmission{}
+	for i, name := range []string{"Ada", "Bob", "Cem"} {
+		subs[name] = j.sent(t, j.people[name], link("https://example.com/"+name))
+		j.gives(t, grace, subs[name], j.card(float64(1+2*i), float64(4+i), "Not"))
+	}
+	const all = "1 Cem 4, 2 Bob 2, 3 Ada 0"
+	j.wantTable(t, "all three", all)
+	for _, status := range []string{competition.SubmissionRejected, competition.SubmissionHidden, competition.SubmissionDisqualified} {
+		j.decide(t, subs["Cem"], status)
+		// Bob is the highest of who is left.
+		j.wantTable(t, status, "1 Bob 4, 2 Ada 0, - Cem")
+		if got := j.queue(t, grace); !slices.Equal(got, []string{"Ada✓", "Bob✓"}) {
+			t.Errorf("%s: queue %v", status, got)
+		}
+		if got := j.progress(t); !slices.Equal(got, []string{"Ada Grace Jüri scored", "Bob Grace Jüri scored"}) {
+			t.Errorf("%s: progress %q", status, got)
+		}
+		j.decide(t, subs["Cem"], competition.SubmissionPending)
+		j.wantTable(t, "back from "+status, all)
+	}
+	if got := j.rows(t, `s.revoked_at IS NULL AND s.comment = 'Not'`); got != 3 {
+		t.Errorf("%d of the judge's three scores kept", got)
+	}
+	j.decide(t, subs["Cem"], competition.SubmissionRejected)
+	const left = "1 Bob 4, 2 Ada 0, - Cem"
+	j.publish(t, j.id, "")
+	j.wantTable(t, "published", left)
+	j.decide(t, subs["Cem"], competition.SubmissionAccepted)
+	j.decide(t, subs["Bob"], competition.SubmissionDisqualified)
+	j.wantTable(t, "decided after the result", left)
+	if preview := j.preview(t, j.id); !preview.NothingToPublish || len(preview.Rows) != 2 {
+		t.Errorf("something to publish: %+v", preview)
+	}
+	if now := j.result(t, j.id, 1); len(now.Rows) != 2 || now.Rows[0].EntrantID != j.entrants["Bob"] || now.Rows[0].Score != pts(4) {
+		t.Errorf("published, read again: %+v", now.Rows)
+	}
+}
+
+// An organizer leaves out what a judge they took off gave: nobody's average or
+// normalization has it, and nothing is deleted. It is theirs to take back until
+// the first result, in the history, and no new assignment does it.
+func TestPostgresAJudgesScoresAreLeftOut(t *testing.T) {
+	j := newJury(t, "Ada", "Bob")
+	j.alone(t)
+	j.score(t, j.first, `{"preset":"weighted"}`)
+	ctx := t.Context()
+	grace, can := j.person(t, "Grace"), j.person(t, "Can")
+	j.assigned(t, grace)
+	off := j.assigned(t, can)
+	for i, name := range []string{"Ada", "Bob"} {
+		sub := j.sent(t, j.people[name], link("https://example.com/"+name))
+		j.gives(t, grace, sub, j.card(float64(4+i), 4, ""))
+		j.gives(t, can, sub, j.card(1, 0, ""))
+	}
+	exclude := func(p authz.Principal, id uuid.UUID, out bool) error {
+		return j.judging.ExcludeScores(ctx, p, j.id, id, out)
+	}
+	set := func(out bool) {
+		t.Helper()
+		if err := exclude(agcLeader, off.ID, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	with, without := "1 Bob 11, 2 Ada 9.5", "1 Bob 19, 2 Ada 16"
+	j.wantTable(t, "both judges", with)
+	wantErr(t, "of one who still judges", exclude(agcLeader, off.ID, true), competition.ErrJudgeStillAssigned)
+	if err := j.judging.Revoke(ctx, agcLeader, j.id, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	j.wantTable(t, "taken off", with)
+	seen := j.preview(t, j.id)
+	set(true)
+	set(true)
+	j.wantTable(t, "left out", without)
+	if _, err := j.svc.PublishResult(ctx, agcLeader, j.id, competition.PublishInput{BasedOn: seen.BasedOn}); !errors.Is(err, competition.ErrResultChanged) {
+		t.Errorf("published what was not previewed: %v", err)
+	}
+	if got := j.list(t); len(got) != 2 || got[0].ScoresExcludedAt != nil || got[1].ID != off.ID || got[1].ScoresExcludedAt == nil {
+		t.Errorf("the judges: %+v", got)
+	}
+	if got := j.progress(t); !slices.Contains(got, "Bob Can Jüri scored") {
+		t.Errorf("progress %q", got)
+	}
+	if again := j.assigned(t, can); again.ID != off.ID || again.ScoresExcludedAt == nil {
+		t.Errorf("assigned again: %+v", again)
+	}
+	j.wantTable(t, "assigned again", without)
+	set(false)
+	j.wantTable(t, "taken back in", with)
+	if err := j.judging.Revoke(ctx, agcLeader, j.id, off.ID); err != nil {
+		t.Fatal(err)
+	}
+	set(true)
+
+	wantErr(t, "nobody's", exclude(agcLeader, uuid.New(), true), competition.ErrJudgeNotFound)
+	wantErr(t, "by a judge", exclude(grace, off.ID, true), competition.ErrForbidden)
+	wantErr(t, "by one who competes", exclude(authz.Principal{ID: j.people["Ada"].ID, Groups: agcLeader.Groups}, off.ID, false), competition.ErrCompetesHere)
+	if got, want := j.told(t), []string{"judge_assigned Grace Jüri leader", "judge_assigned Can Jüri leader", "judge_revoked Can Jüri leader",
+		"judge_scores_excluded Can Jüri leader", "judge_assigned Can Jüri leader", "judge_scores_restored Can Jüri leader",
+		"judge_revoked Can Jüri leader", "judge_scores_excluded Can Jüri leader"}; !slices.Equal(got, want) {
+		t.Errorf("history %q, want %q", got, want)
+	}
+	if got := j.rows(t, `s.revoked_at IS NULL`); got != 4 {
+		t.Errorf("%d scores kept, want all 4", got)
+	}
+	j.publish(t, j.id, "")
+	wantErr(t, "after the result", exclude(agcLeader, off.ID, false), competition.ErrResultPublished)
+	j.wantTable(t, "published", without)
+}
+
+// Whoever gets the Competition second is told of the other's write: a judge
+// that the result is out, whoever publishes that a score came in, and that a
+// judge's scores were left out.
+func TestPostgresJudgingRacesThePublication(t *testing.T) {
+	j := newJury(t, "Ada")
+	j.alone(t)
+	grace := j.person(t, "Grace")
+	judge := j.assigned(t, grace)
+	adas := j.sent(t, j.people["Ada"], link("https://example.com/a"))
+	j.gives(t, grace, adas, j.card(4, 4, ""))
+	seen := j.preview(t, j.id)
+	race := func(what, hold, change string, write func(ctx context.Context) error, want error) {
+		t.Helper()
+		var got error
+		waited(t, j.pool, j.id, hold, change, func() error { got = write(context.Background()); return nil })
+		wantErr(t, what, got, want)
+	}
+	publish := func(ctx context.Context) error {
+		_, err := j.svc.PublishResult(ctx, agcLeader, j.id, competition.PublishInput{BasedOn: seen.BasedOn})
+		return err
+	}
+	const judging = `SELECT 1 FROM competitions WHERE id = $1 FOR SHARE`
+	race("a publication while a score is changed", judging, `UPDATE competition_judge_scores SET revoked_at = clock_timestamp()
+		WHERE judge_id IN (SELECT id FROM competition_judges WHERE competition_id = $1)`, publish, competition.ErrResultChanged)
+	j.gives(t, grace, adas, j.card(5, 5, ""))
+	seen = j.preview(t, j.id)
+	race("a publication while a judge's scores are left out", judging, `UPDATE competition_judges SET scores_excluded_at = clock_timestamp() WHERE competition_id = $1`,
+		publish, competition.ErrResultChanged)
+	const published = `INSERT INTO competition_results (id, competition_id, version, stage_id, strategy, actor_basis, standings_hash)
+		SELECT gen_random_uuid(), competition_id, 1, id, strategy, 'leader', repeat('0', 64) FROM competition_stages WHERE competition_id = $1 AND archived_at IS NULL`
+	race("a score while the result is published", holdCompetition, published, func(ctx context.Context) error {
+		_, err := j.judging.Score(ctx, grace, adas.ID, j.card(1, 1, ""))
+		return err
+	}, competition.ErrResultPublished)
+	if got := j.rows(t, `s.revoked_at IS NULL AND s.scores->>'`+j.code.ID.String()+`' = '5000'`); got != 1 {
+		t.Errorf("the score before it: %d", got)
+	}
+	race("scores left out, held up", holdCompetition, "", func(ctx context.Context) error {
+		return j.judging.ExcludeScores(ctx, agcLeader, j.id, judge.ID, false)
+	}, competition.ErrResultPublished)
+}
+
+// Before the Competition runs, another way of scoring asks for a reason once a
+// judge gave something that counts.
+func TestPostgresARescoreOfWhatJudgesGave(t *testing.T) {
+	j := newJury(t, "Ada")
+	j.alone(t)
+	ctx := t.Context()
+	if _, err := j.pool.Exec(ctx, `UPDATE competitions SET status = 'open' WHERE id = $1`, j.id); err != nil {
+		t.Fatal(err)
+	}
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	first := func(position int) error {
+		_, err := j.svc.UpdateItem(ctx, agcLeader, j.id, j.first, j.code.ID, competition.ItemInput{Position: &position})
+		return err
+	}
+	if err := first(1); err != nil {
+		t.Errorf("before any score: %v", err)
+	}
+	adas := j.sent(t, j.people["Ada"], link("https://example.com/a"))
+	j.gives(t, grace, adas, j.card(4, 4, ""))
+	wantErr(t, "another order", first(2), competition.ErrReasonRequired)
+	_, err := j.svc.UpdateStage(ctx, agcLeader, j.id, j.first, competition.StageInput{Config: json.RawMessage(`{"preset":"weighted","normalization":"zscore"}`)})
+	wantErr(t, "another normalization", err, competition.ErrReasonRequired)
+	if err := j.judging.Recuse(ctx, grace, adas.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := first(2); err != nil {
+		t.Errorf("with nothing that counts: %v", err)
+	}
 }
