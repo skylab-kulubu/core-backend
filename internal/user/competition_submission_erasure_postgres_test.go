@@ -14,9 +14,10 @@ import (
 // What a person handed in for a Competition goes with their account
 // (docs/competition-submissions.md "Account erasure"): everything of an
 // Entrant nobody else is in, or only people whose accounts went before, a
-// guest's too; and of a team, the versions they handed in and the files they
-// uploaded, whoever handed them in again. A teammate's own version, another
-// Entrant's and every version's number, time and status stay, without them.
+// guest's too; and of a team, the links they handed in and the files they
+// uploaded, whoever handed them in again. A teammate's version and file, also
+// one the person handed in again, another Entrant's and every version's number,
+// time and status stay, without them. A version left with nothing is emptied.
 func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	pool := testpostgres.Start(t)
 	ctx := context.Background()
@@ -75,6 +76,10 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 		}
 		return id
 	}
+	filesOnly := func(id uuid.UUID) uuid.UUID {
+		exec(`UPDATE competition_submission_versions SET links = '{}' WHERE id = $1`, id)
+		return id
+	}
 	alone := entrant("individual", holder{owner: &person})
 	guest := entrant("individual", holder{guest: "Person@Example.test"})
 	team := entrant("team", holder{owner: &person}, holder{owner: &mate})
@@ -82,30 +87,39 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 	other := entrant("individual", holder{owner: &mate})
 	carried, mates, given := media(person), media(mate), media(person)
 	type left struct {
-		links bool
-		files int
+		links   bool
+		files   int
+		removed bool
 	}
+	emptied := left{removed: true}
 	want := map[uuid.UUID]left{
-		version(alone, 1, person, "entrant", media(person)):         {},
-		version(alone, 2, organizer, "organizer", media(organizer)): {},
-		version(guest, 1, organizer, "organizer"):                   {},
-		version(team, 1, person, "entrant", carried):                {},
+		version(alone, 1, person, "entrant", media(person)):         emptied,
+		version(alone, 2, organizer, "organizer", media(organizer)): emptied,
+		version(guest, 1, organizer, "organizer"):                   emptied,
+		version(team, 1, person, "entrant", carried):                emptied,
 		// Their file, handed in again by the teammate with one of their own.
-		version(team, 2, mate, "entrant", carried, mates): {true, 1},
-		version(team, 3, organizer, "organizer"):          {true, 0},
+		version(team, 2, mate, "entrant", carried, mates): {links: true, files: 1},
+		// The teammate's file, handed in again by them.
+		version(team, 3, person, "entrant", carried, mates):          {files: 1},
+		filesOnly(version(team, 4, person, "entrant", mates)):        {files: 1},
+		version(team, 5, person, "entrant", media(organizer)):        {files: 1},
+		filesOnly(version(team, 6, mate, "entrant", carried)):        emptied,
+		filesOnly(version(team, 7, organizer, "organizer", carried)): emptied,
+		version(team, 8, organizer, "organizer"):                     {links: true},
 		// And by an organizer for the team.
-		version(team, 4, organizer, "organizer", carried): {true, 0},
+		version(team, 9, organizer, "organizer", carried): {links: true},
 		// Their teammate's account went before theirs: nobody is left in it.
-		version(last, 1, organizer, "organizer", media(organizer)): {},
+		version(last, 1, organizer, "organizer", media(organizer)): emptied,
+		version(last, 2, gone, "entrant", media(person)):           emptied,
 		// As an organizer they handed in and judged for somebody else.
-		version(other, 1, person, "organizer", given): {true, 1},
+		version(other, 1, person, "organizer", given): {links: true, files: 1},
 		// And the Entrant sent that file again.
-		version(other, 2, mate, "entrant", given): {true, 1},
+		version(other, 2, mate, "entrant", given): {links: true, files: 1},
 	}
 	for i, id := range []uuid.UUID{gone, person} {
 		var kept bool
-		if err := pool.QueryRow(ctx, `SELECT content_removed_at IS NULL FROM competition_submission_versions WHERE entrant_id = $1`, last).Scan(&kept); err != nil || !kept {
-			t.Errorf("after %d of the team's two accounts the submission is kept: %v (%v)", i, kept, err)
+		if err := pool.QueryRow(ctx, `SELECT bool_and(content_removed_at IS NULL) FROM competition_submission_versions WHERE entrant_id = $1`, last).Scan(&kept); err != nil || !kept {
+			t.Errorf("after %d of the team's two accounts both versions are kept: %v (%v)", i, kept, err)
 		}
 		if _, err := users.RequestDeletion(ctx, id, nil); err != nil {
 			t.Fatal(err)
@@ -124,7 +138,7 @@ func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
 			FROM competition_submission_versions WHERE id = $1`, id, person).Scan(&links, &reason, &removed, &status, &named, &files); err != nil {
 			t.Fatal(err)
 		}
-		if links != want.links || reason != want.links || removed == want.links || files != want.files || named || status != "rejected" {
+		if links != want.links || reason == want.removed || removed != want.removed || files != want.files || named || status != "rejected" {
 			t.Errorf("version %s: links %v, reason %v, removed %v, files %d, names them %v, %s; want %+v", id, links, reason, removed, files, named, status, want)
 		}
 	}
