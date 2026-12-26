@@ -40,7 +40,7 @@ func NewManagementTermsHandler(svc ManagementTerms) *ManagementTermsHandler {
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			season	query		string	false	"Sezon kimliği"	format(uuid)
+//	@Param			season	query		string	false	"Yıl kimliği"	format(uuid)
 //	@Param			role	query		string	false	"Grubun kökü: YK (board), DK (audit), öteki Privileged (privileged), ekip Liderleri (team-leaders)"	Enums(board,audit,privileged,team-leaders)
 //	@Param			status	query		string	false	"Dönemin durumu"	Enums(active,expiring,expired)
 //	@Success		200		{array}		membershipterm.Item
@@ -84,7 +84,7 @@ type extendTermBody struct {
 // Extend answers POST /v1/management-memberships/{termId}/extend.
 //
 //	@Summary		Dönemi uzat
-//	@Description	Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki sezonun sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Description	Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki yılın sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
 //	@ID				extendManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
@@ -137,7 +137,7 @@ type handoverTermBody struct {
 // the successor's term.
 //
 //	@Summary		Dönemi devret
-//	@Description	userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin sezonun sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Description	userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin yılın sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
 //	@ID				handOverManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak

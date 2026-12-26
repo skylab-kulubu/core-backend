@@ -26,6 +26,15 @@ RUN pip install --no-deps --require-hashes -r requirements.txt
 COPY pdf_tools ./pdf_tools
 RUN python -m compileall -q pdf_tools \
  && useradd --uid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin pdftools
+# The service runs Python alone. Out go the packages it does not use and whose
+# known vulnerabilities Debian 13 has no fix for: apt, mount, su, perl, ncurses'
+# tools and SQLite (so Python's sqlite3 and curses modules do not load here).
+# Without --force-depends, dpkg stops the build if a package that stays needs
+# one of them. The tests run in this same set of packages.
+RUN dpkg --purge --force-remove-essential --force-remove-protected \
+      apt libapt-pkg7.0 libudev1 \
+      util-linux bsdutils login mount libblkid1 liblastlog2-2 libmount1 libsmartcols1 libuuid1 \
+      ncurses-base ncurses-bin libncursesw6 perl-base libsqlite3-0
 
 FROM base AS test
 COPY requirements-test.txt ./

@@ -58,7 +58,9 @@ type CapabilitiesHandler struct {
 	// membershipMails is whether core serves the route that sends a club
 	// membership's mail again.
 	membershipMails bool
-	logger          *log.Logger
+	// membershipRenewals is whether core serves the renewal mail's routes.
+	membershipRenewals bool
+	logger             *log.Logger
 }
 
 // AccessReviewSource answers the open access review as a reviewer's menu
@@ -143,6 +145,14 @@ func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
 // for everyone.
 func (h *CapabilitiesHandler) WithMembershipMails() *CapabilitiesHandler {
 	h.membershipMails = true
+	return h
+}
+
+// WithMembershipRenewals answers that core serves
+// /v1/memberships/renewal-mail; without it membership.renewalMail is false
+// for everyone.
+func (h *CapabilitiesHandler) WithMembershipRenewals() *CapabilitiesHandler {
+	h.membershipRenewals = true
 	return h
 }
 
@@ -235,7 +245,7 @@ type capabilitiesAnswer struct {
 	EditableSites []editablesites.Site `json:"editableSites"`
 	// ExpiredManagementMemberships are the caller's YK, DK and Team Leader
 	// memberships whose term has expired (they are still in the Group):
-	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
+	// the panel's banner. A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
 	// PendingAccessRequests is how many waiting access requests the caller
@@ -270,6 +280,7 @@ type capabilitiesAnswer struct {
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
 //	@Description	COMPETITION_JUDGING açıkken can içinde competition.judge bulunur: kişinin jürisinde olduğu ve şu an değerlendirilen bir yarışma vardır. Okunamazsa false; kapalıyken bu anahtar yoktur.
 //	@Description	membership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.
+//	@Description	membership.renewalMail, üyelik yenileme postası ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -294,6 +305,7 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	// counted as a request's.
 	_, mayMail := mayResendMembershipMail(p, can["membership.record"])
 	can["membership.mail"] = h.membershipMails && mayMail
+	can["membership.renewalMail"] = h.membershipRenewals && !p.ServiceAccount && can["membership.manage"]
 	if h.reports != nil {
 		access, err := h.reports.CapabilitiesFor(c.Context(), p)
 		if err != nil && !errors.Is(err, problemreport.ErrForbidden) {

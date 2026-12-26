@@ -85,7 +85,7 @@ type App struct {
 	ID string `json:"id" example:"admin"`
 	// Name and Description are the launcher's two lines.
 	Name        string `json:"name" example:"Yönetim"`
-	Description string `json:"description" example:"Üyeler ve etkinlikler"`
+	Description string `json:"description" example:"Kişiler ve etkinlikler"`
 	// Icon is a lucide icon name; a product that does not know it shows
 	// the app's initial.
 	Icon string `json:"icon" example:"shield-check"`

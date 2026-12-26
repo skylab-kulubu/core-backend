@@ -198,7 +198,8 @@ func (e *workEnv) told(step string, typ string, who ...string) workSent {
 		}
 	}
 	slices.Sort(names)
-	slices.Sort(who)
+	// A copy: who may be wholeTeam itself, which the parallel tests share.
+	who = slices.Sorted(slices.Values(who))
 	if !slices.Equal(names, who) {
 		e.t.Fatalf("%s: told %v, want %v", step, names, who)
 	}

@@ -334,7 +334,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most their own people may. An organizer still sends one for them. |
 | 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
 | 404 | `submission_not_found` | | The submission an organizer decides on or empties is not the Stage's. |
-| 409 | `submission_changed` | | The submission is not the Entrant's last any more, or its content is gone (a disqualified one may still go back to `pending`). Reload it. To its judge also: an organizer took it out, or its Entrant is out. |
+| 409 | `submission_changed` | `lastVersion`, `lastStatus?` | The submission is not the Entrant's last any more, its content is gone (a disqualified one may still go back to `pending`), its status is not `basedOnStatus`, or the last version is not `basedOnVersion`. The fields are the last version's now: 0 and no status when there is none. Reload it. To its judge also, without `lastVersion` and `lastStatus`: an organizer took it out, or its Entrant is out. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of, nor leaves a judge's scores out; and until the first result is published they get no table, file, preview, advancement by rank or score or tiebreak made of what judges gave, nor the table of an earlier moment when they did. Another organizer does it. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
 | 400 | `file_required`, `file_unreadable` | | The import has no `file`, or it broke off. `import_empty` and `import_unreadable` (400) are the attendee import's; a file with a NUL byte (UTF-16) is `import_unreadable` too. |
@@ -736,6 +736,10 @@ and `/v1/users/me/membership` ([club-membership.md](club-membership.md)).
 | 422 | `membership_received_outside_year` | | the money was received outside the year, or after today |
 | 422 | `membership_year_not_set` | | the Season has no membership year |
 | 422 | `membership_address_refused` | | the address is on the club's own domain |
+| 409 | `membership_renewal_already_sent` | `lastSent`: `sentAt`, `people` | the renewal mail was sent after the `lastSentAt` of the body |
+| 422 | `membership_renewal_no_year` | | today is in no membership year |
+| 422 | `membership_renewal_no_previous_year` | | no membership year ended before this one |
+| 422 | `membership_renewal_no_recipients` | | nobody is left to send the renewal mail to |
 | 429 | `membership_record_limit` | | the caller recorded 300 payments in 24 hours |
 | 429 | `membership_mail_too_soon` | | the record's last mail was asked for less than 24 hours ago, or still waits |
 | 503 | `membership_unavailable` | | the accounts' addresses cannot be read now (`Retry-After`) |

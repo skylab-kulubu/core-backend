@@ -154,6 +154,12 @@ until `CLUB_MEMBERSHIP_NOTIFICATION=on`. The invite goes by its template key to
 the address of a member without an account, and so does a cancellation of
 theirs. See [club-membership.md](club-membership.md#mails).
 
+`club.membership-renewal` asks last year's members to renew, when somebody
+sends it, off until `CLUB_MEMBERSHIP_RENEWAL_MAIL=on`. It is an announcement: a
+Notification by e-mail alone, to an account with core's unsubscribe link and to
+a member without one by address, with SkyNotify's. See
+[club-membership.md](club-membership.md#the-renewal-mail).
+
 `event.reminder` too, off until `EVENT_REMINDER_NOTIFICATION=on`: at 18:00
 Istanbul time the day before a published Event starts, everyone holding an
 active Ticket of it is reminded once, one mail per address, at most

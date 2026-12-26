@@ -1165,6 +1165,9 @@ that lapsed.
 | `judge_recused` | a judge does not judge an Entrant | `judgeId`, `entrantId` |
 | `judge_rescored` | a judge changed what they had given an Entrant | `judgeId`, `stageId`, `entrantId`, `version`; not the points |
 
+- One who competes in the Competition is given no `submission_…` row, as they
+  read no other Entrant's submissions
+  ([competition-submissions.md](competition-submissions.md#routes)).
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right

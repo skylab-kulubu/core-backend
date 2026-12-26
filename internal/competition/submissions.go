@@ -196,23 +196,26 @@ type MySubmissions struct {
 }
 
 // SubmissionInput is what an Entrant hands in. EntrantID is an organizer's
-// alone, who sends it for that Entrant.
+// alone, who sends it for that Entrant. BasedOnVersion is the last version its
+// sender read, 0 for none: SubmissionChanged when there is another by now.
 type SubmissionInput struct {
-	EntrantID *uuid.UUID  `json:"entrantId,omitempty"`
-	Links     []string    `json:"links"`
-	Files     []uuid.UUID `json:"files"`
+	EntrantID      *uuid.UUID  `json:"entrantId,omitempty"`
+	BasedOnVersion *int        `json:"basedOnVersion,omitempty" example:"1"`
+	Links          []string    `json:"links"`
+	Files          []uuid.UUID `json:"files"`
 }
 
 // SubmissionWrite is a checked SubmissionInput the store writes for Entrant,
 // nil for the person's own. By is the organizer who sends it for Entrant.
 type SubmissionWrite struct {
-	CompetitionID uuid.UUID
-	StageID       uuid.UUID
-	Entrant       *uuid.UUID
-	By            audit.Actor
-	Person        uuid.UUID
-	Links         []string
-	Files         []SubmissionFile
+	CompetitionID  uuid.UUID
+	StageID        uuid.UUID
+	Entrant        *uuid.UUID
+	By             audit.Actor
+	Person         uuid.UUID
+	BasedOnVersion *int
+	Links          []string
+	Files          []SubmissionFile
 }
 
 func (in SubmissionInput) checkedLinks() ([]string, error) {
@@ -266,10 +269,10 @@ type SubmissionStore interface {
 	SetSettings(ctx context.Context, competitionID, stageID uuid.UUID, in SubmissionSettings, basedOn *time.Time, by audit.Actor) (SubmissionSettings, error)
 	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (MySubmissions, error)
 	// Submit writes the Entrant's next version, or answers with the last one
-	// and false when w is it again. With w.Entrant an organizer sends it for
-	// them: after the close too, then late. It reads whether the Stage still
-	// takes it (SubmitRefusal) under the lock it writes with, by the
-	// database's clock.
+	// and false when w is it again, whatever w is based on. With w.Entrant an
+	// organizer sends it for them: after the close too, then late. It reads
+	// whether the Stage still takes it (SubmitRefusal) under the lock it
+	// writes with, by the database's clock.
 	Submit(ctx context.Context, w SubmissionWrite) (StageSubmission, bool, error)
 }
 
@@ -327,7 +330,7 @@ func (s *Submissions) Submit(ctx context.Context, p authz.Principal, id, stageID
 	if err != nil {
 		return StageSubmission{}, false, err
 	}
-	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, By: by, Person: person, Links: links, Files: []SubmissionFile{}}
+	w := SubmissionWrite{CompetitionID: id, StageID: stageID, Entrant: in.EntrantID, By: by, Person: person, BasedOnVersion: in.BasedOnVersion, Links: links, Files: []SubmissionFile{}}
 	for _, fileID := range in.Files {
 		file, err := s.uploadedFile(ctx, fileID)
 		if err != nil {

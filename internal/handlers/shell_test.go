@@ -96,7 +96,7 @@ func TestShellAnswersAppsAndPicture(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
 	apps := &shellApps{apps: []shell.App{
-		{ID: "admin", Name: "Yönetim", Description: "Üyeler ve etkinlikler", Icon: "shield-check", URL: "https://admin.yildizskylab.com"},
+		{ID: "admin", Name: "Yönetim", Description: "Kişiler ve etkinlikler", Icon: "shield-check", URL: "https://admin.yildizskylab.com"},
 		{ID: "account", Name: "Hesap merkezi", Description: "Profil, giriş ve güvenlik", Icon: "circle-user", URL: "https://my.yildizskylab.com"},
 	}}
 	profiles := shellProfiles{users: map[uuid.UUID]user.User{id: {
@@ -119,7 +119,7 @@ func TestShellAnswersAppsAndPicture(t *testing.T) {
 	if err := json.Unmarshal(body["profilePicture"], &picture); err != nil || !strings.HasPrefix(picture.URL, "https://cdn.example.test/images/ada/card") {
 		t.Fatalf("profilePicture %s", body["profilePicture"])
 	}
-	if !strings.Contains(raw, `"description":"Üyeler ve etkinlikler"`) || !strings.Contains(raw, `"icon":"shield-check"`) {
+	if !strings.Contains(raw, `"description":"Kişiler ve etkinlikler"`) || !strings.Contains(raw, `"icon":"shield-check"`) {
 		t.Errorf("app fields: %s", raw)
 	}
 	if !strings.Contains(logs.String(), `"event":"shell_apps"`) || strings.Contains(logs.String(), id.String()) {

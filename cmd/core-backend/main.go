@@ -356,6 +356,10 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
+	membershipRenewals, err := clubMembershipRenewalsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Where a person opens an account: the Account center's sign-in does it.
 	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
 	if err != nil {
@@ -1123,6 +1127,12 @@ func main() {
 		log.Print("account erasure worker disabled: ACCOUNT_ERASURE_WORKER_ENABLED is not true")
 	}
 
+	// The screen shows a News switch as SkyNotify applies it: off while the
+	// person closed their address from a mail's link and did not turn it on since.
+	if closures := newAddressClosures(os.Getenv, base, realm); closures != nil {
+		communicationPreferences.SetAddressClosures(accountDir, closures, ytuIdentityProvider, log.Printf)
+	}
+
 	var welcomeMailer usersync.Mailer
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {
@@ -1484,6 +1494,7 @@ func main() {
 	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
 		membershipMailer = memberships
 	}
+	renewals := prepareClubMembershipRenewals(membershipRenewals, memberships, az, teamAudit, recipients, sky, mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -2043,6 +2054,7 @@ func main() {
 		ManagementTerms:        terms,
 		TeamInvitations:        invitations,
 		ClubMembershipMails:    membershipMailer,
+		ClubMembershipRenewals: renewals,
 		AccessRequests:         accessRequests,
 		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,

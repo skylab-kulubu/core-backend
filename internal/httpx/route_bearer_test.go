@@ -219,6 +219,7 @@ func TestEveryRouteButThePublicOnesReadsTheBearer(t *testing.T) {
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
 	deps.ClubMembershipMails = unusedClubMembershipMails{}
+	deps.ClubMembershipRenewals = unusedClubMembershipRenewals{}
 	deps.TeamInvitations = openAPIDeps(t).TeamInvitations
 	deps.AccessRequests = openAPIDeps(t).AccessRequests
 	deps.ClubMembership = openAPIDeps(t).ClubMembership

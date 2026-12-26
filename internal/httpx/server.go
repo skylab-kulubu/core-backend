@@ -162,6 +162,10 @@ type Deps struct {
 	// (docs/club-membership.md "Mails"); nil while the mails are off, and
 	// the route is not served.
 	ClubMembershipMails handlers.ClubMembershipMails
+	// ClubMembershipRenewals sends the mail that asks last year's members to
+	// renew (docs/club-membership.md "The renewal mail"). Nil serves no route:
+	// 404.
+	ClubMembershipRenewals handlers.ClubMembershipRenewals
 	// AccessRequests serves the requests to join a Team, and the
 	// capabilities' pendingAccessRequests, while ACCESS_REQUESTS is on
 	// (docs/access-requests.md).
@@ -972,6 +976,9 @@ func New(deps Deps) *fiber.App {
 		if deps.ClubMembershipMails != nil {
 			capabilities.WithMembershipMails()
 		}
+		if deps.ClubMembershipRenewals != nil {
+			capabilities.WithMembershipRenewals()
+		}
 		if deps.Workspace != nil {
 			capabilities.WithWorkspace(deps.Workspace)
 			// Mounted with the workspace's routes below.
@@ -1439,6 +1446,11 @@ func New(deps Deps) *fiber.App {
 
 	if deps.ClubMembershipMails != nil {
 		app.Post("/v1/memberships/:id/resend-mail", noStore, body16K, handlers.NewClubMembershipMailHandler(deps.ClubMembershipMails, deps.Authz).Resend)
+	}
+	if deps.ClubMembershipRenewals != nil {
+		renewals := handlers.NewClubMembershipRenewalHandler(deps.ClubMembershipRenewals, log.Default())
+		app.Get("/v1/memberships/renewal-mail", noStore, renewals.Preview)
+		app.Post("/v1/memberships/renewal-mail", noStore, body16K, renewals.Send)
 	}
 
 	app.Get("/v1/seasons", seasons.List)

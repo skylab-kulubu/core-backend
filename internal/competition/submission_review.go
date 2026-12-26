@@ -22,24 +22,38 @@ const ErrSubmissionStatus InvalidReason = "submission_status_invalid"
 var (
 	// ErrSubmissionNotFound is a submission that is not the Stage's.
 	ErrSubmissionNotFound = errors.New("competition: submission not found")
-	// ErrSubmissionChanged is a decision on a version that is not the
-	// Entrant's last any more, or whose content is gone; a disqualified one
-	// may still be put back to pending then.
+	// ErrSubmissionChanged is every SubmissionChanged.
 	ErrSubmissionChanged = errors.New("competition: the submission changed since it was read")
 )
 
+// SubmissionChanged refuses a decision on a version that is not the Entrant's
+// last any more, whose content is gone (a disqualified one may still be put
+// back to pending then) or whose status is not the one it is based on, and a
+// submission based on a version that is not the last. Version and Status are
+// the last one's now, 0 and "" when there is none.
+type SubmissionChanged struct {
+	Version int
+	Status  string
+}
+
+func (SubmissionChanged) Error() string { return ErrSubmissionChanged.Error() }
+
+func (SubmissionChanged) Is(target error) bool { return target == ErrSubmissionChanged }
+
 // SubmissionStatusInput is what an organizer decides on a submission. Reason,
 // which the Entrant reads too, is required unless it is accepted or put back
-// to pending.
+// to pending. BasedOnStatus is the status they read, none for whatever it is.
 type SubmissionStatusInput struct {
-	Status string `json:"status" enums:"pending,accepted,rejected,hidden,disqualified"`
-	Reason string `json:"reason"`
+	Status        string `json:"status" enums:"pending,accepted,rejected,hidden,disqualified"`
+	Reason        string `json:"reason"`
+	BasedOnStatus string `json:"basedOnStatus,omitempty" enums:"pending,accepted,rejected,hidden,disqualified"`
 }
 
 func (in SubmissionStatusInput) checked() (SubmissionStatusInput, error) {
 	in.Reason = strings.TrimSpace(in.Reason)
+	statuses := []string{SubmissionPending, SubmissionAccepted, SubmissionRejected, SubmissionHidden, SubmissionDisqualified}
 	switch {
-	case !slices.Contains([]string{SubmissionPending, SubmissionAccepted, SubmissionRejected, SubmissionHidden, SubmissionDisqualified}, in.Status):
+	case !slices.Contains(statuses, in.Status), in.BasedOnStatus != "" && !slices.Contains(statuses, in.BasedOnStatus):
 		return in, ErrSubmissionStatus
 	case in.Reason == "" && in.Status != SubmissionPending && in.Status != SubmissionAccepted:
 		return in, ErrReasonRequired
@@ -120,6 +134,25 @@ func (s *Submissions) RemoveContent(ctx context.Context, p authz.Principal, id, 
 		return err
 	}
 	return s.store.RemoveContent(ctx, c.ID, stageID, submissionID, by)
+}
+
+// historyFor is history as p may read it: without what was sent, decided on or
+// emptied for one who competes in the Competition, whom List refuses too.
+func (s *service) historyFor(ctx context.Context, p authz.Principal, id uuid.UUID, history []HistoryEvent) ([]HistoryEvent, error) {
+	ofSubmission := func(e HistoryEvent) bool {
+		return e.Kind == audit.SubmissionSent || e.Kind == audit.SubmissionStatus || e.Kind == audit.SubmissionRemoved
+	}
+	if !slices.ContainsFunc(history, ofSubmission) {
+		return history, nil
+	}
+	entrants, err := s.store.Entrants(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && inEntrant(p, e) }) {
+		return slices.DeleteFunc(history, ofSubmission), nil
+	}
+	return history, nil
 }
 
 // organizersFileLink is FileLink for whoever is not in the Stage: ErrNotFound
