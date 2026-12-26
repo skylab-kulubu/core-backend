@@ -203,6 +203,31 @@ func TestAnOrganizerWhoCompetesSeesNoJudgedScore(t *testing.T) {
 	closed("published", false, p.reads(ctx))
 }
 
+// Nor does the organizer who competes and has the Stage scored by hand see what
+// it was while judges scored it.
+func TestAJudgedMomentStaysClosedToWhoeverCompetes(t *testing.T) {
+	t.Parallel()
+	p := newPanel(t, "Ada", "Bob")
+	ctx := t.Context()
+	p.gives(uuid.New(), "Bob", time.Now().Add(-time.Hour), 4, 4)
+	ada := authz.Principal{ID: p.people["Ada"].ID, Groups: agcLeader.Groups}
+	judged := time.Now()
+	time.Sleep(time.Millisecond)
+	if _, err := p.svc.UpdateStage(ctx, ada, p.id, p.first, competition.StageInput{Strategy: new("manual"), Reason: "Elle"}); err != nil {
+		t.Fatal(err)
+	}
+	by := func(who authz.Principal, at *time.Time) error {
+		_, err := p.svc.LeaderboardAt(ctx, who, p.id, &p.first, at)
+		return err
+	}
+	wantErr(t, "a moment it was judged", by(ada, &judged), competition.ErrCompetesHere)
+	for what, err := range map[string]error{"now": by(ada, nil), "a moment since": by(ada, new(time.Now())), "for one who does not compete": by(ykMember, &judged)} {
+		if err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
+
 // An organizer who judges sees no table with the judges' scores while there is
 // something left in their queue.
 func TestAnOrganizerWhoJudgesScoresFirst(t *testing.T) {

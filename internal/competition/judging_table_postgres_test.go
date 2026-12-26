@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,6 +226,18 @@ func TestPostgresWhatIsTakenOutIsNotScored(t *testing.T) {
 	}
 	j.decide(t, subs["Cem"], competition.SubmissionRejected)
 	const left = "1 Bob 4, 2 Ada 0, - Cem"
+	// Out is out from the first decision on, whatever is decided about it
+	// after that but to take it back.
+	rejected := time.Now()
+	time.Sleep(time.Millisecond)
+	if _, err := j.subs.SetStatus(t.Context(), agcLeader, j.id, j.first, subs["Cem"].ID, competition.SubmissionStatusInput{Status: competition.SubmissionRejected, Reason: "Kural 4"}); err != nil {
+		t.Fatal(err)
+	}
+	j.decide(t, subs["Cem"], competition.SubmissionHidden)
+	then, err := j.svc.LeaderboardAt(t.Context(), agcLeader, j.id, &j.first, &rejected)
+	if err != nil || then.Rows[0].EntrantID != j.entrants["Bob"] || then.Rows[2].Score != nil {
+		t.Errorf("between two decisions: %+v, %v", then.Rows, err)
+	}
 	j.publish(t, j.id, "")
 	j.wantTable(t, "published", left)
 	j.decide(t, subs["Cem"], competition.SubmissionAccepted)
@@ -255,7 +268,11 @@ func TestPostgresAJudgesScoresAreLeftOut(t *testing.T) {
 		j.gives(t, can, sub, j.card(1, 0, ""))
 	}
 	exclude := func(p authz.Principal, id uuid.UUID, out bool) error {
-		return j.judging.ExcludeScores(ctx, p, j.id, id, out)
+		reason := ""
+		if out {
+			reason = " Herkese 1 verdi "
+		}
+		return j.judging.ExcludeScores(ctx, p, j.id, id, out, reason)
 	}
 	set := func(out bool) {
 		t.Helper()
@@ -271,6 +288,8 @@ func TestPostgresAJudgesScoresAreLeftOut(t *testing.T) {
 	}
 	j.wantTable(t, "taken off", with)
 	seen := j.preview(t, j.id)
+	wantErr(t, "without a reason", j.judging.ExcludeScores(ctx, agcLeader, j.id, off.ID, true, " "), competition.ErrReasonRequired)
+	wantErr(t, "with a long one", j.judging.ExcludeScores(ctx, agcLeader, j.id, off.ID, true, strings.Repeat("ş", competition.MaxReasonRunes+1)), competition.ErrReasonTooLong)
 	set(true)
 	set(true)
 	j.wantTable(t, "left out", without)
@@ -301,6 +320,10 @@ func TestPostgresAJudgesScoresAreLeftOut(t *testing.T) {
 		"judge_scores_excluded Can Jüri leader", "judge_assigned Can Jüri leader", "judge_scores_restored Can Jüri leader",
 		"judge_revoked Can Jüri leader", "judge_scores_excluded Can Jüri leader"}; !slices.Equal(got, want) {
 		t.Errorf("history %q, want %q", got, want)
+	}
+	events, err := j.svc.History(ctx, agcLeader, j.id)
+	if err != nil || events[0].Data.Reason != "Herkese 1 verdi" {
+		t.Errorf("the reason %+v, %v", events[0], err)
 	}
 	if got := j.rows(t, `s.revoked_at IS NULL`); got != 4 {
 		t.Errorf("%d scores kept, want all 4", got)
@@ -401,7 +424,7 @@ func TestPostgresAnErasureAndAJudgeTakeTurns(t *testing.T) {
 						if err := j.judging.Revoke(ctx, agcLeader, j.id, judge.ID); err != nil {
 							t.Fatal(err)
 						}
-						do = func() error { return j.judging.ExcludeScores(ctx, ykMember, j.id, judge.ID, true) }
+						do = func() error { return j.judging.ExcludeScores(ctx, ykMember, j.id, judge.ID, true, "Rastgele") }
 					}
 					of := uuid.MustParse(agcLeader.ID)
 					if whose == "the judge" {
@@ -430,4 +453,102 @@ func TestPostgresAnErasureAndAJudgeTakeTurns(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Once a result is published, how far the judges are is how far they were when
+// it was: what they gave a submission that counted stays readable, whatever
+// became of it or of its Entrant since.
+func TestPostgresProgressKeepsWhatWasPublished(t *testing.T) {
+	names := []string{"Ada", "Bob", "Cem", "Dora", "Ece", "Fuat"}
+	j := newJury(t, names...)
+	j.alone(t)
+	ctx := t.Context()
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	subs := map[string]competition.StageSubmission{}
+	for _, name := range names {
+		subs[name] = j.sent(t, j.people[name], link("https://example.com/"+name))
+		if name != "Fuat" {
+			j.gives(t, grace, subs[name], j.card(4, 4, name))
+		}
+	}
+	empty := func(name string) {
+		t.Helper()
+		if err := j.remove(agcLeader, subs[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leaves := func(name string) {
+		t.Helper()
+		if _, err := j.svc.Disqualify(ctx, agcLeader, j.id, j.entrants[name], "Kural"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(what string, want ...string) {
+		t.Helper()
+		if got := j.progress(t); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	// Nobody scores what is empty, and Fuat's nobody did.
+	empty("Ada")
+	empty("Fuat")
+	j.decide(t, subs["Bob"], competition.SubmissionRejected)
+	want("before the result", "Cem Grace Jüri scored", "Dora Grace Jüri scored", "Ece Grace Jüri scored")
+	j.publish(t, j.id, "")
+	published := []string{"Ada Grace Jüri scored ", "Cem Grace Jüri scored Cem", "Dora Grace Jüri scored Dora", "Ece Grace Jüri scored Ece"}
+	want("published", published...)
+	j.decide(t, subs["Bob"], competition.SubmissionAccepted)
+	j.decide(t, subs["Cem"], competition.SubmissionDisqualified)
+	leaves("Dora")
+	empty("Ece")
+	published[3] = "Ece Grace Jüri scored "
+	want("after what came since", published...)
+}
+
+// Whoever the judges' scores of a Stage are closed to reads who advanced by
+// name, and neither whether others would now nor whether a tiebreak still
+// holds: each says who is ahead. So it is for who advanced while judges scored
+// the Stage, also when it is scored by hand since.
+func TestPostgresNoOrderForWhomTheTableIsClosedTo(t *testing.T) {
+	j := newJury(t, "Cem", "Ada", "Bob")
+	ctx := t.Context()
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	for name, points := range map[string]float64{"Cem": 4, "Ada": 4, "Bob": 5} {
+		j.gives(t, grace, j.sent(t, j.people[name], link("https://example.com/"+name)), j.card(points, 4, ""))
+	}
+	if _, err := j.svc.Adjust(ctx, ykMember, j.id, competition.AdjustmentInput{StageID: &j.first, EntrantID: j.entrants["Cem"], Kind: competition.AdjustmentTiebreak, Reason: "Kura"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.svc.Advance(ctx, ykMember, j.id, j.first, competition.AdvanceInput{Rule: competition.AdvanceTopN, N: new(3), Reason: "İlk üç"}); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(what string, p authz.Principal, order string, outdated, lapsed bool) {
+		t.Helper()
+		advanced, err := j.svc.Advancements(ctx, p, j.id)
+		if err != nil || len(advanced) != 1 {
+			t.Fatalf("%s: %+v, %v", what, advanced, err)
+		}
+		if got := j.named(advanced[0].EntrantIDs); got != order || (advanced[0].Outdated != nil) != outdated {
+			t.Errorf("%s: %s, outdated told: %t", what, got, advanced[0].Outdated != nil)
+		}
+		adjusted, err := j.svc.Adjustments(ctx, p, j.id)
+		if err != nil || len(adjusted) != 1 || (adjusted[0].Lapsed != nil) != lapsed {
+			t.Errorf("%s: %+v, %v", what, adjusted, err)
+		}
+	}
+	ada := authz.Principal{ID: j.people["Ada"].ID, Groups: agcLeader.Groups}
+	reads("one who neither competes nor judges", agcLeader, "Bob Cem Ada", true, true)
+	reads("one who competes", ada, "Ada Bob Cem", false, false)
+	me := j.assigned(t, agcLeader)
+	reads("one with submissions to score", agcLeader, "Ada Bob Cem", false, false)
+	if err := j.judging.Revoke(ctx, ykMember, j.id, me.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.svc.UpdateStage(ctx, ada, j.id, j.first, competition.StageInput{Strategy: new("manual"), Reason: "Elle"}); err != nil {
+		t.Fatal(err)
+	}
+	reads("scored by hand since", ada, "Ada Bob Cem", false, true)
+	reads("by hand, for one who does not compete", ykMember, "Bob Cem Ada", true, true)
 }
