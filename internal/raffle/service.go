@@ -198,11 +198,16 @@ func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		}
 		return r, nil
 	})
+	if err == nil && replayed && !req.drew(drawn) {
+		// Another draw took the key while this row was opened.
+		err = ErrIdempotencyConflict
+	}
 	record.Finish(ctx, err, func(after *teamaudit.State) {
-		if err == nil {
-			after.Raffle = &teamaudit.RaffleInfo{
-				ID: drawn.ID.String(), Eligible: drawn.EligibleCount, Winners: drawn.WinnerCount, Alternates: drawn.AlternateCount,
-			}
+		if err != nil {
+			return
+		}
+		after.Raffle = &teamaudit.RaffleInfo{
+			ID: drawn.ID.String(), Eligible: drawn.EligibleCount, Winners: drawn.WinnerCount, Alternates: drawn.AlternateCount,
 		}
 		if replayed {
 			// The same request, sent at once, drew while this row was opened.
@@ -211,9 +216,6 @@ func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID
 	})
 	if err != nil {
 		return Raffle{}, err
-	}
-	if replayed {
-		return repeated(req, drawn)
 	}
 	return answer(drawn), nil
 }

@@ -115,7 +115,8 @@ basis, with the Event, the raffle's id and counts and, for a forfeit, the
 two positions, never a name nor the reason; without the row nothing is
 written (503 `audit_unavailable`). A repeated request opens no row; one that
 lost the race to its twin has a row of its own with `reason` `replayed` and the
-twin's raffle.
+twin's raffle, and another draw sent at once with the same key has a `failed`
+row without a raffle.
 
 Migration `20261226320000_event_raffle_requests` adds
 `event_raffles.request_hash`, the SHA-256 of the `Idempotency-Key` (`NULL`

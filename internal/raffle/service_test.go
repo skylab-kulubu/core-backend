@@ -377,6 +377,52 @@ func TestDrawRepeatedAtOnce(t *testing.T) {
 	}
 }
 
+// Two draws with one key at once that ask for different things: one draws, the
+// other is refused, and its audit row is a failed one without a raffle.
+func TestDrawAnotherAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Attendance = newTogether(f.svc.Attendance, 2)
+	one := 1
+	var wg sync.WaitGroup
+	drawn, errs := make([]raffle.Raffle, 2), make([]error, 2)
+	for i, title := range []string{"Açılış", "Kapanış"} {
+		req := raffle.Request{Title: title, Criteria: raffle.Criteria{MinCounted: &one}, Winners: 1}
+		wg.Go(func() { drawn[i], errs[i] = f.svc.Draw(actor(f.lead), f.lead, f.ev.ID, req, "k-1") })
+	}
+	wg.Wait()
+	won := 0
+	if errs[0] != nil {
+		won = 1
+	}
+	if errs[won] != nil || !errors.Is(errs[1-won], raffle.ErrIdempotencyConflict) {
+		t.Fatalf("%v and %v", errs[0], errs[1])
+	}
+	if list, err := f.svc.List(context.Background(), f.lead, f.ev.ID); err != nil || len(list) != 1 {
+		t.Fatalf("%d raffles, %v", len(list), err)
+	}
+	rows := f.audit.Rows()
+	outcomes := map[teamaudit.Outcome]int{}
+	for _, row := range rows {
+		outcomes[row.Outcome]++
+		if row.After == nil || row.After.Reason != "" {
+			t.Fatalf("row %+v", row)
+		}
+		switch row.Outcome {
+		case teamaudit.OutcomeOK:
+			if row.After.Raffle == nil || row.After.Raffle.ID != drawn[won].ID.String() {
+				t.Fatalf("the draw's row %+v", row.After)
+			}
+		case teamaudit.OutcomeFailed:
+			if row.After.Raffle != nil {
+				t.Fatalf("the refused row %+v", row.After)
+			}
+		}
+	}
+	if len(rows) != 2 || outcomes[teamaudit.OutcomeOK] != 1 || outcomes[teamaudit.OutcomeFailed] != 1 {
+		t.Fatalf("audit rows %v", outcomes)
+	}
+}
+
 // A key is its drawer's and says one thing: a repeat answers the raffle as
 // it is now, the same key for another draw is refused, another person's
 // same key draws.
