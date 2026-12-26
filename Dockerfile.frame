@@ -21,7 +21,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 # The package is ffmpeg6 (6.1, what CI's FFMPEG_IMAGE matches), not ffmpeg
 # (9.1 on this Alpine). The digest pins Alpine's patch release, and the build
 # takes the branch's security fixes (busybox, openssl) that came after it.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 LABEL org.opencontainers.image.source="https://github.com/skylab-kulubu/core-backend" \
       org.opencontainers.image.description="core-backend video frame service (ffmpeg); internal network only"
 RUN apk upgrade --no-cache \
