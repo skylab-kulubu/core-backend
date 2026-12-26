@@ -113,6 +113,36 @@ func TestPostgresAnOrganizerRemovesWhatWasHandedIn(t *testing.T) {
 	}
 }
 
+// What a judge wrote about a version goes when it is emptied; what they gave it
+// stays, and so does the other version's.
+func TestPostgresRemovingWhatWasHandedInTakesTheJudgesComments(t *testing.T) {
+	h := newHandingIn(t, "Ada")
+	ctx, ada := t.Context(), h.people["Ada"]
+	judge, cards := uuid.New(), map[string]uuid.UUID{}
+	if _, err := h.pool.Exec(ctx, `INSERT INTO competition_judges (id, competition_id, assigned_at) VALUES ($1, $2, now())`, judge, h.id); err != nil {
+		t.Fatal(err)
+	}
+	var emptied competition.StageSubmission
+	for _, address := range []string{"https://example.com/2", "https://example.com/1"} {
+		emptied = h.sent(t, ada, link(address))
+		cards[address] = uuid.New()
+		if _, err := h.pool.Exec(ctx, `INSERT INTO competition_judge_scores (id, judge_id, version_id, scores, comment, recorded_at) VALUES ($1, $2, $3, '{"a": 7000}', 'Güzel', now())`,
+			cards[address], judge, emptied.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.remove(agcLeader, emptied); err != nil {
+		t.Fatal(err)
+	}
+	for address, want := range map[string]string{"https://example.com/1": "", "https://example.com/2": "Güzel"} {
+		var comment string
+		var live bool
+		if err := h.pool.QueryRow(ctx, `SELECT comment, revoked_at IS NULL FROM competition_judge_scores WHERE id = $1`, cards[address]).Scan(&comment, &live); err != nil || comment != want || !live {
+			t.Errorf("on %s: %q, live %t, %v", address, comment, live, err)
+		}
+	}
+}
+
 // What somebody asked to have taken out does not wait for what is archived to
 // come back: an organizer finds it in the list and empties it. Everyone else is
 // answered as before: what is archived is not there.

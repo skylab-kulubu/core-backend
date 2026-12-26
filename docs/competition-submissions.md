@@ -6,7 +6,8 @@ organizers see every Entrant's and say what became of each.
 
 Not the score ledger. A row of the ledger (`competition_submissions`,
 [competitions.md](competitions.md)) is a score or a verdict; what is handed in
-gives no score by itself.
+gives no score by itself. Judges may score it
+([competition-judging.md](competition-judging.md)).
 
 ## Data
 
@@ -108,7 +109,8 @@ never hand in again. The Competition's history keeps the decision
 Somebody asks to have what they handed in taken out: a wrong file with personal
 data in it, or the winner's project the Club keeps. They ask an organizer.
 `DELETE …/content` empties one version, the last or an earlier one, at any time:
-its links, files and reason go, and who handed it in and decided on it. Its
+its links, files and reason go, who handed it in and decided on it, and what the
+judges wrote about it, not their points. Its
 number, status and time stay, with `content_removed_at`, as after the retention
 period. A second call changes nothing.
 

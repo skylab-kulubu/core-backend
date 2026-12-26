@@ -8,16 +8,17 @@ import (
 )
 
 // lockCompetitionSubmissions holds the Competitions the person is in, by
-// their Tickets, or handed something in for. Whoever hands something in holds
-// the same row, shared (competition.PostgresSubmissions), so nothing of theirs
-// lands after eraseCompetitionSubmissions. Before the Tickets, as a
-// publication takes them.
+// their Tickets, handed something in for or judge. Whoever hands something in
+// or scores it holds the same row, shared (competition.PostgresSubmissions), so
+// nothing of theirs lands after eraseCompetitionSubmissions and
+// eraseCompetitionJudging. Before the Tickets, as a publication takes them.
 func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string) error {
-	// So are the Events, Competitions (for their Entrants too) and Series the
-	// person made or changed, which the erasure clears their name from: in the
-	// order everybody takes them (lockCompetition in internal/competition). Had
-	// it the Tickets first, whoever holds one of these and waits for a Ticket
-	// would wait for the erasure, and the erasure for them.
+	// So are the Events, Competitions (for their Entrants and judges too) and
+	// Series the person made or changed, which the erasure clears their name
+	// from: in the order everybody takes them (lockCompetition in
+	// internal/competition). Had it the Tickets first, whoever holds one of
+	// these and waits for a Ticket would wait for the erasure, and the erasure
+	// for them.
 	if _, err := tx.Exec(ctx, `
 		SELECT 1 FROM events WHERE $1 IN (archived_by, published_by, cancelled_by) ORDER BY id FOR NO KEY UPDATE`, id); err != nil {
 		return err
@@ -29,6 +30,7 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 			UNION SELECT id FROM competitions WHERE $1 IN (created_by, archived_by)
 			UNION SELECT competition_id FROM competition_entrants WHERE $1 IN (created_by, status_changed_by)
 			UNION SELECT competition_id FROM competition_submission_versions WHERE submitted_by = $1
+			UNION SELECT competition_id FROM competition_judges WHERE $1 IN (user_id, assigned_by, revoked_by, scores_excluded_by)
 		) ORDER BY id FOR NO KEY UPDATE`, id, addresses)
 	if err != nil {
 		return err
@@ -54,8 +56,8 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 // detached; their own uploads are purged by erase_profile_media
 // (media.RecordAccountErasure). What they uploaded or handed in as an organizer
 // for somebody else is that Entrant's and stays, also where its people sent it
-// again.
-func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) error {
+// again. The versions something was taken out of are the answer.
+func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) ([]uuid.UUID, error) {
 	const nobodyLeft = `EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
 		AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[]) AND CASE WHEN t.ticket_type = 'REGISTERED'
@@ -75,15 +77,15 @@ func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, t
 	} {
 		rows, err := tx.Query(ctx, sql, id, tickets)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if touched, err = pgx.AppendRows(touched, rows, pgx.RowTo[uuid.UUID]); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE competition_submission_versions v SET status_reason = '', content_removed_at = now()
 		WHERE v.id = ANY($1) AND v.content_removed_at IS NULL AND v.links = '{}'
 			AND NOT EXISTS (SELECT 1 FROM competition_submission_files f WHERE f.version_id = v.id)`, touched)
-	return err
+	return touched, err
 }

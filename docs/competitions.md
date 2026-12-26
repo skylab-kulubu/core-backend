@@ -316,6 +316,8 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; the right would have ended: `409 staff_expired`; no Member or no account: `400` |
 | `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
 | `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
+| `GET`, `POST /v1/competitions/{id}/judges`, `DELETE`, `PATCH …/judges/{judgeId}`, `GET …/judge-candidates?q=` | | the judges, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md) |
+| `GET /v1/judging/queue`, `/v1/judging/submissions/{id}…` | | what a judge does, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md#judging) |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |
@@ -327,11 +329,11 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/scores/bulk` | `{items: [{entrantId, points, replacesId?}], stageId?, reason?}` (1–500); optional `Idempotency-Key` header | `201` the new Entries, in the items' order; all or none. See **Writing several scores** below |
 | `POST /v1/competitions/{id}/entries/{entryId}/revoke` | `{reason}` | `200`; already revoked: `409` |
 | `POST /v1/competitions/{id}/entries/{entryId}/restore` | `{reason, replacesId?}` | `201` the new Entry; the row is not revoked: `409`. See **Bringing a score back** below |
-| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
+| `GET /v1/competition-strategies` | | `200` how a Stage can be scored, for any signed-in person: `[{key, title, presets: [{key, title, config, itemSchema?, needsStart}], configSchema, itemSchema?}]`. The judges' `rubric` ([competition-judging.md](competition-judging.md#scoring)) is there while judging is on. The schemas are JSON Schema 2020-12; a form is drawn from them. A preset's `itemSchema` is what an Item takes by it (no `properties` when nothing), the strategy's what it takes by any of them; `needsStart` is whether the Stage must have a `startsAt` |
 | `POST /v1/competitions/{id}/stages` | `{name, strategy?, config?, startsAt?, endsAt?}` | `201` the Competition with a Stage after the ones it has. See **Several Stages** below, for the five below too |
 | `POST /v1/competitions/{id}/stages/{stageId}/archive` | `{reason?}` | `200` the Competition without the Stage |
 | `POST /v1/competitions/{id}/stages/{stageId}/advance` | `{rule, n?, threshold?, entrantIds?, reason}` | `201` the advancement: who went to the next Stage |
-| `GET /v1/competitions/{id}/advancements` | | `200` every advancement, latest first, the ones taken back included |
+| `GET /v1/competitions/{id}/advancements` | | `200` every advancement, latest first, the ones taken back included; without `outdated`, and `entrantIds` by name, for whoever a judged Stage's table is closed to ([competition-judging.md](competition-judging.md#the-table)) |
 | `POST /v1/competitions/{id}/advancements/{advancementId}/revoke` | `{reason}` | `200` the advancement; already taken back: `409 competition_conflict` |
 | `PUT /v1/competitions/{id}/composite` | `{kind, normalization?, rankPoints?, weights?, reason?}` | `200` the Competition: how its result is made of the Stages |
 | `PATCH /v1/competitions/{id}/stages/{stageId}` | `{name?, strategy?, config?, clearItemConfigs?, startsAt?, endsAt?, visibility?, freezeAt?, configVersion?, basedOn?, reason?}` | `200` the Competition. See **Questions and verdicts** below, for the three below too, and **Who sees the table** |
@@ -344,10 +346,10 @@ cancelled Ticket and one on the waiting list are neither.
 | `GET /v1/competitions/{id}/imports` | | `200` the imports, latest first, reverted ones included |
 | `POST /v1/competitions/{id}/imports/{importId}/revert` | `{reason}` | `200` the import; already reverted: `409 import_reverted` |
 | `GET /v1/competitions/{id}/entries` | | `200` every row, revoked ones included, oldest first: why a score changed |
-| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**) |
+| `GET /v1/competitions/{id}/adjustments` | | `200` every penalty, bonus and tiebreak, revoked ones included, oldest first; `lapsed` is whether a tiebreak no longer counts (**Penalties, bonuses and ties**), absent for whoever a judged Stage's table is closed to |
 | `POST /v1/competitions/{id}/adjustments` | `{entrantId, kind, points?, reason, stageId?, aheadOf?}`; optional `Idempotency-Key` header | `201` the new adjustment. See **Penalties, bonuses and ties** below |
 | `POST /v1/competitions/{id}/adjustments/{adjustmentId}/revoke` | `{reason}` | `200`; already revoked: `409` |
-| `GET /v1/competitions/{id}/leaderboard[?stageId=&asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `stageId` is the Stage, the first one without it. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
+| `GET /v1/competitions/{id}/leaderboard[?stageId=&asOf=]` | | `200` `{competitionId, stageId, strategy, asOf?, public, aheadOfPublic, rows: [{rank, entrantId, kind, displayName, members, score, rawScore, adjustments?, tieReopened, entryId}]}`; `score` has the penalties and bonuses in it, `rawScore` is the score without them (what a score form shows and corrects), `adjustments` is what they add up to (absent without any); `tieReopened` is whether the row shares its rank in a tie that has to be decided again (**Penalties, bonuses and ties**); `items` is what the Entrant did on each question (only with questions), `penaltyTime` its penalty time in minutes (only by the ICPC rules), `penaltySeconds` in seconds (only by the AtCoder rules); in a Stage judges score, `items` is what they gave on each criterion and `partiallyJudged` whether not all of them did ([competition-judging.md](competition-judging.md#the-table)); `entryId` is the live score's Entry (the `replacesId` of a correction, the target of a revocation), `null` without one and with `asOf`. `stageId` is the Stage, the first one without it. `asOf`, `public` and `aheadOfPublic`: **Who sees the table** |
 | `GET /v1/competitions/{id}/leaderboard.csv[?stageId=&withEmail=true]` | | `200` the leaderboard as a CSV file. See **The leaderboard as a file** below |
 | `GET /v1/competitions/{id}/me/leaderboard` | | `200` the table a person who is in the Competition may see. See **Who sees the table** below |
 | `GET /v1/competitions/{id}/awards` | | `200` every Award in the list's order, archived ones included. See **Awards** below |
@@ -617,7 +619,8 @@ next one is published from the ledger as it is then.
 `GET …/leaderboard.csv` is the leaderboard for a spreadsheet: the place, the
 name as shown, the kind, the score, the penalties and bonuses, the penalty
 time (minutes by the ICPC rules, seconds by the AtCoder ones) and a column a
-question. UTF-8 with a byte order mark,
+question, or a judged criterion, with one that says whose judges are not
+complete. UTF-8 with a byte order mark,
 semicolons and decimal commas, as Excel opens it on a Turkish system; a name
 that looks like a formula stays a text. It has no e-mail address.
 `withEmail=true` adds them, a team's of all its members: that needs the right
@@ -633,7 +636,7 @@ Competitions the same way).
 
 | | |
 |---|---|
-| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version, `visibility` and weight, and its questions but the archived ones; how the result is made of several stages. An archived stage is not |
+| Copied | name (or the `name` sent), description, `entrantMode`, `teamMin`, `teamMax`, `publicResults`; every stage's position, name, strategy, config, config version, `visibility` and weight, and its questions but the archived ones; how the result is made of several stages. While judging is off a stage judges score is `manual` in the copy, without its criteria. An archived stage is not |
 | Stage dates | moved by the distance between the two Events' starts on the Europe/Istanbul wall clock ([event-copy.md](event-copy.md) "Dates"); empty when either Event has no start. `freezeAt` moves with them; a frozen table whose moment is empty is `hidden` in the copy |
 | Not copied | staff, Entrants, members, who advanced, scores, adjustments, Awards, published results, status, cancel reason, slug (the copy gets one of its own), history (the copy's starts with `copied_from`) |
 
@@ -883,8 +886,10 @@ It is a new computation over the same ledger:
 
 - `strategy`, `config`, the dates, an Item's `config` and archiving an Item
   (or taking it back) need a `reason` once the Competition is `running` or
-  `closed`, or has a live row in the Stage (`400 reason_required`). A new
-  Item, a `key`, a `name` and a `position` change no score and need none.
+  `closed`, or has a live row or a judge's score that counts in the Stage
+  (`400 reason_required`). A new Item, a `key`, a `name` and a `position` change
+  no score and need none; but the order of the criteria breaks ties where judges
+  score, so a `position` there needs one too.
 - Every change raises `configVersion`, so a preview from before it is not
   published (`409 result_changed`), and is a row of the **History**, with the
   old and the new value. What changes nothing leaves neither.
@@ -1009,7 +1014,7 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 
 | `normalization` | A score's part of the weight |
 |---|---|
-| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy` and the same `preset` of it (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question |
+| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question |
 | `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0 |
 | `minmax` | (score − lowest) / (highest − lowest); all of it when all are equal |
 
@@ -1023,8 +1028,8 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 - Equal sums rank by the place in the last Stage, so a tiebreak there decides;
   who is equal there too shares the rank.
 - The whole rule is written each time. `reason` is required once the
-  Competition runs or is closed, or a Stage has a live row. The Stages' own
-  tables do not change.
+  Competition runs or is closed, or a Stage has a live row or a judge's score
+  that counts. The Stages' own tables do not change.
 
 The preview and a published version have `composite`: the rule and the Stages
 with their names and weights of that moment; it is absent under `last_stage`.
@@ -1136,7 +1141,7 @@ that lapsed.
 |---|---|---|
 | `created` | the Competition was created | `{}` |
 | `copied_from` | it was copied, alone or with its Event (in place of `created`) | `competitionId`, `eventId`: the source |
-| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `name`, `strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`; of the rule of several Stages: `composite`, with the `reason` when it has one; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` (absent when it is scored the same) and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored or who sees its table (`strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`, `composite` with the Stages and their weights, `items.config`, `items.archived`), `null` for none; of the other fields only the name is kept, never the value |
+| `updated` | `PATCH` changed something, of a Stage or an Item too | `fields`: the names of the changed fields. Of a Stage: `name`, `strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`; of the rule of several Stages: `composite`, with the `reason` when it has one; of an Item: `items` (a new one), `items.key`, `items.name`, `items.config`, `items.position`, `items.archived`; with `stageId`, `itemId`, the new `configVersion` (absent when it is scored the same) and the `reason` when it has one. `changes`: `[{field, from, to}]` for the ones that decide how the Stage is scored or who sees its table (`strategy`, `config`, `startsAt`, `endsAt`, `visibility`, `freezeAt`, `composite` with the Stages and their weights, `items.config`, `items.archived`, `items.position` where judges score), `null` for none; of the other fields only the name is kept, never the value |
 | `stage_added`, `stage_archived` | a Stage was put after the others, or taken out | `stageId`, `stage`: its name; `reason` when it has one |
 | `stage_advanced`, `advancement_revoked` | Entrants went on to the next Stage, or that was taken back | `advancementId`, `stageId` and `stage`: the Stage they went from, `entrants`: how many, `reason` |
 | `submission_sent` | an organizer handed in for an Entrant ([competition-submissions.md](competition-submissions.md#for-an-entrant)) | `stageId`, `entrantId`, `version`; not what is in it |
@@ -1155,6 +1160,10 @@ that lapsed.
 | `results_imported`, `import_reverted` | results were imported from a file, or that import was taken back | `importId`, `stageId`, `rows`: how many ledger rows were written or taken back; `reason` of a revert |
 | `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
+| `judge_assigned`, `judge_revoked` | somebody was made a judge, or taken off ([competition-judging.md](competition-judging.md)) | `judgeId`: the assignment |
+| `judge_scores_excluded`, `judge_scores_restored` | what a judge gave was left out of the scores, or taken back in | `judgeId`; `reason` when it has one |
+| `judge_recused` | a judge does not judge an Entrant | `judgeId`, `entrantId` |
+| `judge_rescored` | a judge changed what they had given an Entrant | `judgeId`, `stageId`, `entrantId`, `version`; not the points |
 
 - One who competes in the Competition is given no `submission_…` row, as they
   read no other Entrant's submissions
@@ -1163,6 +1172,7 @@ that lapsed.
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right
   was the Event's.
+- `basis` is `judge` for what a judge did as one.
 - `personName` is who was assigned or taken back, named as `actorName` is;
   absent once the assignment is gone (their account was erased, or 90 days
   passed after the Event).
@@ -1240,7 +1250,8 @@ The rank is decided in this order, the same for every strategy:
    value for: `manual` takes `external_rank`, the place in the source a score
    was imported from (**Importing results**), and `shared`;
    `problems` takes `last_accepted` and `shared`, and under `icpc`
-   `penalty_time`;
+   `penalty_time`; `rubric` takes `higher_item`, the criteria in their list's
+   order, and `shared`;
 3. the tiebreaks;
 4. what is still equal shares the rank: 1, 1, 3.
 
@@ -1300,7 +1311,9 @@ in the last of several Stages, which names nobody. `unscored_entrants` are activ
 Entrants left out for want of a score, `shared_ranks` those that share a
 rank, `team_too_small` and `team_too_large` the teams of the result with fewer
 members than `teamMin` or more than `teamMax`, `missing_stage_scores` those
-without a score in one Stage of a composite result (**Several Stages**); each
+without a score in one Stage of a composite result (**Several Stages**),
+`partially_judged` those whose judges are not complete
+([competition-judging.md](competition-judging.md#the-table)); each
 names its `entrantIds`. The others come only with an Award
 (**Awards**) and a ranked Entrant:
 
@@ -1312,7 +1325,7 @@ names its `entrantIds`. The others come only with an Award
 | `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, its staff, or a Co-organizer person of its Event. They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
-and adjustment (tiebreaks too) and whether it is live, every Entrant, its
+and adjustment (tiebreaks too) and whether it is live, what the judges gave, every Entrant, its
 status and who is in a team, the Awards and who they are given to, and the last published version.
 `POST …/results` sends it back, and core computes it again in the transaction
 that writes, holding the Competition's row. So an organizer publishes what they saw or nothing, and of

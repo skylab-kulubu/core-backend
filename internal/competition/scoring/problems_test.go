@@ -840,7 +840,7 @@ func TestProblemsICPCItemsHaveNoPoints(t *testing.T) {
 // the strategy takes: its presets, and a schema of the settings it knows.
 func TestDescriptionsMatchTheStrategies(t *testing.T) {
 	t.Parallel()
-	if got := Keys(); !slices.Equal(got, []string{"manual", "problems"}) {
+	if got := Keys(); !slices.Equal(got, []string{"manual", "problems", "rubric"}) {
 		t.Fatalf("Keys() = %v", got)
 	}
 	for _, key := range Keys() {
@@ -895,7 +895,10 @@ func TestDescriptionsMatchTheStrategies(t *testing.T) {
 		}
 		// A preset's own item schema has what an Item takes by it and no
 		// more; the strategy's has what any of them takes.
-		some := map[string]string{"points": `{"points":5}`, "subtasks": `{"subtasks":[30,70]}`}
+		some := map[string]map[string]string{
+			"problems": {"points": `{"points":5}`, "subtasks": `{"subtasks":[30,70]}`},
+			"rubric":   {"weight": `{"weight":0.3}`, "scale": `{"scale":[1,10]}`},
+		}[key]
 		if got := itemSettings(t, d.ItemSchema); !slices.Equal(got, slices.Sorted(maps.Keys(some))) {
 			t.Errorf("%s: an Item has %v", key, got)
 		}
@@ -906,7 +909,7 @@ func TestDescriptionsMatchTheStrategies(t *testing.T) {
 					t.Errorf("%s %s: the item schema has %v, but %s is %v", key, p.Key, takes, config, err)
 				}
 			}
-			if p.NeedsStart != items.NeedsStart(p.Config) {
+			if verdicts, ok := items.(VerdictStrategy); p.NeedsStart != (ok && verdicts.NeedsStart(p.Config)) {
 				t.Errorf("%s %s: needs a start: %t", key, p.Key, p.NeedsStart)
 			}
 		}

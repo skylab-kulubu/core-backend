@@ -147,7 +147,7 @@ What the caller may do, for the admin panel to decide which menus and buttons to
 ```
 
 - `permissions`: the roles of the table the caller holds as the mode reads them, in table order. In the `groups` mode a Privileged member holds them all.
-- `can`: decisions that name no Owner team. Every key is always present.
+- `can`: decisions that name no Owner team. Every key is always present, but for `problemReport.read` and `problemReport.manage`, which are there while `PROBLEM_REPORTS` is on, and `competition.judge`, while `COMPETITION_JUDGING` is on: whether the caller judges a Competition now ([competition-judging.md](competition-judging.md#judging)); `false` when it cannot be read. **A hint**, as no role gives it.
 - `teams`: the Owner teams the caller is a member or Leader of, by name: every segment of their group paths, `LIDERLER`/`KOORDINATORLER` aside and paths under a Privileged root left out, exactly the teams core's decisions consider (so `UYELER` and `ARGE` appear for `/UYELER/ARGE/WEBLAB`). `levels` are `LEADER` and/or `MEMBER`: `MEMBER` for a group path with a segment equal to the team, `LEADER` for a path whose last segment is `LIDERLER` or `KOORDINATORLER` right under the team's (whole segments: `…/WEBLAB/LIDERLER-ESKI` leads nothing, `/UYELER/ARGE/WEBLAB2` is no member of `WEBLAB`). With `TEAM_DELEGATION=on` a Leader of a Team above is `LEADER` too, and the Sub-teams below the Teams the caller leads are listed with `levels: ["LEADER"]` ([team-delegation.md](team-delegation.md) "Owner team inheritance").
 - `otherTeams`: the decisions for a record of any Owner team not in `teams`. Use it for a record whose team is not listed.
 - `noOwnerTeam`: the decisions for a record without an Owner team.

@@ -47,7 +47,8 @@ func (s *PostgresSubmissions) Get(ctx context.Context, competitionID, stageID, s
 
 // RemoveContent holds the Competition's row as SetStatus does, whatever became
 // of the Competition or the Stage. Who handed the version in and who decided on
-// it go too, as in the retention sweep, which passes over one already emptied.
+// it go too, as in the retention sweep, which passes over one already emptied,
+// and what the judges wrote about it, not what they gave it.
 func (s *PostgresSubmissions) RemoveContent(ctx context.Context, competitionID, stageID, submissionID uuid.UUID, by audit.Actor) error {
 	return writeErr(pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockCompetition(ctx, tx, competitionID); err != nil {
@@ -73,6 +74,7 @@ func (s *PostgresSubmissions) RemoveContent(ctx context.Context, competitionID, 
 			`DELETE FROM competition_submission_files WHERE version_id = $1`,
 			`UPDATE competition_submission_versions SET links = '{}', status_reason = '', submitted_by = NULL, status_by = NULL, content_removed_at = now()
 				WHERE id = $1`,
+			`UPDATE competition_judge_scores SET comment = '' WHERE version_id = $1 AND revoked_at IS NULL AND comment <> ''`,
 		} {
 			if _, err := tx.Exec(ctx, sql, submissionID); err != nil {
 				return err

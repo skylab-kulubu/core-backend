@@ -200,7 +200,7 @@ func (l stageLedger) ranking(c Competition) ([]scoring.Ranked, map[uuid.UUID][]S
 		ranked, err := l.rank(last)
 		return ranked, nil, err
 	}
-	parts, scored := map[uuid.UUID][]StageScore{}, map[uuid.UUID]bool{}
+	parts, scored, partial := map[uuid.UUID][]StageScore{}, map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
 	var in []uuid.UUID
 	for _, e := range l.entrants {
 		if e.Status != EntrantActive || !last.has(e.ID) {
@@ -225,6 +225,7 @@ func (l stageLedger) ranking(c Competition) ([]scoring.Ranked, map[uuid.UUID][]S
 			if part := parts[r.EntrantID]; part != nil {
 				part[i].Rank, part[i].Score, part[i].Points = new(r.Rank), new(r.Score), given[r.EntrantID]
 				scored[r.EntrantID] = true
+				partial[r.EntrantID] = partial[r.EntrantID] || r.PartiallyJudged
 				if st.ID == last.ID {
 					lastRank[r.EntrantID] = r.Rank
 				}
@@ -248,7 +249,7 @@ func (l stageLedger) ranking(c Competition) ([]scoring.Ranked, map[uuid.UUID][]S
 		if !ok {
 			place = len(in) + 1 // behind everyone the last Stage ranks
 		}
-		standings = append(standings, scoring.Standing{EntrantID: id, Score: total, TieKeys: map[scoring.TieRule]int64{scoring.AheadInLastStage: int64(place)}})
+		standings = append(standings, scoring.Standing{EntrantID: id, Score: total, PartiallyJudged: partial[id], TieKeys: map[scoring.TieRule]int64{scoring.AheadInLastStage: int64(place)}})
 	}
 	return scoring.Rank(standings, []scoring.TieRule{scoring.AheadInLastStage}, nil), parts, nil
 }
@@ -297,7 +298,7 @@ func (s *service) SetComposite(ctx context.Context, p authz.Principal, id uuid.U
 		if sameJSON(before, after) {
 			return StagesWrite{}, nil
 		}
-		if reason == "" && slices.ContainsFunc(c.Stages, func(st Stage) bool { return rescoreNeedsReason(c.Status, st, l.entries) }) {
+		if reason == "" && slices.ContainsFunc(c.Stages, func(st Stage) bool { return rescoreNeedsReason(c.Status, st, l) }) {
 			return StagesWrite{}, ErrReasonRequired
 		}
 		data := audit.Data{Reason: reason}

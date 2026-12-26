@@ -301,6 +301,12 @@ type Deps struct {
 	// leaves its routes unserved.
 	CompetitionSubmissions *competition.Submissions
 
+	// CompetitionJudging serves who judges a Competition and what its judges
+	// do, and answers the panel's competition.judge
+	// (docs/competition-judging.md). Nil (COMPETITION_JUDGING off) leaves its
+	// routes unserved and the key out.
+	CompetitionJudging *competition.Judging
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -945,6 +951,9 @@ func New(deps Deps) *fiber.App {
 		capabilities := handlers.NewCapabilitiesHandler(deps.Authz, editableSitesSource(deps.EditableSites))
 		if deps.ProblemReports != nil && deps.ProblemReportTeams != nil {
 			capabilities.WithProblemReports(deps.ProblemReportTeams)
+		}
+		if deps.CompetitionJudging != nil {
+			capabilities.WithCompetitionJudging(deps.CompetitionJudging)
 		}
 		if deps.ManagedTeams != nil {
 			capabilities.WithManagedTeams(deps.ManagedTeams)
@@ -1653,6 +1662,20 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
 		app.Delete("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/content", body16K, submissions.RemoveContent)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
+	}
+	if deps.CompetitionJudging != nil {
+		judging := handlers.NewCompetitionJudgingHandler(deps.CompetitionJudging)
+		app.Get("/v1/competitions/:id/judges", judging.Judges)
+		app.Post("/v1/competitions/:id/judges", body16K, judging.Assign)
+		app.Delete("/v1/competitions/:id/judges/:judgeId", body16K, judging.Revoke)
+		app.Patch("/v1/competitions/:id/judges/:judgeId", body16K, judging.ExcludeScores)
+		app.Get("/v1/competitions/:id/stages/:stageId/judging", judging.Progress)
+		app.Get("/v1/competitions/:id/judge-candidates", handlers.LimitStaffCandidates(), judging.Candidates)
+		app.Get("/v1/judging/queue", judging.Queue)
+		app.Get("/v1/judging/submissions/:id", judging.Submission)
+		app.Put("/v1/judging/submissions/:id/scores", body16K, judging.Score)
+		app.Post("/v1/judging/submissions/:id/recuse", body16K, judging.Recuse)
+		app.Post("/v1/judging/submissions/:id/files/:mediaId/link", body16K, judging.FileLink)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

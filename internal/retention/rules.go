@@ -226,6 +226,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, newsRules(c)...)
 	rules = append(rules, clubMembershipRule(c))
 	rules = append(rules, competitionSubmissionRules()...)
+	rules = append(rules, competitionJudgingRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -530,6 +531,52 @@ func competitionSubmissionRules() []Rule {
 		where:      `sv.content_removed_at IS NULL AND ` + ended + ` < $1 AND NOT ` + archived,
 		anchorless: `sv.content_removed_at IS NULL AND ` + ended + ` IS NULL AND NOT ` + archived,
 		set:        `links = '{}', status_reason = '', submitted_by = NULL, status_by = NULL, content_removed_at = now()`,
+	}}
+}
+
+// competitionJudgingRules are who judged a Competition and what they wrote
+// (docs/competition-judging.md "Retention"):
+//   - competition_judge_comments: a judge's comments go a year after the
+//     Event, with what they are about (competition_submission_content).
+//   - competition_judge_people: the judges' names go with the staff's
+//     (CompetitionStaffPeriod), and with them the scores they gave an Entrant
+//     they are in: those never counted, and nothing would say so any more.
+//   - competition_judge_record: their names go at the same time from what they
+//     did themselves in the lifecycle record, which names their assignment.
+//
+// The scores stay as long as the results they made. An Event with no date is
+// counted and left.
+func competitionJudgingRules() []Rule {
+	ended := func(competition string) string {
+		return `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = ` + competition + `)`
+	}
+	comment := ended(`(SELECT cj.competition_id FROM competition_judges cj WHERE cj.id = js.judge_id)`)
+	const named = `COALESCE(jd.user_id, jd.assigned_by, jd.revoked_by, jd.scores_excluded_by) IS NOT NULL AND `
+	const recorded = `ca.actor_basis = 'judge' AND ca.actor_id IS NOT NULL AND `
+	return []Rule{{
+		Name: "competition_judge_comments", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_judge_scores", alias: "js", key: "id", Period: CompetitionSubmissionPeriod,
+		where:      `js.comment <> '' AND ` + comment + ` < $1`,
+		anchorless: `js.comment <> '' AND ` + comment + ` IS NULL`,
+		set:        `comment = ''`,
+	}, {
+		Name: "competition_judge_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_judges", RelatedTable: "competition_judge_scores", alias: "jd", key: "id", Period: CompetitionStaffPeriod,
+		where:      named + ended("jd.competition_id") + ` < $1`,
+		anchorless: named + ended("jd.competition_id") + ` IS NULL`,
+		set:        `user_id = NULL, assigned_by = NULL, revoked_by = NULL, scores_excluded_by = NULL, revoked_at = COALESCE(revoked_at, now())`,
+		related: `UPDATE competition_judge_scores jo SET revoked_at = now(), comment = '' FROM batch
+			JOIN competition_judges jp ON jp.id = batch.k
+			JOIN tickets jt ON jt.owner_id = jp.user_id
+			JOIN competition_entrant_members jm ON jm.ticket_id = jt.id AND jm.competition_id = jp.competition_id
+			JOIN competition_submission_versions jv ON jv.entrant_id = jm.entrant_id
+			WHERE jo.judge_id = jp.id AND jo.version_id = jv.id AND jo.revoked_at IS NULL`,
+	}, {
+		Name: "competition_judge_record", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_audit_events", alias: "ca", key: "id", Period: CompetitionStaffPeriod,
+		where:      recorded + ended("ca.competition_id") + ` < $1`,
+		anchorless: recorded + ended("ca.competition_id") + ` IS NULL`,
+		set:        `actor_id = NULL`,
 	}}
 }
 

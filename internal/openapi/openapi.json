@@ -1701,7 +1701,7 @@
                         "type": "string"
                     },
                     "lapsed": {
-                        "description": "Lapsed is whether a tiebreak that is not revoked no longer counts:\nsomebody else reached the tie, or a later tiebreak replaced it. Always\nfalse on the others.",
+                        "description": "Lapsed is whether a tiebreak that is not revoked no longer counts:\nsomebody else reached the tie, or a later tiebreak replaced it. Always\nfalse on the others, and absent in a Stage whose table the caller may\nnot see (competes_here, judges_here).",
                         "example": false,
                         "type": "boolean"
                     },
@@ -2311,6 +2311,21 @@
                 "required": [
                     "key"
                 ],
+                "type": "object"
+            },
+            "CompetitionJudgeRequest": {
+                "properties": {
+                    "stageIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
                 "type": "object"
             },
             "CompetitionLeaderboard": {
@@ -6838,7 +6853,7 @@
                         "uniqueItems": false
                     },
                     "from": {
-                        "description": "From and To are the status before and after (status, entrant_status,\nsubmission_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's or the\nreverted import's.",
+                        "description": "From and To are the status before and after (status, entrant_status,\nsubmission_status), Reason the cancellation's, the Entrant change's, the\npublished version's, the hidden name's, the Stage change's, the reverted\nimport's or the judge's whose scores are left out.",
                         "example": "open",
                         "type": "string"
                     },
@@ -6847,6 +6862,10 @@
                         "type": "string"
                     },
                     "itemId": {
+                        "type": "string"
+                    },
+                    "judgeId": {
+                        "description": "JudgeID is the assignment, never the person (judge_*).",
                         "type": "string"
                     },
                     "reason": {
@@ -8602,7 +8621,7 @@
                         "type": "string"
                     },
                     "entrantIds": {
-                        "description": "EntrantIDs are who advanced: by the Stage's ranking then, a manual rule's\nas the organizer named them.",
+                        "description": "EntrantIDs are who advanced: by the Stage's ranking then, a manual rule's\nas the organizer named them, and by name for whoever may not see the\nStage's table (ErrCompetesHere, ErrJudgesHere).",
                         "items": {
                             "type": "string"
                         },
@@ -8618,7 +8637,7 @@
                         "type": "integer"
                     },
                     "outdated": {
-                        "description": "Outdated is whether the rule would take others now, since a score, a\nsetting or an Entrant's status changed; false for a manual one and for\none taken back.",
+                        "description": "Outdated is whether the rule would take others now, since a score, a\nsetting or an Entrant's status changed; false for a manual one and for\none taken back, and absent for whoever may not see the Stage's table.",
                         "type": "boolean"
                     },
                     "reason": {
@@ -8754,6 +8773,10 @@
             "competition.Can": {
                 "properties": {
                     "archive": {
+                        "type": "boolean"
+                    },
+                    "assignJudges": {
+                        "description": "AssignJudges is assigning its judges and taking them off, for whoever\nassigns its staff; absent when the caller may not, and for everybody\nwhile judging is off.",
                         "type": "boolean"
                     },
                     "assignStaff": {
@@ -8897,7 +8920,7 @@
                         "type": "string"
                     },
                     "basis": {
-                        "description": "Basis is what their right rested on (privileged, leader,\nmember_setting, staff); absent for a change made with the Event's.",
+                        "description": "Basis is what their right rested on (privileged, leader,\nmember_setting, staff, judge); absent for a change made with the\nEvent's.",
                         "example": "leader",
                         "type": "string"
                     },
@@ -8912,7 +8935,7 @@
                         "type": "string"
                     },
                     "personName": {
-                        "description": "PersonName is who was assigned as staff or taken back, by their name\nnow (staff_granted, staff_revoked); absent once the assignment is\ndeleted, with their account or after the Event.",
+                        "description": "PersonName is who was assigned as staff or as a judge, or taken back, by\ntheir name now (staff_granted, staff_revoked, judge_*); absent once the\nassignment names nobody, with their account or after the Event.",
                         "example": "Ada Lovelace",
                         "type": "string"
                     }
@@ -9267,6 +9290,411 @@
                     },
                     "updatedAt": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Judge": {
+                "properties": {
+                    "assignedAt": {
+                        "type": "string"
+                    },
+                    "assignedBy": {
+                        "description": "AssignedBy assigned them; absent once that account is erased.",
+                        "type": "string"
+                    },
+                    "assignedByName": {
+                        "example": "Ayşe Işık",
+                        "type": "string"
+                    },
+                    "id": {
+                        "description": "ID is the assignment, which a score and the history name.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Name is their name now, \"Silinmiş kullanıcı\" without a UserID.",
+                        "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "revokedAt": {
+                        "description": "RevokedAt is when they were taken off. Their scores stay and count.",
+                        "type": "string"
+                    },
+                    "scoresExcludedAt": {
+                        "description": "ScoresExcludedAt is since when an organizer leaves what they gave out of\nthe scores, whether they judge again or not; absent when it counts.",
+                        "type": "string"
+                    },
+                    "stageIds": {
+                        "description": "StageIDs are the Stages they judge; empty for every Stage judges score.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "userId": {
+                        "description": "UserID is the person; absent once nothing says who it was: their account\nis erased, or 90 days passed after the Event.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgeCandidate": {
+                "properties": {
+                    "email": {
+                        "description": "Email is masked: a Member's school e-mail, absent without one, or the\naddress that was searched for.",
+                        "example": "a***@std.yildiz.edu.tr",
+                        "type": "string"
+                    },
+                    "judge": {
+                        "description": "Judge is whether they already judge the Competition.",
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "userId": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgeCard": {
+                "properties": {
+                    "comment": {
+                        "type": "string"
+                    },
+                    "pick": {
+                        "description": "Pick is absent when the judge picked others, and where they score.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "recordedAt": {
+                        "type": "string"
+                    },
+                    "scores": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgePoints"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgeCardInput": {
+                "properties": {
+                    "comment": {
+                        "example": "Fikir güzel, sesler eksik.",
+                        "type": "string"
+                    },
+                    "pick": {
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "scores": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgePointsInput"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgePoints": {
+                "properties": {
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "points": {
+                        "example": 4,
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgePointsInput": {
+                "properties": {
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "points": {
+                        "example": 4,
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgedState": {
+                "properties": {
+                    "given": {
+                        "$ref": "#/components/schemas/competition.JudgeCard",
+                        "description": "Given is what they gave, once a result is published; absent before, and\nwithout a score."
+                    },
+                    "judgeId": {
+                        "type": "string"
+                    },
+                    "state": {
+                        "enum": [
+                            "scored",
+                            "incomplete",
+                            "pending",
+                            "recused",
+                            "own_entrant"
+                        ],
+                        "example": "scored",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgedSubmission": {
+                "properties": {
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "entrantName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "judges": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgedState"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingCompetition": {
+                "properties": {
+                    "competition": {
+                        "$ref": "#/components/schemas/competition.StaffCompetitionInfo"
+                    },
+                    "event": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionEvent"
+                    },
+                    "stages": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgingQueue"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingCriterion": {
+                "properties": {
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "example": "tasarim",
+                        "type": "string"
+                    },
+                    "max": {
+                        "example": 5,
+                        "type": "number"
+                    },
+                    "min": {
+                        "example": 1,
+                        "type": "number"
+                    },
+                    "name": {
+                        "example": "Tasarım",
+                        "type": "string"
+                    },
+                    "weight": {
+                        "example": 3,
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingProgress": {
+                "properties": {
+                    "judges": {
+                        "description": "Judges are the ones of the Stage, then the ones taken off who scored\nsomething that is listed here.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.Judge"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "stage": {
+                        "$ref": "#/components/schemas/competition.JudgingStage"
+                    },
+                    "submissions": {
+                        "description": "Submissions are what the Entrants handed in last and may be judged, the\nfirst sent first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgedSubmission"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingQueue": {
+                "properties": {
+                    "criteria": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgingCriterion"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Final",
+                        "type": "string"
+                    },
+                    "picks": {
+                        "description": "Picks is how many places a judge gives, 1 the best; absent where they\nscore the criteria.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "submissions": {
+                        "description": "Submissions are what the Entrants handed in last, the first sent first,\nwithout the caller's own Entrant's and the ones they recused themselves\nfrom.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgingSubmission"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingStage": {
+                "properties": {
+                    "criteria": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.JudgingCriterion"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Final",
+                        "type": "string"
+                    },
+                    "picks": {
+                        "description": "Picks is how many places a judge gives, 1 the best; absent where they\nscore the criteria.",
+                        "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingSubmission": {
+                "properties": {
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "entrantName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    },
+                    "id": {
+                        "description": "ID is the version's: the score belongs to it, and another version is\nscored again.",
+                        "type": "string"
+                    },
+                    "pick": {
+                        "description": "Pick is the place they gave it, absent for none.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "scored": {
+                        "description": "Scored is whether the caller gave everything the Stage asks for now.",
+                        "type": "boolean"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.JudgingView": {
+                "properties": {
+                    "competition": {
+                        "$ref": "#/components/schemas/competition.StaffCompetitionInfo"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "entrantName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    },
+                    "event": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionEvent"
+                    },
+                    "files": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.SubmissionFile"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "given": {
+                        "$ref": "#/components/schemas/competition.JudgeCard",
+                        "description": "Given is what the caller gave it, null before that."
+                    },
+                    "id": {
+                        "description": "ID is the version's: the score belongs to it, and another version is\nscored again.",
+                        "type": "string"
+                    },
+                    "late": {
+                        "type": "boolean"
+                    },
+                    "links": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "pick": {
+                        "description": "Pick is the place they gave it, absent for none.",
+                        "example": 1,
+                        "type": "integer"
+                    },
+                    "scored": {
+                        "description": "Scored is whether the caller gave everything the Stage asks for now.",
+                        "type": "boolean"
+                    },
+                    "stage": {
+                        "$ref": "#/components/schemas/competition.JudgingStage"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "example": 2,
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -10064,6 +10492,10 @@
                         "example": "shown",
                         "type": "string"
                     },
+                    "partiallyJudged": {
+                        "description": "PartiallyJudged is the row's on the leaderboard, of any Stage in a score\nmade of several.",
+                        "type": "boolean"
+                    },
                     "penaltySeconds": {
                         "description": "PenaltySeconds is the row's on the leaderboard; absent in a Stage\nwithout one.",
                         "example": 963,
@@ -10202,6 +10634,7 @@
                             "recipients_not_in_result",
                             "organizer_awards",
                             "missing_stage_scores",
+                            "partially_judged",
                             "last_stage_empty"
                         ],
                         "example": "shared_ranks",
@@ -13201,6 +13634,18 @@
                     },
                     "since": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "handlers.JudgeScoresInput": {
+                "properties": {
+                    "reason": {
+                        "example": "Bütün teslimlere aynı puanı verdi",
+                        "type": "string"
+                    },
+                    "scoresExcluded": {
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -18297,6 +18742,11 @@
                     "itemId": {
                         "type": "string"
                     },
+                    "judges": {
+                        "description": "Judges is how many judges' points on a judged criterion count; absent\non a question.",
+                        "example": 3,
+                        "type": "integer"
+                    },
                     "key": {
                         "description": "Key is the Item's at that moment.",
                         "example": "A",
@@ -18313,7 +18763,7 @@
                         "type": "integer"
                     },
                     "points": {
-                        "description": "Points is what the Item gave.",
+                        "description": "Points is what the Item gave; on a judged criterion what its judges'\npoints come to, its weight not in it.",
                         "example": 100,
                         "type": "number"
                     },
@@ -28643,7 +29093,7 @@
         },
         "/competition-strategies": {
             "get": {
-                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.",
+                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. rubric jürinin puanladığı aşamadır, kriterleri sorularla aynı uçlardadır; jürilik açıkken gelir. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.",
                 "operationId": "listCompetitionStrategies",
                 "responses": {
                     "200": {
@@ -28971,7 +29421,7 @@
         },
         "/competitions/{id}/adjustments": {
             "get": {
-                "description": "Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın cezaları, ek puanları ve eşitlik kararları, geri alınanlar dahil, eskiden yeniye. lapsed true ise eşitlik kararı geri alınmamıştır ama artık sayılmaz: aynı puana yeni biri gelmiş ya da yerine yeni bir karar yazılmıştır. Her okumada hesaplanır; yeni gelen eşitlikten çıkarsa, araya yeni karar girmediyse, karar yeniden sayılır. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamanın satırlarında lapsed yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionAdjustments",
                 "parameters": [
                     {
@@ -29124,7 +29574,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant)"
+                        "description": "Yarışmayı yönetme yetkisi yok ya da kişi yarışmacının üyesi (own_entrant), ya da tiebreak'te aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
                     },
                     "404": {
                         "content": {
@@ -29291,7 +29741,7 @@
         },
         "/competitions/{id}/advancements": {
             "get": {
-                "description": "Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmanın aşamalar arası geçişleri, en yenisi önce, geri alınanlar (revokedAt) dahil. outdated true ise kurala şimdi başkaları uyuyor: geçiş geri alınıp yeniden yapılmadıkça geçenler değişmez. Jürinin puanladığı aşamanın tablosu çağırana kapalıysa (competes_here, judges_here) o aşamadan geçişte outdated yoktur, entrantIds ada göre sıralıdır. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionAdvancements",
                 "parameters": [
                     {
@@ -32304,7 +32754,7 @@
         },
         "/competitions/{id}/history": {
             "get": {
-                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId), results_imported ve import_reverted (dış sonuçlar içe aktarıldı ya da o aktarma geri alındı; data.importId, data.stageId, data.rows satır sayısı, geri almada data.reason), emails_exported (sıralama e-postalarla indirildi; data.rows adres sayısı), submission_sent (düzenleyici yarışmacı adına teslim etti; data.stageId, data.entrantId, data.version), submission_status (yarışmacının teslimine karar verildi; data.stageId, data.entrantId, data.version, data.from, data.to), submission_removed (düzenleyici bir teslim sürümünün içeriğini kaldırdı; data.stageId, data.entrantId, data.version). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Yarışmayı kim, ne zaman ve hangi yetkiyle (basis) oluşturdu, düzenledi, durumunu değiştirdi, arşivledi ya da geri aldı; en yenisi önce. kind: created, copied_from (etkinlikle ya da tek başına kopyalandı; data.competitionId ve data.eventId kaynağı), updated (data.fields değişen alanların adları, değerleri değil), status (data.from, data.to, iptalde data.reason; etkinliğin iptaliyle ya da iptalinin geri alınmasıyla değiştiyse data.withEvent true), archived, restored, entrant_status (yarışmacı çekildi, diskalifiye edildi ya da geri alındı; data.entrantId, data.from, data.to, data.reason), member_joined ve member_left (takıma üye eklendi ya da çıkarıldı; data.entrantId, data.ticketId, varsa data.reason), entrant_renamed (takımın adı değişti; data.entrantId, varsa data.reason), published (sonuç ilan edildi; data.version, varsa data.reason), name_hidden (ilan edilen sonuçtan bir ad kaldırıldı; data.entrantId, data.reason, takımın tek üyesinin adıysa data.ticketId), series_attached ve series_detached (seriye bağlandı ya da seriden ayrıldı; data.seriesId), staff_granted ve staff_revoked (görevli atandı ya da geri alındı; personName kişinin bugünkü adı, data.staffId), judge_assigned ve judge_revoked (jüriye atandı ya da jüriden çıkarıldı; personName, data.judgeId), judge_recused (jüri üyesi bir yarışmacıyı değerlendirmekten çekildi; basis judge, data.judgeId, data.entrantId), judge_rescored (jüri üyesi verdiği puanı değiştirdi, puanın kendisi yazılmaz; basis judge, data.judgeId, data.stageId, data.entrantId, data.version), judge_scores_excluded ve judge_scores_restored (çıkarılan jüri üyesinin puanları sayılmaz yapıldı ya da yeniden sayıldı; personName, data.judgeId), results_imported ve import_reverted (dış sonuçlar içe aktarıldı ya da o aktarma geri alındı; data.importId, data.stageId, data.rows satır sayısı, geri almada data.reason), emails_exported (sıralama e-postalarla indirildi; data.rows adres sayısı), submission_sent (düzenleyici yarışmacı adına teslim etti; data.stageId, data.entrantId, data.version), submission_status (yarışmacının teslimine karar verildi; data.stageId, data.entrantId, data.version, data.from, data.to), submission_removed (düzenleyici bir teslim sürümünün içeriğini kaldırdı; data.stageId, data.entrantId, data.version). Yeni türler eklenebilir. Puanlar burada değil, defterdedir (entries). actorName kişinin bugünkü adıdır; hesabı silinmişse 'Silinmiş kullanıcı' ve actorId gelmez. Etkinlikle birlikte gelen değişikliklerde basis yoktur. Kayıt bu uçla birlikte başladı: daha eski değişiklikler listede yoktur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "listCompetitionHistory",
                 "parameters": [
                     {
@@ -32815,9 +33265,515 @@
                 ]
             }
         },
+        "/competitions/{id}/judge-candidates": {
+            "get": {
+                "description": "q bir addır ya da tam bir e-posta adresidir. Adla: adında q'nun her kelimesi geçen, hesabı açık Üyeler (görevli aramasıyla aynı), en çok 10; email okul e-postasının maskelisi, yoksa gelmez. Tam adresle: o adresle hesabı olan kişi, Üye olmasa da; adresin bir kısmıyla kimse bulunmaz. judge, kişinin zaten jüride olduğunu söyler. Yanıt saklanmaz (no-store). Kişi başına dakikada 30 arama. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler.",
+                "operationId": "listCompetitionJudgeCandidates",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Ad ya da soyad, 3–64 karakter, ya da tam e-posta adresi",
+                        "in": "query",
+                        "name": "q",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.JudgeCandidate"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id) ya da q çok kısa ya da uzun (competition_invalid; reason: staff_query_too_short, staff_query_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Jüri atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 30 arama aşıldı (staff_search_rate_limited; retryAfterSeconds)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Üyelik okunamıyor (directory_unavailable, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Jüri üyesi olabilecek kişileri ara",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/judges": {
+            "get": {
+                "description": "Önce bugünkü jüri, en eski atama önde; sonra jüriden çıkarılan ama verdiği puan sayılanlar (revokedAt dolu). stageIds jürinin puanladığı aşamalardır, boşsa jürili her aşama. Kişinin hesabı silinince ya da etkinliğin üzerinden 90 gün geçince userId gelmez, name 'Silinmiş kullanıcı' olur; puanları durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı yönetenler, görevliler dahil.",
+                "operationId": "listCompetitionJudges",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Judge"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı okuma yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmanın jürisini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Kişi yarışmacıların teslimlerini görür ve jürili aşamalarda puan verir; başka yetkisi olmaz. Kulüp üyesi olması gerekmez, core'da hesabı olması yeter. stageIds verilirse yalnız o aşamalar, verilmezse ya da boşsa jürili her aşama. Aşamalarını değiştirmek için kişi çıkarılıp yeniden atanır; daha önce verdiği puanlar ve çekilmeleri durur. Yarışmacının üyesi olan kişi de atanabilir, kendi takımının teslimini göremez ve puanlayamaz. Atama yarışmanın geçmişine yazılır; kişiye haber verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: görevli atayabilenler (yanıttaki can.assignJudges).",
+                "operationId": "assignCompetitionJudge",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionJudgeRequest",
+                                "description": "Jüri üyesi olacak kişi"
+                            }
+                        }
+                    },
+                    "description": "Jüri üyesi olacak kişi",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Judge"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, kişinin hesabı yok ya da aşama bu yarışmada yok (competition_invalid; reason: judge_no_account, judge_stages_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Jüri atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi zaten jüride (judge_assigned), etkinliğin üzerinden 30 gün geçmiş (judging_ended), yarışma iptal edilmiş (competition_status) ya da atama o sırada geri alındı (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmaya jüri üyesi ata",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/judges/{judgeId}": {
+            "delete": {
+                "description": "Kişi o andan sonra teslimleri göremez ve puan veremez. Verdiği puanlar durur ve sayılır; sayılmasın isteniyorsa ardından PATCH. Çıkarma yarışmanın geçmişine yazılır; kişi sonra yeniden atanabilir. İptal edilmiş yarışmada da çalışır. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler.",
+                "operationId": "revokeCompetitionJudge",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Jüri kaydının kimliği (id), kişinin değil",
+                        "in": "path",
+                        "name": "judgeId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Çıkarıldı"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da judgeId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Jüri atama yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bu yarışmanın jürisinde değil (judge_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Jüri üyesini çıkar",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "patch": {
+                "description": "scoresExcluded true: jüriden çıkarılan kişinin verdiği puanlar ortalamaya ve normalleştirmeye girmez. false: yeniden sayılır. Puanlar silinmez. Saymamak için neden zorunlu (reason, en çok 1000 karakter), yeniden saymak için değil; kimin yaptığı ve nedeni yarışmanın geçmişine yazılır, jüri üyesi görmez. İlk sonuç ilan edilene kadar değişir. Kişi yeniden atanırsa işaret durur, yeni puanları da sayılmaz. Aynı isteğin tekrarı bir şeyi değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: jüri atayabilenler; bu yarışmada yarışan düzenleyici yapamaz.",
+                "operationId": "excludeCompetitionJudgeScores",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Jüri kaydının kimliği (id), kişinin değil",
+                        "in": "path",
+                        "name": "judgeId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/handlers.JudgeScoresInput",
+                                "description": "Puanlar sayılmasın mı"
+                            }
+                        }
+                    },
+                    "description": "Puanlar sayılmasın mı",
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Kaydedildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da judgeId (invalid_id) ya da gövde (invalid_body) geçersiz, neden yok (reason_required) ya da çok uzun (competition_invalid; reason: reason_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Jüri atama yetkisi yok (forbidden) ya da çağıran bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Jüri kaydı bu yarışmada yok (judge_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi hâlâ jüride (judge_assigned), sonuç ilan edilmiş (result_published) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Çıkarılan jüri üyesinin puanlarını sayma",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/leaderboard": {
             "get": {
-                "description": "Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralaması, o aşamadaki yarışmacılarla; her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. tieReopened true ise satırın eşitliği için daha önce karar verilmişti ama karar düştü: yeniden karar verilmesi gerekir. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). entryId katılımcının canlı puanıdır, elle girilen ya da içe aktarılan (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralaması, o aşamadaki yarışmacılarla; her okumada defterden hesaplanır; asOf verilirse o andaki hâli: sonraki kayıt, düzeltme, geri alma, durum ve puanlama değişiklikleri olmamış sayılır (entryId null), adlar ve takım üyeleri bugünküdür. public, tablonun düzenleyici ekranı dışında ne durumda olduğudur (state) ve kimin gördüğüdür (audience); asOf'u dışarıda görünen kayıtların son anıdır. aheadOfPublic true ise satırlarda herkesin görmediği bilgi olabilir (sonraki kayıtlar, puanı olmayan bir katılımcı, itiraz üzerine gizlenen bir ad): başkalarının gördüğü bir ekrana yansıtılmaz, onun yerine herkese açık sayfa yansıtılır; asOf verildiğinde, dondurmanın ya da kapanışın tam anı (public.asOf) dışında hep true. false yalnız fazladan kayıt, satır ya da gizli ad olmadığını söyler: deneme sayısı, alt puan, kabul dakikası ve düzeltmeler yine düzenleyiciye özeldir. Satırlar: sıralı etkin katılımcılar önce, puanı olmayanlar (rank ve score null) sonra. score cezaları ve ek puanları içerir; rawScore onlarsız puandır, puanı düzelten form onu gösterir (puan yoksa null); adjustments bunların toplamıdır (ceza ağır basarsa eksi), düzeltme yoksa gelmez. Eşit puanlıları aşamanın eşitlik kuralları (config.tieChain), sonra eşitlik kararı (tiebreak) ayırır; ayrılmayanlar aynı dereceyi paylaşır. tieReopened true ise satırın eşitliği için daha önce karar verilmişti ama karar düştü: yeniden karar verilmesi gerekir. Sorularla puanlanan aşamada items yarışmacının her sorudaki durumudur: çözdü mü (solved), sayılan gönderimleri (attempts), aldığı puan ve kabul anı; penaltyTime icpc kuralındaki ceza süresidir (dakika). Jürinin puanladığı aşamada items kriterlerdir: points jürilerin o kriterdeki puanının ağırlıksız ortalaması (ya da ortancası), judges kaç jürinin sayıldığı; partiallyJudged true ise yarışmacıyı aşamanın istediğinden az jüri puanlamıştır ya da bir jüri her kritere puan vermemiştir. entryId katılımcının canlı puanıdır, elle girilen ya da içe aktarılan (düzeltmede replacesId). Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "getCompetitionLeaderboard",
                 "parameters": [
                     {
@@ -32888,7 +33844,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı okuma yetkisi yok"
+                        "description": "Yarışmayı okuma yetkisi yok, ya da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
                     },
                     "404": {
                         "content": {
@@ -32914,7 +33870,7 @@
         },
         "/competitions/{id}/leaderboard.csv": {
             "get": {
-                "description": "Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralamasının (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun puanı. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
+                "description": "Bir aşamanın (stageId; verilmezse ilk aşama) canlı sıralamasının (GET /competitions/{id}/leaderboard) dosyası: derece, yarışmacının görünen adı, türü, puanı, ceza ve ek puanı, ceza süresi (icpc kuralında dakika, atcoder kuralında saniye) ve sorularla puanlanan aşamada her sorunun, jürili aşamada her kriterin puanı; eksik jüri puanı varsa Jüri puanı eksik sütunu. UTF-8, noktalı virgülle ayrılır, ondalık ayırıcı virgüldür; formül gibi başlayan metin metin kalır. E-posta varsayılan olarak yoktur: withEmail=true ekler (takımda bütün üyelerinki; silinen hesabınki yok), etkinliğin biletlerini okuma yetkisi ister ve dosyadaki adres sayısıyla yarışmanın geçmişine yazılır (emails_exported). Dosya saklanmaz. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi, 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi ya da yarışmanın görevlisi.",
                 "operationId": "exportCompetitionLeaderboard",
                 "parameters": [
                     {
@@ -32997,7 +33953,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok"
+                        "description": "Yarışmayı okuma ya da (withEmail=true) etkinliğin biletlerini okuma yetkisi yok, ya da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
                     },
                     "404": {
                         "content": {
@@ -33694,7 +34650,7 @@
         },
         "/competitions/{id}/results/preview": {
             "get": {
-                "description": "Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). Birden çok aşamalı yarışmada sonuç bütün yarışmanındır: son aşamadakiler, seçilen birleşik puan kuralıyla (PUT /competitions/{id}/composite) sıralanır; composite kuralı ve aşamaları, satırın stages alanı her aşamadan gelen puanı taşır. basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu, takımların üyeleri, ödüller ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish ya da last_stage_empty alır. warnings (last_stage_empty dışında) ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar), team_too_small ve team_too_large (üye sayısı teamMin altında ya da teamMax üstünde olan takımlar), ranks_without_award (son ödüllü dereceden önce olup hiçbir derece aralığına girmeyenler), awards_without_entrant (kimsenin almadığı ödüller; awardIds), recipients_not_in_result (elle ödül verilmiş ama sonuçta olmayanlar), organizer_awards (ödül alan ve üyelerinden biri yarışmayı yürütenlerden, yani burada puan yazan ya da değişiklik yapanlardan, yarışmanın görevlilerinden veya etkinliğin Ortak düzenleyici kişilerinden olanlar), missing_stage_scores (birleşik puana giren bir aşamada puanı olmayan ve oradan 0 alanlar), last_stage_empty (son aşamaya geçen yok; ilan 409 last_stage_empty alır). Satırın awards alanı aldığı ödüllerdir. Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Sonuç şimdi ilan edilse ne yazılacağı: puanı olan etkin yarışmacılar sırayla (sıralama ucuyla aynı hesap: cezalar, ek puanlar ve eşitlik kararları dahil). Birden çok aşamalı yarışmada sonuç bütün yarışmanındır: son aşamadakiler, seçilen birleşik puan kuralıyla (PUT /competitions/{id}/composite) sıralanır; composite kuralı ve aşamaları, satırın stages alanı her aşamadan gelen puanı taşır. basedOn bu sonucun dayandığı her şeyin özetidir (puan defteri, düzeltmeler, eşitlik kararları, yarışmacıların durumu, takımların üyeleri, ödüller ve son ilan edilen sürüm); ilan isteği onu geri gönderir. version ilanın alacağı sürüm; 2 ve sonrasında gerekçe zorunlu. nothingToPublish true ise ilan 409 nothing_to_publish ya da last_stage_empty alır. warnings (last_stage_empty dışında) ilanı engellemez: unscored_entrants (sonuca girmeyecek puansız yarışmacılar), shared_ranks (derecesini paylaşanlar), team_too_small ve team_too_large (üye sayısı teamMin altında ya da teamMax üstünde olan takımlar), ranks_without_award (son ödüllü dereceden önce olup hiçbir derece aralığına girmeyenler), awards_without_entrant (kimsenin almadığı ödüller; awardIds), recipients_not_in_result (elle ödül verilmiş ama sonuçta olmayanlar), organizer_awards (ödül alan ve üyelerinden biri yarışmayı yürütenlerden, yani burada puan yazan ya da değişiklik yapanlardan, yarışmanın görevlilerinden veya etkinliğin Ortak düzenleyici kişilerinden olanlar), missing_stage_scores (birleşik puana giren bir aşamada puanı olmayan ve oradan 0 alanlar), partially_judged (aşamanın istediğinden az jürinin ya da eksik kriterle puanladıkları), last_stage_empty (son aşamaya geçen yok; ilan 409 last_stage_empty alır). Satırın awards alanı aldığı ödüllerdir. Yarışmanın durumu ne olursa olsun okunur. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "previewCompetitionResult",
                 "parameters": [
                     {
@@ -33747,7 +34703,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı okuma yetkisi yok (forbidden)"
+                        "description": "Yarışmayı okuma yetkisi yok (forbidden) ya da sonuca giren bir aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da o aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
                     },
                     "404": {
                         "content": {
@@ -34904,7 +35860,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
                     },
                     "401": {
                         "content": {
@@ -35045,7 +36001,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı yönetme yetkisi yok ya da manual'da sayılan bir yarışmacının üyesi (own_entrant)"
+                        "description": "Yarışmayı yönetme yetkisi yok ya da manual'da sayılan bir yarışmacının üyesi (own_entrant), ya da top_n ve threshold'da aşamayı jüri puanlıyor ve çağıran bu yarışmada yarışıyor (competes_here; ilk sonuç ilan edilene kadar) ya da aşamanın jürisinde ve puanlamadığı teslim var (judges_here)"
                     },
                     "404": {
                         "content": {
@@ -35547,6 +36503,95 @@
                     }
                 ],
                 "summary": "Soruyu düzenle ya da arşivle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/judging": {
+            "get": {
+                "description": "Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da, teslimler de o andakilerdir: puanı sayılan, sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.",
+                "operationId": "getCompetitionJudging",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.JudgingProgress"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da çağıran bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama yok ya da jürili değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Jürinin ilerlemesini getir",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -52553,6 +53598,487 @@
                 "summary": "Davet postasını yeniden gönder",
                 "tags": [
                     "Gruplar"
+                ]
+            }
+        },
+        "/judging/queue": {
+            "get": {
+                "description": "Çağıranın jürisinde olduğu ve şu an değerlendirilen yarışmalar; her birinde puanladığı aşamalar, o aşamada ne istendiği (criteria: kriter başına min–max arası puan; ya da picks: kaç sıra verileceği) ve teslimler. Her yarışmacının yalnız son teslimi vardır, ilk gönderilen önde. Kendi takımının, çekildiği yarışmacının, reddedilen, gizlenen, diskalifiye edilen teslimler ile yarışmadan ayrılan yarışmacılar kuyrukta yoktur. scored, çağıranın bugün istenen her şeyi verdiğidir: yarışmacı yeniden teslim ederse ya da kritere dokunulursa yeniden false olur. Yarışma açık, sürüyor ya da kapalıyken, ilk ilana kadar ve etkinlikten en çok 30 gün sonraya kadar listelenir. Başka jürinin puanı hiçbir yerde görünmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: girişli herkes; jüri olmayan boş liste alır.",
+                "operationId": "getMyJudgingQueue",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.JudgingCompetition"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Jüri kuyruğum",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/judging/submissions/{id}": {
+            "get": {
+                "description": "id teslim sürümünün kimliğidir, kuyruktan alınır. Bağlantılar, dosyalar, geç gelip gelmediği, aşamada ne istendiği ve çağıranın daha önce verdiği (given; yoksa null). Kimin gönderdiği ve düzenleyicinin notu gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; o yarışmacının içinde olan ya da ondan çekilen jüri dahil başka herkes, yokmuş gibi 404 alır.",
+                "operationId": "getJudgingSubmission",
+                "parameters": [
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.JudgingView"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim yok ya da çağıran onu değerlendirmiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmacının daha yeni bir teslimi var ya da teslim değerlendirmeden çıktı (submission_changed), sonuç ilan edildi (result_published), yarışma iptal edildi (competition_status) ya da etkinliğin üzerinden 30 gün geçti (judging_ended)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kuyruğumdaki teslimi aç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/judging/submissions/{id}/files/{mediaId}/link": {
+            "post": {
+                "description": "Dosyaya 5 dakika geçerli bir okuma bağlantısı verir. Yalnız virüs taraması temiz bulduğunda; verilen her bağlantı ve her açılış kayda geçer. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.",
+                "operationId": "createJudgingSubmissionFileLink",
+                "parameters": [
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Dosyanın Media kimliği",
+                        "in": "path",
+                        "name": "mediaId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/media.ReadLink"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kimliklerden biri geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim ya da dosya yok ya da çağıran onu değerlendirmiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya taranıyor (media_scanning; retryAfterSeconds), teslim artık puanlanmıyor (submission_changed), sonuç ilan edildi (result_published), yarışma iptal edildi (competition_status) ya da etkinliğin üzerinden 30 gün geçti (judging_ended)"
+                    },
+                    "410": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Tarama dosyayı reddetti, silindi (media_rejected; scanResult)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media kapalı (private_media_disabled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media deposuna ulaşılamıyor (private_media_unavailable; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kuyruğumdaki teslimin dosyasını aç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/judging/submissions/{id}/recuse": {
+            "post": {
+                "description": "Teslimin sahibi yarışmacı çağıranın kuyruğundan her aşamada ve bütün teslimleriyle kalıcı olarak çıkar; ona verdiği puanlar sayılmaz, yorumları silinir. Geri alınmaz. Çekilme yarışmanın geçmişine yazılır, sebep sorulmaz. Yeniden çekilmek bir şey değiştirmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.",
+                "operationId": "recuseFromJudgingSubmission",
+                "parameters": [
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Çekildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim yok ya da çağıran onu değerlendirmiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sonuç ilan edildi (result_published), yarışma iptal edildi (competition_status), etkinliğin üzerinden 30 gün geçti (judging_ended) ya da yazım o sırada geri alındı (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmacıyı değerlendirmekten çekil",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/judging/submissions/{id}/scores": {
+            "put": {
+                "description": "Çağıranın bu teslim için verdiği önceki puanın yerine geçer; önceki, yorumu silinerek kayıtta durur. scores, aşamanın her kriterini bir kez ve ölçeğinin içinde, en çok üç ondalıkla taşır. Sıra verilen aşamada (picks) scores yoktur: pick 1..picks arasındadır, bakılıp seçilmeyen teslim için null; aynı sıra tek teslime verilir, içeriği silinen teslim de sırasını korur. comment isteğe bağlıdır, en çok 2000 karakter; yalnız yazan görür ve etkinlikten bir yıl sonra silinir. Aynı istek yeniden gelirse bir şey değişmez. Verilmiş puanın değişmesi yarışmanın geçmişine yazılır (puanın kendisi değil). İlk ilandan sonra puan verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: teslimin aşamasının jürisi; başkası 404 alır.",
+                "operationId": "scoreJudgingSubmission",
+                "parameters": [
+                    {
+                        "description": "Teslim sürümü",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/competition.JudgeCardInput",
+                                "description": "Kriter puanları ya da sıra, ve yorum"
+                            }
+                        }
+                    },
+                    "description": "Kriter puanları ya da sıra, ve yorum",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.JudgeCard"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id), gövde (invalid_body) ya da bir puan (invalid_points) geçersiz; kriter eksik, fazla ya da ölçeğin dışında, sıra yok ya da yorum uzun (competition_invalid; reason: judge_scores_invalid, judge_pick_invalid, judge_comment_too_long)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Teslim yok ya da çağıran onu değerlendirmiyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sıra başka bir teslime verilmiş (pick_taken), teslim artık puanlanmıyor (submission_changed), sonuç ilan edildi (result_published), yarışma iptal edildi (competition_status), etkinliğin üzerinden 30 gün geçti (judging_ended) ya da yazım o sırada geri alındı (competition_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Teslime puan ver",
+                "tags": [
+                    "Yarışmalar"
                 ]
             }
         },
@@ -72142,7 +73668,7 @@
         },
         "/users/me/capabilities": {
             "get": {
-                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.\nmembership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.\nmembership.renewalMail, üyelik yenileme postası ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler.",
+                "description": "Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.\nPROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.\nCOMPETITION_JUDGING açıkken can içinde competition.judge bulunur: kişinin jürisinde olduğu ve şu an değerlendirilen bir yarışma vardır. Okunamazsa false; kapalıyken bu anahtar yoktur.\nmembership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.\nmembership.renewalMail, üyelik yenileme postası ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler.",
                 "operationId": "getMyCapabilities",
                 "responses": {
                     "200": {

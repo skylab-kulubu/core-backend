@@ -49,7 +49,7 @@ func (f fixture) decide(t *testing.T, c competition.Competition, entrant uuid.UU
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Lapsed {
+	if a.Lapsed == nil || *a.Lapsed {
 		t.Fatalf("a new decision has lapsed: %+v", a)
 	}
 	return a
@@ -86,8 +86,8 @@ func (f fixture) wantTie(t *testing.T, step string, c competition.Competition, e
 		t.Fatal(err)
 	}
 	for _, a := range list {
-		if a.Lapsed != slices.Contains(lapsed, a.ID) {
-			t.Errorf("%s: %s of %v lapsed %v", step, a.Kind, a.EntrantID, a.Lapsed)
+		if a.Lapsed == nil || *a.Lapsed != slices.Contains(lapsed, a.ID) {
+			t.Errorf("%s: %s of %v has not lapsed as it should: %+v", step, a.Kind, a.EntrantID, a)
 		}
 	}
 }
@@ -107,7 +107,7 @@ func runTiebreakLapses(t *testing.T, f fixture) {
 	again, err := f.svc.Adjust(ctx, agcLeader, c.ID, competition.AdjustmentInput{
 		EntrantID: e[1], Kind: competition.AdjustmentTiebreak, Reason: "Ani ölüm turu", RequestKey: "karar",
 	})
-	if err != nil || again.ID != first.ID || !again.Lapsed || again.RevokedAt != nil {
+	if err != nil || again.ID != first.ID || again.Lapsed == nil || !*again.Lapsed || again.RevokedAt != nil {
 		t.Errorf("the first decision's request again %+v %v", again, err)
 	}
 	if got := warned(f.preview(t, c.ID), competition.WarningSharedRanks); len(got) != 4 {

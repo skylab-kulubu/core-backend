@@ -80,6 +80,8 @@ type Service interface {
 
 	// A Stage's strategy and its Items (stage.go).
 	//
+	// Strategies are the ones a Stage may be given, by key.
+	Strategies() []string
 	// UpdateStage changes how the Stage is scored; the standings are the new
 	// setting's from then on. ErrReasonRequired once there is a result that
 	// changes with it (rescoreNeedsReason).
@@ -236,6 +238,8 @@ type service struct {
 	people StaffPeople
 	// publicOff is whether the public pages are off (WithPublic).
 	publicOff bool
+	// judges is set while judges score (WithJudging).
+	judges JudgeQueues
 }
 
 // Option configures the Service.
@@ -251,6 +255,13 @@ func WithOwnerTeams(rule *ownerteam.Rule) Option {
 // organizers sees a table. Without it they are.
 func WithPublic(p *Public) Option {
 	return func(s *service) { s.publicOff = p == nil }
+}
+
+// WithJudging lets a Stage be scored by judges (docs/competition-judging.md),
+// and keeps its table from one who has something left in judges. Without it no
+// Stage is made one.
+func WithJudging(judges JudgeQueues) Option {
+	return func(s *service) { s.judges = judges }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -380,6 +391,7 @@ func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competiti
 	c.markOutside(ev.StartDate, ev.EndDate)
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
 	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
+	c.Can.AssignJudges = s.judges != nil && c.Can.AssignStaff
 	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
 	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
 		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))
@@ -389,15 +401,12 @@ func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competiti
 // inEntrant reports whether p owns one of e's Tickets.
 func inEntrant(p authz.Principal, e Entrant) bool {
 	id, err := uuid.Parse(p.ID)
-	if err != nil {
-		return false
-	}
-	for _, m := range e.Members {
-		if m.OwnerID != nil && *m.OwnerID == id {
-			return true
-		}
-	}
-	return false
+	return err == nil && owns(id, e)
+}
+
+// owns reports whether the person owns one of e's Tickets.
+func owns(person uuid.UUID, e Entrant) bool {
+	return slices.ContainsFunc(e.Members, func(m Member) bool { return m.OwnerID != nil && *m.OwnerID == person })
 }
 
 // answer is the Competition as the API answers it: got, as the store gave it,
@@ -528,7 +537,7 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		return Competition{}, false, err
 	}
 	copied, err := s.store.Copy(ctx, CopyWrite{
-		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target),
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target), Judging: s.judges != nil,
 	})
 	if errors.Is(err, ErrConflict) {
 		// Another request took the id meanwhile: the same copy, or not.
@@ -1019,7 +1028,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, TieReopened: r.TieReopened}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, PartiallyJudged: r.PartiallyJudged, TieReopened: r.TieReopened}
 		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}

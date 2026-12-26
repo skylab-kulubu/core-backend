@@ -1,6 +1,7 @@
 package competition
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -82,7 +83,8 @@ type Advancement struct {
 	N         *int            `json:"n,omitempty" example:"10"`
 	Threshold *scoring.Points `json:"threshold,omitempty" swaggertype:"number" example:"200"`
 	// EntrantIDs are who advanced: by the Stage's ranking then, a manual rule's
-	// as the organizer named them.
+	// as the organizer named them, and by name for whoever may not see the
+	// Stage's table (ErrCompetesHere, ErrJudgesHere).
 	EntrantIDs []uuid.UUID `json:"entrantIds"`
 	Reason     string      `json:"reason" example:"İlk 10 finale kaldı"`
 	RecordedAt time.Time   `json:"recordedAt"`
@@ -95,8 +97,8 @@ type Advancement struct {
 	RevokedBasis string     `json:"revokedBasis,omitempty"`
 	// Outdated is whether the rule would take others now, since a score, a
 	// setting or an Entrant's status changed; false for a manual one and for
-	// one taken back.
-	Outdated bool `json:"outdated"`
+	// one taken back, and absent for whoever may not see the Stage's table.
+	Outdated *bool `json:"outdated,omitempty"`
 }
 
 // AdvanceInput takes Entrants from a Stage to the next one.
@@ -328,6 +330,9 @@ func (s *service) AddStage(ctx context.Context, p authz.Principal, id uuid.UUID,
 	if in.EndsAt != nil {
 		st.EndsAt = new(momentOf(*in.EndsAt))
 	}
+	if !slices.Contains(s.Strategies(), st.Strategy) {
+		return Competition{}, &SettingError{Reason: ErrStrategyUnknown, Fields: []string{"strategy"}}
+	}
 	if err := st.check(nil); err != nil {
 		return Competition{}, err
 	}
@@ -375,7 +380,7 @@ func (s *service) ArchiveStage(ctx context.Context, p authz.Principal, id, stage
 		// With two Stages left the other one decides alone.
 		case len(c.Stages) > 2 && st.Weight != nil && *st.Weight > 0:
 			return StagesWrite{}, ErrStageHasWeight
-		case reason == "" && rescoreNeedsReason(c.Status, st, l.entries):
+		case reason == "" && rescoreNeedsReason(c.Status, st, l):
 			return StagesWrite{}, ErrReasonRequired
 		}
 		out := StagesWrite{Archive: &stageID, Kind: audit.StageArchived, Data: audit.Data{StageID: &stageID, Stage: st.Name, Reason: reason}}
@@ -402,6 +407,20 @@ func (s *service) Advance(ctx context.Context, p authz.Principal, id, stageID uu
 	reason, err := cleanReason(in.Reason)
 	if err != nil {
 		return Advancement{}, err
+	}
+	if in.Rule != AdvanceManual {
+		// The answer, a refusal too, says who is ahead in the Stage.
+		c, _, err := s.loadToChange(ctx, p, id, authz.Update, false)
+		if err != nil {
+			return Advancement{}, err
+		}
+		at, err := c.stageAt(stageID)
+		if err == nil {
+			err = s.seesJudged(ctx, p, c, c.Stages[at])
+		}
+		if err != nil {
+			return Advancement{}, err
+		}
 	}
 	made := uuid.New()
 	c, err := s.changeStages(ctx, p, id, scoreStatuses, func(c Competition, l stageLedger, past []Advancement, by audit.Actor) (StagesWrite, error) {
@@ -440,7 +459,7 @@ func (s *service) Advance(ctx context.Context, p authz.Principal, id, stageID uu
 	if err != nil {
 		return Advancement{}, err
 	}
-	return s.advancement(ctx, c, made)
+	return s.advancement(ctx, p, c, made)
 }
 
 func (s *service) RevokeAdvancement(ctx context.Context, p authz.Principal, id, advancementID uuid.UUID, reason string) (Advancement, error) {
@@ -472,11 +491,11 @@ func (s *service) RevokeAdvancement(ctx context.Context, p authz.Principal, id, 
 	if err != nil {
 		return Advancement{}, err
 	}
-	return s.advancement(ctx, c, advancementID)
+	return s.advancement(ctx, p, c, advancementID)
 }
 
-func (s *service) advancement(ctx context.Context, c Competition, id uuid.UUID) (Advancement, error) {
-	list, err := s.advancements(ctx, c)
+func (s *service) advancement(ctx context.Context, p authz.Principal, c Competition, id uuid.UUID) (Advancement, error) {
+	list, err := s.advancements(ctx, p, c)
 	if err != nil {
 		return Advancement{}, err
 	}
@@ -492,11 +511,11 @@ func (s *service) Advancements(ctx context.Context, p authz.Principal, id uuid.U
 	if err != nil {
 		return nil, err
 	}
-	return s.advancements(ctx, c)
+	return s.advancements(ctx, p, c)
 }
 
-// advancements are c's, with Outdated as it is now.
-func (s *service) advancements(ctx context.Context, c Competition) ([]Advancement, error) {
+// advancements are c's as the caller reads them, with Outdated as it is now.
+func (s *service) advancements(ctx context.Context, p authz.Principal, c Competition) ([]Advancement, error) {
 	list, err := s.store.Advancements(ctx, c.ID)
 	if err != nil || len(list) == 0 {
 		return list, err
@@ -505,17 +524,45 @@ func (s *service) advancements(ctx context.Context, c Competition) ([]Advancemen
 	if err != nil {
 		return nil, err
 	}
+	past, err := s.store.Past(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	name := map[uuid.UUID]string{}
+	for _, e := range l.entrants {
+		name[e.ID] = e.DisplayName
+	}
 	for i := range list {
 		a := &list[i]
-		at, err := c.stageAt(a.StageID)
-		if a.RevokedAt != nil || a.Rule == AdvanceManual || err != nil {
-			continue
+		stage := Stage{ID: a.StageID}
+		at, archived := c.stageAt(a.StageID)
+		switch {
+		case archived == nil:
+			stage = c.Stages[at]
+		case s.judges != nil:
+			// It is not here to ask, and judges may have scored it.
+			stage.Strategy = scoring.StrategyRubric
 		}
-		now, err := l.meets(c.Stages[at], *a)
+		then, _ := past.at(stage, stageLedger{}, a.RecordedAt)
+		closed, err := s.keepsJudged(ctx, p, c, stage, then)
 		if err != nil {
 			return nil, err
 		}
-		a.Outdated = !sameEntrants(now, a.EntrantIDs)
+		if closed {
+			a.EntrantIDs = slices.SortedFunc(slices.Values(a.EntrantIDs), func(x, y uuid.UUID) int {
+				return cmp.Or(cmp.Compare(name[x], name[y]), cmp.Compare(x.String(), y.String()))
+			})
+			continue
+		}
+		a.Outdated = new(false)
+		if a.RevokedAt != nil || a.Rule == AdvanceManual || archived != nil {
+			continue
+		}
+		now, err := l.meets(stage, *a)
+		if err != nil {
+			return nil, err
+		}
+		*a.Outdated = !sameEntrants(now, a.EntrantIDs)
 	}
 	return list, nil
 }

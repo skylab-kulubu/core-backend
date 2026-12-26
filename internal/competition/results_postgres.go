@@ -106,6 +106,9 @@ func queryLedger(ctx context.Context, q querier, competitionID uuid.UUID) (l sta
 	if l.awards, err = queryAwards(ctx, q, competitionID); err != nil {
 		return stageLedger{}, err
 	}
+	if l.judged, err = queryJudgedScores(ctx, q, competitionID); err != nil {
+		return stageLedger{}, err
+	}
 	return l, nil
 }
 

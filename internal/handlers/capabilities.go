@@ -49,6 +49,7 @@ type CapabilitiesHandler struct {
 	news           NewsCapabilitiesSource
 	reports        ProblemReportTeams
 	reviews        AccessReviewSource
+	judging        CompetitionJudgingSource
 	accessRequests AccessRequestsSource
 	// competitionCopy is whether core serves the Competition copy route.
 	competitionCopy bool
@@ -82,6 +83,19 @@ func (h *CapabilitiesHandler) WithAccessReviews(source AccessReviewSource) *Capa
 // the feature is on. These decisions never authorize a later request.
 func (h *CapabilitiesHandler) WithProblemReports(source ProblemReportTeams) *CapabilitiesHandler {
 	h.reports = source
+	return h
+}
+
+// CompetitionJudgingSource answers whether a person judges a Competition now
+// (competition.Judging, docs/competition-judging.md).
+type CompetitionJudgingSource interface {
+	JudgesNow(ctx context.Context, p authz.Principal) (bool, error)
+}
+
+// WithCompetitionJudging adds competition.judge from source: the panel's menu
+// for judges. Without it, while judging is off, there is no such key.
+func (h *CapabilitiesHandler) WithCompetitionJudging(source CompetitionJudgingSource) *CapabilitiesHandler {
+	h.judging = source
 	return h
 }
 
@@ -264,6 +278,7 @@ type capabilitiesAnswer struct {
 //	@Summary		Yeteneklerimi getir
 //	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
+//	@Description	COMPETITION_JUDGING açıkken can içinde competition.judge bulunur: kişinin jürisinde olduğu ve şu an değerlendirilen bir yarışma vardır. Okunamazsa false; kapalıyken bu anahtar yoktur.
 //	@Description	membership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.
 //	@Description	membership.renewalMail, üyelik yenileme postası ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler.
 //	@ID				getMyCapabilities
@@ -298,6 +313,13 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 		}
 		can["problemReport.read"] = err == nil && access.Read
 		can["problemReport.manage"] = err == nil && access.Manage
+	}
+	if h.judging != nil {
+		judges, err := h.judging.JudgesNow(c.Context(), p)
+		if err != nil {
+			h.logRead(c, "competition_judging", "competitions", 0, err)
+		}
+		can["competition.judge"] = judges
 	}
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),

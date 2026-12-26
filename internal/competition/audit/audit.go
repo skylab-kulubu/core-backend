@@ -76,9 +76,24 @@ const (
 	SubmissionStatus Kind = "submission_status"
 	// SubmissionRemoved is what an Entrant handed in, emptied by an organizer.
 	SubmissionRemoved Kind = "submission_removed"
+	// JudgeAssigned and JudgeRevoked are a person made a judge and taken off,
+	// JudgeRecused a judge who does not judge an Entrant, and JudgeRescored one
+	// who changed what they had given an Entrant, not to what: the judge's own
+	// doings, on the basis BasisJudge.
+	JudgeAssigned Kind = "judge_assigned"
+	JudgeRevoked  Kind = "judge_revoked"
+	JudgeRecused  Kind = "judge_recused"
+	JudgeRescored Kind = "judge_rescored"
+	// JudgeScoresExcluded and JudgeScoresRestored are what a judge gave left
+	// out of the scores by an organizer, and that taken back.
+	JudgeScoresExcluded Kind = "judge_scores_excluded"
+	JudgeScoresRestored Kind = "judge_scores_restored"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
+
+// BasisJudge is what a judge's own change rests on: their assignment.
+const BasisJudge = "judge"
 
 // Actor is who made the change and what their right to it rested on
 // (authz.CompetitionBasis). Basis is empty for a change that came with the
@@ -128,8 +143,8 @@ type Data struct {
 	TicketID *uuid.UUID `json:"ticketId,omitempty"`
 	// From and To are the status before and after (status, entrant_status,
 	// submission_status), Reason the cancellation's, the Entrant change's, the
-	// published version's, the hidden name's, the Stage change's or the
-	// reverted import's.
+	// published version's, the hidden name's, the Stage change's, the reverted
+	// import's or the judge's whose scores are left out.
 	From   string `json:"from,omitempty" example:"open"`
 	To     string `json:"to,omitempty" example:"cancelled"`
 	Reason string `json:"reason,omitempty"`
@@ -155,6 +170,8 @@ type Data struct {
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`
+	// JudgeID is the assignment, never the person (judge_*).
+	JudgeID *uuid.UUID `json:"judgeId,omitempty"`
 	// ImportID is the import, StageID its Stage (results_imported,
 	// import_reverted), and Rows how many ledger rows it wrote or the revert
 	// took back.

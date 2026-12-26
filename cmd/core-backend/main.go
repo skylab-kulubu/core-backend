@@ -417,12 +417,17 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition submissions: %s (COMPETITION_SUBMISSIONS)", onOffWord(authzPolicy.CompetitionSubmissions))
+	judgingOn, err := competitionJudgingOn(os.Getenv, authzPolicy.CompetitionSubmissions)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
 	groupNames := teamcode.NewRules(authzPolicy)
 	users := user.NewPostgresStore(pool)
-	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent)
+	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(judgingOn))
 	seasons := season.NewPostgresStore(pool)
 	tickets := ticket.NewPostgresStore(pool)
 	competitors := competitor.NewPostgresStore(pool)
@@ -1743,6 +1748,14 @@ func main() {
 		competitionSubmissions = competition.NewSubmissions(competitions, events, az, competition.NewPostgresSubmissions(pool),
 			competition.SubmissionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc, Types: purpose.Types})
 	}
+	// Who scores that (docs/competition-judging.md).
+	var competitionJudging *competition.Judging
+	var judged []competition.Option
+	if judgingOn {
+		judges := competition.NewPostgresJudging(pool)
+		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
+		judged = append(judged, competition.WithJudging(judges))
+	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	var workNotices *workspace.NoticeJob
@@ -2013,9 +2026,10 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults)),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
+		CompetitionJudging:     competitionJudging,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,
