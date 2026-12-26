@@ -1,5 +1,5 @@
 # The tests' (image target "test" only):
-#   uv pip compile --generate-hashes --python-version 3.12 \
+#   uv pip compile --generate-hashes --python-version 3.15 \
 #     --python-platform x86_64-manylinux_2_28 requirements-test.in -o requirements-test.txt
 -c requirements.txt
 pytest==9.2.0
