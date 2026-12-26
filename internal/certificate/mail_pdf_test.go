@@ -134,7 +134,7 @@ func TestCertificateMailCarriesThePDF(t *testing.T) {
 		}
 	}
 
-	if _, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial); err != nil {
+	if _, err := f.svc.ResendMail(ctx, f.leader, f.certs[0].Serial, ""); err != nil {
 		t.Fatal(err)
 	}
 	f.process(t)

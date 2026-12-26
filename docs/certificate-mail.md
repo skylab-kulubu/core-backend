@@ -62,7 +62,10 @@ Idempotency-Key: core-certificate-mail:<certificate_mails.id>
 For whoever may issue the Event's certificates (`certificate:issue`; else `403`):
 
 - `POST /v1/certificates/{serial}/mail/resend`: one certificate, whatever its last mail did. `409` for a revoked certificate.
-- `POST /v1/events/{id}/certificates/mail/resend` with `{"scope": "failed"}` (the active certificates whose latest mail failed) or `{"scope": "all"}` (every active certificate with an address). Another scope is `400`. The rows are written in one `INSERT … SELECT … ON CONFLICT DO NOTHING`. `all` runs at most once per 10 minutes for an Event (`certificate_mail_resend_all`, moved in the same transaction): a second one within it is `429` `resend_too_soon`. `failed` and the single resend have no cooldown; the queue's unique index keeps them from doubling a waiting mail.
+  - **`Idempotency-Key`** (optional, at most 128 characters; longer is `400` `request_key_too_long`): the same key for the same certificate answers as the first time, with `"replayed": true`, and queues nothing, also after the first mail went out. Only its SHA-256 is kept.
+  - **`429`** `certificate_resend_rate_limited` (`Retry-After: 3600`): the certificate was sent again three times in the last hour, or six in the last 24 hours, a Ticket's limits ([ticket-resend.md](ticket-resend.md)), with a key or without. Only a resend of this route that queued a mail counts: not a repeated request, one that found a mail waiting (it is still answered `alreadyQueued`), nor an Event-wide resend.
+  - `certificate_mail_resends` keeps each one: the certificate, when, whether it queued a mail and the key's digest. No person; the row goes with its certificate.
+- `POST /v1/events/{id}/certificates/mail/resend` with `{"scope": "failed"}` (the active certificates whose latest mail failed) or `{"scope": "all"}` (every active certificate with an address). Another scope is `400`. The rows are written in one `INSERT … SELECT … ON CONFLICT DO NOTHING`. `all` runs at most once per 10 minutes for an Event (`certificate_mail_resend_all`, moved in the same transaction): a second one within it is `429` `resend_too_soon`. `failed` has no cooldown; the queue's unique index keeps them from doubling a waiting mail.
 
 Both write `resend` rows (`requested_by` is who asked, `resend_scope` `one`, `failed` or `all`) and answer `202` with `{"queued": n, "alreadyQueued": m}`: a certificate whose mail is waiting is not queued twice (`certificate_mails_pending_key`), so pressing twice sends once. A resend is a new row with a new key: SkyNotify sends it even when an earlier mail went out. A certificate issued before the queue has no row; `failed` does not take it, `all` does.
 
@@ -77,6 +80,8 @@ Both write `resend` rows (`requested_by` is who asked, `resend_scope` `one`, `fa
 `certificate.NewService` (the synchronous embedders' contract) and any Mailer that is not a `certificate.CertificateMailer` send the mail inline as before; resend answers `400` there. With the queue, the immediate issuance writes the certificate and its issued mail in one transaction (`PostgresStore.CreateWithMail`): a certificate never exists without its mail queued, and a queue that cannot be written fails the issuance, which is tried again. Nothing is sent inline as a fallback (sector alignment audit 2026-12, M10).
 
 ## Release
+
+`certificate_mail_resends` (migration `20261226330000`) is new; the release before does not read it, so what it resends counts against no limit. Its down migration forgets the keys and the counts.
 
 `via_notification` (migration `20261222100000`) is added with `false`; the release before leaves it alone. Rolling core back to that release while a Notification whose answer was lost waits sends it by address, a second time: turn the switch off first and let `skylab_outbox_pending{outbox="certificate_mails"}` reach 0.
 

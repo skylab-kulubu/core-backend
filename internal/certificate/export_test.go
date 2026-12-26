@@ -36,6 +36,15 @@ func (s *MemoryStore) AgeResendAll(d time.Duration) {
 	}
 }
 
+// AgeResends moves every resend of one certificate back by d.
+func (s *MemoryStore) AgeResends(d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.resends {
+		s.resends[i].at = s.resends[i].at.Add(-d)
+	}
+}
+
 // MakeMailsDue makes every queued certificate mail due now, as if its
 // backoff had passed.
 func (s *MemoryStore) MakeMailsDue() {

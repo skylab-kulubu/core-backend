@@ -127,4 +127,7 @@ const (
 	CodeQueueUnavailable     = "certificate_queue_unavailable"
 	CodeStorageUnavailable   = "certificate_storage_unavailable"
 	CodeMailUnavailable      = "certificate_mail_unavailable"
+	// CodeResendRateLimited is one certificate sent again too often (429,
+	// ErrResendLimited, ErrResendDailyLimited).
+	CodeResendRateLimited = "certificate_resend_rate_limited"
 )
