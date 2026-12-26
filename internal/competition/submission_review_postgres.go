@@ -10,8 +10,15 @@ import (
 )
 
 func (s *PostgresSubmissions) List(ctx context.Context, competitionID, stageID, reader uuid.UUID, entrantID *uuid.UUID) ([]StageSubmission, error) {
-	if err := s.mayRead(ctx, competitionID, stageID, reader); err != nil {
+	if err := refuseCompetitor(ctx, s.pool, competitionID, reader); err != nil {
 		return nil, err
+	}
+	var found bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competition_stages WHERE id = $1 AND competition_id = $2)`, stageID, competitionID).Scan(&found); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrStageNotFound
 	}
 	if entrantID != nil {
 		return querySubmissions(ctx, s.pool, stageID, *entrantID, 0)
@@ -21,16 +28,11 @@ func (s *PostgresSubmissions) List(ctx context.Context, competitionID, stageID, 
 		ORDER BY v.submitted_at DESC, v.id`, stageID)
 }
 
-func (s *PostgresSubmissions) mayRead(ctx context.Context, competitionID, stageID, reader uuid.UUID) error {
-	if err := refuseCompetitor(ctx, s.pool, competitionID, reader); err != nil {
-		return err
-	}
-	_, err := queryStage(ctx, s.pool, competitionID, stageID)
-	return err
-}
-
 func (s *PostgresSubmissions) Get(ctx context.Context, competitionID, stageID, submissionID, reader uuid.UUID) (StageSubmission, error) {
-	if err := s.mayRead(ctx, competitionID, stageID, reader); err != nil {
+	if err := refuseCompetitor(ctx, s.pool, competitionID, reader); err != nil {
+		return StageSubmission{}, err
+	}
+	if _, err := queryStage(ctx, s.pool, competitionID, stageID); err != nil {
 		return StageSubmission{}, err
 	}
 	found, err := selectSubmissions(ctx, s.pool, `v.id = $1 AND v.stage_id = $2`, submissionID, stageID)

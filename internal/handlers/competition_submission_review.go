@@ -10,7 +10,7 @@ import (
 // List is GET /v1/competitions/{id}/stages/{stageId}/submissions.
 //
 //	@Summary		Aşamanın teslimlerini listele
-//	@Description	Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Arşivdeki yarışmanın, arşivdeki etkinliğin ve çıkarılmış aşamanın teslimleri de gelir, kaldırılacak olan bulunabilsin diye (çıkarılmış aşamanın kimliği yarışmanın geçmişinde, stage_archived; dosyaları açılmaz). Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				listCompetitionSubmissions
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -22,7 +22,7 @@ import (
 //	@Failure		400			{object}	openapi.Problem	"id ya da stageId (invalid_id) ya da entrantId (invalid_query) geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403			{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
-//	@Failure		404			{object}	openapi.Problem	"Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+//	@Failure		404			{object}	openapi.Problem	"Yarışma yok ya da kişi etkinliği göremiyor (not_found; düzenleyemeyen için arşivdeki yarışma da yok); aşama yok (stage_not_found)"
 //	@Router			/competitions/{id}/stages/{stageId}/submissions [get]
 func (h *CompetitionSubmissionHandler) List(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -82,7 +82,7 @@ func (h *CompetitionSubmissionHandler) SetStatus(c fiber.Ctx) error {
 // /v1/competitions/{id}/stages/{stageId}/submissions/{submissionId}/content.
 //
 //	@Summary		Teslimin içeriğini kaldır
-//	@Description	Bir teslim sürümünün bağlantılarını, dosyalarını ve durum nedenini kalıcı olarak siler; son sürüm de olabilir, eskisi de. Sahibi kaldırılmasını isteyince kullanılır: saklama süresinin dolması beklenmez, kulüp arşivinde kalan teslim ve iptal edilmiş ya da arşivdeki yarışma da olur. Sürümün numarası, durumu ve zamanı kalır, contentRemoved true olur. Aynı dosya başka bir sürümde de varsa orada durur, o sürüm ayrıca kaldırılır; hiçbir sürümde kalmayan dosya 30 gün sonra silinir. Yarışmacı süresi içinde yeniden teslim edebilir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_removed). İçeriği zaten silinmiş sürümde bir şey değişmez, yanıt yine 204. Yarışmacı kendisi kaldıramaz; yarışmanın kendisinde yarışan düzenleyici de kaldıramaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Bir teslim sürümünün bağlantılarını, dosyalarını ve durum nedenini kalıcı olarak siler; son sürüm de olabilir, eskisi de. Sahibi kaldırılmasını isteyince kullanılır: saklama süresinin dolması beklenmez, kulüp arşivinde kalan teslim ve iptal edilmiş yarışma, arşivdeki yarışma ya da etkinlik ve çıkarılmış aşama da olur. Geri alınamaz. Sürümün numarası, durumu ve zamanı kalır, contentRemoved true olur. Aynı dosya başka bir sürümde de varsa orada durur, o sürüm ayrıca kaldırılır; hiçbir sürümde kalmayan dosya 30 gün sonra silinir. Yarışmacı süresi içinde yeniden teslim edebilir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_removed). İçeriği zaten silinmiş sürümde bir şey değişmez, yanıt yine 204. Yarışmacı kendisi kaldıramaz; yarışmanın kendisinde yarışan düzenleyici de kaldıramaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı arşivleyebilenler (yarışmanın can.archive alanı): Lider, Ortak düzenleyici kişi, yönetim; görevliler ve ekip ayarıyla düzenleyen üyeler kaldıramaz.
 //	@ID				removeCompetitionSubmissionContent
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -92,7 +92,7 @@ func (h *CompetitionSubmissionHandler) SetStatus(c fiber.Ctx) error {
 //	@Success		204				"İçerik kaldırıldı"
 //	@Failure		400				{object}	openapi.Problem	"id, stageId ya da submissionId geçersiz (invalid_id)"
 //	@Failure		401				{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403				{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+//	@Failure		403				{object}	openapi.Problem	"Kaldırma yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404				{object}	openapi.Problem	"Yarışma yok ya da kişi etkinliği göremiyor (not_found); aşamada böyle bir teslim yok (submission_not_found)"
 //	@Failure		413				{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitions/{id}/stages/{stageId}/submissions/{submissionId}/content [delete]

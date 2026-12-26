@@ -53,7 +53,8 @@ func (in SubmissionStatusInput) checked() (SubmissionStatusInput, error) {
 type SubmissionReview interface {
 	// List are the last versions of the Stage's Entrants, the latest sent
 	// first; with entrantID every version of that Entrant, the last one
-	// first. ErrCompetesHere when reader is one of the Competition's Entrants.
+	// first. An archived Stage's too. ErrCompetesHere when reader is one of the
+	// Competition's Entrants.
 	List(ctx context.Context, competitionID, stageID, reader uuid.UUID, entrantID *uuid.UUID) ([]StageSubmission, error)
 	// Get is one of the Stage's, for a reader as List's.
 	Get(ctx context.Context, competitionID, stageID, submissionID, reader uuid.UUID) (StageSubmission, error)
@@ -76,9 +77,18 @@ func (s *Submissions) organizer(ctx context.Context, p authz.Principal, id uuid.
 }
 
 // List are the Stage's submissions for its organizers: every Entrant's last
-// one, or with entrantID every one of that Entrant's.
+// one, or with entrantID every one of that Entrant's. What is archived is
+// listed too, or nobody could find what RemoveContent is to empty; to whoever
+// is no organizer an archived Competition is still not there.
 func (s *Submissions) List(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, entrantID *uuid.UUID) ([]StageSubmission, error) {
-	person, c, _, err := s.organizer(ctx, p, id)
+	person, err := ownID(p)
+	if err != nil {
+		return nil, err
+	}
+	c, _, err := s.competitions.loadArchived(ctx, p, id, authz.Update)
+	if errors.Is(err, ErrForbidden) {
+		person, c, _, err = s.organizer(ctx, p, id)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -98,14 +108,14 @@ func (s *Submissions) SetStatus(ctx context.Context, p authz.Principal, id, stag
 }
 
 // RemoveContent takes the links, files and reason out of one version, the last
-// or an earlier one: for whoever asks an organizer to have theirs taken out, so
-// it waits for nothing and works on a cancelled or archived Competition too
-// (as HideName).
+// or an earlier one: for whoever asks an organizer to have theirs taken out. As
+// HideName it waits for nothing, a cancelled or archived Competition, Stage or
+// Event included, and is the organizers' own (Delete), for it cannot be undone.
 func (s *Submissions) RemoveContent(ctx context.Context, p authz.Principal, id, stageID, submissionID uuid.UUID) error {
 	if _, err := ownID(p); err != nil {
 		return err
 	}
-	c, by, err := s.competitions.loadToChange(ctx, p, id, authz.Update, true)
+	c, by, err := s.competitions.loadArchived(ctx, p, id, authz.Delete)
 	if err != nil {
 		return err
 	}

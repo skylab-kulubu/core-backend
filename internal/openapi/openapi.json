@@ -35605,7 +35605,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions": {
             "get": {
-                "description": "Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Her yarışmacının son teslimi, en yeni gönderilen önce; hiç teslim etmeyen listede yok. entrantId verilirse o yarışmacının bütün sürümleri, son sürüm önce. Çekilen ya da diskalifiye edilen yarışmacınınkiler de gelir. Arşivdeki yarışmanın, arşivdeki etkinliğin ve çıkarılmış aşamanın teslimleri de gelir, kaldırılacak olan bulunabilsin diye (çıkarılmış aşamanın kimliği yarışmanın geçmişinde, stage_archived; dosyaları açılmaz). Yarışmanın kendisinde yarışan düzenleyici okuyamaz, yalnız kendi teslimlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "listCompetitionSubmissions",
                 "parameters": [
                     {
@@ -35690,7 +35690,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                        "description": "Yarışma yok ya da kişi etkinliği göremiyor (not_found; düzenleyemeyen için arşivdeki yarışma da yok); aşama yok (stage_not_found)"
                     }
                 },
                 "security": [
@@ -35934,7 +35934,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/content": {
             "delete": {
-                "description": "Bir teslim sürümünün bağlantılarını, dosyalarını ve durum nedenini kalıcı olarak siler; son sürüm de olabilir, eskisi de. Sahibi kaldırılmasını isteyince kullanılır: saklama süresinin dolması beklenmez, kulüp arşivinde kalan teslim ve iptal edilmiş ya da arşivdeki yarışma da olur. Sürümün numarası, durumu ve zamanı kalır, contentRemoved true olur. Aynı dosya başka bir sürümde de varsa orada durur, o sürüm ayrıca kaldırılır; hiçbir sürümde kalmayan dosya 30 gün sonra silinir. Yarışmacı süresi içinde yeniden teslim edebilir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_removed). İçeriği zaten silinmiş sürümde bir şey değişmez, yanıt yine 204. Yarışmacı kendisi kaldıramaz; yarışmanın kendisinde yarışan düzenleyici de kaldıramaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Bir teslim sürümünün bağlantılarını, dosyalarını ve durum nedenini kalıcı olarak siler; son sürüm de olabilir, eskisi de. Sahibi kaldırılmasını isteyince kullanılır: saklama süresinin dolması beklenmez, kulüp arşivinde kalan teslim ve iptal edilmiş yarışma, arşivdeki yarışma ya da etkinlik ve çıkarılmış aşama da olur. Geri alınamaz. Sürümün numarası, durumu ve zamanı kalır, contentRemoved true olur. Aynı dosya başka bir sürümde de varsa orada durur, o sürüm ayrıca kaldırılır; hiçbir sürümde kalmayan dosya 30 gün sonra silinir. Yarışmacı süresi içinde yeniden teslim edebilir. Yarışmanın geçmişine içeriği olmadan yazılır (submission_removed). İçeriği zaten silinmiş sürümde bir şey değişmez, yanıt yine 204. Yarışmacı kendisi kaldıramaz; yarışmanın kendisinde yarışan düzenleyici de kaldıramaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı arşivleyebilenler (yarışmanın can.archive alanı): Lider, Ortak düzenleyici kişi, yönetim; görevliler ve ekip ayarıyla düzenleyen üyeler kaldıramaz.",
                 "operationId": "removeCompetitionSubmissionContent",
                 "parameters": [
                     {
@@ -36000,7 +36000,7 @@
                                 }
                             }
                         },
-                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                        "description": "Kaldırma yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
                     },
                     "404": {
                         "content": {

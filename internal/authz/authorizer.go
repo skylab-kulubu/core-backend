@@ -320,7 +320,8 @@ func (a *authorizer) allowCompetitor(p Principal, r Resource, action Action) boo
 // (TeamAttrCompetitionManage): reads, creates, edits, moves its status,
 // adds Entrants, writes scores and publishes the results, but does not
 // archive or restore, nor hide a published name, in one result or in a whole
-// Series (Delete), nor assign staff (Assign). The Competition's own staff do
+// Series, nor empty what an Entrant handed in (Delete), nor assign staff
+// (Assign). The Competition's own staff do
 // what such a member does, on it alone, except creating a Competition or
 // putting it into a Series (Create). An Event without an Owner team is
 // Privileged only (ADR-0018), its Competitions' staff aside; no setting is

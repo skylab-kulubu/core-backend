@@ -68,7 +68,7 @@ the Team setting, and not staff. The panel reads the Competition's
 | Publish the result | yes |
 | Issue the Awards' certificates | no |
 | Assign or take back staff | no |
-| Put it into a Series or take it out, archive, restore, hide a published name | no |
+| Put it into a Series or take it out, archive, restore, hide a published name, empty what an Entrant handed in ([competition-submissions.md](competition-submissions.md#removing-one)) | no |
 | Create a Competition, list the Event's, open another one | no |
 
 On the Event they get nothing: no Event, Ticket list, door, certificate or
