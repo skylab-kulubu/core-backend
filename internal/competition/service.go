@@ -540,7 +540,7 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		return Competition{}, false, err
 	}
 	copied, err := s.store.Copy(ctx, CopyWrite{
-		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target),
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target), Judging: s.judging,
 	})
 	if errors.Is(err, ErrConflict) {
 		// Another request took the id meanwhile: the same copy, or not.

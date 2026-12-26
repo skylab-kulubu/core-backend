@@ -13,8 +13,8 @@ startup, and so does `on` without `COMPETITION_SUBMISSIONS=on`, since judges
 score what was handed in. It is a setting of its own because handing in is of
 use without judges, and judging can be closed alone. While it is off the routes
 below are `404`, `GET /v1/competition-strategies` leaves `rubric` out, and no
-Stage is made one that judges score (`strategy_unknown`); one that already is
-keeps its scores and its table. Account erasure and retention run either way.
+Stage is made one that judges score (`strategy_unknown`), nor by a copy, where
+such a Stage is `manual`; one that already is keeps its scores and its table. Account erasure and retention run either way.
 
 ## Judges
 
