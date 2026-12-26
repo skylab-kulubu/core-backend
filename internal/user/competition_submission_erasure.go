@@ -13,11 +13,12 @@ import (
 // nothing of theirs lands after eraseCompetitionSubmissions and
 // eraseCompetitionJudging. Before the Tickets, as a publication takes them.
 func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string) error {
-	// So are the Events, Competitions (for their Entrants too) and Series the
-	// person made or changed, which the erasure clears their name from: in the
-	// order everybody takes them (lockCompetition in internal/competition). Had
-	// it the Tickets first, whoever holds one of these and waits for a Ticket
-	// would wait for the erasure, and the erasure for them.
+	// So are the Events, Competitions (for their Entrants and judges too) and
+	// Series the person made or changed, which the erasure clears their name
+	// from: in the order everybody takes them (lockCompetition in
+	// internal/competition). Had it the Tickets first, whoever holds one of
+	// these and waits for a Ticket would wait for the erasure, and the erasure
+	// for them.
 	if _, err := tx.Exec(ctx, `
 		SELECT 1 FROM events WHERE $1 IN (archived_by, published_by, cancelled_by) ORDER BY id FOR NO KEY UPDATE`, id); err != nil {
 		return err
@@ -29,7 +30,7 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 			UNION SELECT id FROM competitions WHERE $1 IN (created_by, archived_by)
 			UNION SELECT competition_id FROM competition_entrants WHERE $1 IN (created_by, status_changed_by)
 			UNION SELECT competition_id FROM competition_submission_versions WHERE submitted_by = $1
-			UNION SELECT competition_id FROM competition_judges WHERE user_id = $1
+			UNION SELECT competition_id FROM competition_judges WHERE $1 IN (user_id, assigned_by, revoked_by, scores_excluded_by)
 		) ORDER BY id FOR NO KEY UPDATE`, id, addresses)
 	if err != nil {
 		return err
