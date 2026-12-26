@@ -405,11 +405,13 @@ func TestAudiencePagesAndReadsAMembersCurrentAddress(t *testing.T) {
 	found := false
 	for _, entry := range all {
 		if entry.Subject == "account" {
-			found = entry.Email == "renamed@example.com"
+			found = entry.Email == "renamed@example.com" && entry.Sub != nil && *entry.Sub == member
+		} else if entry.Sub != nil {
+			t.Errorf("the grant given for %s names an account", entry.Email)
 		}
 	}
 	if !found {
-		t.Fatal("a member's grant does not follow their address")
+		t.Fatal("a member's grant does not follow their address, or does not name their account")
 	}
 }
 

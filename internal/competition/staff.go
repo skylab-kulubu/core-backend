@@ -291,21 +291,7 @@ func (s *service) StaffCandidates(ctx context.Context, p authz.Principal, id uui
 	if err != nil {
 		return nil, err
 	}
-	q := strings.TrimSpace(query)
-	switch n := utf8.RuneCountInString(q); {
-	case n < MinStaffQueryRunes:
-		return nil, ErrStaffQueryTooShort
-	case n > MaxStaffQueryRunes:
-		return nil, ErrStaffQueryTooLong
-	}
-	if s.people == nil {
-		return nil, identity.ErrClubMembersUnavailable
-	}
-	people, err := s.people.Search(ctx, q, MaxStaffCandidates)
-	if errors.Is(err, identity.ErrClubMembersInvalid) {
-		// Long enough, but of words too short to search by.
-		return nil, ErrStaffQueryTooShort
-	}
+	people, err := s.searchMembers(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +309,27 @@ func (s *service) StaffCandidates(ctx context.Context, p authz.Principal, id uui
 		})
 	}
 	return out, nil
+}
+
+// searchMembers are the Members whose name holds every word of query, at most
+// MaxStaffCandidates.
+func (s *service) searchMembers(ctx context.Context, query string) ([]identity.ClubMemberStatus, error) {
+	q := strings.TrimSpace(query)
+	switch n := utf8.RuneCountInString(q); {
+	case n < MinStaffQueryRunes:
+		return nil, ErrStaffQueryTooShort
+	case n > MaxStaffQueryRunes:
+		return nil, ErrStaffQueryTooLong
+	}
+	if s.people == nil {
+		return nil, identity.ErrClubMembersUnavailable
+	}
+	people, err := s.people.Search(ctx, q, MaxStaffCandidates)
+	if errors.Is(err, identity.ErrClubMembersInvalid) {
+		// Long enough, but of words too short to search by.
+		return nil, ErrStaffQueryTooShort
+	}
+	return people, err
 }
 
 func (s *service) MyStaffCompetitions(ctx context.Context, p authz.Principal) ([]MyStaffCompetition, error) {

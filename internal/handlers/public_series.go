@@ -9,7 +9,7 @@ import (
 // Series is GET /v1/public/series/{slug}.
 //
 //	@Summary		Bir seriyi herkese açık al
-//	@Description	Serinin adı, sahip ekibi, dönemleri, sezonları ve güncel dönemi (currentPeriod: bugünü kapsayan, yoksa son biten dönemin slug'ı; başlamış dönem yoksa null). Seri herkese açık olmalı, arşivde olmamalı. seasons yalnız herkese açık sonucu olan sezonlardır. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
+//	@Description	Serinin adı, sahip ekibi, dönemleri, yılları ve güncel dönemi (currentPeriod: bugünü kapsayan, yoksa son biten dönemin slug'ı; başlamış dönem yoksa null). Seri herkese açık olmalı, arşivde olmamalı. seasons yalnız herkese açık sonucu olan yıllardır. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
 //	@ID				getPublicSeries
 //	@Tags			Yarışmalar
 //	@Security
@@ -33,14 +33,14 @@ func (h *PublicCompetitionHandler) Series(c fiber.Ctx) error {
 // SeriesLeaderboard is GET /v1/public/series/{slug}/leaderboard.
 //
 //	@Summary		Serinin herkese açık sıralaması
-//	@Description	Kişi başına toplam, yalnız herkese açık yarışma uçlarının gösterdiği sonuçlardan. Toplam, sıra ve rounds yalnız bunları sayar; düzenleyicinin tablosundan farklı olabilir. period dönemin slug'ı, season sezonun kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse güncel dönem, başlamış dönem yoksa bütün sonuçlar. Bilinmeyen sezon boş tablo. Satırda sıra, gösterim adı, toplam ve katıldığı yarışma sayısı vardır; kimlik ve e-posta yoktur. Hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
+//	@Description	Kişi başına toplam, yalnız herkese açık yarışma uçlarının gösterdiği sonuçlardan. Toplam, sıra ve rounds yalnız bunları sayar; düzenleyicinin tablosundan farklı olabilir. period dönemin slug'ı, season yılın kimliğidir; ikisi birlikte verilmez. Hiçbiri verilmezse güncel dönem, başlamış dönem yoksa bütün sonuçlar. Bilinmeyen yıl boş tablo. Satırda sıra, gösterim adı, toplam ve katıldığı yarışma sayısı vardır; kimlik ve e-posta yoktur. Hesabı silinen 'Silinmiş kullanıcı', itirazı üzerine gizlenen 'Gizli yarışmacı'. Giriş yok; Authorization okunmaz, yanıt herkese aynıdır. Herkese açık yarışma uçlarıyla ortak, istemci adresi başına dakikada 120 istek; ETag ve Cache-Control (public, max-age=60, stale-while-revalidate=300). PUBLIC_COMPETITIONS kapalıyken 404.
 //	@ID				getPublicSeriesLeaderboard
 //	@Tags			Yarışmalar
 //	@Security
 //	@Produce		json
 //	@Param			slug			path		string	true	"Serinin adresi"
 //	@Param			period			query		string	false	"Dönemin slug'ı"
-//	@Param			season			query		string	false	"Sezon"	format(uuid)
+//	@Param			season			query		string	false	"Yıl"	format(uuid)
 //	@Param			If-None-Match	header		string	false	"Önceki yanıtın ETag'i"
 //	@Success		200				{object}	competition.PublicSeriesLeaderboard
 //	@Header			200				{string}	ETag	"Yanıtın sürümü"

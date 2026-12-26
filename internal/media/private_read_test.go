@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
@@ -110,5 +111,38 @@ func TestService_PublicMediaMetadataStaysOpenToAnyone(t *testing.T) {
 	got, err := pm.svc.Get(context.Background(), authz.Principal{}, picture.ID)
 	if err != nil || got.URL == "" {
 		t.Fatalf("anonymous read of a public Media: %+v, %v", got, err)
+	}
+}
+
+// What an Entrant handed in is opened through its submission, where core reads
+// who may see it: an admin may compete there too, so the Media lists, routes
+// and links do not know it. Its uploader follows its scan.
+func TestService_ASubmissionsFileIsOnlyReachedThroughIt(t *testing.T) {
+	t.Parallel()
+	pm := newPrivateMedia(t)
+	ctx := context.Background()
+	entrant := signedIn("74747474-7474-7474-7474-747474747474")
+	file, err := pm.store.Create(ctx, media.Media{ID: uuid.New(), Name: "oyun.zip", Type: "application/zip", Kind: media.KindFile, Purpose: media.PurposeCompetitionSubmission,
+		Visibility: media.VisibilityPrivate, Encryption: &media.Encryption{}, Status: media.StatusPending, ScanResult: media.ScanClean, UploadedBy: uuid.MustParse(entrant.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pm.svc.Get(ctx, entrant, file.ID); err != nil || got.ScanResult != media.ScanClean {
+		t.Errorf("its uploader reads %+v, %v", got, err)
+	}
+	rival := admin()
+	if listed, err := pm.svc.ListLifecycle(ctx, rival, lifecycle.All); err != nil || len(listed) != 0 {
+		t.Errorf("the admin list has %+v, %v", listed, err)
+	}
+	_, get := pm.svc.Get(ctx, rival, file.ID)
+	_, restore := pm.svc.Restore(ctx, rival, file.ID)
+	_, link := pm.svc.IssueReadLink(ctx, rival, file.ID, media.ReadLinkRequest{})
+	for name, err := range map[string]error{"get": get, "delete": pm.svc.Delete(ctx, rival, file.ID), "restore": restore, "link": link} {
+		if !errors.Is(err, media.ErrNotFound) {
+			t.Errorf("an admin's %s: %v", name, err)
+		}
+	}
+	if link, err := pm.svc.IssueCoreReadLink(ctx, file.ID, media.PurposeCompetitionSubmission, uuid.MustParse(entrant.ID)); err != nil || link.URL == "" {
+		t.Errorf("the submission's own link: %+v, %v", link, err)
 	}
 }

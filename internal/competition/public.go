@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -156,9 +157,10 @@ func publicRow(r ResultRow) PublicRow {
 
 // addQuestions fills what the row has in a Competition scored by questions.
 // Which ones were solved goes with the name, hidden in the Series included:
-// whoever alone solved a question is known by it.
+// whoever alone solved a question is known by it. What the judges gave on a
+// criterion is not there: the score is what is published of it.
 func (p *PublicRow) addQuestions(r ResultRow) {
-	if r.Items == nil {
+	if r.Items == nil || slices.ContainsFunc(r.Items, func(i scoring.ItemResult) bool { return i.Judges != nil }) {
 		return
 	}
 	p.Solved, p.PenaltyTime, p.PenaltySeconds = new(0), r.PenaltyTime, r.PenaltySeconds
@@ -308,7 +310,7 @@ func (s watchedStore) ChangeStage(ctx context.Context, competitionID, stageID uu
 			s.public.Forget()
 		}
 	}()
-	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(c Competition, stage *Stage, ledger []Entry) ([]audit.Data, error) {
+	return s.Store.ChangeStage(ctx, competitionID, stageID, by, func(c Competition, stage *Stage, ledger stageLedger) ([]audit.Data, error) {
 		rows, err := change(c, stage, ledger)
 		shown = anyRow(rows, shows)
 		return rows, err

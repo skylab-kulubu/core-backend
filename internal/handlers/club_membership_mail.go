@@ -53,7 +53,7 @@ type clubMembershipMailAnswer struct {
 //	@Summary		Üyelik postasını yeniden gönder
 //	@Description	Hesaba bağlanmamış, iptal edilmemiş bir kaydın "hesabını aç" postasını yeniden sıraya koyar: ilk postadan sonra en çok iki kez, son postadan en az 24 saat sonra. Posta kaydın adresine gider; adres yanıtta yoktur. Yetki: üyelik kaydedebilen kişi; servis hesabı kullanamaz.
 //	@ID				resendMembershipMail
-//	@Tags			Üyeler
+//	@Tags			Kulüp üyeliği
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			id	path		string	true	"Üyelik kaydının kimliği"	format(uuid)

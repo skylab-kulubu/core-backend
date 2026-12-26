@@ -699,8 +699,13 @@ type AudienceEntry struct {
 	Email string    `json:"email"`
 	// Subject is "account" for a person's own grant (the address is their
 	// account's, read now), "address" for a grant given for an address.
-	Subject     string    `json:"subject"`
-	ConfirmedAt time.Time `json:"confirmedAt"`
+	Subject string `json:"subject"`
+	// Sub is the account of a person's own grant, as recipients/resolve names
+	// it: SkyNotify matches the consent to the person's other verified
+	// addresses with it. Absent for a grant given for an address, which covers
+	// that address alone.
+	Sub         *uuid.UUID `json:"sub,omitempty"`
+	ConfirmedAt time.Time  `json:"confirmedAt"`
 	// TextVersion is the text the grant was given on: event_invitations'
 	// davet-v1 named the invitations alone, davet-v2 the announcements too.
 	TextVersion string `json:"textVersion"`
@@ -737,7 +742,7 @@ func (s *Service) Audience(ctx context.Context, purpose Purpose, after uuid.UUID
 	}
 	now := s.now()
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, COALESCE(c.email, u.email, ''), c.user_id IS NOT NULL, c.confirmed_at, c.text_version,
+		SELECT c.id, COALESCE(c.email, u.email, ''), c.user_id, c.confirmed_at, c.text_version,
 			`+RenewalQuestionSQL+`, `+RenewalAnchorSQL+` < $4
 		FROM contact_consents c
 		LEFT JOIN users u ON u.id = c.user_id AND u.account_state = 'active'
@@ -757,8 +762,7 @@ func (s *Service) Audience(ctx context.Context, purpose Purpose, after uuid.UUID
 			break
 		}
 		var entry AudienceEntry
-		var member bool
-		if err := rows.Scan(&entry.ID, &entry.Email, &member, &entry.ConfirmedAt, &entry.TextVersion, &entry.RenewalRequestedAt, &entry.RenewalDue); err != nil {
+		if err := rows.Scan(&entry.ID, &entry.Email, &entry.Sub, &entry.ConfirmedAt, &entry.TextVersion, &entry.RenewalRequestedAt, &entry.RenewalDue); err != nil {
 			return nil, uuid.Nil, err
 		}
 		if !purpose.Renews() {
@@ -770,7 +774,7 @@ func (s *Service) Audience(ctx context.Context, purpose Purpose, after uuid.UUID
 		}
 		entry.Email = strings.ToLower(strings.TrimSpace(entry.Email))
 		entry.Subject = "address"
-		if member {
+		if entry.Sub != nil {
 			entry.Subject = "account"
 		}
 		entry.WithdrawURL = s.config.WithdrawURL(entry.ID)

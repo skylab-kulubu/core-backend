@@ -142,7 +142,7 @@ type communicationPreferenceUpdate struct {
 // 200. It answers the new screen.
 //
 //	@Summary		Kendi duyuru tercihlerini değiştir
-//	@Description	Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; team:<grupId>:calisma, yalnız kişinin içinde olduğu üst ekip; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız Üyelere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
+//	@Description	Girişli kişinin anahtarlarını değiştirir ve yeni ekranı döner. items: kategori (all, club:<tür>, team:<grupId>:<tür>; tür duyuru ya da haber; team:<grupId>:calisma, yalnız kişinin içinde olduğu üst ekip; ya da event:updates, event:reminders, event:messages), kanal (all, club, team ve event:messages için email; all ve event kategorileri için push; başka birleşim 400) ve enabled true, false ya da null (seçimi unut: anahtar üstteki ekipten ya da varsayılandan alır). En çok 200 değişiklik. tracking eski açılma ve tıklama takibi anahtarı: true ya da false olmalı, sonra yok sayılır (eski Hesap Merkezi için). İkisinden biri olmalı; bilinmeyen alan 400. Yalnız etkinlik bildirimleri ve push değişiyorsa ekipler okunamasa da yazılır; yanıt o zaman partial: true ile gelir ve ekip ve duyuru anahtarları boştur. Ekibi takip etmek (kişinin içinde olmadığı ekip) yalnız kayıtlı kişilere açık. Silinmekte ya da silinmiş hesap 403. Servis hesabı 403 alır.
 //	@ID				updateOwnCommunicationPreferences
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -152,7 +152,7 @@ type communicationPreferenceUpdate struct {
 //	@Success		200		{object}	commpref.Screen
 //	@Failure		400		{object}	openapi.Problem	"Gövde, kategori, kanal ya da değer geçersiz (communication_preference_invalid), ekip bilinmiyor (communication_preference_team_unknown)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız Üyelere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
+//	@Failure		403		{object}	openapi.Problem	"Servis hesabının token'ı (communication_preference_person_only), ekip takibi yalnız kayıtlı kişilere (communication_preference_follow_members_only), hesap silinmekte ya da silinmiş (communication_preference_subject_inactive)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Duyuru tercihleri kapalı (communication_preferences_unavailable) ya da ekipler okunamıyor (communication_preference_teams_unavailable)"
 //	@Router			/users/me/communication-preferences [put]

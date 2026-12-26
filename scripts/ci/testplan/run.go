@@ -27,6 +27,9 @@ type testEvent struct {
 	Output  string
 }
 
+// raceRule is the line around each report of the race detector.
+const raceRule = "=================="
+
 // unitResult is what one unit's `go test -json` output says.
 type unitResult struct {
 	// Failed are the failed top-level tests; Skipped every skipped test.
@@ -35,14 +38,17 @@ type unitResult struct {
 	// Timings are the seconds of each finished top-level test.
 	Timings map[string]float64
 	// Output is the output of each top-level test (subtests included), and
-	// under "" the package's own.
+	// under "" the package's own and the race detector's reports.
 	Output map[string]*strings.Builder
 }
 
-// readResult reads a unit's `go test -json` output.
+// readResult reads a unit's `go test -json` output. A report of the race
+// detector is the package's: test2json files it under the test that spoke last,
+// which may well have passed, while the tests running then are the ones to fail.
 func readResult(r io.Reader) (unitResult, error) {
 	result := unitResult{Timings: map[string]float64{}, Output: map[string]*strings.Builder{}}
 	failed := map[string]bool{}
+	inRace := false
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
@@ -56,6 +62,14 @@ func readResult(r io.Reader) (unitResult, error) {
 		top, _, _ := strings.Cut(event.Test, "/")
 		switch event.Action {
 		case "output", "build-output":
+			// A report runs from its warning to a line of "=".
+			if strings.Contains(event.Output, "WARNING: DATA RACE") {
+				inRace = true
+			}
+			if inRace {
+				inRace = strings.TrimSpace(event.Output) != raceRule
+				top = ""
+			}
 			appendOutput(result.Output, top, event.Output)
 		case "skip":
 			if event.Test != "" {

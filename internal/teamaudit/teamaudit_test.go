@@ -263,6 +263,11 @@ func TestMembershipYearRowsHaveNoTarget(t *testing.T) {
 	if got, _ := year.normalize(); got.After.MembershipYear != nil {
 		t.Errorf("a year without a Season's id was kept: %+v", got.After.MembershipYear)
 	}
+	renewal := year
+	renewal.Action, renewal.After = ActionMembershipRenewalMail, &State{RenewalMail: &RenewalMailInfo{SeasonID: season, People: 87}}
+	if got, bad := renewal.normalize(); bad != "" || *got.After.RenewalMail != (RenewalMailInfo{SeasonID: season, People: 87}) {
+		t.Errorf("a renewal mail's row: %q, %+v", bad, got.After)
+	}
 }
 
 func slicesContains(actions []Action, a Action) bool {

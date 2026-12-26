@@ -84,6 +84,9 @@ func TestSameScale(t *testing.T) {
 		{"problems", fixed, "problems", `{"preset":"fixed"}`, true},
 		{"problems", icpc, "problems", `{"preset":"icpc","penaltyMinutes":10}`, true},
 		{"problems", icpc, "problems", fixed, false},
+		{"rubric", `{"preset":"weighted","normalization":"zscore"}`, "rubric", `{"preset":"weighted"}`, false},
+		{"rubric", `{"preset":"weighted","normalization":"none"}`, "rubric", `{"preset":"weighted"}`, true},
+		{"rubric", `{"preset":"weighted","normalization":"zscore","minJudges":2}`, "rubric", `{"preset":"weighted","normalization":"zscore"}`, true},
 	} {
 		if got := SameScale(c.strategy, json.RawMessage(c.config), c.other, json.RawMessage(c.otherConfig)); got != c.want {
 			t.Errorf("%s %s and %s %s: %v", c.strategy, c.config, c.other, c.otherConfig, got)

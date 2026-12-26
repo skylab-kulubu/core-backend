@@ -598,6 +598,7 @@ func (h *MembershipHandler) log(c fiber.Ctx, event string, m membership.Membersh
 func membershipError(c fiber.Ctx, err error) error {
 	var exists *membership.ExistsError
 	var hasAccount *membership.AddressHasAccountError
+	var sent *membership.RenewalAlreadySentError
 	var refused *membership.RefusalError
 	var invalid *membership.InvalidError
 	switch {
@@ -611,6 +612,9 @@ func membershipError(c fiber.Ctx, err error) error {
 	case errors.As(err, &hasAccount):
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "The address is an account's: record the payment on it.", membership.CodeAddressHasAccount,
 			fiber.Map{"person": newMembershipActor(&hasAccount.Account)})
+	case errors.As(err, &sent):
+		return problemWithFields(c, fiber.StatusConflict, "Conflict", "The renewal mail was sent since.", membership.CodeRenewalAlreadySent,
+			fiber.Map{"lastSent": newMembershipRenewalSent(sent.Last)})
 	case errors.As(err, &refused):
 		return problemCode(c, refused.Status, http.StatusText(refused.Status), refused.Code)
 	case errors.As(err, &invalid):

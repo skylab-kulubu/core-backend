@@ -49,6 +49,7 @@ type CapabilitiesHandler struct {
 	news           NewsCapabilitiesSource
 	reports        ProblemReportTeams
 	reviews        AccessReviewSource
+	judging        CompetitionJudgingSource
 	accessRequests AccessRequestsSource
 	// competitionCopy is whether core serves the Competition copy route.
 	competitionCopy bool
@@ -57,7 +58,9 @@ type CapabilitiesHandler struct {
 	// membershipMails is whether core serves the route that sends a club
 	// membership's mail again.
 	membershipMails bool
-	logger          *log.Logger
+	// membershipRenewals is whether core serves the renewal mail's routes.
+	membershipRenewals bool
+	logger             *log.Logger
 }
 
 // AccessReviewSource answers the open access review as a reviewer's menu
@@ -80,6 +83,19 @@ func (h *CapabilitiesHandler) WithAccessReviews(source AccessReviewSource) *Capa
 // the feature is on. These decisions never authorize a later request.
 func (h *CapabilitiesHandler) WithProblemReports(source ProblemReportTeams) *CapabilitiesHandler {
 	h.reports = source
+	return h
+}
+
+// CompetitionJudgingSource answers whether a person judges a Competition now
+// (competition.Judging, docs/competition-judging.md).
+type CompetitionJudgingSource interface {
+	JudgesNow(ctx context.Context, p authz.Principal) (bool, error)
+}
+
+// WithCompetitionJudging adds competition.judge from source: the panel's menu
+// for judges. Without it, while judging is off, there is no such key.
+func (h *CapabilitiesHandler) WithCompetitionJudging(source CompetitionJudgingSource) *CapabilitiesHandler {
+	h.judging = source
 	return h
 }
 
@@ -129,6 +145,14 @@ func (h *CapabilitiesHandler) WithClubOverview() *CapabilitiesHandler {
 // for everyone.
 func (h *CapabilitiesHandler) WithMembershipMails() *CapabilitiesHandler {
 	h.membershipMails = true
+	return h
+}
+
+// WithMembershipRenewals answers that core serves
+// /v1/memberships/renewal-mail; without it membership.renewalMail is false
+// for everyone.
+func (h *CapabilitiesHandler) WithMembershipRenewals() *CapabilitiesHandler {
+	h.membershipRenewals = true
 	return h
 }
 
@@ -221,7 +245,7 @@ type capabilitiesAnswer struct {
 	EditableSites []editablesites.Site `json:"editableSites"`
 	// ExpiredManagementMemberships are the caller's YK, DK and Team Leader
 	// memberships whose term has expired (they are still in the Group):
-	// the panel's banner (grup-yonetimi 11, 12). A hint: the term decides
+	// the panel's banner. A hint: the term decides
 	// nothing. Empty when the terms are off or cannot be read.
 	ExpiredManagementMemberships []membershipterm.ExpiredMembership `json:"expiredManagementMemberships"`
 	// PendingAccessRequests is how many waiting access requests the caller
@@ -254,7 +278,9 @@ type capabilitiesAnswer struct {
 //	@Summary		Yeteneklerimi getir
 //	@Description	Girişli kişinin panelde ne yapabileceği, core'un yetki kararlarından: izinler (permissions, can), ekip başına yetenekler, Lideri olduğu ekipler, CMS'te düzenleyebileceği siteler, süresi dolmuş yönetim üyelikleri, kapı e-postalarının, erişim gözden geçirmesinin ve ekip notlarının açık olup olmadığı ile yarışma kopyalama ucunun varlığı (features), ekip çalışma alanı ve Haber yetenekleri, açık erişim gözden geçirmesi (accessReview: karar verebileceği yanıtsız kalemlerin sayısıyla; yoksa null). Yalnız arayüz ipucudur; her istek yeniden karar verilir. Okunamayan kısım boş döner, yanıt yine 200. Yanıt önbelleğe alınmaz.
 //	@Description	PROBLEM_REPORTS açıkken can içinde problemReport.read ve problemReport.manage bulunur. Güncel yetkiler okunamazsa ikisi de false döner. Kapalıyken bu iki anahtar yoktur.
+//	@Description	COMPETITION_JUDGING açıkken can içinde competition.judge bulunur: kişinin jürisinde olduğu ve şu an değerlendirilen bir yarışma vardır. Okunamazsa false; kapalıyken bu anahtar yoktur.
 //	@Description	membership.mail, üyelik postasını yeniden gönderme ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler; üyelik ya da üyelik postaları kapalıyken false döner.
+//	@Description	membership.renewalMail, üyelik yenileme postası ucunun açık olduğunu ve kişinin onu kullanabildiğini söyler.
 //	@ID				getMyCapabilities
 //	@Tags			Hesabım
 //	@Security		keycloak
@@ -279,6 +305,7 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 	// counted as a request's.
 	_, mayMail := mayResendMembershipMail(p, can["membership.record"])
 	can["membership.mail"] = h.membershipMails && mayMail
+	can["membership.renewalMail"] = h.membershipRenewals && !p.ServiceAccount && can["membership.manage"]
 	if h.reports != nil {
 		access, err := h.reports.CapabilitiesFor(c.Context(), p)
 		if err != nil && !errors.Is(err, problemreport.ErrForbidden) {
@@ -286,6 +313,13 @@ func (h *CapabilitiesHandler) Get(c fiber.Ctx) error {
 		}
 		can["problemReport.read"] = err == nil && access.Read
 		can["problemReport.manage"] = err == nil && access.Manage
+	}
+	if h.judging != nil {
+		judges, err := h.judging.JudgesNow(c.Context(), p)
+		if err != nil {
+			h.logRead(c, "competition_judging", "competitions", 0, err)
+		}
+		can["competition.judge"] = judges
 	}
 	return c.JSON(capabilitiesAnswer{
 		Capabilities: caps, EditableSites: h.editableSites(c, p), ManagedTeams: h.managedTeams(c, p),

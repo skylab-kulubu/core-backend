@@ -15,6 +15,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
 	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
@@ -53,6 +54,9 @@ type unusedReportStore struct{ problemreport.Store }
 type unusedRaffles struct{ handlers.Raffles }
 type unusedEventMessages struct{ handlers.EventMessages }
 type unusedClubMembershipMails struct{ handlers.ClubMembershipMails }
+type unusedClubMembershipRenewals struct {
+	handlers.ClubMembershipRenewals
+}
 
 // openAPIApp is the app with every route group server.go can mount: the
 // groups TestEveryRouteButThePublicOnesReadsTheBearer assembles, and the ones
@@ -119,6 +123,8 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.ProblemReportImages = &reportImageReader{}
 	deps.Media = &reportUploadService{Service: deps.Media}
 	deps.MapRegions = &mapregion.Service{}
+	deps.CompetitionSubmissions = &competition.Submissions{}
+	deps.CompetitionJudging = &competition.Judging{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}
@@ -131,6 +137,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.FormMappings = unusedFormMappings{}
 	deps.FormRespondents = unusedFormRespondents{}
 	deps.ClubMembershipMails = unusedClubMembershipMails{}
+	deps.ClubMembershipRenewals = unusedClubMembershipRenewals{}
 	deps.AppAssignments = true
 	clients, err := apppref.ParseClients("forms:skyforms")
 	if err != nil {
