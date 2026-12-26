@@ -463,7 +463,7 @@ Answer, one result per recipient in the order asked:
 
 ```json
 {"results": [
-  {"matched": true, "sub": "…", "primary": true, "member": true, "yearMember": false, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…", "turnedOnAt": "2026-12-25T09:00:00Z"},
+  {"matched": true, "sub": "…", "member": true, "yearMember": false, "allowed": true, "reason": null, "unsubscribeUrl": "https://api.yildizskylab.com/v1/communication-preferences/unsubscribe?t=…", "turnedOnAt": "2026-12-25T09:00:00Z"},
   {"matched": false, "yearMember": false},
   {"matched": true, "sub": "…", "member": false, "yearMember": true, "allowed": false, "reason": "opted_out"},
   {"matched": true, "yearMember": false, "allowed": false, "reason": "ambiguous"}
@@ -484,12 +484,6 @@ Answer, one result per recipient in the order asked:
   asked by `sub` whose Primary e-mail is unverified: the address they are mailed
   at is not proven theirs. An address closed at SkyNotify before this time is
   open again to this category.
-- `primary: true` when the address asked is the account's verified Primary
-  e-mail, the one their mail goes to, whatever `allowed` is; left out for any
-  other address and for a person asked by `sub`. An address closed at SkyNotify
-  closes the announcements to the whole person when it is this one, as the
-  Account Center shows it
-  ([communication-preferences.md](communication-preferences.md#a-closed-address)).
 - `member`: whether the person is a **Member**: directly in a Team, a
   Sub-team or a Leader group, or in a Privileged root or a Group under one
   (`authz.MemberPath`, the rule of the members' seat search), whatever

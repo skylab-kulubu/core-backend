@@ -329,8 +329,7 @@ their address from the mail's link: that record is SkyNotify's, by address, and
 it still holds after they open an account with that address. So the screen asks
 SkyNotify (`POST /v1/news_sends/address-closure`, core's service account) when
 the caller's own addresses were last closed, and shows every News switch that
-would send nothing as off. The rule is the one SkyNotify sends News and every
-other announcement by:
+would send nothing as off. The rule is the News send's own:
 
 - a News category (`duyuru`, `haber`; club-wide or a team's) is off when the
   address was closed after the person last turned **that category** on

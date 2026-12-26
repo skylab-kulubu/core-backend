@@ -627,31 +627,6 @@ func TestRecipientsSayWhenTheCategoryWasTurnedOn(t *testing.T) {
 	}
 }
 
-// The answer says whether the address asked is where the account's mail goes:
-// its verified Primary e-mail, allowed or not; no other address of theirs, none
-// that is not proven, and nothing for a person asked by subject.
-func TestRecipientsSayWhichAddressIsThePrimary(t *testing.T) {
-	f := newRecipientsFixture(t)
-	club := Club(KindAnnouncement)
-	f.choose("guest", club, false)
-	for what, c := range map[string]struct {
-		q    RecipientQuery
-		want bool
-	}{
-		"the Primary e-mail":        {email(" Member@example.test"), true},
-		"of who turned it off":      {email("guest@example.test"), true},
-		"a proven Personal address": {email("kisisel@example.org"), false},
-		"two accounts' address":     {email("ortak@example.test"), false},
-		"nobody's":                  {email("kimse@example.com"), false},
-		"by subject":                {sub(f.p["member"]), false},
-		"by subject, unverified":    {sub(f.p["unverified"]), false},
-	} {
-		if d := f.one(club, c.q); d.Primary != c.want {
-			t.Errorf("%s: %+v, want primary %v", what, d, c.want)
-		}
-	}
-}
-
 // The answers come in the order asked, one per recipient, addresses and
 // subs mixed; a person asked twice (by address and by sub) is answered
 // twice.

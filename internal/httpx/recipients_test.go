@@ -122,10 +122,6 @@ func TestRecipientsResolveRoute(t *testing.T) {
 			t.Fatalf("no reason field: %s", got.raw)
 		}
 	}
-	// Neither is asked by the account's Primary e-mail: the field is left out.
-	if strings.Contains(string(got.raw), `"primary"`) {
-		t.Fatalf("primary: %s", got.raw)
-	}
 	// The link closes the category: the next answer is opted_out, without
 	// a link.
 	link := answer.Results[1]["unsubscribeUrl"].(string)
@@ -159,12 +155,6 @@ func TestRecipientsResolveRoute(t *testing.T) {
 	}
 	if err := json.Unmarshal(turned.raw, &said); err != nil || len(said.Results) != 1 || time.Since(said.Results[0].TurnedOnAt).Abs() > time.Minute {
 		t.Fatalf("turned on: %d %s", turned.status, turned.raw)
-	}
-	// The Primary e-mail is said to be it.
-	primary := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, recipientsResolvePath,
-		`{"channel":"email","category":"team:g-weblab:haber","recipients":[{"email":"Uye@example.test"}]}`)
-	if primary.status != fiber.StatusOK || !strings.Contains(string(primary.raw), `"primary":true`) {
-		t.Fatalf("primary: %d %s", primary.status, primary.raw)
 	}
 	// The old internal path is no route.
 	if old := audienceCall(t, env.app, env.service(t, commpref.AudienceRole), fiber.MethodPost, "/internal/v1/audiences/recipients:resolve", body); old.status != fiber.StatusNotFound {

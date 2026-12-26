@@ -123,9 +123,6 @@ type RecipientDecision struct {
 	Matched bool
 	// Sub is the person's; uuid.Nil when not matched or ambiguous.
 	Sub uuid.UUID
-	// Primary is whether the address asked is Sub's verified Primary e-mail, the
-	// one their mail goes to; false for a recipient asked by its subject.
-	Primary bool
 	// Member is whether Sub is a Member: directly in a Group that makes its
 	// people one (authz.MemberPath). It decides nothing here; false when Sub
 	// is uuid.Nil.
@@ -596,9 +593,6 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 			continue
 		case 1:
 			out[i] = RecipientDecision{Matched: true, Sub: holders[0], Member: index.members[holders[0]]}
-			if q.Sub == uuid.Nil {
-				out[i].Primary = index.kinds[normalizeAddress(q.Email)] == AddressPrimary
-			}
 			if !seen[holders[0]] {
 				seen[holders[0]] = true
 				ids = append(ids, holders[0])
