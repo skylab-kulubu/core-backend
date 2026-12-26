@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // alone leaves the judged Stage the only one: its table is the result.
@@ -377,5 +380,54 @@ func TestPostgresARescoreOfWhatJudgesGave(t *testing.T) {
 	}
 	if err := first(2); err != nil {
 		t.Errorf("with nothing that counts: %v", err)
+	}
+}
+
+// The erasure of a judge's account, or of whoever assigned them, and an
+// organizer's write about the judge never wait for each other: both take the
+// Competition before the judge's row.
+func TestPostgresAnErasureAndAJudgeTakeTurns(t *testing.T) {
+	const holdJudge = `SELECT 1 FROM competition_judges WHERE id = $1 FOR NO KEY UPDATE`
+	for _, whose := range []string{"the judge", "who assigned them"} {
+		for _, write := range []string{"taken off", "left out"} {
+			for _, erasedFirst := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s, %s, erased first %t", whose, write, erasedFirst), func(t *testing.T) {
+					j := newJury(t, "Ada")
+					ctx := t.Context()
+					grace := j.person(t, "Grace")
+					judge := j.assigned(t, grace)
+					do := func() error { return j.judging.Revoke(ctx, ykMember, j.id, judge.ID) }
+					if write == "left out" {
+						if err := j.judging.Revoke(ctx, agcLeader, j.id, judge.ID); err != nil {
+							t.Fatal(err)
+						}
+						do = func() error { return j.judging.ExcludeScores(ctx, ykMember, j.id, judge.ID, true) }
+					}
+					of := uuid.MustParse(agcLeader.ID)
+					if whose == "the judge" {
+						of = uuid.MustParse(grace.ID)
+					}
+					if _, err := j.users.RequestDeletion(ctx, of, nil); err != nil {
+						t.Fatal(err)
+					}
+					erase := func() error {
+						return user.NewPostgresStore(j.pool).AnonymizeAccount(ctx, of, time.Now().UTC(), nil)
+					}
+					var erased, wrote error
+					if erasedFirst {
+						erased, wrote = inTurn(t, j.pool, holdJudge, judge.ID, erase, do)
+					} else {
+						wrote, erased = inTurn(t, j.pool, holdJudge, judge.ID, do, erase)
+					}
+					var want error
+					if erasedFirst && whose == "the judge" && write == "taken off" {
+						want = competition.ErrJudgeNotFound // the erasure took them off
+					}
+					if erased != nil || !errors.Is(wrote, want) {
+						t.Errorf("the erasure: %v, the write: %v, want %v", erased, wrote, want)
+					}
+				})
+			}
+		}
 	}
 }
