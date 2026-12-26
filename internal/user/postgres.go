@@ -644,10 +644,11 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 			return err
 		}
 	}
-	if err := eraseCompetitionSubmissions(ctx, tx, id, tickets); err != nil {
+	emptied, err := eraseCompetitionSubmissions(ctx, tx, id, tickets)
+	if err != nil {
 		return err
 	}
-	if err := eraseCompetitionJudging(ctx, tx, id, tickets); err != nil {
+	if err := eraseCompetitionJudging(ctx, tx, id, tickets, emptied); err != nil {
 		return err
 	}
 	if err := clearGuestData(ctx, tx, addresses, at); err != nil {
@@ -794,6 +795,7 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE competition_judges SET user_id = NULL, revoked_at = COALESCE(revoked_at, now()) WHERE user_id = $1`,
 		`UPDATE competition_judges SET assigned_by = NULL WHERE assigned_by = $1`,
 		`UPDATE competition_judges SET revoked_by = NULL WHERE revoked_by = $1`,
+		`UPDATE competition_judges SET scores_excluded_by = NULL WHERE scores_excluded_by = $1`,
 		// Team membership mails not sent yet: none goes to the person, and
 		// none names them as the one who made the change.
 		`DELETE FROM team_membership_mails WHERE subject_id = $1`,

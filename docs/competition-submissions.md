@@ -41,8 +41,9 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 | `PUT submission-settings` | whoever edits the Competition, staff included, but not one of its Entrants (403 `competes_here`) | writes all of them; `basedOn` is the `updatedAt` they were made from (409 `stage_changed`). In the Competition's history as `updated`, with the old and new values |
 | `GET submissions/mine` | the Entrant's own people | the settings, whether they may hand in now and why not, and every version, the last one first |
 | `POST submissions` | the Entrant's own people; with `entrantId` an organizer | a new version of `links`, `files` or both |
-| `GET submissions` | an organizer | every Entrant's last version, the latest sent first; `?entrantId=` every version of one |
+| `GET submissions` | an organizer | every Entrant's last version, the latest sent first; `?entrantId=` every version of one. Of an archived Competition or Event and of a Stage taken out too |
 | `POST submissions/{submissionId}/status` | an organizer | the decision on an Entrant's last version |
+| `DELETE submissions/{submissionId}/content` | who may archive the Competition | empties one version, for its people |
 | `POST submissions/{submissionId}/files/{mediaId}/link` | who sees the version | a five-minute read link, once the scan found the file clean; recorded |
 
 An organizer is whoever edits the Competition, its staff included, and is not
@@ -91,6 +92,36 @@ on one whose content is gone, or they could never hand in again. The
 Competition's history keeps the decision (`submission_status`), not the reason:
 that goes with the submission.
 
+## Removing one
+
+Somebody asks to have what they handed in taken out: a wrong file with personal
+data in it, or the winner's project the Club keeps. They ask an organizer.
+`DELETE …/content` empties one version, the last or an earlier one, at any time:
+its links, files and reason go, who handed it in and decided on it, and what the
+judges wrote about it, not their points. Its
+number, status and time stay, with `content_removed_at`, as after the retention
+period. A second call changes nothing.
+
+It cannot be undone, so it is for who may archive the Competition and hide a
+name: the Leaders, the co-organizers and the privileged roles (`can.archive` of
+the Competition), but not for a Competition they compete in. The Competition's
+staff and the members a Team lets edit decide on a submission, and get 403 here;
+so does the Entrant.
+
+Unlike a decision it does not wait for the Competition: it works on a cancelled
+or archived one, of an archived Event too, and for a Stage that was taken out.
+The organizers' list shows those too, for that is where the version's id is. A
+Stage taken out does not come back; its id is in the Competition's history
+(`stage_archived`). To everyone else an archived Competition is not there, and
+the files of what is archived do not open. The Media routes delete none of these
+files (404), so this is the only way to remove one.
+
+One call empties one version: a file carried into others stays there until each
+of them is emptied too. In none any more, it is let go and purged as any detached
+Media, 30 days later. The Entrant may hand in again while the Stage takes
+submissions. The Competition's history keeps who emptied which version
+(`submission_removed`), not what was in it.
+
 ## For an Entrant
 
 A guest has no account, and somebody's connection dies at the last minute: an
@@ -99,7 +130,10 @@ organizer sends the version with `entrantId`. It is marked `submittedAs`
 a closed Competition, not in a cancelled one, and past the 20 versions, which are
 the Entrant's own limit. The files are ones the organizer uploaded, or ones
 already in this Entrant's versions, and stay the Entrant's when the organizer's
-account is erased. The Competition's history keeps that they sent it
+account is erased. The limit is on the version's number, so one an organizer sent
+leaves the Entrant one fewer. For an Entrant nobody is left in, every account
+erased or about to be and every guest's data cleared, nothing is sent (400
+`unknown_entrant`). The Competition's history keeps that they sent it
 (`submission_sent`): the Stage, the Entrant and the version, not what is in it.
 
 Copying a Competition leaves the settings out: a close is a moment of its own
@@ -107,25 +141,33 @@ Event.
 
 ## Account erasure
 
-`anonymize_core` empties the links, files and reason of every version
+`anonymize_core` takes out
 
-- of an Entrant nobody but the person is in: their own, a team of one, a
-  guest's Ticket with one of their addresses, whoever handed it in. A teammate
-  whose account or guest data went before counts as nobody;
-- they handed in as one of a team.
+- the links and files of every version of an Entrant nobody but the person is
+  in: their own, a team of one, a guest's Ticket with one of their addresses,
+  whoever handed it in. A teammate whose account or guest data went before counts
+  as nobody;
+- of a team, the links the person handed in, and the files they uploaded in every
+  version, whoever handed them in again. A teammate's file stays, also in a
+  version the person handed in: it may be the one that counts. All of that
+  version's links go, one they copied from a teammate included: a link does not
+  say whose it is.
 
-A file of theirs that a teammate or an organizer handed in again goes too; that
-version's links and its other files stay. The version, its number, time and
-status stay without them, with `content_removed_at`, and whoever they were as an
+A version left with nothing loses its reason too and gets `content_removed_at`;
+one with a link or a file left keeps its reason and still counts. Every version's
+number, time and status stay without the person, and whoever they were as an
 organizer (who handed in, judged, wrote the settings) is forgotten. Their
 uploads are purged at once by `erase_profile_media`, but for a file they handed
 in as an organizer for another Entrant, which is that Entrant's, also in the
-versions its people sent it again in, and stays without their name. A file an
+versions its people sent it again in, and stays without their name. (Once the
+version they handed it in with is emptied, nothing says so any more: the file
+then goes with their account from the Entrant's versions too.) A file an
 organizer uploaded for the person is let go with the version and purged as any
 detached Media, 30 days later.
 
 It holds the person's Competitions while it runs, as whoever hands something in
-holds the same row shared, so nothing of theirs lands afterwards.
+holds the same row shared: a submission is there before it and goes with the
+rest, or comes after it and is refused where nobody is left.
 
 ## Retention
 

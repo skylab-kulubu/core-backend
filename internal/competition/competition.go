@@ -339,6 +339,9 @@ type CopyWrite struct {
 	EventID  uuid.UUID
 	Name     *string
 	By       audit.Actor
+	// Judging is whether judges score (WithJudging): a judged Stage is scored by
+	// hand in the copy where they do not.
+	Judging bool
 }
 
 // CreateInput is a new Competition of an Event.

@@ -261,20 +261,25 @@ func Lookup(key string) (Strategy, bool) {
 }
 
 // SameScale reports whether the scores of two Stages are points of one kind,
-// which add up as they are: by one strategy and one preset of it. An icpc score
-// counts questions, a fixed one their points.
+// which add up as they are: by one strategy, and one preset and normalization
+// of it. An icpc score counts questions, a fixed one their points; a judge's
+// points and how far they are from that judge's mean are two kinds as well.
 func SameScale(strategy string, config json.RawMessage, other string, otherConfig json.RawMessage) bool {
-	return strategy == other && presetOf(config) == presetOf(otherConfig)
+	return strategy == other && scaleOf(config) == scaleOf(otherConfig)
 }
 
-// presetOf is the preset a setting Validate accepted names, "" for a strategy
-// without any.
-func presetOf(config json.RawMessage) string {
-	var in struct {
-		Preset string `json:"preset"`
-	}
+// scale is what of a setting says which kind of points it gives.
+type scale struct {
+	Preset        string `json:"preset"`
+	Normalization string `json:"normalization"`
+}
+
+// scaleOf is the scale of a setting Validate accepted, its preset "" for a
+// strategy without any.
+func scaleOf(config json.RawMessage) scale {
+	in := scale{Normalization: NormalizeNone}
 	_ = json.Unmarshal(config, &in)
-	return in.Preset
+	return in
 }
 
 // Keys are the registered strategies, sorted.
