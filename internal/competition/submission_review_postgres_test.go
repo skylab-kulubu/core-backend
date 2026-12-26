@@ -1,7 +1,9 @@
 package competition_test
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func (h handingIn) sent(t *testing.T, p authz.Principal, in competition.SubmissionInput) competition.StageSubmission {
@@ -100,9 +103,27 @@ func TestPostgresAnOrganizerDecidesOnTheLastVersion(t *testing.T) {
 	if _, err := h.pool.Exec(ctx, `UPDATE competition_submission_versions SET links = '{}', content_removed_at = now() WHERE id = $1`, last.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decide(last.ID, competition.SubmissionAccepted, ""); !errors.Is(err, competition.ErrSubmissionChanged) {
-		t.Errorf("one whose content is gone: %v", err)
+	for _, status := range []string{competition.SubmissionAccepted, competition.SubmissionPending} {
+		if _, err := decide(last.ID, status, ""); !errors.Is(err, competition.ErrSubmissionChanged) {
+			t.Errorf("one whose content is gone, %s: %v", status, err)
+		}
 	}
+	// A disqualified one may still be put back, or the Entrant could never
+	// hand in again. Nothing is written on it but that.
+	if _, err := h.pool.Exec(ctx, `UPDATE competition_submission_versions SET status = 'disqualified', status_by = NULL WHERE id = $1`, last.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decide(last.ID, competition.SubmissionAccepted, ""); !errors.Is(err, competition.ErrSubmissionChanged) {
+		t.Errorf("a disqualified one whose content is gone, accepted: %v", err)
+	}
+	if back, err := decide(last.ID, competition.SubmissionPending, "İtiraz kabul"); err != nil || back.Status != competition.SubmissionPending || back.StatusReason != "" || !back.ContentRemoved {
+		t.Errorf("a disqualified one whose content is gone, put back: %+v, %v", back, err)
+	}
+	var named bool
+	if err := h.pool.QueryRow(ctx, `SELECT status_by IS NOT NULL FROM competition_submission_versions WHERE id = $1`, last.ID).Scan(&named); err != nil || named {
+		t.Errorf("an emptied version names who put it back: %v (%v)", named, err)
+	}
+	h.sent(t, ada, link("https://example.com/3"))
 }
 
 func TestPostgresAnOrganizerSendsForAnEntrant(t *testing.T) {
@@ -133,6 +154,27 @@ func TestPostgresAnOrganizerSendsForAnEntrant(t *testing.T) {
 	if mine := h.mine(t, h.people["Ada"]); len(mine.Submissions) != 1 || !mine.Submissions[0].Late {
 		t.Fatalf("Ada sees what was sent for her: %+v", mine)
 	}
+	// Again, its answer lost: no version, and no other row in the history.
+	if sub, err := send(agcLeader, h.first, h.entrants["Ada"], "https://example.com/2"); err != nil || sub.Version != 1 {
+		t.Fatalf("sent again: %+v, %v", sub, err)
+	}
+	history, err := h.svc.History(ctx, agcLeader, h.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []uuid.UUID
+	for _, record := range history {
+		if record.Kind != audit.Kind("submission_sent") {
+			continue
+		}
+		if record.ActorID == nil || record.ActorID.String() != agcLeader.ID || record.Basis != "leader" || record.Data.Version != 1 || *record.Data.StageID != h.first {
+			t.Errorf("history: %+v", record)
+		}
+		sent = append(sent, *record.Data.EntrantID)
+	}
+	if want := []uuid.UUID{h.entrants["Ada"], guest}; !slices.Equal(sent, want) {
+		t.Errorf("sent for %v in the history, want %v", sent, want)
+	}
 	for name, refused := range map[string]struct {
 		p              authz.Principal
 		stage, entrant uuid.UUID
@@ -152,6 +194,95 @@ func TestPostgresAnOrganizerSendsForAnEntrant(t *testing.T) {
 	}
 	if _, err := send(agcLeader, h.first, guest, "https://example.com/3"); !errors.Is(err, competition.RefusedStatus) {
 		t.Errorf("a cancelled Competition: %v", err)
+	}
+}
+
+// An organizer's version goes on from the Entrant's: with a file they handed
+// in, past the most versions they may send, and back again.
+func TestPostgresAnOrganizerCarriesTheEntrantsFile(t *testing.T) {
+	h := newHandingIn(t, "Ada", "Grace")
+	ada, entrant := h.people["Ada"], h.entrants["Ada"]
+	file, own := h.upload(t, ada, "application/pdf", 8), h.upload(t, agcLeader, "application/pdf", 8)
+	h.sent(t, ada, competition.SubmissionInput{Files: []uuid.UUID{file}})
+	if sub := h.sent(t, agcLeader, competition.SubmissionInput{EntrantID: &entrant, Files: []uuid.UUID{file, own}}); len(sub.Files) != 2 {
+		t.Fatalf("carried by an organizer: %+v", sub)
+	}
+	h.sent(t, ada, competition.SubmissionInput{Files: []uuid.UUID{own}})
+	grace := h.entrants["Grace"]
+	for name, in := range map[string]competition.SubmissionInput{
+		"for another Entrant":           {EntrantID: &grace, Files: []uuid.UUID{file}},
+		"the organizer's, for another":  {EntrantID: &grace, Files: []uuid.UUID{own}},
+		"what the Entrant never handed": {EntrantID: &entrant, Files: []uuid.UUID{h.upload(t, ada, "application/pdf", 8)}},
+	} {
+		if _, _, err := h.submit(agcLeader, in); !errors.Is(err, competition.ErrFileInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := h.pool.Exec(t.Context(), `UPDATE competition_submission_versions SET version = $1 WHERE version = 3`, competition.MaxSubmissionVersions); err != nil {
+		t.Fatal(err)
+	}
+	in := link("https://example.com")
+	if _, _, err := h.submit(ada, in); !errors.Is(err, competition.RefusedLimit) {
+		t.Fatalf("Ada past the last version: %v", err)
+	}
+	in.EntrantID = &entrant
+	if sub := h.sent(t, agcLeader, in); sub.Version != competition.MaxSubmissionVersions+1 {
+		t.Fatalf("an organizer past the last version: %+v", sub)
+	}
+}
+
+// What an organizer is sending for somebody as their account goes is emptied
+// with the rest: the erasure waits for it.
+func TestPostgresAnErasureWaitsForWhatAnOrganizerSends(t *testing.T) {
+	h := newHandingIn(t, "Ada")
+	ctx := t.Context()
+	id, entrant := uuid.MustParse(h.people["Ada"].ID), h.entrants["Ada"]
+	if _, err := h.users.RequestDeletion(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback(context.Background()) //nolint:errcheck // committed below
+	if _, err := hold.Exec(ctx, `SELECT 1 FROM competition_entrants WHERE id = $1 FOR UPDATE`, entrant); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(want int) {
+		t.Helper()
+		for deadline, got := time.Now().Add(20*time.Second), 0; got < want; time.Sleep(5 * time.Millisecond) {
+			if err := h.pool.QueryRow(ctx, `SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+				WHERE NOT l.granted AND a.datname = current_database()`).Scan(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got < want && time.Now().After(deadline) {
+				t.Fatalf("%d wait for a lock, want %d", got, want)
+			}
+		}
+	}
+	sent, erased := make(chan error, 1), make(chan error, 1)
+	// The submission holds the Competition and waits for the Entrant.
+	go func() {
+		in := link("https://example.com/ada")
+		in.EntrantID = &entrant
+		_, _, err := h.submit(agcLeader, in)
+		sent <- err
+	}()
+	waiting(1)
+	go func() { erased <- user.NewPostgresStore(h.pool).AnonymizeAccount(ctx, id, time.Now().UTC(), nil) }()
+	waiting(2)
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-sent; err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	if err := <-erased; err != nil {
+		t.Fatalf("erase: %v", err)
+	}
+	var emptied bool
+	if err := h.pool.QueryRow(ctx, `SELECT links = '{}' AND content_removed_at IS NOT NULL FROM competition_submission_versions WHERE entrant_id = $1`, entrant).Scan(&emptied); err != nil || !emptied {
+		t.Fatalf("emptied: %v (%v)", emptied, err)
 	}
 }
 

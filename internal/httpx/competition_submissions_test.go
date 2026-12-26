@@ -210,8 +210,10 @@ func TestCompetitionSubmissionsAreOffByDefault(t *testing.T) {
 	app := memoryApp(keys.Parse())
 	yk := groupToken(t, keys, uuid.NewString(), "/UYELER/YK")
 	stage := "/v1/competitions/" + uuid.NewString() + "/stages/" + uuid.NewString()
+	one := "/submissions/" + uuid.NewString()
 	for _, call := range [][2]string{{fiber.MethodGet, "/submission-settings"}, {fiber.MethodPut, "/submission-settings"},
-		{fiber.MethodGet, "/submissions/mine"}, {fiber.MethodGet, "/submissions"}, {fiber.MethodPost, "/submissions"}} {
+		{fiber.MethodGet, "/submissions/mine"}, {fiber.MethodGet, "/submissions"}, {fiber.MethodPost, "/submissions"},
+		{fiber.MethodPost, one + "/status"}, {fiber.MethodPost, one + "/files/" + uuid.NewString() + "/link"}} {
 		if resp := competitionsSampleCall(t, app, yk, call[0], stage+call[1], `{}`); resp.StatusCode != fiber.StatusNotFound {
 			t.Errorf("%s %s: %d", call[0], call[1], resp.StatusCode)
 		}

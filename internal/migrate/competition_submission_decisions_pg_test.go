@@ -14,8 +14,8 @@ const (
 	submissionDecisionsDown            = submissionDecisionsVersion + "_competition_submission_decisions.down.sql"
 )
 
-// The lifecycle record takes an organizer's decision on a submission, and the
-// down migration refuses while it has one.
+// The lifecycle record takes an organizer's decision on a submission and one
+// they sent for an Entrant, and the down migration refuses while it has either.
 func TestSubmissionDecisionsMigration(t *testing.T) {
 	pool := postgresPool(t)
 	ctx := context.Background()
@@ -27,12 +27,15 @@ func TestSubmissionDecisionsMigration(t *testing.T) {
 		return err
 	}
 	r := seedCompetition(t, ctx, pool)
-	decision := `INSERT INTO competition_audit_events (id, competition_id, kind, data) VALUES (gen_random_uuid(), $1, 'submission_status', '{}')`
+	kinds := []string{"submission_status", "submission_sent"}
+	record := `INSERT INTO competition_audit_events (id, competition_id, kind, data) VALUES (gen_random_uuid(), $1, $2, '{}')`
 	if err := exec(readDown(t, submissionDecisionsDown)); err != nil {
 		t.Fatalf("down without one: %v", err)
 	}
-	if _, got := pgCode(exec(decision, r.competition)); got != "competition_audit_events_kind_check" {
-		t.Fatalf("after down: refused by %q", got)
+	for _, kind := range kinds {
+		if _, got := pgCode(exec(record, r.competition, kind)); got != "competition_audit_events_kind_check" {
+			t.Fatalf("%s after down: refused by %q", kind, got)
+		}
 	}
 	if err := exec(`DELETE FROM schema_migrations WHERE version IN (` + submissionDecisionsVersion + `, ` + submissionDecisionsValidateVersion + `)`); err != nil {
 		t.Fatal(err)
@@ -40,10 +43,20 @@ func TestSubmissionDecisionsMigration(t *testing.T) {
 	if err := migrate.Apply(ctx, pool); err != nil || !recorded(t, pool, submissionDecisionsVersion) || !recorded(t, pool, submissionDecisionsValidateVersion) {
 		t.Fatalf("up again: %v", err)
 	}
-	if err := exec(decision, r.competition); err != nil {
-		t.Fatal(err)
-	}
-	if err := exec(readDown(t, submissionDecisionsDown)); err == nil || !strings.Contains(err.Error(), "decisions on submissions") {
-		t.Fatalf("down with one: %v", err)
+	for _, kind := range kinds {
+		// Rolled back: a row of the record is never deleted.
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, record, r.competition, kind); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, readDown(t, submissionDecisionsDown)); err == nil || !strings.Contains(err.Error(), "submissions sent for an Entrant or decisions") {
+			t.Fatalf("down with %s: %v", kind, err)
+		}
+		if err := tx.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
