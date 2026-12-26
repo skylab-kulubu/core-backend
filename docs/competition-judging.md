@@ -34,7 +34,10 @@ Whoever assigns the Competition's staff assigns its judges
 ([competitions.md](competitions.md#staff)): a Leader, a Co-organizer person,
 `competition:manage`; not staff, and not a member through the Team setting. The
 panel reads the Competition's `can.assignJudges`, absent for whoever may not and
-while judging is off. Whoever manages the Competition reads the list.
+while judging is off. Whoever manages the Competition reads the list; for one who
+is in an active Entrant of it, neither the list nor the answer to assigning a
+judge has `scoresExcludedAt`, as the history does not tell them either
+([The table](#the-table)).
 
 - A judge has an account in core (they signed in once) and need not be a Member.
   Without one, or while it is being deleted: `400 competition_invalid`,
@@ -144,8 +147,11 @@ are to score, each with its state for every judge:
 A judge who was taken off is there for what they scored, with `scoresExcludedAt`
 when that is left out of the scores. Before the first result is published the
 answer has no points. After it, `given` is what each judge gave, with the
-comment, and the submissions are the ones of that moment: one that counted stays,
-though it was taken out, emptied or its Entrant left since.
+comment, and the submissions are the ones that counted in any result published so
+far and the ones that count now: one stays though it was taken out, emptied or
+its Entrant left since, and an Entrant put back for a later result is there too,
+also once they are out again. An Entrant counts at a moment when they are active
+and in the Stage then; one who never was both at once is not there.
 
 ## Data
 
@@ -272,7 +278,15 @@ What is open to them says no order either. In `GET …/advancements` `entrantIds
 are by name and `outdated` is absent for an advancement from such a Stage, also
 from one judges scored only when it was made, and `lapsed` is absent from its
 adjustments in `GET …/adjustments`. So it is for an organizer who may not see the
-table as a judge, below.
+table as a judge, below. An advancement from an archived Stage is taken for one
+from a Stage judges scored; `lapsed` of an archived Stage's adjustments is
+`false` for everyone.
+
+The Competition's history gives whoever is in an active Entrant no row of what a
+judge did about an Entrant (recused themselves, changed a score), nor of a
+judge's scores left out or taken back in, also after the result. Who was made a
+judge, and taken off, they read as in the list of judges, which does not tell
+them of the scores left out either.
 
 An organizer who judges the Stage would see there what the others gave. So while
 something in their queue of the Stage is not scored, the same are

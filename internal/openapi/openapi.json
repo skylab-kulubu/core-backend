@@ -9321,7 +9321,7 @@
                         "type": "string"
                     },
                     "scoresExcludedAt": {
-                        "description": "ScoresExcludedAt is since when an organizer leaves what they gave out of\nthe scores, whether they judge again or not; absent when it counts.",
+                        "description": "ScoresExcludedAt is since when an organizer leaves what they gave out of\nthe scores, whether they judge again or not; absent when it counts, and\nfor whoever competes.",
                         "type": "string"
                     },
                     "stageIds": {
@@ -32780,7 +32780,7 @@
                                 }
                             }
                         },
-                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
+                        "description": "Geçmiş, en yenisi önce. submission_ ile başlayan satırlar ve judge_assigned ile judge_revoked dışında judge_ ile başlayanlar, yarışmanın kendisinde yarışan düzenleyiciye gelmez"
                     },
                     "400": {
                         "content": {
@@ -33378,7 +33378,7 @@
         },
         "/competitions/{id}/judges": {
             "get": {
-                "description": "Önce bugünkü jüri, en eski atama önde; sonra jüriden çıkarılan ama verdiği puan sayılanlar (revokedAt dolu). stageIds jürinin puanladığı aşamalardır, boşsa jürili her aşama. Kişinin hesabı silinince ya da etkinliğin üzerinden 90 gün geçince userId gelmez, name 'Silinmiş kullanıcı' olur; puanları durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı yönetenler, görevliler dahil.",
+                "description": "Önce bugünkü jüri, en eski atama önde; sonra jüriden çıkarılan ama puan vermiş olanlar (revokedAt dolu). scoresExcludedAt, puanları sayılmayan jüride gelir; çağıran bu yarışmada yarışıyorsa hiç gelmez. stageIds jürinin puanladığı aşamalardır, boşsa jürili her aşama. Kişinin hesabı silinince ya da etkinliğin üzerinden 90 gün geçince userId gelmez, name 'Silinmiş kullanıcı' olur; puanları durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı yönetenler, görevliler dahil.",
                 "operationId": "listCompetitionJudges",
                 "parameters": [
                     {
@@ -33458,7 +33458,7 @@
                 ]
             },
             "post": {
-                "description": "Kişi yarışmacıların teslimlerini görür ve jürili aşamalarda puan verir; başka yetkisi olmaz. Kulüp üyesi olması gerekmez, core'da hesabı olması yeter. stageIds verilirse yalnız o aşamalar, verilmezse ya da boşsa jürili her aşama. Aşamalarını değiştirmek için kişi çıkarılıp yeniden atanır; daha önce verdiği puanlar ve çekilmeleri durur. Yarışmacının üyesi olan kişi de atanabilir, kendi takımının teslimini göremez ve puanlayamaz. Atama yarışmanın geçmişine yazılır; kişiye haber verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: görevli atayabilenler (yanıttaki can.assignJudges).",
+                "description": "Kişi yarışmacıların teslimlerini görür ve jürili aşamalarda puan verir; başka yetkisi olmaz. Kulüp üyesi olması gerekmez, core'da hesabı olması yeter. stageIds verilirse yalnız o aşamalar, verilmezse ya da boşsa jürili her aşama. Aşamalarını değiştirmek için kişi çıkarılıp yeniden atanır; daha önce verdiği puanlar ve çekilmeleri durur. Yarışmacının üyesi olan kişi de atanabilir, kendi takımının teslimini göremez ve puanlayamaz. Atama yarışmanın geçmişine yazılır; kişiye haber verilmez. Çağıran bu yarışmada yarışıyorsa yanıtta scoresExcludedAt gelmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: görevli atayabilenler (yanıttaki can.assignJudges).",
                 "operationId": "assignCompetitionJudge",
                 "parameters": [
                     {
@@ -36510,7 +36510,7 @@
         },
         "/competitions/{id}/stages/{stageId}/judging": {
             "get": {
-                "description": "Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da, teslimler de o andakilerdir: puanı sayılan, sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.",
+                "description": "Aşamanın jürisi (sonda, çıkarılan ama puan vermiş olanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da gelir; teslimler, yayınlanmış sonuçların herhangi birinde sayılanlar ile bugün sayılanlardır: biri sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.",
                 "operationId": "getCompetitionJudging",
                 "parameters": [
                     {
@@ -37397,7 +37397,7 @@
         },
         "/competitions/{id}/stages/{stageId}/submissions/{submissionId}/status": {
             "post": {
-                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz, sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Yarışmacının son teslimine karar yazar: accepted, rejected, hidden, disqualified ya da kararı geri almak için pending. accepted ve pending dışında reason zorunludur (en çok 1000 karakter); yarışmacı durumu ve nedeni kendi teslimlerinde görür. disqualified iken yarışmacı yeni sürüm gönderemez. Puan yazmaz. Jürinin puanladığı aşamada ilk ilandan önce verilen rejected, hidden ya da disqualified kararı jürinin o teslime verdiği puanı sayımdan çıkarır, accepted ya da pending geri alır; ilandan sonraki karar ve öteki aşamalardaki kararlar sıralamayı değiştirmez. Yarışmacı o arada yeni sürüm gönderdiyse ya da içerik silindiyse 409 submission_changed; basedOnStatus (isteğe bağlı, ekranda görülen durum) verilmişse ve durum artık o değilse de, başkasının kararı ezilmesin diye. Durumu ve nedeni aynı olan karar yeniden gelirse bir şey yazılmaz, 200 döner. İçeriği silinmiş disqualified teslim yine de pending durumuna alınabilir, nedeni saklanmaz. Karar yarışmanın geçmişine nedeni olmadan yazılır (submission_status). Yarışmanın kendisinde yarışan düzenleyici karar veremez. Rota yalnız COMPETITION_SUBMISSIONS on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "setCompetitionSubmissionStatus",
                 "parameters": [
                     {
