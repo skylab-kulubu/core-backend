@@ -2267,6 +2267,12 @@ A problem report's screenshot is never opened through the routes below:
 person who asks and only while they can read the report
 ([problem-reports.md](problem-reports.md#screenshots)).
 
+A file handed in for a Competition is not in the lists either, and an admin
+gets `404` for it from `GET /v1/media/{id}` and `POST /v1/media/{id}/links`:
+they may compete there. Its uploader follows its scan as above, and core
+issues its links on the submission
+([competition-submissions.md](competition-submissions.md)).
+
 A private Media is opened through a five-minute link core issues:
 
 ```http

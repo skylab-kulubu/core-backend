@@ -3,6 +3,7 @@ package competition_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
+	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 // upload is a file the person uploaded for a submission.
@@ -126,10 +128,58 @@ func TestPostgresOnlyAnEntrantOfTheStageSubmits(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused("who withdrew", ada, h.id, h.first)
+	if _, err := h.svc.Disqualify(t.Context(), agcLeader, h.id, h.entrants["Grace"], "Kural dışı"); err != nil {
+		t.Fatal(err)
+	}
+	refused("who was disqualified", h.people["Grace"], h.id, h.first)
 
 	if _, err := h.subs.Mine(t.Context(), authz.Principal{ID: ada.ID, ServiceAccount: true}, h.id, h.first); !errors.Is(err, competition.ErrForbidden) {
 		t.Fatalf("a service account: %v", err)
 	}
+}
+
+// Where Entrants do not see the Competition its Stages are not there either. A
+// cancelled one they see, with what they handed in, and it takes nothing more.
+func TestPostgresSubmissionsFollowTheCompetitionsStatus(t *testing.T) {
+	h := newHandingIn(t, "Ada")
+	ada := h.people["Ada"]
+	if _, _, err := h.submit(ada, link("https://example.com/1")); err != nil {
+		t.Fatal(err)
+	}
+	hidden := func(name string) {
+		t.Helper()
+		if _, err := h.subs.Mine(t.Context(), ada, h.id, h.first); !errors.Is(err, competition.ErrNotFound) {
+			t.Errorf("%s reads: %v", name, err)
+		}
+		if _, _, err := h.submit(ada, link("https://example.com/2")); !errors.Is(err, competition.ErrNotFound) {
+			t.Errorf("%s submits: %v", name, err)
+		}
+	}
+	set := func(sql string) {
+		t.Helper()
+		if _, err := h.pool.Exec(t.Context(), `UPDATE competitions SET `+sql+` WHERE id = $1`, h.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`status = 'draft'`)
+	hidden("a draft")
+	set(`status = 'cancelled', cancel_reason = 'Ertelendi', cancelled_with_event_at = now(), status_before_event_cancel = 'draft'`)
+	hidden("a draft cancelled with its Event")
+	set(`status = 'running', cancel_reason = '', cancelled_with_event_at = NULL, status_before_event_cancel = NULL`)
+
+	if _, err := h.svc.Cancel(t.Context(), agcLeader, h.id, "Ertelendi"); err != nil {
+		t.Fatal(err)
+	}
+	if mine := h.mine(t, ada); len(mine.Submissions) != 1 || mine.SubmitRefusal != competition.RefusedStatus {
+		t.Errorf("a cancelled one reads: %+v", mine)
+	}
+	if _, _, err := h.submit(ada, link("https://example.com/2")); !errors.Is(err, competition.RefusedStatus) {
+		t.Errorf("a cancelled one submits: %v", err)
+	}
+	if err := h.svc.Archive(t.Context(), agcLeader, h.id); err != nil {
+		t.Fatal(err)
+	}
+	hidden("an archived one")
 }
 
 func TestPostgresAStageTakesSubmissionsInItsWindowOnly(t *testing.T) {
@@ -244,8 +294,8 @@ func TestPostgresASubmissionTakesOnlyTheCallersOwnFreeFiles(t *testing.T) {
 	}
 }
 
-// A team hands in as one: whoever is in it now submits, sees every version
-// and opens its files, and who left it does not.
+// A team hands in as one: whoever is in it now, however late they joined,
+// submits, sees every version and opens its files, and who left it does not.
 func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	f, pool := postgresFixture(t)
 	ctx := t.Context()
@@ -293,8 +343,19 @@ func TestPostgresATeamHandsInAsOne(t *testing.T) {
 	if err != nil || len(mine.Submissions) != 3 || mine.Submissions[0].Version != 3 || mine.EntrantID != team.ID {
 		t.Fatalf("the team's: %+v, %v", mine, err)
 	}
-	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, team.ID, competition.TeamInput{RemoveTicketIDs: []uuid.UUID{tickets[0].ID}, Reason: "Ayrıldı"}); err != nil {
+	joining := f.registered(t, "Alan", "Turing")
+	alan := authz.Principal{ID: joining.OwnerID.String()}
+	if _, err := subs.Mine(ctx, alan, c.ID, stage); !errors.Is(err, competition.ErrNotFound) {
+		t.Fatalf("before joining: %v", err)
+	}
+	if _, err := f.svc.ChangeTeam(ctx, agcLeader, c.ID, team.ID, competition.TeamInput{AddTicketIDs: []uuid.UUID{joining.ID}, RemoveTicketIDs: []uuid.UUID{tickets[0].ID}, Reason: "Değişti"}); err != nil {
 		t.Fatal(err)
+	}
+	if mine, err := subs.Mine(ctx, alan, c.ID, stage); err != nil || len(mine.Submissions) != 3 {
+		t.Fatalf("who joined later: %+v, %v", mine, err)
+	}
+	if fourth, _, err := subs.Submit(ctx, alan, c.ID, stage, link("https://example.com/4")); err != nil || fourth.Version != 4 {
+		t.Fatalf("who joined later submits: %+v, %v", fourth, err)
 	}
 	if _, err := subs.Mine(ctx, ada, c.ID, stage); !errors.Is(err, competition.ErrNotFound) {
 		t.Fatalf("who left the team: %v", err)
@@ -337,5 +398,68 @@ func TestPostgresASubmissionThatWaitedForTheCloseIsRefused(t *testing.T) {
 	}
 	if err := <-done; !errors.Is(err, competition.RefusedClosed) {
 		t.Fatalf("after the wait: %v", err)
+	}
+}
+
+// Two sent for the last place of the Entrant's versions take it once.
+func TestPostgresTheLastVersionIsTakenOnce(t *testing.T) {
+	h := newHandingIn(t, "Ada")
+	ada := h.people["Ada"]
+	if _, _, err := h.submit(ada, link("https://example.com/0")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.pool.Exec(t.Context(), `UPDATE competition_submission_versions SET version = $1`, competition.MaxSubmissionVersions-1); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	for _, address := range []string{"https://example.com/1", "https://example.com/2"} {
+		go func() {
+			sub, created, err := h.submit(ada, link(address))
+			if err == nil && (!created || sub.Version != competition.MaxSubmissionVersions) {
+				err = fmt.Errorf("version %d, created %v", sub.Version, created)
+			}
+			errs <- err
+		}()
+	}
+	one, other := <-errs, <-errs
+	if one != nil {
+		one, other = other, one
+	}
+	if one != nil || !errors.Is(other, competition.RefusedLimit) {
+		t.Fatalf("both at once: %v, %v", one, other)
+	}
+	if mine := h.mine(t, ada); len(mine.Submissions) != 2 || mine.VersionsLeft != 0 || mine.SubmitRefusal != competition.RefusedLimit {
+		t.Fatalf("afterwards: %+v", mine)
+	}
+}
+
+// Whatever order a submission and its account's erasure come in, nothing of
+// theirs is left.
+func TestPostgresAnErasureMissesNoSubmission(t *testing.T) {
+	names := []string{"Ada", "Grace", "Alan", "Edsger", "Barbara", "Donald"}
+	h := newHandingIn(t, names...)
+	ctx := t.Context()
+	for _, name := range names {
+		p := h.people[name]
+		submitted := make(chan error, 1)
+		go func() {
+			_, _, err := h.submit(p, link("https://example.com/"+name))
+			submitted <- err
+		}()
+		id := uuid.MustParse(p.ID)
+		if _, err := h.users.RequestDeletion(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := user.NewPostgresStore(h.pool).AnonymizeAccount(ctx, id, time.Now().UTC(), nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-submitted; err != nil && !errors.Is(err, competition.ErrNotFound) && !errors.Is(err, competition.ErrForbidden) {
+			t.Errorf("submit: %v", err)
+		}
+	}
+	var left int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM competition_submission_versions
+		WHERE links <> '{}' OR submitted_by IS NOT NULL OR content_removed_at IS NULL`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d submissions of erased accounts are left (%v)", left, err)
 	}
 }

@@ -9,9 +9,9 @@ import (
 
 // lockCompetitionSubmissions holds the Competitions the person is in, by
 // their Tickets, or handed something in for. Whoever hands something in holds
-// the same row, shared (competition.PostgresStore), so nothing of theirs lands
-// after eraseCompetitionSubmissions. Before the Tickets, as a publication
-// takes them.
+// the same row, shared (competition.PostgresSubmissions), so nothing of theirs
+// lands after eraseCompetitionSubmissions. Before the Tickets, as a
+// publication takes them.
 func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string) error {
 	_, err := tx.Exec(ctx, `
 		SELECT 1 FROM competitions WHERE id IN (
@@ -27,7 +27,8 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 // erasure"). tickets are theirs, before they lose their owner. The links,
 // files and reasons go of every version
 //
-//   - of an Entrant nobody but them is in, whoever handed it in;
+//   - of an Entrant nobody but them is in, or only holders already gone
+//     (holderGoneSQL in internal/competition), whoever handed it in;
 //   - they handed in as one of a team.
 //
 // A file of theirs that a teammate handed in again goes too, and that
@@ -38,7 +39,10 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 func eraseCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, tickets []uuid.UUID) error {
 	const theirs = `(v.submitted_by = $1 AND v.submitted_as = 'entrant'
 		OR EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id = ANY($2::uuid[]))
-			AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[])))`
+			AND NOT EXISTS (SELECT 1 FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
+				WHERE m.entrant_id = v.entrant_id AND m.ticket_id <> ALL($2::uuid[]) AND CASE WHEN t.ticket_type = 'REGISTERED'
+					THEN EXISTS (SELECT 1 FROM users hu WHERE hu.id = t.owner_id AND hu.account_state = 'active')
+					ELSE btrim(COALESCE(t.guest_first_name, '') || COALESCE(t.guest_last_name, '')) <> '' END))`
 	for _, sql := range []string{
 		`DELETE FROM competition_submission_files f USING competition_submission_versions v
 		WHERE v.id = f.version_id AND (` + theirs + `
