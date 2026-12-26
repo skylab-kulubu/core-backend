@@ -89,6 +89,8 @@ added and when its scale leaves what they gave outside it.
   `invalid_points`). Where the judges pick (`picks`), `pick` is a place from 1 to
   `picks`, or `null` for a submission they looked at and did not pick; a place
   goes to one submission (`409 pick_taken`), so to swap two, take one back first.
+  The place of a submission that left the queue is free; once it is given on, the
+  first has none, also when an organizer takes the decision on it back.
 - Until the first result is published a judge may change what they gave. The
   history says that they did, not what it was.
 - A comment has at most 2000 characters. Only who wrote it reads it.
