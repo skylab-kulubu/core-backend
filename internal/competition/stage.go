@@ -254,6 +254,18 @@ func (st Stage) itemStrategy() (scoring.ItemStrategy, bool) {
 
 func (st Stage) takesItems() bool { _, ok := st.itemStrategy(); return ok }
 
+// verdictStrategy is the Stage's strategy when it scores the verdicts on them.
+func (st Stage) verdictStrategy() (scoring.VerdictStrategy, bool) {
+	items, _ := st.itemStrategy()
+	verdicts, ok := items.(scoring.VerdictStrategy)
+	return verdicts, ok
+}
+
+func (st Stage) takesVerdicts() bool { _, ok := st.verdictStrategy(); return ok }
+
+// judged reports whether judges score the Stage (docs/competition-judging.md).
+func (st Stage) judged() bool { return st.Strategy == scoring.StrategyRubric }
+
 // liveItems are the Items that count, as the strategy reads them.
 func (st Stage) liveItems() []scoring.Item {
 	var out []scoring.Item
@@ -291,11 +303,14 @@ func (st Stage) check(ledger []Entry) error {
 	if st.FreezeAt != nil && !st.during(*st.FreezeAt) {
 		return &SettingError{Reason: ErrFreeze, Fields: []string{"freezeAt"}}
 	}
+	if st.judged() && st.Visibility != VisibilityHidden {
+		return &SettingError{Reason: ErrJudgedTable, Fields: []string{"visibility"}}
+	}
 	items, ok := strategy.(scoring.ItemStrategy)
 	if !ok {
 		return nil
 	}
-	if st.StartsAt == nil && items.NeedsStart(st.Config) {
+	if verdicts, ok := st.verdictStrategy(); ok && st.StartsAt == nil && verdicts.NeedsStart(st.Config) {
 		return &SettingError{Reason: ErrStageNeedsStart, Fields: []string{"startsAt"}}
 	}
 	for _, item := range st.liveItems() {
@@ -451,8 +466,17 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 	return nil
 }
 
+// Strategies leaves out the judges' while judging is off (WithJudging). A Stage
+// they score already stays one.
+func (s *service) Strategies() []string {
+	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && !s.judging })
+}
+
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {
 	c, err := s.changeStage(ctx, p, id, stageID, in.Reason, func(stage *Stage, ledger []Entry) ([]audit.Data, bool, error) {
+		if in.Strategy != nil && *in.Strategy != stage.Strategy && !slices.Contains(s.Strategies(), *in.Strategy) {
+			return nil, false, &SettingError{Reason: ErrStrategyUnknown, Fields: []string{"strategy"}}
+		}
 		if in.ConfigVersion != nil && *in.ConfigVersion != stage.ConfigVersion || in.BasedOn != nil && !in.BasedOn.Equal(stage.UpdatedAt) {
 			return nil, false, ErrStageChanged
 		}
@@ -635,7 +659,7 @@ func (w VerdictWrite) check(status Status, stage Stage) error {
 	if !stage.has(w.EntrantID) {
 		return ErrNotInStage
 	}
-	strategy, ok := stage.itemStrategy()
+	strategy, ok := stage.verdictStrategy()
 	if !ok {
 		return ErrStageTakesNoItems
 	}

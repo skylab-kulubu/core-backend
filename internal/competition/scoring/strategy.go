@@ -92,6 +92,17 @@ type Adjustment struct {
 	OccurredAt time.Time
 }
 
+// JudgeScore is what one judge gave an Entrant.
+type JudgeScore struct {
+	JudgeID   uuid.UUID
+	EntrantID uuid.UUID
+	// Points are what they gave by Item. Pick is the Entrant's place among
+	// the ones they picked, from 1 on, where they pick instead; 0 for one they
+	// saw and did not pick.
+	Points map[uuid.UUID]Points
+	Pick   int
+}
+
 // Input is a Stage's ledger at one moment.
 type Input struct {
 	// Config is the Stage's strategy setting, as Validate accepted it.
@@ -105,6 +116,9 @@ type Input struct {
 	Entrants []uuid.UUID
 	// Entries are the Stage's rows that are not revoked.
 	Entries []Entry
+	// Judged is what judges gave what each Entrant handed in, one for a judge
+	// and an Entrant. Only what counts: AsOf leaves none of it out.
+	Judged []JudgeScore
 	// Adjustments are the Stage's penalties and bonuses, not revoked.
 	Adjustments []Adjustment
 	// AsOf leaves out every row that occurred after it. Zero leaves out
@@ -128,6 +142,9 @@ type Standing struct {
 	// Items are the Entrant's results on every Item of the Stage, in the
 	// Items' order; none for a strategy without Items.
 	Items []ItemResult
+	// PartiallyJudged is whether fewer judges scored the Entrant than there
+	// have to be, or some of them not on every criterion (Rubric).
+	PartiallyJudged bool
 }
 
 // ItemResult is what an Entrant did on one Item.
@@ -140,8 +157,12 @@ type ItemResult struct {
 	// rejected ones before it, or every rejected one without it. Every one
 	// that ran counts where each subtask gives its best.
 	Attempts int `json:"attempts" example:"2"`
-	// Points is what the Item gave.
+	// Points is what the Item gave; on a judged criterion what its judges'
+	// points come to, its weight not in it.
 	Points Points `json:"points" swaggertype:"number" example:"100"`
+	// Judges is how many judges' points on a judged criterion count; absent
+	// on a question.
+	Judges *int `json:"judges,omitempty" example:"3"`
 	// Subtasks is what each subtask gave, in their order; absent where the
 	// rules have none.
 	Subtasks []Points `json:"subtasks,omitempty"`
@@ -194,12 +215,17 @@ type Strategy interface {
 	Standings(in Input) ([]Standing, error)
 }
 
-// ItemStrategy is a Strategy that scores the verdicts on the Stage's Items.
+// ItemStrategy is a Strategy that scores the Stage's Items.
 type ItemStrategy interface {
 	Strategy
 	// ValidateItem checks an Item's setting in a Stage of that config
 	// (SettingError).
 	ValidateItem(config, item json.RawMessage) error
+}
+
+// VerdictStrategy is an ItemStrategy that scores the verdicts on them.
+type VerdictStrategy interface {
+	ItemStrategy
 	// ValidSubtasks reports whether a submission to an Item of that setting
 	// can have got these scores from its subtasks; none is always fine.
 	ValidSubtasks(config, item json.RawMessage, v Verdict, scores []Points) bool
@@ -216,6 +242,7 @@ var registry = map[string]Strategy{}
 func init() {
 	Register(Manual{})
 	Register(Problems{})
+	Register(Rubric{})
 }
 
 // Register adds a strategy under its key. Two with one key is a mistake in

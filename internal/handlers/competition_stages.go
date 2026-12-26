@@ -28,6 +28,7 @@ var stageInputDetails = map[competition.InvalidReason]string{
 	competition.ErrVisibilityUnknown:     "Puan tablosunu kimin göreceğini listeden seçin.",
 	competition.ErrFreezeRequired:        "Tablonun donacağı zamanı girin.",
 	competition.ErrFreeze:                "Dondurma zamanı yalnız donan tabloda olur ve aşamanın başlangıcı ile bitişi arasında kalır.",
+	competition.ErrJudgedTable:           "Jürinin puanladığı aşamanın tablosu ilana kadar yalnız düzenleyicilere görünür. Görünürlüğü gizli seçin.",
 	competition.ErrStageTakesNoItems:     "Bu aşama sorularla puanlanmıyor. Önce aşamanın puanlama yöntemini değiştirin.",
 	competition.ErrItemKey:               "Soru kodu harf ya da rakamla başlar; harf (A-Z), rakam, kısa çizgi ve alt çizgi içerir, en fazla 32 karakterdir.",
 	competition.ErrItemKeyTaken:          "Bu aşamada aynı kodla başka bir soru var.",
@@ -122,7 +123,7 @@ type competitionPreset struct {
 // Strategies is GET /v1/competition-strategies.
 //
 //	@Summary		Puanlama yöntemlerini listele
-//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.
+//	@Description	Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. rubric jürinin puanladığı aşamadır, kriterleri sorularla aynı uçlardadır; jürilik açıkken gelir. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.
 //	@ID				listCompetitionStrategies
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -135,7 +136,7 @@ func (h *CompetitionHandler) Strategies(c fiber.Ctx) error {
 		return competitionError(c, err)
 	}
 	out := []competitionStrategy{}
-	for _, key := range scoring.Keys() {
+	for _, key := range h.svc.Strategies() {
 		strategy, _ := scoring.Lookup(key)
 		d := strategy.Describe()
 		answer := competitionStrategy{
@@ -193,7 +194,7 @@ type stageBody struct {
 //	@Param			stageId	path		string					true	"Aşama"		format(uuid)
 //	@Param			body	body		CompetitionStageRequest	true	"Değişen alanlar ve nedeni"
 //	@Success		200		{object}	Competition
-//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
+//	@Failure		400		{object}	openapi.Problem	"id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı yönetme yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Aşama bu yarışmanın değil (stage_not_found); etkinlik ya da yarışma yok, arşivde ya da kişi etkinliği göremiyor (taslak) (not_found)"

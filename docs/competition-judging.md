@@ -32,6 +32,67 @@ on their own right (`judge`).
 The person and actor columns follow the account lifecycle guard
 ([account-lifecycle.md](account-lifecycle.md)).
 
+## Scoring
+
+A Stage the judges score has the strategy `rubric`. Its Items are the criteria,
+on the same routes as a question
+([competitions.md](competitions.md#questions-and-verdicts)). It takes no
+verdict, typed score or import (`stage_takes_no_items`, `stage_not_manual`,
+`import_format_stage`), and its `visibility` is `hidden`
+(`stage_visibility_judged`): nobody but the organizers sees the judges' scores
+before the result is published.
+
+| Preset | A criterion | A judge gives |
+|---|---|---|
+| `devpost` | 1–5, all of one weight; takes no `config` | points for each |
+| `weighted` | `weight` (default 1, above 0 and at most 1000) and `scale` (default `[1, 10]`, within 0–1000) | points for each |
+| `mlh-stack` | none | the best `picks` (default 3) in order: the first gives as many points, the last 1 |
+
+The score of an Entrant by criteria:
+
+1. `normalization`, `none` by default, rescales each judge's points on each
+   criterion by the points that judge gave there. `zscore` is how many standard
+   deviations a point is from the judge's mean (all of the judge's points, not a
+   sample). `minmax` puts the judge's lowest at 0 and highest at 1. A judge who
+   gave everybody the same, or scored one Entrant, says nothing about who is
+   better: that is the middle, 0 by `zscore` and 0.5 by `minmax`.
+2. `aggregate` makes one of the judges' points on a criterion: `mean` (the
+   default), `median` (the mean of the two in the middle for an even number) or
+   `trimmed_mean`, the mean without one highest and one lowest from three judges
+   on.
+3. The score is the sum of weight × that, plus the Entrant's bonuses, minus its
+   penalties. By `mlh-stack` it is the sum of the picks.
+
+A number is rounded to thousandths, a half up, as everywhere: a normalized
+point, and the score once, from the exact averages. The averages of the table
+are rounded for the reader, so they may add up to 0.001 more or less. By `zscore`
+a score may be below 0.
+
+A criterion of weight 1, scored 2, 4 and 6 by a strict judge and 8, 9 and 7 by a
+generous one:
+
+| | ada | bob | cem |
+|---|---|---|---|
+| `none` | (2 + 8) / 2 = 5 | (4 + 9) / 2 = 6.5 | (6 + 7) / 2 = 6.5 |
+| `zscore` | (−1.225 + 0) / 2 = −0.612 | (0 + 1.225) / 2 = 0.613 | (1.225 − 1.225) / 2 = 0 |
+| `minmax` | (0 + 0.5) / 2 = 0.25 | (0.5 + 1) / 2 = 0.75 | (1 + 0) / 2 = 0.5 |
+
+An Entrant is partially judged when fewer than `minJudges` (default 1) judges
+scored it, or when one of them did not score every criterion. The second happens
+when a criterion is added, or its scale changed so that a point given before is
+outside it: such a point does not count. An Entrant no judge scored has no score.
+
+Equal scores are told apart by `higher_item`, the default: who is ahead on the
+first criterion of the list, between equal ones on the next, and so on. So the
+most important criterion goes first. `mlh-stack` has nothing to tell them apart
+by; they share the rank until an organizer decides
+([competitions.md](competitions.md)).
+
+Sources: [Devpost, "Setting up judging"](https://help.devpost.com/article/131-setting-up-judging)
+(every criterion 1–5), [MLH, "Judging
+plan"](https://guide.mlh.com/general-information/judging-and-submissions/judging-plan)
+(each judge picks three, for 3, 2 and 1 points, added up).
+
 ## Account erasure
 
 `anonymize_core` takes a judge off and clears their name and every comment they

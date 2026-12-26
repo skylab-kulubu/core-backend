@@ -31,6 +31,9 @@ const (
 	// moment outside the Stage's dates or for a table that does not freeze.
 	ErrFreezeRequired InvalidReason = "stage_freeze_required"
 	ErrFreeze         InvalidReason = "stage_freeze_invalid"
+	// ErrJudgedTable is a table of the judges' scores shown to anyone but the
+	// organizers: nobody sees those before the result is published.
+	ErrJudgedTable InvalidReason = "stage_visibility_judged"
 )
 
 // What the table outside the organizers' screens is now.

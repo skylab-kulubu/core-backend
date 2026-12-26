@@ -419,12 +419,13 @@ Entrant is named twice.
 | `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
-| `strategy_unknown` | Stage | `strategy` is not a known way to score. |
+| `strategy_unknown` | Stage | `strategy` is not a known way to score, or is `rubric` while judging is off. |
 | `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
 | `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
 | `stage_dates_exclude_verdicts` | Stage | A live verdict is outside the new dates. |
 | `stage_visibility_unknown` | Stage | `visibility` is not `hidden`, `live`, `frozen` or `participants`. |
+| `stage_visibility_judged` | Stage | The judges score the Stage, so its `visibility` is `hidden`. |
 | `stage_freeze_required` | Stage | `visibility` is `frozen` and there is no `freezeAt`. |
 | `stage_freeze_invalid` | Stage | `freezeAt` is outside the Stage's dates, or the table does not freeze. |
 | `too_many_stages` | add a Stage | The Competition has ten Stages. |

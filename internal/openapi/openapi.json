@@ -18155,6 +18155,11 @@
                     "itemId": {
                         "type": "string"
                     },
+                    "judges": {
+                        "description": "Judges is how many judges' points on a judged criterion count; absent\non a question.",
+                        "example": 3,
+                        "type": "integer"
+                    },
                     "key": {
                         "description": "Key is the Item's at that moment.",
                         "example": "A",
@@ -18171,7 +18176,7 @@
                         "type": "integer"
                     },
                     "points": {
-                        "description": "Points is what the Item gave.",
+                        "description": "Points is what the Item gave; on a judged criterion what its judges'\npoints come to, its weight not in it.",
                         "example": 100,
                         "type": "number"
                     },
@@ -28486,7 +28491,7 @@
         },
         "/competition-strategies": {
             "get": {
-                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.",
+                "description": "Bir aşamanın puanlama yöntemleri, ayar formunu kurmak için: presets hazır ayarlardır, configSchema aşama ayarının (config), itemSchema soru ayarının JSON Schema'sıdır (2020-12). manual elle girilen puandır, sorusu yoktur (itemSchema gelmez). problems sorulara verilen gönderim sonuçlarını puanlar: fixed'te her sorunun puanı vardır, icpc'de çözülen her soru 1 sayılır ve eşitlikte ceza süresine bakılır. rubric jürinin puanladığı aşamadır, kriterleri sorularla aynı uçlardadır; jürilik açıkken gelir. Bir hazır ayarın config'inde, aldığı bütün ayarlar varsayılan değerleriyle durur; itemSchema'sı o kuralda sorunun aldığı ayardır (puan, alt görev puanları ya da hiçbiri: properties boş), needsStart aşamanın startsAt'inin zorunlu olduğunu söyler. Yetki: giriş yapmış herkes.",
                 "operationId": "listCompetitionStrategies",
                 "responses": {
                     "200": {
@@ -34747,7 +34752,7 @@
                                 }
                             }
                         },
-                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
+                        "description": "id ya da stageId geçersiz, gövde okunamadı (invalid_body), neden yok (reason_required) ya da girdi hatalı (competition_invalid; reason: strategy_unknown, stage_config_invalid, item_config_invalid, stage_dates_invalid, stage_start_required, stage_dates_exclude_verdicts, stage_visibility_unknown, stage_visibility_judged, stage_freeze_required, stage_freeze_invalid, normalization_required, name_required, name_too_long, reason_too_long; ayar hatasında fields)"
                     },
                     "401": {
                         "content": {

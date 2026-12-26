@@ -80,6 +80,8 @@ type Service interface {
 
 	// A Stage's strategy and its Items (stage.go).
 	//
+	// Strategies are the ones a Stage may be given, by key.
+	Strategies() []string
 	// UpdateStage changes how the Stage is scored; the standings are the new
 	// setting's from then on. ErrReasonRequired once there is a result that
 	// changes with it (rescoreNeedsReason).
@@ -236,6 +238,8 @@ type service struct {
 	people StaffPeople
 	// publicOff is whether the public pages are off (WithPublic).
 	publicOff bool
+	// judging is whether judges score (WithJudging).
+	judging bool
 }
 
 // Option configures the Service.
@@ -251,6 +255,12 @@ func WithOwnerTeams(rule *ownerteam.Rule) Option {
 // organizers sees a table. Without it they are.
 func WithPublic(p *Public) Option {
 	return func(s *service) { s.publicOff = p == nil }
+}
+
+// WithJudging lets a Stage be scored by judges (docs/competition-judging.md).
+// Without it no Stage is made one.
+func WithJudging() Option {
+	return func(s *service) { s.judging = true }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {

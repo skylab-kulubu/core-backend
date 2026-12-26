@@ -328,6 +328,9 @@ func (s *service) AddStage(ctx context.Context, p authz.Principal, id uuid.UUID,
 	if in.EndsAt != nil {
 		st.EndsAt = new(momentOf(*in.EndsAt))
 	}
+	if !slices.Contains(s.Strategies(), st.Strategy) {
+		return Competition{}, &SettingError{Reason: ErrStrategyUnknown, Fields: []string{"strategy"}}
+	}
 	if err := st.check(nil); err != nil {
 		return Competition{}, err
 	}
