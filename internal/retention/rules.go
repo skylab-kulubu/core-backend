@@ -228,6 +228,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, newsRules(c)...)
 	rules = append(rules, clubMembershipRules(c)...)
 	rules = append(rules, competitionSubmissionRules()...)
+	rules = append(rules, competitionJudgingRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -532,6 +533,36 @@ func competitionSubmissionRules() []Rule {
 		where:      `sv.content_removed_at IS NULL AND ` + ended + ` < $1 AND NOT ` + archived,
 		anchorless: `sv.content_removed_at IS NULL AND ` + ended + ` IS NULL AND NOT ` + archived,
 		set:        `links = '{}', status_reason = '', submitted_by = NULL, status_by = NULL, content_removed_at = now()`,
+	}}
+}
+
+// competitionJudgingRules are who judged a Competition and what they wrote
+// (docs/competition-judging.md "Retention"):
+//   - competition_judge_comments: a judge's comments go a year after the
+//     Event, with what they are about (competition_submission_content).
+//   - competition_judge_people: the judges' names go with the staff's
+//     (CompetitionStaffPeriod).
+//
+// The scores stay as long as the results they made. An Event with no date is
+// counted and left.
+func competitionJudgingRules() []Rule {
+	ended := func(competition string) string {
+		return `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = ` + competition + `)`
+	}
+	comment := ended(`(SELECT cj.competition_id FROM competition_judges cj WHERE cj.id = js.judge_id)`)
+	const named = `COALESCE(jd.user_id, jd.assigned_by, jd.revoked_by) IS NOT NULL AND `
+	return []Rule{{
+		Name: "competition_judge_comments", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_judge_scores", alias: "js", key: "id", Period: CompetitionSubmissionPeriod,
+		where:      `js.comment <> '' AND ` + comment + ` < $1`,
+		anchorless: `js.comment <> '' AND ` + comment + ` IS NULL`,
+		set:        `comment = ''`,
+	}, {
+		Name: "competition_judge_people", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_judges", alias: "jd", key: "id", Period: CompetitionStaffPeriod,
+		where:      named + ended("jd.competition_id") + ` < $1`,
+		anchorless: named + ended("jd.competition_id") + ` IS NULL`,
+		set:        `user_id = NULL, assigned_by = NULL, revoked_by = NULL, revoked_at = COALESCE(revoked_at, now())`,
 	}}
 }
 

@@ -8,9 +8,10 @@ import (
 )
 
 // lockCompetitionSubmissions holds the Competitions the person is in, by
-// their Tickets, or handed something in for. Whoever hands something in holds
-// the same row, shared (competition.PostgresSubmissions), so nothing of theirs
-// lands after eraseCompetitionSubmissions. Before the Tickets, as a
+// their Tickets, handed something in for or judge. Whoever hands something in
+// or scores it holds the same row, shared (competition.PostgresSubmissions), so
+// nothing of theirs lands after eraseCompetitionSubmissions and
+// eraseCompetitionJudging. Before the Tickets, as a
 // publication takes them.
 func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, addresses []string) error {
 	_, err := tx.Exec(ctx, `
@@ -18,6 +19,7 @@ func lockCompetitionSubmissions(ctx context.Context, tx pgx.Tx, id uuid.UUID, ad
 			SELECT m.competition_id FROM competition_entrant_members m JOIN tickets t ON t.id = m.ticket_id
 			WHERE t.owner_id = $1 OR (t.owner_id IS NULL AND t.guest_email <> '' AND lower(btrim(t.guest_email)) = ANY($2::text[]))
 			UNION SELECT competition_id FROM competition_submission_versions WHERE submitted_by = $1
+			UNION SELECT competition_id FROM competition_judges WHERE user_id = $1
 		) ORDER BY id FOR NO KEY UPDATE`, id, addresses)
 	return err
 }

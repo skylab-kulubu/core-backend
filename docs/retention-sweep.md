@@ -59,7 +59,7 @@ click list and a form's channel statistics keep looking 90 days back
 clicks turn 90 days old. Until apply it is the clicks of the last 90 days;
 from apply on it only grows, counting every click since then.
 
-## Rules (rule set v39)
+## Rules (rule set v40)
 
 "Event end" is the Event's `end_date`, else its last day's `end_date`, else
 its `start_date` ([ADR 0062](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0062-retention-periods-and-periodic-destruction.md)). For `guest_identity`, an Event with none of them
@@ -336,6 +336,13 @@ What Entrants handed in ([`competition-submissions.md`](competition-submissions.
 |---|---|---|---|
 | `competition_submission_files` | a `competition_submission_files` row, but one of the last version of an Entrant with an award in the last published result (the Club archive's) | `CompetitionSubmissionPeriod`, a year after the Event end; one of an Event with no date is counted as `anchorless`, never changed | row deleted; its Media is detached and purged 30 days later as any detached Media |
 | `competition_submission_content` | a `competition_submission_versions` row that still has its content, but the same last version | the same | `links` and `status_reason` emptied, `submitted_by` and `status_by` cleared, `content_removed_at` set; the version, its time and its status stay |
+
+A Competition's judges ([`competition-judging.md`](competition-judging.md#retention); rule set v40), whatever the settings say
+
+| Rule | Selects | Period | Action |
+|---|---|---|---|
+| `competition_judge_comments` | a `competition_judge_scores` row with a comment | `CompetitionSubmissionPeriod`, a year after the Event end, with what the comment is about; one of an Event with no date is counted as `anchorless`, never changed | `comment` emptied; the scores stay |
+| `competition_judge_people` | a `competition_judges` row that names somebody | `CompetitionStaffPeriod`, 90 days after the Event end, as the staff | `user_id`, `assigned_by` and `revoked_by` cleared, `revoked_at` set where it was not; the row and its scores stay |
 
 ## Schedule, lock and periods
 
