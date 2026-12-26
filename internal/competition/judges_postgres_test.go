@@ -168,6 +168,17 @@ func TestPostgresJudges(t *testing.T) {
 	}
 }
 
+// Taking a judge off waits for a publication of the result, which counts their
+// scores, and a publication for it.
+func TestPostgresTakingAJudgeOffWaitsForTheCompetition(t *testing.T) {
+	j := newJury(t, "Ada")
+	judge := j.assigned(t, j.person(t, "Grace"))
+	waited(t, j.pool, j.id, holdCompetition, "", func() error { return j.judging.Revoke(context.Background(), agcLeader, j.id, judge.ID) })
+	if got := j.list(t); len(got) != 0 {
+		t.Errorf("after: %+v", got)
+	}
+}
+
 // Who assigns the staff assigns the judges; a judge does not, nor sees who
 // else judges.
 func TestPostgresWhoAssignsJudges(t *testing.T) {
