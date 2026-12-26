@@ -81,7 +81,7 @@ func (h *CompetitionJudgingHandler) onID(c fiber.Ctx, do func(p authz.Principal,
 // Judges is GET /v1/competitions/{id}/judges.
 //
 //	@Summary		Yarışmanın jürisini listele
-//	@Description	Önce bugünkü jüri, en eski atama önde; sonra jüriden çıkarılan ama verdiği puan sayılanlar (revokedAt dolu). stageIds jürinin puanladığı aşamalardır, boşsa jürili her aşama. Kişinin hesabı silinince ya da etkinliğin üzerinden 90 gün geçince userId gelmez, name 'Silinmiş kullanıcı' olur; puanları durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı yönetenler, görevliler dahil.
+//	@Description	Önce bugünkü jüri, en eski atama önde; sonra jüriden çıkarılan ama puan vermiş olanlar (revokedAt dolu). scoresExcludedAt, puanları sayılmayan jüride gelir; çağıran bu yarışmada yarışıyorsa hiç gelmez. stageIds jürinin puanladığı aşamalardır, boşsa jürili her aşama. Kişinin hesabı silinince ya da etkinliğin üzerinden 90 gün geçince userId gelmez, name 'Silinmiş kullanıcı' olur; puanları durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı yönetenler, görevliler dahil.
 //	@ID				listCompetitionJudges
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -103,7 +103,7 @@ func (h *CompetitionJudgingHandler) Judges(c fiber.Ctx) error {
 // Progress is GET /v1/competitions/{id}/stages/{stageId}/judging.
 //
 //	@Summary		Jürinin ilerlemesini getir
-//	@Description	Aşamanın jürisi (sonda, çıkarılan ama verdiği puan sayılanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da, teslimler de o andakilerdir: puanı sayılan, sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.
+//	@Description	Aşamanın jürisi (sonda, çıkarılan ama puan vermiş olanlar), değerlendirilen teslimler (her yarışmacının son teslimi, ilk gönderilen önde) ve her birinin her jürideki durumu: scored, incomplete (aşama bugün daha fazlasını istiyor), pending, recused, own_entrant. İlk ilana kadar yalnız durum gelir; ilandan sonra given ile jürinin verdiği puan, sıra ve yorum da gelir; teslimler, yayınlanmış sonuçların herhangi birinde sayılanlar ile bugün sayılanlardır: biri sonradan çıkarılsa ya da içeriği silinse de durur. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: yarışmayı düzenleyebilen ve orada yarışmayanlar, görevliler dahil.
 //	@ID				getCompetitionJudging
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -130,7 +130,7 @@ func (h *CompetitionJudgingHandler) Progress(c fiber.Ctx) error {
 // Assign is POST /v1/competitions/{id}/judges.
 //
 //	@Summary		Yarışmaya jüri üyesi ata
-//	@Description	Kişi yarışmacıların teslimlerini görür ve jürili aşamalarda puan verir; başka yetkisi olmaz. Kulüp üyesi olması gerekmez, core'da hesabı olması yeter. stageIds verilirse yalnız o aşamalar, verilmezse ya da boşsa jürili her aşama. Aşamalarını değiştirmek için kişi çıkarılıp yeniden atanır; daha önce verdiği puanlar ve çekilmeleri durur. Yarışmacının üyesi olan kişi de atanabilir, kendi takımının teslimini göremez ve puanlayamaz. Atama yarışmanın geçmişine yazılır; kişiye haber verilmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: görevli atayabilenler (yanıttaki can.assignJudges).
+//	@Description	Kişi yarışmacıların teslimlerini görür ve jürili aşamalarda puan verir; başka yetkisi olmaz. Kulüp üyesi olması gerekmez, core'da hesabı olması yeter. stageIds verilirse yalnız o aşamalar, verilmezse ya da boşsa jürili her aşama. Aşamalarını değiştirmek için kişi çıkarılıp yeniden atanır; daha önce verdiği puanlar ve çekilmeleri durur. Yarışmacının üyesi olan kişi de atanabilir, kendi takımının teslimini göremez ve puanlayamaz. Atama yarışmanın geçmişine yazılır; kişiye haber verilmez. Çağıran bu yarışmada yarışıyorsa yanıtta scoresExcludedAt gelmez. Rota yalnız COMPETITION_JUDGING on iken var (off iken 404). Yetki: görevli atayabilenler (yanıttaki can.assignJudges).
 //	@ID				assignCompetitionJudge
 //	@Tags			Yarışmalar
 //	@Security		keycloak

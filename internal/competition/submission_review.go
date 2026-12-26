@@ -149,14 +149,20 @@ func (s *service) historyFor(ctx context.Context, p authz.Principal, id uuid.UUI
 	if !slices.ContainsFunc(history, closed) {
 		return history, nil
 	}
-	entrants, err := s.store.Entrants(ctx, id)
+	competes, err := s.competes(ctx, p, id)
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && inEntrant(p, e) }) {
+	if competes {
 		return slices.DeleteFunc(history, closed), nil
 	}
 	return history, nil
+}
+
+// competes reports whether p is in an active Entrant of the Competition.
+func (s *service) competes(ctx context.Context, p authz.Principal, id uuid.UUID) (bool, error) {
+	entrants, err := s.store.Entrants(ctx, id)
+	return slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && inEntrant(p, e) }), err
 }
 
 // organizersFileLink is FileLink for whoever is not in the Stage: ErrNotFound
