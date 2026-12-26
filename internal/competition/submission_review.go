@@ -136,13 +136,17 @@ func (s *Submissions) RemoveContent(ctx context.Context, p authz.Principal, id, 
 	return s.store.RemoveContent(ctx, c.ID, stageID, submissionID, by)
 }
 
-// historyFor is history as p may read it: without what was sent, decided on or
-// emptied for one who competes in the Competition, whom List refuses too.
+// historyFor is history as p may read it. One who competes in the Competition
+// gets nothing of what was handed in, which List refuses them too, nor of what
+// judges did about an Entrant. It goes by how a kind starts, so that one added
+// later is kept from them as well; who was made a judge and taken off they read
+// in the list of judges too.
 func (s *service) historyFor(ctx context.Context, p authz.Principal, id uuid.UUID, history []HistoryEvent) ([]HistoryEvent, error) {
-	ofSubmission := func(e HistoryEvent) bool {
-		return e.Kind == audit.SubmissionSent || e.Kind == audit.SubmissionStatus || e.Kind == audit.SubmissionRemoved
+	closed := func(e HistoryEvent) bool {
+		return strings.HasPrefix(string(e.Kind), "submission_") ||
+			strings.HasPrefix(string(e.Kind), "judge_") && e.Kind != audit.JudgeAssigned && e.Kind != audit.JudgeRevoked
 	}
-	if !slices.ContainsFunc(history, ofSubmission) {
+	if !slices.ContainsFunc(history, closed) {
 		return history, nil
 	}
 	entrants, err := s.store.Entrants(ctx, id)
@@ -150,7 +154,7 @@ func (s *service) historyFor(ctx context.Context, p authz.Principal, id uuid.UUI
 		return nil, err
 	}
 	if slices.ContainsFunc(entrants, func(e Entrant) bool { return e.Status == EntrantActive && inEntrant(p, e) }) {
-		return slices.DeleteFunc(history, ofSubmission), nil
+		return slices.DeleteFunc(history, closed), nil
 	}
 	return history, nil
 }

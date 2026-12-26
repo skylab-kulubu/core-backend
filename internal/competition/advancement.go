@@ -534,14 +534,11 @@ func (s *service) advancements(ctx context.Context, p authz.Principal, c Competi
 	}
 	for i := range list {
 		a := &list[i]
-		stage := Stage{ID: a.StageID}
+		// An archived Stage is not here to ask: judges may have scored it.
+		stage := Stage{ID: a.StageID, Strategy: scoring.StrategyRubric}
 		at, archived := c.stageAt(a.StageID)
-		switch {
-		case archived == nil:
+		if archived == nil {
 			stage = c.Stages[at]
-		case s.judges != nil:
-			// It is not here to ask, and judges may have scored it.
-			stage.Strategy = scoring.StrategyRubric
 		}
 		then, _ := past.at(stage, stageLedger{}, a.RecordedAt)
 		closed, err := s.keepsJudged(ctx, p, c, stage, then)

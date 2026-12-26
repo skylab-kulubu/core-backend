@@ -506,6 +506,80 @@ func TestPostgresProgressKeepsWhatWasPublished(t *testing.T) {
 	want("after what came since", published...)
 }
 
+// A later result may have an Entrant the first one had not: one who was out then
+// and is back. The progress has them, and still whoever counted in the first.
+func TestPostgresProgressHasWhoCameBack(t *testing.T) {
+	names := []string{"Ada", "Bob", "Cem"}
+	j := newJury(t, names...)
+	j.alone(t)
+	ctx := t.Context()
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace)
+	for i, name := range names {
+		j.gives(t, grace, j.sent(t, j.people[name], link("https://example.com/"+name)), j.card(5-float64(i), 4, name))
+	}
+	if _, err := j.svc.Disqualify(ctx, agcLeader, j.id, j.entrants["Ada"], "Kural"); err != nil {
+		t.Fatal(err)
+	}
+	j.publish(t, j.id, "")
+	if got, want := j.progress(t), []string{"Bob Grace Jüri scored Bob", "Cem Grace Jüri scored Cem"}; !slices.Equal(got, want) {
+		t.Errorf("without Ada: %q, want %q", got, want)
+	}
+	if _, err := j.svc.Reinstate(ctx, agcLeader, j.id, j.entrants["Ada"], "İtiraz"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.svc.Disqualify(ctx, agcLeader, j.id, j.entrants["Bob"], "Kural"); err != nil {
+		t.Fatal(err)
+	}
+	j.wantTable(t, "the table now", "1 Ada 19, 2 Cem 13")
+	j.publish(t, j.id, "İtiraz")
+	if got, want := j.progress(t), []string{"Ada Grace Jüri scored Ada", "Bob Grace Jüri scored Bob", "Cem Grace Jüri scored Cem"}; !slices.Equal(got, want) {
+		t.Errorf("with Ada again: %q, want %q", got, want)
+	}
+}
+
+// So it is with who is in a later Stage: whoever was when the first result was
+// published, and whoever is now.
+func TestPostgresProgressHasWhoAdvancedSince(t *testing.T) {
+	j := newJury(t, "Ada", "Bob")
+	ctx := t.Context()
+	j.score(t, j.final, `{"preset":"devpost"}`)
+	item, err := j.svc.CreateItem(ctx, agcLeader, j.id, j.final, competition.ItemInput{Key: new("sunum"), Name: new("sunum"), Reason: "Kriter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace, j.final)
+	j.set(t, j.final, openSettings())
+	in := func(names ...string) competition.Advancement {
+		return j.advance(t, j.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: j.ids(names...)})
+	}
+	both := in("Ada", "Bob")
+	for _, name := range []string{"Ada", "Bob"} {
+		sub, _, err := j.subs.Submit(ctx, j.people[name], j.id, j.final, link("https://example.com/"+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		j.gives(t, grace, sub, competition.JudgeCardInput{Scores: []competition.JudgePointsInput{{ItemID: item.ID, Points: new(pts(4))}}})
+	}
+	j.undo(t, both.ID)
+	ada := in("Ada")
+	j.publish(t, j.id, "")
+	j.undo(t, ada.ID)
+	in("Bob")
+	progress, err := j.judging.Progress(ctx, agcLeader, j.id, j.final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := []uuid.UUID{}
+	for _, sub := range progress.Submissions {
+		of = append(of, sub.EntrantID)
+	}
+	if got := j.named(of); got != "Ada Bob" {
+		t.Errorf("the final has %q", got)
+	}
+}
+
 // Whoever the judges' scores of a Stage are closed to reads who advanced by
 // name, and neither whether others would now nor whether a tiebreak still
 // holds: each says who is ahead. So it is for who advanced while judges scored

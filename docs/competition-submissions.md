@@ -50,7 +50,9 @@ All under `/v1/competitions/{id}/stages/{stageId}`, signed in, never cached.
 An organizer is whoever edits the Competition, its staff included, and is not
 one of its Entrants: one who competes sees and sends their own like anyone else,
 and gets 403 `competes_here` for the rest. The Competition's history gives them
-no `submission_…` row either. The privileged readers do not see submissions.
+no `submission_…` row either, and next to nothing of the judges
+([competitions.md](competitions.md#history)). The privileged readers do not see
+submissions.
 
 An Entrant's own people are the person, or whoever is in the team now, by their
 own active Ticket. Everyone else gets the same 404 as for a Competition that does
@@ -92,11 +94,15 @@ guest hands nothing in themselves.
 An organizer sets the last version to `accepted`, `rejected`, `hidden` or
 `disqualified`, or back to `pending`. All but `accepted` and `pending` need a
 reason. The Entrant reads the status and the reason, never who decided. It writes
-no score and moves nobody in the ranking. A newer version meanwhile, or one whose
-content is gone, is 409 `submission_changed`, with `lastVersion` and
-`lastStatus`. So is a status other than `basedOnStatus`, the one the organizer
-read: another's rejection and its reason are not lost to a decision made before
-it was seen. Without `basedOnStatus` the last decision stands. The same status
+no score. In a Stage judges score, one made before the first result was published
+also says whether what they gave the submission counts: not while it is rejected,
+hidden or disqualified ([competition-judging.md](competition-judging.md#the-table)).
+In any other Stage, and after that result, it moves nobody in the ranking.
+
+A newer version meanwhile, or one whose content is gone, is 409
+`submission_changed`, with `lastVersion` and `lastStatus`. So is a status other
+than `basedOnStatus`, the one the organizer read: another's rejection and its
+reason are not lost to a decision made before it was seen. Without `basedOnStatus` the last decision stands. The same status
 and reason again are no other decision (200, nothing written).
 
 After `disqualified` the Entrant sends no other version until it is put back to
