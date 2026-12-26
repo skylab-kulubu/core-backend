@@ -413,6 +413,11 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition submissions: %s (COMPETITION_SUBMISSIONS)", onOffWord(authzPolicy.CompetitionSubmissions))
+	judgingOn, err := competitionJudgingOn(os.Getenv, authzPolicy.CompetitionSubmissions)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
@@ -1732,6 +1737,11 @@ func main() {
 		competitionSubmissions = competition.NewSubmissions(competitions, events, az, competition.NewPostgresSubmissions(pool),
 			competition.SubmissionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc, Types: purpose.Types})
 	}
+	// Who scores that (docs/competition-judging.md).
+	var competitionJudging *competition.Judging
+	if judgingOn {
+		competitionJudging = competition.NewJudging(competitions, events, az, competition.NewPostgresJudging(pool), clubMembers, users)
+	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	var workNotices *workspace.NoticeJob
@@ -2002,9 +2012,10 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults)),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults), competition.WithJudging(judgingOn)),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
+		CompetitionJudging:     competitionJudging,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,

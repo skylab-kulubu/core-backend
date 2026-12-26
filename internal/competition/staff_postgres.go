@@ -62,10 +62,8 @@ func (s *PostgresStore) GrantStaff(ctx context.Context, competitionID, userID uu
 		if err := lockToWrite(ctx, tx, competitionID, scoreStatuses, nil); err != nil {
 			return err
 		}
-		var active bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND account_state = 'active')
-				AND NOT EXISTS (SELECT 1 FROM account_deletion_requests WHERE subject_id = $1)`, userID).Scan(&active); err != nil {
+		active, err := activeAccount(ctx, tx, userID)
+		if err != nil {
 			return err
 		}
 		if !active {
@@ -85,6 +83,15 @@ func (s *PostgresStore) GrantStaff(ctx context.Context, competitionID, userID uu
 		}
 		return audit.Record(ctx, tx, competitionID, audit.StaffGranted, by, audit.Data{StaffID: &id})
 	}))
+}
+
+// activeAccount is whether the person has an account that nobody asked to
+// delete.
+func activeAccount(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (active bool, err error) {
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND account_state = 'active')
+			AND NOT EXISTS (SELECT 1 FROM account_deletion_requests WHERE subject_id = $1)`, userID).Scan(&active)
+	return active, err
 }
 
 func (s *PostgresStore) RevokeStaff(ctx context.Context, competitionID, userID uuid.UUID, by audit.Actor) error {

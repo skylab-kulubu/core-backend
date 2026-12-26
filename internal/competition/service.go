@@ -257,10 +257,11 @@ func WithPublic(p *Public) Option {
 	return func(s *service) { s.publicOff = p == nil }
 }
 
-// WithJudging lets a Stage be scored by judges (docs/competition-judging.md).
-// Without it no Stage is made one.
-func WithJudging() Option {
-	return func(s *service) { s.judging = true }
+// WithJudging says whether a Stage may be scored by judges
+// (docs/competition-judging.md). Without it, or with it off, no Stage is made
+// one.
+func WithJudging(on bool) Option {
+	return func(s *service) { s.judging = on }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -370,6 +371,7 @@ func (s *service) of(p authz.Principal, ev event.Event, c Competition) Competiti
 	c.markOutside(ev.StartDate, ev.EndDate)
 	c.Can.Publish = s.allow(p, ev, authz.Publish) == nil
 	c.Can.AssignStaff = s.allow(p, ev, authz.Assign) == nil
+	c.Can.AssignJudges = s.judging && c.Can.AssignStaff
 	c.Can.Archive = s.allow(p, ev, authz.Delete) == nil
 	c.Can.AttachSeries = ev.OwnerTeam != "" && s.allow(p, ev, authz.Create) == nil &&
 		(c.SeriesID == nil || s.authz.Allow(p, Series{OwnerTeam: c.seriesTeam}.resource(), authz.Create))

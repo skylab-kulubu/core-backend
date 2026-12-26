@@ -297,6 +297,11 @@ type Deps struct {
 	// leaves its routes unserved.
 	CompetitionSubmissions *competition.Submissions
 
+	// CompetitionJudging serves who judges a Competition
+	// (docs/competition-judging.md). Nil (COMPETITION_JUDGING off) leaves its
+	// routes unserved.
+	CompetitionJudging *competition.Judging
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -1640,6 +1645,13 @@ func New(deps Deps) *fiber.App {
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions", body16K, submissions.Submit)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/status", body16K, submissions.SetStatus)
 		app.Post("/v1/competitions/:id/stages/:stageId/submissions/:submissionId/files/:mediaId/link", body16K, submissions.FileLink)
+	}
+	if deps.CompetitionJudging != nil {
+		judging := handlers.NewCompetitionJudgingHandler(deps.CompetitionJudging)
+		app.Get("/v1/competitions/:id/judges", judging.Judges)
+		app.Post("/v1/competitions/:id/judges", body16K, judging.Assign)
+		app.Delete("/v1/competitions/:id/judges/:judgeId", body16K, judging.Revoke)
+		app.Get("/v1/competitions/:id/judge-candidates", handlers.LimitStaffCandidates(), judging.Candidates)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

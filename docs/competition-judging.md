@@ -8,6 +8,48 @@ with an account. Being a judge gives no other right to the Competition.
 Not the score ledger. A row of the ledger (`competition_submissions`,
 [competitions.md](competitions.md)) is what an organizer typed in or imported.
 
+`COMPETITION_JUDGING` is `off` (the default) or `on`; any other value stops
+startup, and so does `on` without `COMPETITION_SUBMISSIONS=on`, since judges
+score what was handed in. It is a setting of its own because handing in is of
+use without judges, and judging can be closed alone. While it is off the routes
+below are `404`, `GET /v1/competition-strategies` leaves `rubric` out, and no
+Stage is made one that judges score (`strategy_unknown`); one that already is
+keeps its scores and its table. Account erasure and retention run either way.
+
+## Judges
+
+| Request | Body | Answer |
+|---|---|---|
+| `GET /v1/competitions/{id}/judges` | | `200` `[{id, userId?, name, stageIds, assignedAt, assignedBy?, assignedByName, revokedAt?}]`: the judges, the longest assigned first, then the ones taken off whose scores count |
+| `POST /v1/competitions/{id}/judges` | `{userId, stageIds?}` | `201` the judge; already one: `409 judge_assigned` |
+| `DELETE /v1/competitions/{id}/judges/{judgeId}` | | `204`; `judgeId` is the assignment's `id` |
+| `GET /v1/competitions/{id}/judge-candidates?q=` | | `200` `[{userId, name, email?, judge}]` |
+
+Whoever assigns the Competition's staff assigns its judges
+([competitions.md](competitions.md#staff)): a Leader, a Co-organizer person,
+`competition:manage`; not staff, and not a member through the Team setting. The
+panel reads the Competition's `can.assignJudges`, absent for whoever may not and
+while judging is off. Whoever manages the Competition reads the list.
+
+- A judge has an account in core (they signed in once) and need not be a Member.
+  Without one, or while it is being deleted: `400 competition_invalid`,
+  `judge_no_account`. Nobody is told that they were assigned.
+- `stageIds` are the Stages they judge; without it, or empty, every Stage judges
+  score, one added later too. To change it, take the judge off and assign them
+  again: they are the same judge, with the scores and recusals they had.
+- Whoever is in an Entrant may judge the others, never their own.
+- A judge taken off scores no more and sees nothing. What they gave stays and
+  counts.
+- A cancelled Competition takes no judge, nor does one whose Event ended more
+  than 30 days ago (`409 judging_ended`), when the staff's rights end too.
+- Each assignment and each judge taken off is in the Competition's
+  [history](competitions.md#history), by the assignment and not the person.
+
+The search by a name is the staff's: enabled Members, at most 10, `email` the
+school e-mail masked. A query with an `@` finds the person who has an account
+with exactly that address, a Member or not, and nobody by a part of one. One
+person may search 30 times a minute (`429 staff_search_rate_limited`).
+
 ## Data
 
 Migration `20261226300000_competition_judging` adds three tables. The release

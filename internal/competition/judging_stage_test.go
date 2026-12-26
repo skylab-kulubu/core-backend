@@ -12,7 +12,7 @@ import (
 
 // judging is f with judging on.
 func (f fixture) judging() fixture {
-	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithJudging())
+	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithJudging(true))
 	return f
 }
 

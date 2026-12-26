@@ -373,7 +373,10 @@ one that is not a UUID or comes with a `period`.
 | 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
 | 404 | `staff_not_found` | | The person is not the Competition's staff now. |
 | 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
-| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff search and an assignment. With `Retry-After`. |
+| 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)). |
+| 404 | `judge_not_found` | | The judge is not the Competition's, or was taken off. |
+| 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions. Correct the Event's date if it is wrong. |
+| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
 `POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its
@@ -456,8 +459,10 @@ Entrant is named twice.
 | `attendance_scope_invalid` | Entrants from attendance | `scope` is not `checked_in` or `all`. |
 | `slug_invalid` | `PATCH`, Series, periods | `slug` is not `a-z`, digits and single dashes, or is longer than 100 characters. |
 | `candidate_query_too_long` | entrant candidates | `q` is longer than 100 characters. |
-| `staff_query_too_short` | staff candidates | `q` has fewer than 3 characters, or no word of 2. |
-| `staff_query_too_long` | staff candidates | `q` is longer than 64 characters. |
+| `judge_no_account` | assign a judge | The person never signed in to core, or their account is being deleted. |
+| `judge_stages_invalid` | assign a judge | `stageIds` names a Stage that is not the Competition's, or one twice. |
+| `staff_query_too_short` | staff and judge candidates | `q` has fewer than 3 characters, or no word of 2. |
+| `staff_query_too_long` | staff and judge candidates | `q` is longer than 64 characters. |
 | `staff_not_member` | assign staff | The person is not a Member, or their account is closed. |
 | `staff_no_account` | assign staff | The person never signed in to core, or their account is being deleted. |
 | `owner_team_required` | create a Series | `ownerTeam` is empty. |

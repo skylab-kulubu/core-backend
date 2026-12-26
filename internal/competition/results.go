@@ -77,6 +77,10 @@ type Can struct {
 	// archiving and restoring it: the organizers', never its staff's.
 	AssignStaff bool `json:"assignStaff"`
 	Archive     bool `json:"archive"`
+	// AssignJudges is assigning its judges and taking them off, for whoever
+	// assigns its staff; absent when the caller may not, and for everybody
+	// while judging is off.
+	AssignJudges bool `json:"assignJudges,omitempty"`
 }
 
 // ResultRow is an Entrant's place in a result: a published one, or the one a

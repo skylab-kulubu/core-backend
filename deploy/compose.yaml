@@ -131,6 +131,8 @@ services:
       PUBLIC_COMPETITIONS_LIVE_TTL: ${PUBLIC_COMPETITIONS_LIVE_TTL:-10s}
       # What entrants hand in for a stage (docs/competition-submissions.md).
       COMPETITION_SUBMISSIONS: ${COMPETITION_SUBMISSIONS:-off}
+      # Judges who score it (docs/competition-judging.md).
+      COMPETITION_JUDGING: ${COMPETITION_JUDGING:-off}
       # Problem reports and their screenshots (docs/problem-reports.md).
       PROBLEM_REPORTS: ${PROBLEM_REPORTS:-off}
       PROBLEM_REPORT_IMAGES: ${PROBLEM_REPORT_IMAGES:-off}

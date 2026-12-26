@@ -304,11 +304,12 @@ type HistoryEvent struct {
 	// ActorName is their name now, "Silinmiş kullanıcı" without an account.
 	ActorName string `json:"actorName" example:"Ayşe Işık"`
 	// Basis is what their right rested on (privileged, leader,
-	// member_setting, staff); absent for a change made with the Event's.
+	// member_setting, staff, judge); absent for a change made with the
+	// Event's.
 	Basis string `json:"basis,omitempty" example:"leader"`
-	// PersonName is who was assigned as staff or taken back, by their name
-	// now (staff_granted, staff_revoked); absent once the assignment is
-	// deleted, with their account or after the Event.
+	// PersonName is who was assigned as staff or as a judge, or taken back, by
+	// their name now (staff_granted, staff_revoked, judge_*); absent once the
+	// assignment names nobody, with their account or after the Event.
 	PersonName string     `json:"personName,omitempty" example:"Ada Lovelace"`
 	Data       audit.Data `json:"data"`
 }

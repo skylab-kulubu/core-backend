@@ -316,6 +316,7 @@ cancelled Ticket and one on the waiting list are neither.
 | `POST /v1/competitions/{id}/staff` | `{userId}` | `201` the assignment; already staff: `409 staff_assigned`; the right would have ended: `409 staff_expired`; no Member or no account: `400` |
 | `DELETE /v1/competitions/{id}/staff/{userId}` | | `204`; not staff: `404 staff_not_found` |
 | `GET /v1/competitions/{id}/staff-candidates?q=` | | `200` `[{userId, name, email?, staff}]` |
+| `GET`, `POST /v1/competitions/{id}/judges`, `DELETE …/judges/{judgeId}`, `GET …/judge-candidates?q=` | | the judges, while `COMPETITION_JUDGING` is on. See [competition-judging.md](competition-judging.md) |
 | `GET /v1/competitions/{id}/entrants` | | `200` |
 | `GET /v1/competitions/{id}/entrant-candidates[?q=&checkedIn=true\|false]` | | `200` the Event's Tickets, oldest first: `[{ticketId, displayName, ticketType, checkedIn, entrant}]`. Who adds Entrants reads it (a member through the setting has no `ticket.read`); no e-mail, phone number or form answer. `q` is a part of the name (case aside, at most 100 characters), `entrant` whether the Ticket already is in an Entrant. Left out: a Ticket whose account is deleted or being deleted, and a guest whose name was erased. A bad `checkedIn` is `400` |
 | `POST /v1/competitions/{id}/entrants` | `{ticketIds: [..], kind?, teamName?}` (1–500) | `201` the new Entrants; all or none: a Ticket already in the Competition is `409 ticket_taken`, a Ticket of another Event, or one the candidates leave out, `400` (`ticket_invalid`) |
@@ -1154,11 +1155,15 @@ that lapsed.
 | `results_imported`, `import_reverted` | results were imported from a file, or that import was taken back | `importId`, `stageId`, `rows`: how many ledger rows were written or taken back; `reason` of a revert |
 | `emails_exported` | the leaderboard was downloaded with e-mail addresses | `rows`: how many addresses the file has |
 | `staff_granted`, `staff_revoked` | somebody was made the Competition's staff, or taken back | `staffId`: the assignment |
+| `judge_assigned`, `judge_revoked` | somebody was made a judge, or taken off ([competition-judging.md](competition-judging.md)) | `judgeId`: the assignment |
+| `judge_recused` | a judge does not judge an Entrant | `judgeId`, `entrantId` |
+| `judge_rescored` | a judge changed what they had given an Entrant | `judgeId`, `stageId`, `entrantId`, `version`; not the points |
 
 - `actorName` is the person's name now, `Silinmiş kullanıcı` (without
   `actorId`) once their account is being deleted or erased. `basis` is as in
   the ledger; a change that came with the Event's has none, since its right
   was the Event's.
+- `basis` is `judge` for what a judge did as one.
 - `personName` is who was assigned or taken back, named as `actorName` is;
   absent once the assignment is gone (their account was erased, or 90 days
   passed after the Event).

@@ -74,9 +74,20 @@ const (
 	// SubmissionStatus their decision on what an Entrant handed in.
 	SubmissionSent   Kind = "submission_sent"
 	SubmissionStatus Kind = "submission_status"
+	// JudgeAssigned and JudgeRevoked are a person made a judge and taken off,
+	// JudgeRecused a judge who does not judge an Entrant, and JudgeRescored one
+	// who changed what they had given an Entrant, not to what: the judge's own
+	// doings, on the basis BasisJudge.
+	JudgeAssigned Kind = "judge_assigned"
+	JudgeRevoked  Kind = "judge_revoked"
+	JudgeRecused  Kind = "judge_recused"
+	JudgeRescored Kind = "judge_rescored"
 	// EmailsExported is a leaderboard downloaded with e-mail addresses.
 	EmailsExported Kind = "emails_exported"
 )
+
+// BasisJudge is what a judge's own change rests on: their assignment.
+const BasisJudge = "judge"
 
 // Actor is who made the change and what their right to it rested on
 // (authz.CompetitionBasis). Basis is empty for a change that came with the
@@ -153,6 +164,8 @@ type Data struct {
 	// StaffID is the assignment, never the person (staff_granted,
 	// staff_revoked).
 	StaffID *uuid.UUID `json:"staffId,omitempty"`
+	// JudgeID is the assignment, never the person (judge_*).
+	JudgeID *uuid.UUID `json:"judgeId,omitempty"`
 	// ImportID is the import, StageID its Stage (results_imported,
 	// import_reverted), and Rows how many ledger rows it wrote or the revert
 	// took back.

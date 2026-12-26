@@ -450,7 +450,8 @@ func (s *PostgresStore) history(ctx context.Context, column string, id uuid.UUID
 		FROM competition_audit_events a
 		LEFT JOIN users u ON u.id = a.actor_id
 		LEFT JOIN competition_staff st ON st.competition_id = a.competition_id AND st.id::text = a.data->>'staffId'
-		LEFT JOIN users su ON su.id = st.user_id
+		LEFT JOIN competition_judges j ON j.competition_id = a.competition_id AND j.id::text = a.data->>'judgeId'
+		LEFT JOIN users su ON su.id = COALESCE(st.user_id, j.user_id)
 		WHERE a.`+column+` = $1
 		ORDER BY a.at DESC, a.id DESC`, id)
 	if err != nil {
