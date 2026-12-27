@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import time
 import uuid
 
 import pypdfium2 as pdfium
@@ -58,6 +59,18 @@ def multipart(pdf: bytes | None, params: dict | None = None) -> tuple[bytes, str
         out.write(b"\r\n")
     out.write(f"--{boundary}--\r\n".encode())
     return out.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+def slow_worker(*args) -> None:
+    """A worker that takes 3 s longer to start (in place of worker.main)."""
+    from pdf_tools import worker
+
+    time.sleep(3)
+    worker.main(*args)
+
+
+def stillborn_worker(*args) -> None:
+    """A worker that dies while it starts."""
 
 
 class Client:

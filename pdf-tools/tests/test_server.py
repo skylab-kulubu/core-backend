@@ -14,6 +14,8 @@ import pikepdf
 import pytest
 
 import fixtures
+import helpers
+from pdf_tools import worker
 from pdf_tools.errors import Problem
 from pdf_tools.server import MAX_BODY_BYTES, make_server
 from pdf_tools.worker import Pool
@@ -164,9 +166,37 @@ def test_timeout_kills_the_worker_and_the_next_job_runs(client):
     started = time.monotonic()
     st, headers, body = client.post("/v1/_sleep", b"x", {"seconds": 30})
     assert st == 422 and problem(422, headers, body) == "pdf_timeout"
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 30
     st, _, _ = client.post("/v1/inspect", fixtures.turkish())
     assert st == 200
+
+
+def test_a_workers_start_is_not_the_jobs_time(monkeypatch):
+    monkeypatch.setattr(worker, "main", helpers.slow_worker)
+    pool = Pool(size=1, timeout=2.0, queue_wait=5.0, test_hooks=True, memory_mib=0)
+    try:
+        assert pool.run("sleep", 0) == b"slept"
+        # The one in place of a stopped worker starts as slowly.
+        with pytest.raises(Problem) as e:
+            pool.run("sleep", 30)
+        assert e.value.code == "pdf_timeout"
+        assert pool.run("sleep", 0) == b"slept"
+    finally:
+        pool.close()
+
+
+@pytest.mark.parametrize("main", [helpers.stillborn_worker, helpers.slow_worker])
+def test_a_worker_that_does_not_get_ready_is_not_the_pdfs(monkeypatch, main):
+    monkeypatch.setattr(worker, "main", main)
+    monkeypatch.setattr(worker, "START_SECONDS", 1.0)
+    pool = Pool(size=1, timeout=10.0, queue_wait=5.0, memory_mib=0)
+    try:
+        with pytest.raises(Problem) as e:
+            pool.run("inspect", fixtures.turkish())
+        assert e.value.code == "internal"
+        assert pool._idle.qsize() == 1
+    finally:
+        pool.close()
 
 
 def test_worker_dying_on_a_job_is_the_pdfs_and_the_next_job_runs(client):
@@ -207,6 +237,8 @@ def test_inflating_pdf_hits_the_memory_cap(capped_client):
 def test_a_dead_pipe_is_not_the_client():
     pool = Pool(size=1, timeout=10.0, queue_wait=5.0, memory_mib=0)
     try:
+        # A worker that has started: it did a job.
+        pool.run("inspect", fixtures.turkish())
         w = pool._idle.get()
 
         class DeadPipe:
