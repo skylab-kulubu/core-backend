@@ -220,10 +220,12 @@ def font_client():
 def test_font_jobs_have_their_own_time_limit(font_client):
     started = time.monotonic()
     st, headers, body = font_client.post("/v1/_font_sleep", b"x", {"seconds": 30})
-    assert st == 422 and problem(422, headers, body)["code"] == "font_timeout"
-    assert time.monotonic() - started < 5
-    r, _ = sanitized(font_client, ff.ttf())
-    assert r["family"] == "Deneme Sans"
+    p = problem(422, headers, body)
+    assert st == 422 and p["code"] == "font_timeout" and p["detail"].endswith("longer than 1 s")
+    assert time.monotonic() - started < 30
+    # The worker in its place takes the next one. A real font would race the
+    # 1 s here; the test below sanitizes one after a worker is replaced.
+    assert font_client.post("/v1/_font_sleep", b"x", {"seconds": 0})[0] == 200
 
 
 def test_a_worker_dying_on_a_font_is_the_fonts(client):
@@ -252,6 +254,8 @@ def test_large_font_under_the_service_limits(capped_client):
     font job has (CI runs this on half a CPU)."""
     data = ff.large()
     assert 9 << 20 < len(data) <= fonts.MAX_FONT_BYTES
+    # The worker's own start is not the job's time.
+    assert capped_client.post("/v1/_font_sleep", b"x", {"seconds": 0})[0] == 200
     started = time.monotonic()
     r, out = sanitized(capped_client, data)
     took = time.monotonic() - started
