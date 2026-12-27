@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -26,10 +25,7 @@ func write(value string) apppref.Write {
 // back compact; a person's apps are summarised without values; deleting a
 // key, an app and the person each leaves the others alone.
 func TestStores(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	stores := map[string]apppref.Store{"postgres": apppref.NewPostgresStore(pool), "memory": apppref.NewMemoryStore()}
 	for name, store := range stores {
 		t.Run(name, func(t *testing.T) {
@@ -105,11 +101,8 @@ func TestStores(t *testing.T) {
 // The quota counts the app's other keys, in one transaction per person and
 // app: writes of new keys that race never go past the key limit.
 func TestPostgresStoreQuotaHoldsUnderConcurrentWrites(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := apppref.NewPostgresStore(pool)
 	person := uuid.New()
 	var wg sync.WaitGroup
@@ -145,11 +138,8 @@ func TestPostgresStoreQuotaHoldsUnderConcurrentWrites(t *testing.T) {
 // A person being erased gets no new row: the table's trigger answers and the
 // store says ErrSubjectInactive. A person without a core row may write.
 func TestPostgresStoreRefusesAnInactiveSubject(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := apppref.NewPostgresStore(pool)
 	if _, err := store.Put(ctx, uuid.New(), "forms", "forms.list", write(`1`), "skyforms", time.Now()); err != nil {
 		t.Fatalf("person without a core row: %v", err)

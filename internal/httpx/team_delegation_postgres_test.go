@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -37,10 +36,7 @@ func (s slowAdds) AddMember(ctx context.Context, groupID string, userID uuid.UUI
 // and recorded. Callers who lead nothing are refused before the lock; the
 // Leaders wait for it one at a time, holding no connection while they wait.
 func TestTeamDelegationWritesKeepThePoolFree(t *testing.T) {
-	big := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), big); err != nil {
-		t.Fatal(err)
-	}
+	big := testpostgres.StartMigrated(t)
 	config := big.Config().Copy()
 	config.MaxConns = 4
 	pool, err := pgxpool.NewWithConfig(context.Background(), config)
@@ -142,10 +138,7 @@ func TestTeamDelegationWritesKeepThePoolFree(t *testing.T) {
 // held elsewhere (another core) turns it into a 503, not a request that
 // hangs with a connection.
 func TestTeamDelegationWriteGivesUpOnAHeldLock(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	e := newDelegationEnv(t, delegationSetup{on: true})
 	audit := teamaudit.NewPostgres(pool)
 	policy := authz.DefaultPolicy()

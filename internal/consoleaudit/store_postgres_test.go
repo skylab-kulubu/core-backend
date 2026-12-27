@@ -5,15 +5,11 @@ import (
 	"testing"
 
 	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 func TestPostgresCursor(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	store := consoleaudit.NewPostgresStore(pool)
 	if _, ok, err := store.Load(t.Context()); ok || err != nil {
 		t.Fatalf("before the first pass: %t %v", ok, err)

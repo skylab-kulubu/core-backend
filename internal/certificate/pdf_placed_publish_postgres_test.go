@@ -10,7 +10,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -21,11 +20,8 @@ import (
 // it unplaced, the database's guards and links read no new id, and the
 // template is found by the Media for the asset routes.
 func TestPostgresPlacedPublishKeepsTheMediaLinks(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	adminID := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, adminID, user.Profile{
 		Email: "placed-admin@example.com", FirstName: "Placed", LastName: "Admin", Username: "placed-admin",

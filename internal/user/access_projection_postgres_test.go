@@ -6,17 +6,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestDeletionRequestCannotAdvanceBeforePlatformBlockConfirmation(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "projection-fence@example.test"}); err != nil {
@@ -69,11 +65,8 @@ func TestDeletionRequestCannotAdvanceBeforePlatformBlockConfirmation(t *testing.
 }
 
 func TestPlatformBlockConfirmationDoesNotAdvanceWithoutItsOutboxFence(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(store).Ensure(ctx, subjectID, user.Profile{Email: "missing-outbox@example.test"}); err != nil {
@@ -99,11 +92,8 @@ func TestPlatformBlockConfirmationDoesNotAdvanceWithoutItsOutboxFence(t *testing
 }
 
 func TestProjectionQueriesIncludeUnconfirmedAndCompletedDeletionRequests(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	for index := 0; index < 2; index++ {
 		subjectID := uuid.New()

@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -17,11 +16,8 @@ import (
 // The store writes without the service's existence check, so every refusal
 // here comes from the database's UNIQUE (user_id, event_id).
 func TestPostgresDuplicateEntryIsCompetitorExists(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	var key string
 	if err := pool.QueryRow(ctx, `
 		SELECT conname FROM pg_constraint

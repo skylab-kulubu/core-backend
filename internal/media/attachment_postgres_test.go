@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -28,11 +27,8 @@ type mediaDatabase struct {
 
 func newMediaDatabase(t *testing.T) mediaDatabase {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	organizer := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, organizer, user.Profile{
 		Email: "organizer@example.com", FirstName: "Ada", LastName: "Organizer", Username: "organizer",

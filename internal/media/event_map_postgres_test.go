@@ -15,7 +15,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/s3test"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -32,10 +31,7 @@ type mapDatabase struct {
 
 func newMapDatabase(t *testing.T) *mapDatabase {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	r2, fake := multipartR2(t)
 	return &mapDatabase{pool: pool, store: media.NewPostgresStore(pool), r2: r2, fake: fake, now: time.Now().UTC()}
 }

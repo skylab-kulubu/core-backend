@@ -256,6 +256,8 @@ path ID takes precedence over a malformed body.
 | 400 | `invalid_body` | The JSON for template creation, editing, preview, a font, a text conversion or an Event mail retry cannot be decoded. A preview still accepts an omitted sample. |
 | 400 | `invalid_query` | On `GET /v1/certificate-assets/{id}/preview`, `max` must be a number from 16 to 4000. The response includes `param` set to `max`. |
 | 400 | `resend_scope_invalid` | On `POST /v1/events/{eventId}/certificates/mail/resend`, `scope` must be `failed` or `all`. |
+| 400 | `request_key_too_long` | On `POST /v1/certificates/{serial}/mail/resend`, the `Idempotency-Key` is longer than 128 characters. |
+| 429 | `certificate_resend_rate_limited` | On `POST /v1/certificates/{serial}/mail/resend`, the certificate was sent again three times in the last hour or six in the last 24 hours. `Retry-After` is 3600; `detail` says which. |
 
 An unavailable mail queue still returns 503 `certificate_mail_unavailable`
 before the service checks the scope. Repeating an `all` request within
@@ -641,6 +643,20 @@ An unseen draft or archived Event returns 404. Missing permission returns
 | 429 | `event_message_rate_limited` | Five messages in 24 hours for this Event. Retry-After gives whole seconds, rounded up |
 | 503 | `audit_unavailable` | The Team audit record could not be opened |
 | 503 | `event_message_directory_unavailable` | The verified address directory could not be read to decide who a message reaches. Retry-After gives 30 seconds |
+
+## Raffles
+
+`POST /v1/events/{id}/raffles` ([raffle.md](raffle.md)).
+
+| Status | `code` | Extension | When |
+|---|---|---|---|
+| 400 | `raffle_invalid` | | the title, a criterion or a number of places is not one the raffle takes |
+| 400 | `request_key_too_long` | | the `Idempotency-Key` is longer than 128 characters |
+| 409 | `raffle_too_few_candidates` | `eligible` | fewer eligible Tickets than winners |
+| 409 | `idempotency_conflict` | | the person already used this `Idempotency-Key` for another draw of the Event |
+
+A replay of an `Idempotency-Key` is no refusal: `201` and the raffle the first
+request drew, as it is now.
 
 ## The year's members as an audience
 

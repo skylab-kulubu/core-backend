@@ -7,13 +7,21 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // EnqueueMail writes one row of certificate_mails. The table's two unique
 // indexes (one issued mail per certificate, one queued mail per
 // certificate) turn a repeat into nothing: false.
 func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+	return enqueueMail(ctx, s.pool, m)
+}
+
+func enqueueMail(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, m Mail) (bool, error) {
+	tag, err := db.Exec(ctx, `
 		INSERT INTO certificate_mails (id, certificate_id, event_id, reason, requested_by, resend_scope)
 		VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'resend' THEN 'one' END)
 		ON CONFLICT DO NOTHING`, m.ID, m.CertificateID, m.EventID, m.Reason, nullableUUIDPtr(m.RequestedBy))
@@ -21,6 +29,64 @@ func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// ResendMail holds the certificate for its transaction, so two requests with
+// one key, or two at the limit, are answered one after the other. The limits
+// are read after the insert, which alone says whether a mail is new: one over
+// them is rolled back.
+func (s *PostgresStore) ResendMail(ctx context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error) {
+	var out MailResend
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var locked uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM certificates WHERE id = $1 FOR NO KEY UPDATE`, m.CertificateID).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var hash *string
+		if requestHash != "" {
+			hash = &requestHash
+			var queued bool
+			err := tx.QueryRow(ctx, `SELECT queued FROM certificate_mail_resends WHERE certificate_id = $1 AND request_hash = $2`, m.CertificateID, requestHash).Scan(&queued)
+			if err == nil {
+				out = oneResend(queued)
+				out.Replayed = true
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		queued, err := enqueueMail(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		if queued {
+			var hour, day int
+			if err := tx.QueryRow(ctx, `
+				SELECT count(*) FILTER (WHERE created_at > now() - make_interval(secs => $2)),
+				       count(*) FILTER (WHERE created_at > now() - make_interval(secs => $3))
+				FROM certificate_mail_resends WHERE certificate_id = $1 AND queued`, m.CertificateID, limits.Window.Seconds(), limits.DayWindow.Seconds()).Scan(&hour, &day); err != nil {
+				return err
+			}
+			if err := overResendLimits(limits, hour, day); err != nil {
+				return err
+			}
+		}
+		out = oneResend(queued)
+		if !queued && hash == nil {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO certificate_mail_resends (certificate_id, queued, request_hash) VALUES ($1, $2, $3)`, m.CertificateID, queued, hash)
+		return err
+	})
+	if err != nil {
+		return MailResend{}, err
+	}
+	return out, nil
 }
 
 // ClaimMails takes due rows whose lease is free, counts the try, decides how

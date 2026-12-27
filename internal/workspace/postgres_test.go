@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -16,11 +15,8 @@ import (
 // series as it stands now makes its days.
 func TestMaterializeDropsAPlanOfAnEditedSeries(t *testing.T) {
 	t.Parallel()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := NewPostgresStore(pool)
 	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	team, by := uuid.New(), uuid.New()

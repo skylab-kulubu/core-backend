@@ -15,7 +15,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -204,10 +203,7 @@ func (f *fixture) clock() time.Time {
 //	skyforms:access given to can, and to WEBLAB
 func newFixture(t *testing.T, mode accessreview.Mode) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := &fixture{pool: pool, dir: &realm{Memory: identity.NewMemory()}, seasons: season.NewMemoryStore(), season: uuid.New(),
 		audit: teamaudit.NewPostgres(pool), users: user.NewPostgresStore(pool), groups: map[string]uuid.UUID{}, people: map[string]uuid.UUID{},
 		post: &postbox{sent: map[string]mail.AccessReview{}}, now: firstDay.Add(9 * time.Hour)}

@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -18,11 +17,8 @@ import (
 // store does; Postgres' core_name_fold folds as user.FoldName does, and the
 // search reads the two folded name indexes.
 func TestPostgresSearchNames(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	// Every letter of the Latin blocks one by one, the Turkish ones and a
 	// decomposed İ, and a name with non-Turkish capitals: Postgres and Go
 	// fold alike.

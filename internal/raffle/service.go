@@ -125,7 +125,11 @@ func (s *Service) Preview(ctx context.Context, p authz.Principal, eventID uuid.U
 // Draw draws a raffle: the eligible Tickets under the Event's raffle lock,
 // a seed from crypto/rand, and the order Order makes of them. Its Team
 // audit row (raffle.draw) is opened first: without it nothing is drawn.
-func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID, req Request) (Raffle, error) {
+// A request repeated with its requestKey (the caller's Idempotency-Key on
+// this Event, "" for none) draws nothing and answers the raffle the first
+// one drew, as it is now; ErrIdempotencyConflict when it asks for another
+// draw.
+func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID, req Request, requestKey string) (Raffle, error) {
 	ev, err := s.operable(ctx, p, eventID)
 	if err != nil {
 		return Raffle{}, err
@@ -138,6 +142,15 @@ func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID
 	if err != nil {
 		return Raffle{}, ErrForbidden
 	}
+	hash, err := ticket.RequestHash(requestKey)
+	if err != nil {
+		return Raffle{}, err
+	}
+	if prior, err := s.Store.ByRequest(ctx, eventID, actor, hash); err == nil {
+		return repeated(req, prior)
+	} else if !errors.Is(err, ErrNotFound) {
+		return Raffle{}, err
+	}
 	record, err := s.beginAudit(ctx, p, ev, teamaudit.ActionRaffleDraw)
 	if err != nil {
 		return Raffle{}, err
@@ -149,7 +162,7 @@ func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		record.Finish(ctx, err, nil)
 		return Raffle{}, err
 	}
-	drawn, err := s.Store.Draw(ctx, eventID, func(pastWinners map[uuid.UUID]bool) (Raffle, error) {
+	drawn, replayed, err := s.Store.Draw(ctx, eventID, actor, hash, func(pastWinners map[uuid.UUID]bool) (Raffle, error) {
 		if !req.Criteria.ExcludePastWinners {
 			pastWinners = map[uuid.UUID]bool{}
 		}
@@ -185,17 +198,34 @@ func (s *Service) Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		}
 		return r, nil
 	})
+	if err == nil && replayed && !req.drew(drawn) {
+		// Another draw took the key while this row was opened.
+		err = ErrIdempotencyConflict
+	}
 	record.Finish(ctx, err, func(after *teamaudit.State) {
-		if err == nil {
-			after.Raffle = &teamaudit.RaffleInfo{
-				ID: drawn.ID.String(), Eligible: drawn.EligibleCount, Winners: drawn.WinnerCount, Alternates: drawn.AlternateCount,
-			}
+		if err != nil {
+			return
+		}
+		after.Raffle = &teamaudit.RaffleInfo{
+			ID: drawn.ID.String(), Eligible: drawn.EligibleCount, Winners: drawn.WinnerCount, Alternates: drawn.AlternateCount,
+		}
+		if replayed {
+			// The same request, sent at once, drew while this row was opened.
+			after.Reason = "replayed"
 		}
 	})
 	if err != nil {
 		return Raffle{}, err
 	}
 	return answer(drawn), nil
+}
+
+// repeated answers req, sent with the key prior was drawn with.
+func repeated(req Request, prior Raffle) (Raffle, error) {
+	if !req.drew(prior) {
+		return Raffle{}, ErrIdempotencyConflict
+	}
+	return answer(prior), nil
 }
 
 func (s *Service) seed() ([SeedSize]byte, error) {

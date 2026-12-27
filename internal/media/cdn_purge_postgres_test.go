@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -22,10 +21,7 @@ func newPurgeQueueDatabase(t *testing.T) *media.PostgresStore {
 
 func newPurgeQueuePool(t *testing.T) (*media.PostgresStore, *pgxpool.Pool) {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	return media.NewPostgresStore(pool), pool
 }
 

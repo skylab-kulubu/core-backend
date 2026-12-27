@@ -187,6 +187,12 @@ jobs:
           key: go-build-${{ runner.os }}-${{ github.run_id }}
           restore-keys: go-build-${{ runner.os }}-
 
+      # Go marks a cache entry it uses with the time, but not one marked in the
+      # last hour (mtimeInterval in cmd/go/internal/cache). Whatever is older
+      # than this file when the cache is saved, no step used.
+      - if: env.SAVE_CACHE == 'true'
+        run: touch -d '65 minutes ago' "$RUNNER_TEMP/build-cache-in-use"
+
       - name: gofmt
         run: |
           unformatted="$(gofmt -l .)"
@@ -253,6 +259,16 @@ jobs:
       - name: Build the tests with -race
         if: env.SAVE_CACHE == 'true'
         run: go test -race -count=1 -run '^$' ./... > /dev/null
+
+      # Each run starts from the last one's cache and adds to it; Go itself drops
+      # an entry only after five days. Unpacking the pile took every job about
+      # four minutes. An entry is a file or, for a program, a directory.
+      - name: Drop what this run did not use from the build cache
+        if: env.SAVE_CACHE == 'true'
+        run: |
+          du -sh ~/.cache/go-build
+          find ~/.cache/go-build -mindepth 2 -maxdepth 2 ! -newer "$RUNNER_TEMP/build-cache-in-use" -exec rm -rf {} +
+          du -sh ~/.cache/go-build
 
       - if: env.SAVE_CACHE == 'true' && steps.mod-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

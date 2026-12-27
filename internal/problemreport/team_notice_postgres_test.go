@@ -17,7 +17,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -91,10 +90,7 @@ type teamNoticeRig struct {
 
 func newTeamNoticeRig(t *testing.T, on bool) *teamNoticeRig {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	r := &teamNoticeRig{t: t, pool: pool, store: NewPostgresStore(pool), team: uuid.New(), leaders: &mutableLeaders{}, sky: &noticeSky{status: http.StatusCreated}}
 	r.svc = NewService(r.store, owners{"skyapp": r.team})
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}

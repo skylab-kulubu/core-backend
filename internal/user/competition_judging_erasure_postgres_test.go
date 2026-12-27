@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -17,11 +16,8 @@ import (
 // handed in goes with it, also where a teammate's file keeps the version; one on
 // somebody else's submission stays.
 func TestAnonymizationForgetsTheJudge(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, mate, outsider := uuid.New(), uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "person@example.test", mate: "mate@example.test", outsider: "outsider@example.test"} {

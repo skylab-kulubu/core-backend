@@ -15,7 +15,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
 	"github.com/skylab-kulubu/core-backend/internal/feedbackmail"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -92,11 +91,8 @@ func formURL(id uuid.UUID) string { return "https://forms.yildizskylab.com/" + i
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &fixture{pool: pool, store: feedback.NewPostgresStore(pool), mail: &mailer{},
 		event: uuid.New(), sessionA: uuid.New(), sessionB: uuid.New(),
 		formEvent: uuid.New(), formA: uuid.New(), formB: uuid.New(),

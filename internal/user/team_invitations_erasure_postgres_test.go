@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -15,10 +14,7 @@ import (
 // too, no invitation names them, and the counts of their addresses go.
 func TestAnonymizationErasesTeamInvitations(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	address := func(id uuid.UUID) string { return id.String() + "@example.test" }

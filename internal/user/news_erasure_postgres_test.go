@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -22,11 +21,8 @@ type newsErasure struct {
 
 func newNewsErasure(t *testing.T) newsErasure {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	w := newsErasure{t: t, pool: pool, users: user.NewPostgresStore(pool), person: uuid.New(), other: uuid.New()}
 	for id, p := range map[uuid.UUID]user.Profile{
 		w.person: {Email: "isil.oz@example.test", FirstName: "Işıl", LastName: "Öz"},

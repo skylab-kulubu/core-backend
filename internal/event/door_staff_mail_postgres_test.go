@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/doorstaffmail"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -17,11 +16,8 @@ import (
 // later; one already on it and every change while the mail is off queue
 // nothing. The queue's claim, wait and done.
 func TestAddingDoorStaffQueuesTheirMail(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	people := user.NewService(user.NewPostgresStore(pool))
 	ada, cem := uuid.New(), uuid.New()

@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -60,10 +59,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := &fixture{pool: pool, mail: &fakeMailer{}, now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
 	// Place, Guessr and Forms may assert a verified address here; in
 	// production nobody may until CONTACT_CONSENT_VERIFIED_CLIENTS names them.

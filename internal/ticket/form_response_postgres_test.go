@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -64,10 +63,7 @@ type formResponsePostgres struct {
 
 func startFormResponsePostgres(t *testing.T) formResponsePostgres {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	return formResponsePostgres{
 		pool: pool, events: event.NewPostgresStore(pool), users: user.NewPostgresStore(pool), dir: identity.NewMemory(),
 	}

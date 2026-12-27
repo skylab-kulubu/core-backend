@@ -2,6 +2,7 @@ package raffle
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -36,8 +37,13 @@ type Store interface {
 	PastWinners(ctx context.Context, eventID uuid.UUID) (map[uuid.UUID]bool, error)
 	// Draw runs build under the Event's raffle lock, with the past winners
 	// read under it, and keeps the raffle it returns with its entries: two
-	// draws at once never both pass over the same past winners.
-	Draw(ctx context.Context, eventID uuid.UUID, build func(pastWinners map[uuid.UUID]bool) (Raffle, error)) (Raffle, error)
+	// draws at once never both pass over the same past winners. A raffle by
+	// already drew on the Event with requestHash ("" for none) is answered
+	// instead, replayed true: of two repeated requests at once, one draws.
+	Draw(ctx context.Context, eventID, by uuid.UUID, requestHash string, build func(pastWinners map[uuid.UUID]bool) (Raffle, error)) (r Raffle, replayed bool, err error)
+	// ByRequest is the raffle by drew on the Event with requestHash;
+	// ErrNotFound for none.
+	ByRequest(ctx context.Context, eventID, by uuid.UUID, requestHash string) (Raffle, error)
 	List(ctx context.Context, eventID uuid.UUID) ([]Summary, error)
 	// Get is the raffle with its entries and eligible list; ErrNotFound for
 	// one of another Event.
@@ -100,21 +106,35 @@ func (m *Memory) pastWinners(eventID uuid.UUID) map[uuid.UUID]bool {
 	return out
 }
 
-func (m *Memory) Draw(_ context.Context, eventID uuid.UUID, build func(map[uuid.UUID]bool) (Raffle, error)) (Raffle, error) {
+func (m *Memory) Draw(ctx context.Context, eventID, by uuid.UUID, requestHash string, build func(map[uuid.UUID]bool) (Raffle, error)) (Raffle, bool, error) {
 	m.draw.Lock()
 	defer m.draw.Unlock()
+	if prior, err := m.ByRequest(ctx, eventID, by, requestHash); !errors.Is(err, ErrNotFound) {
+		return prior, err == nil, err
+	}
 	m.mu.Lock()
 	past := m.pastWinners(eventID)
 	m.mu.Unlock()
 	r, err := build(past)
 	if err != nil {
-		return Raffle{}, err
+		return Raffle{}, false, err
 	}
-	r.Entries = slices.Clone(r.Entries)
+	r.Entries, r.requestHash = slices.Clone(r.Entries), requestHash
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.raffles = append(m.raffles, r)
-	return m.read(len(m.raffles) - 1), nil
+	return m.read(len(m.raffles) - 1), false, nil
+}
+
+func (m *Memory) ByRequest(_ context.Context, eventID, by uuid.UUID, requestHash string) (Raffle, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, r := range m.raffles {
+		if requestHash != "" && r.requestHash == requestHash && r.EventID == eventID && r.DrawnBy != nil && r.DrawnBy.ID == by {
+			return m.read(i), nil
+		}
+	}
+	return Raffle{}, ErrNotFound
 }
 
 // read is raffle i as Get answers it: names filled from the candidates.

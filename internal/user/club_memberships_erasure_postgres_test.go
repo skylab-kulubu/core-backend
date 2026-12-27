@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/membership"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -27,10 +26,7 @@ type membershipErasure struct {
 func newMembershipErasure(t *testing.T) membershipErasure {
 	t.Helper()
 	ctx := t.Context()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	e := membershipErasure{t: t, pool: pool, users: user.NewPostgresStore(pool), store: membership.NewPostgresStore(pool, nil), person: uuid.New(), other: uuid.New()}
 	for id, profile := range map[uuid.UUID]user.Profile{
 		e.person: {Email: "Silinecek@example.test", SchoolEmail: "silinecek@std.yildiz.edu.tr", FirstName: "Silinecek", LastName: "Kişi"},

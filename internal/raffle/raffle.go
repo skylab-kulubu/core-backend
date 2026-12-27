@@ -10,6 +10,7 @@ package raffle
 
 import (
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -149,6 +150,14 @@ func (r Request) normalize() (Request, error) {
 	return r, nil
 }
 
+// drew reports whether r is the raffle this request (normalized) asks for,
+// whatever happened to its places since.
+func (r Request) drew(prior Raffle) bool {
+	return prior.Title == r.Title && prior.WinnerCount == r.Winners &&
+		prior.AlternateCount == min(r.Alternates, prior.EligibleCount-prior.WinnerCount) &&
+		reflect.DeepEqual(prior.Criteria, r.Criteria)
+}
+
 // normalizeReason trims a forfeit's reason and checks its length.
 func normalizeReason(raw string) (string, error) {
 	reason := strings.TrimSpace(raw)
@@ -209,6 +218,9 @@ type Raffle struct {
 	// eligible are the eligible Tickets in their list's order: only the
 	// verification answers them.
 	eligible []uuid.UUID
+	// requestHash is the digest of the draw request's Idempotency-Key
+	// (ticket.RequestHash), "" without one; never answered.
+	requestHash string
 }
 
 // Summary is a raffle on the Event's list.
@@ -265,6 +277,9 @@ var (
 	ErrNotWinner     = errors.New("raffle: entry is not a winner")
 	ErrNoAlternates  = errors.New("raffle: no alternates left")
 	ErrEventNotFound = errors.New("raffle: event not found")
+	// ErrIdempotencyConflict is an Idempotency-Key its drawer already used
+	// for another draw of the Event (409 idempotency_conflict).
+	ErrIdempotencyConflict = errors.New("raffle: the key was used for another draw")
 )
 
 // TooFewError is ErrTooFew with the eligible count.

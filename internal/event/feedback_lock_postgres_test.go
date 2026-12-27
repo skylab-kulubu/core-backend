@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/optional"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
@@ -19,11 +18,8 @@ import (
 // write under a lock per form, so exactly one of them wins. A trigger holds
 // each write open, which without the lock lets both checks pass.
 func TestFormPlacesAreDecidedOneWriteAtATime(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `
 		CREATE FUNCTION slow_event_write() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$;
@@ -74,11 +70,8 @@ func TestFormPlacesAreDecidedOneWriteAtATime(t *testing.T) {
 
 // The same for two Sessions, and a Session against an Event: one wins.
 func TestSessionFormPlacesAreDecidedOneWriteAtATime(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := pool.Exec(ctx, `
 		CREATE FUNCTION slow_write() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$;

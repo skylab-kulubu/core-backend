@@ -27,7 +27,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/s3test"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/transit"
@@ -85,10 +84,7 @@ func newDirectEnv(t *testing.T, limits media.DirectUploadLimits) *directEnv {
 // database connections (0: pgxpool's default).
 func newDirectEnvWithPool(t *testing.T, limits media.DirectUploadLimits, maxConns int32) *directEnv {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	if maxConns > 0 {
 		config := pool.Config().Copy()
 		config.MaxConns = maxConns

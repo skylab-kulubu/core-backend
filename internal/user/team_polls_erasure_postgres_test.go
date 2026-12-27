@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -15,11 +14,8 @@ import (
 // too: one that holds the person's full name or address goes whole, a title,
 // which cannot be empty, as "[silindi]"; every other text and the counts stay.
 func TestAnonymizationClearsThePollsThatNameThePerson(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, person, user.Profile{Email: "isil.oz@example.test", FirstName: "Işıl", LastName: "Öz"}); err != nil {

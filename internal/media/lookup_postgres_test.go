@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -16,11 +15,8 @@ import (
 // are turned into keys in Go (lookupKeyOf): the two must agree, and a whole
 // batch is read through the index.
 func TestLookupKeyInTheDatabase(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 
 	t.Run("the same key as Go's", func(t *testing.T) {
 		id := uuid.NewString()

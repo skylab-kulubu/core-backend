@@ -745,9 +745,10 @@ func (s *PostgresStore) anonymizeAccount(ctx context.Context, id uuid.UUID, at t
 		`UPDATE certificate_fonts SET uploaded_by = NULL WHERE uploaded_by = $1`,
 		`UPDATE certificate_event_state SET attendance_finalized_by = NULL WHERE attendance_finalized_by = $1`,
 		`UPDATE certificate_batches SET requested_by = NULL WHERE requested_by = $1`,
-		// Who drew a raffle or forfeited a place is forgotten; the raffle
-		// stays (docs/raffle.md).
-		`UPDATE event_raffles SET drawn_by = NULL WHERE drawn_by = $1`,
+		// Who drew a raffle (with their request's Idempotency-Key's digest)
+		// or forfeited a place is forgotten; the raffle stays
+		// (docs/raffle.md).
+		`UPDATE event_raffles SET drawn_by = NULL, request_hash = NULL WHERE drawn_by = $1`,
 		`UPDATE event_raffle_entries SET forfeited_by = NULL WHERE forfeited_by = $1`,
 		`UPDATE event_raffle_entries SET promoted_by = NULL WHERE promoted_by = $1`,
 		// Who made or revoked an attendance display link is forgotten; the

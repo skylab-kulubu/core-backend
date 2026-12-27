@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -35,10 +34,7 @@ func memoryMine(t *testing.T) mineFixture {
 
 func postgresMine(t *testing.T) (mineFixture, *pgxpool.Pool) {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := mineFixture{events: event.NewPostgresStore(pool), store: competitor.NewPostgresStore(pool), me: uuid.New()}
 	if _, _, err := user.NewPostgresStore(pool).Upsert(t.Context(), user.User{ID: f.me, Email: "me@example.test", FirstName: "Ada"}); err != nil {
 		t.Fatal(err)

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // attendance rows stay as counts without them; every record they wrote
 // forgets them. Another person's rows stay as they are.
 func TestAnonymizationEmptiesTheTeamWorkspace(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "kisi@example.test", other: "baska@example.test"} {
@@ -84,11 +80,8 @@ func TestAnonymizationEmptiesTheTeamWorkspace(t *testing.T) {
 // without them; every record they wrote forgets them. Another person's
 // assignment, submission and own words stay.
 func TestAnonymizationEmptiesTheTeamTasks(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "kisi@example.test", other: "baska@example.test"} {
@@ -156,11 +149,8 @@ func TestAnonymizationEmptiesTheTeamTasks(t *testing.T) {
 // wrote it; a note that names the person, or holds an address of theirs, is
 // emptied whoever wrote it, and one that names somebody else stays.
 func TestAnonymizationEmptiesTheTeamStatusUpdates(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, profile := range map[uuid.UUID]user.Profile{
