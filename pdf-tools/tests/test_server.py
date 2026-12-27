@@ -185,8 +185,11 @@ def test_a_workers_start_is_not_the_jobs_time(monkeypatch):
         pool.close()
 
 
-@pytest.mark.parametrize("main", [helpers.stillborn_worker, helpers.slow_worker])
-def test_a_worker_that_does_not_get_ready_is_not_the_pdfs(monkeypatch, main):
+@pytest.mark.parametrize(
+    ("main", "why"),
+    [(helpers.stillborn_worker, "died while it started (exit code 0)"), (helpers.slow_worker, "took longer than 1 s to start")],
+)
+def test_a_worker_that_does_not_get_ready_is_not_the_pdfs(monkeypatch, capsys, main, why):
     monkeypatch.setattr(worker, "main", main)
     monkeypatch.setattr(worker, "START_SECONDS", 1.0)
     pool = Pool(size=1, timeout=10.0, queue_wait=5.0, memory_mib=0)
@@ -195,6 +198,7 @@ def test_a_worker_that_does_not_get_ready_is_not_the_pdfs(monkeypatch, main):
             pool.run("inspect", fixtures.turkish())
         assert e.value.code == "internal"
         assert pool._idle.qsize() == 1
+        assert capsys.readouterr().err == f"pdf-tools: a worker {why}\n"
     finally:
         pool.close()
 

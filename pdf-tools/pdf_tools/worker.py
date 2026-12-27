@@ -194,14 +194,18 @@ class Pool:
 
     @staticmethod
     def _started(w: _Worker) -> bool:
-        """Waits for a new worker to be ready; False when it dies first or
-        takes longer than START_SECONDS."""
+        """Waits for a new worker to be ready; False, with why on stderr,
+        when it dies first or takes longer than START_SECONDS."""
+        why = f"took longer than {START_SECONDS:g} s to start"
         try:
             if w.conn.poll(START_SECONDS):  # type: ignore[attr-defined]
                 w.conn.recv()  # type: ignore[attr-defined]
                 w.ready = True
         except (EOFError, OSError):
-            pass
+            w.process.join(timeout=1)
+            why = f"died while it started (exit code {w.process.exitcode})"
+        if not w.ready:
+            print(f"pdf-tools: a worker {why}", file=sys.stderr, flush=True)
         return w.ready
 
     def _job(self, w: _Worker, op: str, args: tuple, timeout: float) -> tuple[_Worker, object]:
