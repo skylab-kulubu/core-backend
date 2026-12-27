@@ -319,6 +319,7 @@ jobs:
       - name: Start fetching what the integration tests use
         run: |
           for image in redis:7-alpine openbao/openbao:2.7.0 clamav/clamav:1.5.4-debian \
+            dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020 \
             rabbitmq:4.2-management-alpine@sha256:643139a7e9b4d7e2c1d6a06295d0296c3c58e5de7666a09630b4564a15c951cd; do
             nohup docker pull --quiet "$image" >/dev/null 2>&1 &
           done
