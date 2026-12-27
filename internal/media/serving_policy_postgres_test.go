@@ -7,17 +7,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresServingPolicyBackfillRewritesOnlyLegacyObjects(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	uploader := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, uploader, user.Profile{
 		Email: "serving-owner@example.com", FirstName: "Serving", LastName: "Owner", Username: "serving-owner",

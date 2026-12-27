@@ -3845,6 +3845,25 @@ $guard$)
 				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
 				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
 		) = 2`,
+	// One raffle per drawer and Idempotency-Key of an Event.
+	20261226320000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.event_raffles') AND convalidated
+			  AND conname = 'event_raffles_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.event_raffles_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(event_id, drawn_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
+	// The record of one certificate's resends and its two indexes.
+	20261226330000: `
+		SELECT 1
+		WHERE to_regclass('public.certificate_mail_resends') IS NOT NULL
+		  AND to_regclass('public.certificate_mail_resends_recent_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

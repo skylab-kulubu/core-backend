@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // their writer, and the notes or a decision that hold their full name or
 // address go whole; every other text stays as it was.
 func TestAnonymizationClearsTheMinutesThatNameThePerson(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, single := uuid.New(), uuid.New()
 	for id, p := range map[uuid.UUID]user.Profile{

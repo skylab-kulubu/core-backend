@@ -13,7 +13,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/recordnotice"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -66,10 +65,7 @@ func (o *outbox) RecordMail(_ context.Context, typ, _, email, fullName string, v
 
 func newOutbox(t *testing.T) *outbox {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	return &outbox{t: t, pool: pool, direct: map[string]bool{}, viaGroup: map[string]bool{}}
 }
 

@@ -7799,6 +7799,10 @@
                     },
                     "queued": {
                         "type": "integer"
+                    },
+                    "replayed": {
+                        "description": "Replayed: a request with the same Idempotency-Key was answered\nbefore; nothing new was written. Only for one certificate.",
+                        "type": "boolean"
                     }
                 },
                 "type": "object"
@@ -19483,7 +19487,7 @@
                         "type": "object"
                     },
                     "changes": {
-                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). It can also\nbe \"replayed\" on event.message.send when another submit won the race.",
+                        "description": "Changes is how many changes a refused write of the list asked for\n(its one denied row); Reason is why a row was written without a\nwrite of the list (\"copy\": an Event's copy carried it). It can also\nbe \"replayed\" on event.message.send and raffle.draw when another\nsubmit won the race.",
                         "type": "integer"
                     },
                     "client": {
@@ -28194,7 +28198,7 @@
         },
         "/certificates/{serial}/mail/resend": {
             "post": {
-                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
+                "description": "Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Sertifika başına saatte 3, günde 6 gönderim, anahtarlı ya da anahtarsız; aşılınca 429 certificate_resend_rate_limited (Retry-After 3600). İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.",
                 "operationId": "resendCertificateMail",
                 "parameters": [
                     {
@@ -28202,6 +28206,14 @@
                         "in": "path",
                         "name": "serial",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
                         "schema": {
                             "type": "string"
                         }
@@ -28217,6 +28229,16 @@
                             }
                         },
                         "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Idempotency-Key 128 karakterden uzun (request_key_too_long)"
                     },
                     "401": {
                         "content": {
@@ -28267,6 +28289,16 @@
                             }
                         },
                         "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Sertifikanın gönderim sınırı aşıldı (certificate_resend_rate_limited)"
                     },
                     "503": {
                         "content": {
@@ -48005,7 +48037,7 @@
                 ]
             },
             "post": {
-                "description": "Ölçütlere uyan biletler arasından winners (1–100) kazanan ve alternates (0–100) yedek çeker; yedekler kazananlardan arta kalanla sınırlanır. title en çok 120 karakter, boşsa \"Çekiliş\". Kazanandan az aday varsa 409 raffle_too_few_candidates (eligible: aday sayısı). Çekiliş crypto/rand ile ve doğrulanabilir (sky-raffle-v1): kayıt uygun biletleri, listenin özetini, tohumu ve algoritmayı tutar. Önce Ekip denetim kaydı açılır; açılamazsa çekilmez (503 audit_unavailable). Kimse e-postalanmaz. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) okuyamaz da (403); servis hesabı reddedilir. Kapı görevlisi bu yetkiyi taşımaz. Taslağı göremeyene 404, görüp yetkisi olmayana 403. Arşivdeki etkinlik 404. Yanıt saklanmaz (no-store).",
+                "description": "Ölçütlere uyan biletler arasından winners (1–100) kazanan ve alternates (0–100) yedek çeker; yedekler kazananlardan arta kalanla sınırlanır. title en çok 120 karakter, boşsa \"Çekiliş\". Kazanandan az aday varsa 409 raffle_too_few_candidates (eligible: aday sayısı). Çekiliş crypto/rand ile ve doğrulanabilir (sky-raffle-v1): kayıt uygun biletleri, listenin özetini, tohumu ve algoritmayı tutar. Önce Ekip denetim kaydı açılır; açılamazsa çekilmez (503 audit_unavailable). Aynı kişinin aynı Idempotency-Key ve içerikle ikinci isteği yeniden çekmez, ilk çekilişi şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Yeni anahtar, ya da anahtarsız istek, yeni bir çekiliştir. Kimse e-postalanmaz. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) okuyamaz da (403); servis hesabı reddedilir. Kapı görevlisi bu yetkiyi taşımaz. Taslağı göremeyene 404, görüp yetkisi olmayana 403. Arşivdeki etkinlik 404. Yanıt saklanmaz (no-store).",
                 "operationId": "drawRaffle",
                 "parameters": [
                     {
@@ -48015,6 +48047,14 @@
                         "required": true,
                         "schema": {
                             "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İsteğin tekrar anahtarı: çeken kişiye ve etkinliğe özel, en çok 128 karakter",
+                        "in": "header",
+                        "name": "Idempotency-Key",
+                        "schema": {
                             "type": "string"
                         }
                     }
@@ -48050,7 +48090,7 @@
                                 }
                             }
                         },
-                        "description": "Kimlik geçersiz (invalid_id, param), gövde JSON değil (invalid_body) ya da istek geçersiz (raffle_invalid)"
+                        "description": "Kimlik geçersiz (invalid_id, param), gövde JSON değil (invalid_body), istek geçersiz (raffle_invalid) ya da Idempotency-Key 128 karakterden uzun (request_key_too_long)"
                     },
                     "401": {
                         "content": {
@@ -48090,7 +48130,7 @@
                                 }
                             }
                         },
-                        "description": "Kazanan sayısından az aday (raffle_too_few_candidates, eligible)"
+                        "description": "Kazanan sayısından az aday (raffle_too_few_candidates, eligible) ya da anahtar başka bir çekilişte kullanılmış (idempotency_conflict)"
                     },
                     "413": {
                         "content": {

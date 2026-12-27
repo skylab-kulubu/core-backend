@@ -9,16 +9,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 func TestPostgresProblemReport(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	person := authz.Principal{ID: uuid.NewString()}
 	other := authz.Principal{ID: uuid.NewString()}
 	for _, p := range []authz.Principal{person, other} {

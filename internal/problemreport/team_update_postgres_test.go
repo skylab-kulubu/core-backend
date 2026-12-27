@@ -7,17 +7,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresProblemReportTeamUpdate(t *testing.T) {
 	ctx := t.Context()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	reporter, actor, other := uuid.New(), uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{reporter, actor, other} {
 		if _, err := pool.Exec(ctx, `INSERT INTO users(id,email,first_name,last_name) VALUES($1,$2,'Ada','A')`, id, id.String()+"@example.test"); err != nil {

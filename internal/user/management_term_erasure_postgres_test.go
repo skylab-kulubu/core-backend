@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -15,11 +14,8 @@ import (
 // term mails that go to them or name them, and forgets them as the one who
 // granted another's term (docs/management-membership-terms.md).
 func TestAnonymizationDeletesTheManagementTerms(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, other := uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "kisi@example.test", other: "baska@example.test"} {

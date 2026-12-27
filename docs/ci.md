@@ -48,9 +48,11 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   digest and copied out of it while Go builds; 6.1, as the frame service's
   Alpine ffmpeg. Not apt: `apt-get update` hung often enough to fail shards.
 - Each shard runs one PostgreSQL 18 server; with `CORE_TEST_POSTGRES_URL` set,
-  `testpostgres.Start` gives each test a database of its own on it (created,
-  then dropped with its connections), instead of a container of its own.
-  Locally, without the variable, every test still gets its own container.
+  `testpostgres` gives each test a database of its own on it (created, then
+  dropped with its connections). `StartMigrated` copies it from a template the
+  migrations ran on once for the package; `Start` gives an empty one, for the
+  tests of the migrations. Locally, without the variable, the tests of a
+  package share a container of their own.
 - **`gate`** is the one check to require. It fails when a job fails or is
   cancelled, and in a full run that tested when any job was skipped. After
   the shards passed it also merges their timings into the `test-timings-*`
@@ -61,7 +63,9 @@ Two workflows: **Checks** (`.github/workflows/checks.yml`) tests, **GHCR**
   `production` are never cancelled: a release waits for its commit's run.
 - Caches (Actions): the module cache by `go.sum` and the build cache (with
   the `-race` test builds) are saved by `lint` on `main`'s pushes and the
-  nightly run, and every job restores them; after a `go.sum` change a job
+  nightly run, and every job restores them; before saving, `lint` drops the
+  build cache entries its run did not use, so the cache does not grow from run
+  to run; after a `go.sum` change a job
   starts from the latest module cache (`restore-keys`) instead of none. The test cache is not used
   (`-count=1`): the database and Docker tests depend on what Go does not see.
 

@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/skylab-kulubu/core-backend/internal/coreevents"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/skykit-go/events"
 	"github.com/skylab-kulubu/skykit-go/testkit/rabbitmq"
@@ -153,12 +152,9 @@ func TestRelayBroker(t *testing.T) {
 	}
 	broker.Ctl(t, "set_policy", "-p", rabbitmq.Vhost, "--apply-to", "exchanges", "events", `^[a-z]+\.events$`, `{"alternate-exchange":"unrouted"}`)
 
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	config := events.Broker{Host: broker.Host, Port: broker.Port, Vhost: rabbitmq.Vhost,
 		Username: coreUser, Password: corePassword, ConnectionName: "core-backend"}
 	publishing := events.NewPublishConnection(config)

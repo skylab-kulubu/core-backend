@@ -5,18 +5,14 @@ import (
 	"testing"
 
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 // The database lists the places as the memory store does: one per name and
 // point, the latest first, drafts only when asked, archived Events never.
 func TestPostgresListsPlaces(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	placesFixture(t, store)
 	team, err := store.ListPlaces(ctx, "WEBLAB", true, 20)

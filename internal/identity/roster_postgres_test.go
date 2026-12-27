@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -33,10 +32,7 @@ func (c *rosterQueries) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQuery
 // (a deletion marker without a row), and the placeholder subject.
 func TestPublicRosterReadsProfilesInOneQueryAndLeavesOutErasedPeopleOnPostgres(t *testing.T) {
 	ctx := context.Background()
-	plain := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, plain); err != nil {
-		t.Fatal(err)
-	}
+	plain := testpostgres.StartMigrated(t)
 	config := plain.Config()
 	queries := &rosterQueries{}
 	config.ConnConfig.Tracer = queries

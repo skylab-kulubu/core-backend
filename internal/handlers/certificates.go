@@ -66,6 +66,14 @@ func certError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusConflict, "Conflict", eventStatusCode(err))
 	case errors.Is(err, certificate.ErrResendTooSoon):
 		return problemCode(c, fiber.StatusTooManyRequests, "Too Many Requests", "resend_too_soon")
+	case errors.Is(err, certificate.ErrResendLimited):
+		c.Set(fiber.HeaderRetryAfter, "3600")
+		return problemDetailCode(c, fiber.StatusTooManyRequests, "Too Many Requests",
+			"Bu sertifika son bir saatte 3 kez gönderildi.", certificate.CodeResendRateLimited)
+	case errors.Is(err, certificate.ErrResendDailyLimited):
+		c.Set(fiber.HeaderRetryAfter, "3600")
+		return problemDetailCode(c, fiber.StatusTooManyRequests, "Too Many Requests",
+			"Bu sertifika son 24 saatte 6 kez gönderildi.", certificate.CodeResendRateLimited)
 	case errors.Is(err, certificate.ErrJustificationRequired):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "justification_required")
 	case errors.Is(err, certificate.ErrJustificationTooLong):

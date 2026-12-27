@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -16,11 +15,8 @@ import (
 // The database derives active as the Go code does (status.go), for the reads
 // and for the active list's filter, on every row of the derivation table.
 func TestPostgresStoreDerivesActive(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	now := time.Now()
 	want := map[uuid.UUID]statusCase{}
@@ -73,11 +69,8 @@ func TestPostgresStoreDerivesActive(t *testing.T) {
 // Create writes the status (published when none is given, with when and by
 // whom); Update does not.
 func TestPostgresStoreWritesStatusOnCreateOnly(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	actor := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, actor, user.Profile{Email: "publisher@example.test"}); err != nil {
@@ -143,11 +136,8 @@ func TestPostgresStoreWritesStatusOnCreateOnly(t *testing.T) {
 // published_by is a current-identity link like archived_by: a person whose
 // account is being erased cannot be named, and the create fails whole.
 func TestPostgresStoreRefusesAPublisherBeingErased(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	actor := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, actor, user.Profile{Email: "leaving@example.test"}); err != nil {

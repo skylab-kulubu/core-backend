@@ -7,17 +7,13 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestCreateRollsBackEventWhenDoorStaffGuardRejects(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	eventID := uuid.New()
 	_, err := store.Create(ctx, event.Event{
@@ -40,11 +36,8 @@ func TestCreateRollsBackEventWhenDoorStaffGuardRejects(t *testing.T) {
 }
 
 func TestUpdateRollsBackEventAndDoorStaffReplacementWhenGuardRejects(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	staffID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, staffID, user.Profile{Email: "door-staff@example.test"}); err != nil {

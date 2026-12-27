@@ -22,7 +22,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/transit"
 	"github.com/skylab-kulubu/core-backend/internal/transit/transittest"
@@ -84,11 +83,8 @@ func (d *skyNumberLog) directoryOps(op string) int {
 
 func newReadLinkSubjectsHTTP(t *testing.T) readLinkSubjectsHTTP {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	// The respondent signed in to core to upload.
 	if _, _, err := user.NewService(users).Ensure(ctx, respondentHTTP.ID, user.Profile{Email: "respondent@example.com", Username: "respondent"}); err != nil {

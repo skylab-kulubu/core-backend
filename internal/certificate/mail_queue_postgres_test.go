@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -20,11 +19,8 @@ import (
 // latest mail is the certificate's state; the row goes with its
 // certificate.
 func TestPostgresCertificateMailQueue(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	start := time.Now().Add(-48 * time.Hour)
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{Name: "ARTLAB", Location: "YTÜ", OwnerTeam: "ARTLAB", StartDate: &start})
 	if err != nil {
@@ -169,11 +165,8 @@ func TestPostgresCertificateMailQueue(t *testing.T) {
 // its Ticket, and later claims keep it, but for a Notification SkyNotify
 // refused for want of its type.
 func TestPostgresCertificateMailWay(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	start := time.Now().Add(-48 * time.Hour)
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{Name: "ARTLAB", Location: "YTÜ", OwnerTeam: "ARTLAB", StartDate: &start})
 	if err != nil {

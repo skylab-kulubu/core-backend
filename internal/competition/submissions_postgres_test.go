@@ -410,7 +410,7 @@ func TestPostgresASubmissionThatWaitedForTheCloseIsRefused(t *testing.T) {
 			t.Fatalf("the submission did not wait: %v", err)
 		case <-time.After(20 * time.Millisecond):
 		}
-		if err := h.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FROM competitions%')`).Scan(&waiting); err != nil {
+		if err := h.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM competitions%')`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 	}

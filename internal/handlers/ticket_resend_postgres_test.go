@@ -14,7 +14,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -23,11 +22,8 @@ import (
 // three an hour, 409 with a code when no mail can go; the renewal 200 with
 // the Ticket (its code, never its key) and whether the mail was queued.
 func TestTicketResendRoutes(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	events := event.NewPostgresStore(pool)
 	store := ticket.NewPostgresStore(pool)
 	store.NotifyCreated(true)

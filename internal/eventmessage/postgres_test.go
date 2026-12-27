@@ -15,7 +15,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/guestlink"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -37,11 +36,8 @@ type pgMessages struct {
 
 func postgresMessages(t *testing.T) *pgMessages {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := t.Context()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	events := event.NewPostgresStore(pool)
 	ev, err := events.Create(ctx, event.Event{Name: "Kulüp günü", OwnerTeam: "WEBLAB", Location: "Salon", Status: event.StatusPublished})
 	if err != nil {

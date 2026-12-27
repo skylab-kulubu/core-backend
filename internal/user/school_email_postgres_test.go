@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -14,11 +13,8 @@ import (
 // FindBySchoolEmail finds active accounts by their school e-mail, whatever
 // its case, as the memory store does; an empty address finds nobody.
 func TestFindBySchoolEmail(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	for name, store := range map[string]interface {
 		Upsert(context.Context, user.User) (user.User, bool, error)
 		FindBySchoolEmail(context.Context, string) ([]user.User, error)

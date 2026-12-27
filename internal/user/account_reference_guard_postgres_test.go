@@ -11,18 +11,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestSelfRequestedDeletionPassesActorGuardAtomically(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "self-delete@example.test"}); err != nil {
@@ -58,11 +54,8 @@ func TestSelfRequestedDeletionPassesActorGuardAtomically(t *testing.T) {
 }
 
 func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "reference-guard@example.test"}); err != nil {
@@ -165,11 +158,8 @@ func TestDeletionMarkerRejectsNewSubjectLinksAndDetachedCompetitorReinstate(t *t
 }
 
 func TestInFlightTicketWriterCommitsBeforeDeletionAndIsThenDetached(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "in-flight-ticket@example.test"}); err != nil {
@@ -234,11 +224,8 @@ func TestInFlightTicketWriterCommitsBeforeDeletionAndIsThenDetached(t *testing.T
 }
 
 func TestDirectSQLDeletionMarkerWaitsForGuardedSubjectWriter(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "direct-marker-race@example.test"}); err != nil {
@@ -317,11 +304,8 @@ func TestDirectSQLDeletionMarkerWaitsForGuardedSubjectWriter(t *testing.T) {
 }
 
 func TestActorReferenceGuardsAreInstalledAndSerializeWithDeletion(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	expectedTriggers := []string{
 		"events_require_active_archiver",
 		"events_require_active_publisher",
@@ -431,11 +415,8 @@ func TestActorReferenceGuardsAreInstalledAndSerializeWithDeletion(t *testing.T) 
 }
 
 func TestCompetitorCrossWithdrawAcquiresSubjectAndActorLocksInOneOrder(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	lowID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	highID := uuid.MustParse("ffffffff-ffff-ffff-ffff-fffffffffff1")

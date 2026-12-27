@@ -10,18 +10,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestPostgresAccountAnonymizationDetachesIdentityAndPreservesHistory(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	service := user.NewService(store)
 	subjectID := uuid.MustParse("11111111-2222-3333-4444-555555555555")
@@ -227,11 +223,8 @@ func TestPostgresAccountAnonymizationDetachesIdentityAndPreservesHistory(t *test
 }
 
 func TestConcurrentAnonymizersAcquireReferenceTableLocksWithoutUpgradeDeadlock(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	firstID := uuid.New()
 	secondID := uuid.New()

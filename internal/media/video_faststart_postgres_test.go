@@ -17,7 +17,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/faststart/mp4test"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/s3test"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -35,11 +34,8 @@ type faststartDatabase struct {
 
 func newFaststartDatabase(t *testing.T) *faststartDatabase {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	uploader := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, uploader, user.Profile{Email: "video@example.test"}); err != nil {
 		t.Fatal(err)

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/skylab-kulubu/core-backend/db"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
@@ -77,11 +76,8 @@ func TestChannelSQLKeepsWhatShorturlKeeps(t *testing.T) {
 // reads a day's rows, not every click ever kept. The migration's predicate
 // is the one the rule is built from.
 func TestURLHitsScrubReadsItsPartialIndex(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	up, err := fs.ReadFile(db.UpSQL, "migrations/"+urlHitsIndexMigration)
 	if err != nil {
 		t.Fatal(err)

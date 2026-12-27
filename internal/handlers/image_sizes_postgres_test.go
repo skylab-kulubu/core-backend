@@ -20,7 +20,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -50,10 +49,7 @@ func newImageSizesFixture(t *testing.T) imageSizesFixture {
 func newImageSizesFixtureInMode(t *testing.T, mode media.AddressMode) imageSizesFixture {
 	t.Helper()
 	ctx := context.Background()
-	plain := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, plain); err != nil {
-		t.Fatal(err)
-	}
+	plain := testpostgres.StartMigrated(t)
 	config := plain.Config()
 	queries := &queryCounter{}
 	config.ConnConfig.Tracer = queries

@@ -21,7 +21,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/instagramimport"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -101,11 +100,8 @@ type newsImportFixture struct {
 // memory, with core's News service as the server makes it.
 func newNewsImportFixture(t *testing.T) *newsImportFixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &newsImportFixture{pool: pool, yk: uuid.New(), member: uuid.New(), dir: t.TempDir(),
 		inscribed: &memoryInscribed{items: map[string]*news.InscribedItem{}}}
 	dir := identity.NewMemory()

@@ -24,7 +24,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/s3test"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
@@ -161,11 +160,8 @@ func newNewsEnv(t *testing.T, mode news.Mode) *newsEnv {
 // newNewsEnvWith is newNewsEnv whose service publishes to inscribed.
 func newNewsEnvWith(t *testing.T, mode news.Mode, inscribed news.Inscribed) *newsEnv {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	e := &newsEnv{t: t, keys: testauth.New(t), dir: identity.NewMemory(), ids: map[string]string{}, people: map[string]uuid.UUID{},
 		pool: pool, audit: teamaudit.NewMemory(), published: uuid.New(), draftEvent: uuid.New(), season: uuid.New(),
 		inscribed: inscribed, notify: newNewsNotify()}

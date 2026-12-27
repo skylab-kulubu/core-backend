@@ -124,7 +124,7 @@ type Service interface {
 	// ProcessMails sends due certificate mails (MaintainMails); ResendMail
 	// and ResendEventMails queue them again (docs/certificate-mail.md).
 	ProcessMails(ctx context.Context, limit int) (int, error)
-	ResendMail(ctx context.Context, p authz.Principal, serial string) (MailResend, error)
+	ResendMail(ctx context.Context, p authz.Principal, serial, requestKey string) (MailResend, error)
 	ResendEventMails(ctx context.Context, p authz.Principal, eventID uuid.UUID, scope string) (MailResend, error)
 	// IssueAwards queues the Award certificates of a Competition's
 	// published version, AwardCertificates is their state, PreviewAward an

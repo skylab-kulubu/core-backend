@@ -9,18 +9,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 // Once a job's lease runs out and another claim takes it, the earlier holder
 // can neither renew, complete nor fail it; the new holder can.
 func TestPostgresJobLeaseFencesTheEarlierHolder(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	start := time.Now().Add(48 * time.Hour)
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{Name: "kira", Location: "YTÜ", OwnerTeam: "WEBLAB", StartDate: &start})
 	if err != nil {

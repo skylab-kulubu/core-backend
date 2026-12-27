@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -19,11 +18,8 @@ import (
 // one the person handed in again, another Entrant's and every version's number,
 // time and status stay, without them. A version left with nothing is emptied.
 func TestAnonymizationClearsWhatThePersonHandedIn(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	person, mate, gone, organizer := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for id, email := range map[uuid.UUID]string{person: "person@example.test", mate: "mate@example.test", gone: "gone@example.test", organizer: "org@example.test"} {

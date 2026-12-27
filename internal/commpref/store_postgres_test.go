@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -21,10 +20,7 @@ func on(v bool) *bool { return &v }
 // NULLs), nil deletes it, erasure deletes every row of the person and a
 // second erasure finds none, a deleted team's rows go.
 func TestStores(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	stores := map[string]commpref.Store{"postgres": commpref.NewPostgresStore(pool), "memory": commpref.NewMemoryStore()}
 	for name, store := range stores {
 		t.Run(name, func(t *testing.T) {
@@ -153,11 +149,8 @@ func TestStores(t *testing.T) {
 // too, the read for a send takes everyone in one query, and erasure deletes
 // the rows.
 func TestEventChoicesOnTheTable(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := commpref.NewPostgresStore(pool)
 	svc := commpref.NewService(commpref.Config{}, store, nil, nil)
 	person, silent := uuid.New(), uuid.New()

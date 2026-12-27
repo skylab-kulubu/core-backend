@@ -14,7 +14,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -76,10 +75,7 @@ func (f *fixture) clock() time.Time {
 
 func newFixture(t *testing.T, mode membershipterm.Mode) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := &fixture{pool: pool, store: membershipterm.NewPostgresStore(pool), dir: identity.NewMemory(), seasons: season.NewMemoryStore(),
 		audit: teamaudit.NewPostgres(pool), mail: &mailSpy{on: true}, now: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)}
 	f.audit.SetClock(f.clock)

@@ -327,7 +327,7 @@ func TestErasureLocksItemsByID(t *testing.T) {
 func (f *fixture) waitsFor(t *testing.T, pattern string, done <-chan error) {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); f.scalar(t, `SELECT count(*) FROM pg_stat_activity
-		WHERE wait_event_type = 'Lock' AND query LIKE $1`, pattern) == 0; time.Sleep(10 * time.Millisecond) {
+		WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE $1`, pattern) == 0; time.Sleep(10 * time.Millisecond) {
 		select {
 		case err := <-done:
 			t.Fatalf("it did not wait: %v", err)

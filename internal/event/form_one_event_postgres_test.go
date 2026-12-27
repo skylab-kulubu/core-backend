@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -18,11 +17,8 @@ import (
 // (ADR 0069). A form two Events listed before the
 // rule stays on both, and their writes go through.
 func TestApplicationFormOnOneEventInPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	svc := event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
 	shared := formURL(uuid.New())
@@ -89,11 +85,8 @@ func TestApplicationFormOnOneEventInPostgres(t *testing.T) {
 // write, so one of them wins (review 360-2, 2026-11-22). A trigger holds
 // each write open, which without the lock lets both checks pass.
 func TestRestoreAndBindingAreDecidedOneAtATime(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	svc := event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
 	for round := range 3 {

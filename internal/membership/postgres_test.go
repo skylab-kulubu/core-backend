@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/membership"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -32,10 +31,7 @@ type club struct {
 
 func newClub(t *testing.T) *club {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	c := &club{t: t, pool: pool, seasons: season.NewPostgresStore(pool), users: user.NewPostgresStore(pool)}
 	c.store = membership.NewPostgresStore(pool, func() time.Time {
 		c.mu.Lock()

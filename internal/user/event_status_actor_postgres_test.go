@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -17,11 +16,8 @@ import (
 // (account-lifecycle.md): account erasure clears them and keeps the Event,
 // and once the account is being erased neither can name it.
 func TestAnonymizationClearsTheEventPublisherAndCanceller(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	actor := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, actor, user.Profile{Email: "organizer@example.test"}); err != nil {

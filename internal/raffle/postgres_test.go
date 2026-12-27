@@ -3,6 +3,7 @@ package raffle_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -13,7 +14,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -26,11 +26,8 @@ import (
 // two draws at once never share a winner, and the Team audit record takes
 // the raffle rows on an event editor's basis.
 func TestPostgresRaffle(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{Name: "ARTLAB", Location: "YTÜ", OwnerTeam: "YK", AttendanceRule: certificate.RuleCount})
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +130,7 @@ func TestPostgresRaffle(t *testing.T) {
 		wg.Go(func() {
 			drawn[i], errs[i] = svc.Draw(ctx, lead, ev.ID, raffle.Request{
 				Criteria: raffle.Criteria{MinCounted: &three, EnteredOn: "2026-11-27", ExcludePastWinners: true}, Winners: 1,
-			})
+			}, "")
 		})
 	}
 	wg.Wait()
@@ -149,7 +146,7 @@ func TestPostgresRaffle(t *testing.T) {
 		t.Fatalf("eligible %d and %d, want 3 and 2", drawn[0].EligibleCount, drawn[1].EligibleCount)
 	}
 	// Members only: 3 eligible, so of the 2 alternates asked 1 is drawn.
-	r, err := svc.Draw(ctx, lead, ev.ID, raffle.Request{Title: "Kapanış", Criteria: raffle.Criteria{TicketType: raffle.TypeRegistered}, Winners: 2, Alternates: 2})
+	r, err := svc.Draw(ctx, lead, ev.ID, raffle.Request{Title: "Kapanış", Criteria: raffle.Criteria{TicketType: raffle.TypeRegistered}, Winners: 2, Alternates: 2}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +203,29 @@ func TestPostgresRaffle(t *testing.T) {
 		}
 	}
 
+	// Two requests with one key at once: one raffle, both answer it.
+	keyed := *svc
+	keyed.Attendance = newTogether(svc.Attendance, 2)
+	repeat := raffle.Request{Title: "Tek", Criteria: raffle.Criteria{MinCounted: &three}, Winners: 1}
+	for i := range 2 {
+		wg.Go(func() { drawn[i], errs[i] = keyed.Draw(ctx, lead, ev.ID, repeat, "k-1") })
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil || !reflect.DeepEqual(drawn[0], drawn[1]) {
+		t.Fatalf("one key at once: %v %v, %s and %s", errs[0], errs[1], drawn[0].ID, drawn[1].ID)
+	}
+	// Later too, and nothing else is drawn with it.
+	if again, err := svc.Draw(ctx, lead, ev.ID, repeat, "k-1"); err != nil || !reflect.DeepEqual(again, drawn[0]) {
+		t.Fatalf("repeated: %v %+v", err, again)
+	}
+	repeat.Winners = 2
+	if _, err := svc.Draw(ctx, lead, ev.ID, repeat, "k-1"); !errors.Is(err, raffle.ErrIdempotencyConflict) {
+		t.Fatalf("the key with another draw: %v", err)
+	}
+	if list, err := svc.List(ctx, lead, ev.ID); err != nil || len(list) != 4 {
+		t.Fatalf("%d raffles, %v", len(list), err)
+	}
+
 	// Erasure forgets who drew and forfeited and the reason on the erased
 	// holder's Ticket; the places stay.
 	erase := func(id uuid.UUID) {
@@ -241,13 +261,17 @@ func TestPostgresRaffle(t *testing.T) {
 	if drawnBy != nil || forfeitedBy != nil || promotedBy != nil {
 		t.Fatalf("actors kept after erasure: %v %v %v", drawnBy, forfeitedBy, promotedBy)
 	}
+	var keys int
+	if err := pool.QueryRow(ctx, `SELECT count(request_hash) FROM event_raffles`).Scan(&keys); err != nil || keys != 0 {
+		t.Fatalf("%d key digests kept after erasure, %v", keys, err)
+	}
 	if v2, err := svc.Verification(ctx, lead, ev.ID, r.ID); err != nil || raffle.Verify(v2) != nil {
 		t.Fatalf("verification after erasure: %v", err)
 	}
 
 	// A guest's forfeit reason goes with their address: erasing the account
 	// of that address clears it on the guest Ticket's place.
-	g, err := svc.Draw(ctx, lead, ev.ID, raffle.Request{Criteria: raffle.Criteria{TicketType: raffle.TypeGuest}, Winners: 1, Alternates: 1})
+	g, err := svc.Draw(ctx, lead, ev.ID, raffle.Request{Criteria: raffle.Criteria{TicketType: raffle.TypeGuest}, Winners: 1, Alternates: 1}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

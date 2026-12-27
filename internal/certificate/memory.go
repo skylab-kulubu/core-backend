@@ -28,6 +28,8 @@ type MemoryStore struct {
 	finalizedSource map[uuid.UUID]string
 	// mails is the certificate mail queue (mail_queue_memory.go).
 	mails []*memoryMail
+	// resends is certificate_mail_resends.
+	resends []memoryResend
 	// resendAllAt is when "Herkese yeniden gönder" last ran, by Event.
 	resendAllAt map[uuid.UUID]time.Time
 	// fonts are the certificate fonts (font_store.go).

@@ -21,7 +21,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -208,10 +207,7 @@ func (d *answerDesk) expireLease() {
 const superseded = "skipped/superseded"
 
 func TestPostgresAnswerNotice(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	run := func(name string, f func(*testing.T, *answerDesk)) {
 		t.Run(name, func(t *testing.T) { f(t, newAnswerDesk(t, pool)) })
 	}
@@ -524,10 +520,7 @@ func TestPostgresAnswerNotice(t *testing.T) {
 // each text goes at most once, in the order it was saved, and the last one
 // goes last.
 func TestPostgresAnswerEditsWhileSending(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	const saves = 40
 	d := newAnswerDesk(t, pool)
 	d.inbox.onWire = func(string) { time.Sleep(rand.N(4 * time.Millisecond)) }
