@@ -221,7 +221,8 @@ A 4xx is the input's: the same request fails again. A 5xx may pass later.
   is read); one page, except for `/v1/inspect`; at most 5000 spans.
 - Two worker processes do the PDF and font work; a job runs at most 15 s (a
   font job 10 s, of which OTS has 7), then its worker is killed and
-  replaced. A job waits at most 10 s for a worker; at
+  replaced. A new worker loads its libraries first, 10 s at most; that is not
+  the job's time. A job waits at most 10 s for a worker; at
   most 4 requests are in at once. A worker is replaced after 200 jobs, and
   when it dies; one that cannot be started is tried again on the next job.
 - Each worker's data (heap, private writable memory) is capped at 300 MiB
