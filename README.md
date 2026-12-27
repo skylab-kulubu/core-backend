@@ -421,7 +421,7 @@ make test         # go test ./...
   changes it), or use the server `CORE_TEST_POSTGRES_URL` names. Each test has a database of its own:
   `testpostgres.StartMigrated` copies a template the migrations ran on once for the package, `Start` gives an
   empty one (for the tests of the migrations).
-- Redis, RabbitMQ, OpenBao and ClamAV tests start their own containers; without Docker they skip (CI fails on a skip).
+- Redis, RabbitMQ, OpenBao, ClamAV and S3 (Garage) tests start their own containers; without Docker they skip (CI fails on a skip).
 - `pdf-tools/` has its own pytest suite, run inside its image (`pdf-tools/README.md`).
 - `test/erasure-harness/run.sh` brings up a whole local stack and runs the account erasure scenarios end to end.
 
