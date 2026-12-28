@@ -144,14 +144,17 @@ func (s solving) count(t *testing.T, sql string, args ...any) (n int) {
 	return n
 }
 
-// earlier moves everything that was tried and won so far that much back.
+// earlier moves everything that was tried and won so far that much back. The
+// ledger refuses it otherwise.
 func (s solving) earlier(t *testing.T, by string) {
 	t.Helper()
 	for _, sql := range []string{
-		`UPDATE competition_flag_attempts SET submitted_at = submitted_at - $1::interval`,
-		`UPDATE competition_submissions SET occurred_at = occurred_at - $1::interval, recorded_at = recorded_at - $1::interval`,
+		`ALTER TABLE competition_submissions DISABLE TRIGGER competition_submissions_append_only`,
+		`UPDATE competition_flag_attempts SET submitted_at = submitted_at - '` + by + `'::interval`,
+		`UPDATE competition_submissions SET occurred_at = occurred_at - '` + by + `'::interval, recorded_at = recorded_at - '` + by + `'::interval`,
+		`ALTER TABLE competition_submissions ENABLE TRIGGER competition_submissions_append_only`,
 	} {
-		if _, err := s.pool.Exec(t.Context(), sql, by); err != nil {
+		if _, err := s.pool.Exec(t.Context(), sql); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,7 +320,7 @@ func TestPostgresFlagRules(t *testing.T) {
 
 	// Wrong ones of a minute count together, on any task; a right one does not
 	// and is not even compared until the minute is over.
-	s.change(t, `{"wrongPerMinute":3}`)
+	s.change(t, `{"preset":"ctfd-dynamic","wrongPerMinute":3}`)
 	if got, err := s.try(t, "Ada", kripto, "yanlış"); err != nil || got.Correct {
 		t.Fatalf("the third in a minute: %+v, %v", got, err)
 	}
@@ -430,7 +433,7 @@ func TestPostgresATeamSolvesOnce(t *testing.T) {
 	s.run(t, c)
 	s.id, s.first = c.ID, c.Stages[0].ID
 	s.people = map[string]authz.Principal{"Ada": {ID: ada.OwnerID.String()}, "Grace": {ID: grace.OwnerID.String()}}
-	s.change(t, `{"wrongPerMinute":60}`)
+	s.change(t, `{"preset":"ctfd-dynamic","wrongPerMinute":60}`)
 	web, kripto := s.task(t, "web-1", `{}`), s.task(t, "kripto-1", `{"maxAttempts":4}`)
 	hint := s.hints(t, kripto, competition.Hint{Cost: 30, Text: "Üç harfli"})[0].ID
 
