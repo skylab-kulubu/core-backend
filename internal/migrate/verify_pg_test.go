@@ -11,9 +11,26 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 )
 
+// removedLater names the verify files a later migration ends: version → the
+// migration that drops what the file looks for. A released file can neither
+// change nor go, so the drop is written here, with its reason.
+var removedLater = map[string]string{}
+
+// needsReleased names the verify files that say 0 only once an earlier
+// migration ran: version → that migration. A file that looks for a dropped
+// column says 1 before the column is there, one that reads a table fails
+// before the table is. Only a migration that is already in production may
+// stand here, with its reason: in one release the two would stop it.
+var needsReleased = map[string]string{}
+
 // Every <version>.verify.sql says 1 once its migration ran and 0 without it:
 // the release reads it before and after. Newest first, each migration is
 // taken back down to the oldest one that has the file.
+//
+// A release asks all its files before its first migration runs, and the test
+// does not know where a release starts. So a file still says 0, and does not
+// fail, as the migrations before its own are taken back too (those without a
+// file are in production).
 func TestVerifyFilesTellTheirMigration(t *testing.T) {
 	const dir = "../../db/migrations"
 	verify, err := filepath.Glob(filepath.Join(dir, "*.verify.sql"))
@@ -24,38 +41,50 @@ func TestVerifyFilesTellTheirMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slices.Sort(verify)
 	slices.Sort(downs)
 	slices.Reverse(downs)
-	oldest, _, _ := strings.Cut(filepath.Base(verify[0]), ".")
+	queries := map[string]string{}
+	var versions []string
+	for _, file := range verify {
+		query, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version, _, _ := strings.Cut(filepath.Base(file), ".")
+		queries[version] = string(query)
+		versions = append(versions, version)
+	}
+	slices.Sort(versions)
 
 	pool := postgresPool(t)
 	ctx := context.Background()
 	if err := migrate.Apply(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	checked := 0
+	says := func(version, when string, want int) {
+		t.Helper()
+		var got int
+		if err := pool.QueryRow(ctx, queries[version]).Scan(&got); err != nil || got != want {
+			t.Errorf("%s.verify.sql says %d %s, want %d: %v", version, got, when, want, err)
+		}
+	}
+	for _, version := range versions {
+		if removedLater[version] == "" {
+			says(version, "at the end", 1)
+		} else {
+			says(version, "at the end", 0)
+		}
+	}
+	var undone []string
 	for _, down := range downs {
-		version, _, _ := strings.Cut(filepath.Base(down), "_")
-		if version < oldest {
+		next, _, _ := strings.Cut(filepath.Base(down), "_")
+		if next < versions[0] {
 			break
 		}
-		says := func(want int) {
-			t.Helper()
-			query, err := os.ReadFile(filepath.Join(dir, version+".verify.sql"))
-			if os.IsNotExist(err) {
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got int
-			if err := pool.QueryRow(ctx, string(query)).Scan(&got); err != nil || got != want {
-				t.Errorf("%s.verify.sql says %d, want %d: %v", version, got, want, err)
-			}
-			checked++
+		if queries[next] != "" {
+			says(next, "after", 1)
+			undone = append(undone, next)
 		}
-		says(1)
 		sql, err := os.ReadFile(down)
 		if err != nil {
 			t.Fatal(err)
@@ -63,9 +92,13 @@ func TestVerifyFilesTellTheirMigration(t *testing.T) {
 		if _, err := pool.Exec(ctx, string(sql)); err != nil {
 			t.Fatalf("%s: %v", filepath.Base(down), err)
 		}
-		says(0)
+		for _, version := range undone {
+			if version == next || next > needsReleased[version] {
+				says(version, "before "+next, 0)
+			}
+		}
 	}
-	if checked != 2*len(verify) {
-		t.Errorf("%d checks of %d verify files", checked, len(verify))
+	if len(undone) != len(versions) {
+		t.Errorf("%d of %d verify files have a migration", len(undone), len(versions))
 	}
 }
