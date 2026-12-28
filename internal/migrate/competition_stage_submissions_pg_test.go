@@ -18,17 +18,17 @@ const (
 )
 
 // undoStageSubmissions rolls back the Competition submissions, whose triggers
-// use the Media attachments' function, and the judging, whose scores name
-// their versions, so that an older down migration can run; applying again
-// brings them back.
+// use the Media attachments' function, the predictions, whose triggers do too,
+// and the judging, whose scores name their versions, so that an older down
+// migration can run; applying again brings them back.
 func undoStageSubmissions(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	for _, down := range []string{judgingDown, stageSubmissionsDown} {
+	for _, down := range []string{predictionsDown, judgingDown, stageSubmissionsDown} {
 		if _, err := pool.Exec(context.Background(), readDown(t, down)); err != nil {
 			t.Fatalf("%s: %v", down, err)
 		}
 	}
-	if _, err := pool.Exec(context.Background(), `DELETE FROM schema_migrations WHERE version IN (`+stageSubmissionsVersion+`, `+judgingVersion+`)`); err != nil {
+	if _, err := pool.Exec(context.Background(), `DELETE FROM schema_migrations WHERE version IN (`+stageSubmissionsVersion+`, `+judgingVersion+`, `+predictionsVersion+`)`); err != nil {
 		t.Fatal(err)
 	}
 }

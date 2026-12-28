@@ -129,6 +129,9 @@ func (s *PostgresStore) ChangeStage(ctx context.Context, competitionID, stageID 
 		if ledger.judged, err = queryJudgedScores(ctx, tx, competitionID); err != nil {
 			return err
 		}
+		if ledger.predictions, err = queryPredictions(ctx, tx, `p.stage_id = $1 ORDER BY p.submitted_at, p.id`, stageID); err != nil {
+			return err
+		}
 		st := old
 		st.items = append([]Item{}, old.items...)
 		changed, err := change(list[0], &st, ledger)

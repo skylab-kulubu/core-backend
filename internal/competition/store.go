@@ -304,6 +304,9 @@ type Store interface {
 	// counts included, but for what one gave an Entrant they are in
 	// themselves.
 	JudgedScores(ctx context.Context, competitionID uuid.UUID) ([]JudgedScore, error)
+	// Predictions are all that were sent for the Competition's Stages, both
+	// scores of each included, the earliest first.
+	Predictions(ctx context.Context, competitionID uuid.UUID) ([]Prediction, error)
 	// Awards are the Competition's Awards in the list's order, archived ones
 	// included.
 	Awards(ctx context.Context, competitionID uuid.UUID) ([]Award, error)

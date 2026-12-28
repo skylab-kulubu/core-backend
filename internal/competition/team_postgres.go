@@ -193,6 +193,9 @@ func (s *PostgresStore) ChangeTeam(ctx context.Context, in TeamChange) error {
 					return err
 				}
 			}
+			if err := dropTeamInvite(ctx, tx, in.EntrantID); err != nil {
+				return err
+			}
 		}
 		if len(in.AddTicketIDs) > 0 {
 			if err := holdTickets(ctx, tx, in.AddTicketIDs); err != nil {
