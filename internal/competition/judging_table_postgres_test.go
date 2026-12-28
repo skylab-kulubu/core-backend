@@ -546,8 +546,8 @@ func TestPostgresAnOldSumOfZScoresIsRead(t *testing.T) {
 	}
 	grace := j.person(t, "Grace")
 	j.assigned(t, grace, j.first)
-	j.gives(t, grace, j.sent(t, j.people["Ada"], link("https://example.com/a")), j.card(8, 8, ""))
-	j.gives(t, grace, j.sent(t, j.people["Bob"], link("https://example.com/b")), j.card(4, 4, ""))
+	j.gives(t, grace, j.sent(t, j.people["Ada"], link("https://example.com/a")), j.card(5, 5, ""))
+	j.gives(t, grace, j.sent(t, j.people["Bob"], link("https://example.com/b")), j.card(2, 2, ""))
 	j.advance(t, j.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: j.ids("Ada", "Bob")})
 
 	wantSeen(t, "the old sum", resultRows(j.preview(t, j.id).Rows), "1 Ada 50 (50+0), 2 Bob 0 (0+0)")
