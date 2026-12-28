@@ -18,6 +18,9 @@ from .errors import Problem
 # A worker is replaced after this many jobs (a long-lived PDF library holds
 # on to memory).
 JOBS_PER_WORKER = 200
+# How long a new worker may take to load its libraries, s. It is not the job's
+# time: a job that meets a worker still starting has its whole limit after.
+START_SECONDS = 10.0
 # Each worker's data cap, MiB (PDF_TOOLS_WORKER_MEMORY_MIB; 0 turns it off).
 DEFAULT_WORKER_MEMORY_MIB = 300
 
@@ -69,6 +72,7 @@ def main(conn, test_hooks: bool, memory_mib: int = 0) -> None:  # the child proc
     from . import fonts, ops  # noqa: F401
 
     _limit_memory(memory_mib)
+    conn.send("ready")
     while True:
         try:
             msg = conn.recv()
@@ -95,6 +99,8 @@ class _Worker:
     process: mp.Process
     conn: object
     jobs: int = 0
+    # Its libraries are loaded: it said so.
+    ready: bool = False
 
 
 def _memory_from_env() -> int:
@@ -106,7 +112,8 @@ def _memory_from_env() -> int:
 
 class Pool:
     """A fixed number of workers; a job waits for a free one at most
-    queue_wait seconds and runs at most timeout seconds. Each worker's data
+    queue_wait seconds and runs at most timeout seconds, counted once the
+    worker has started (START_SECONDS at most). Each worker's data
     is capped at memory_mib (0: no cap; None: PDF_TOOLS_WORKER_MEMORY_MIB,
     else 300)."""
 
@@ -185,6 +192,22 @@ class Pool:
         _, code, detail, extra = outcome
         raise Problem(code, detail, **extra)
 
+    @staticmethod
+    def _started(w: _Worker) -> bool:
+        """Waits for a new worker to be ready; False, with why on stderr,
+        when it dies first or takes longer than START_SECONDS."""
+        why = f"took longer than {START_SECONDS:g} s to start"
+        try:
+            if w.conn.poll(START_SECONDS):  # type: ignore[attr-defined]
+                w.conn.recv()  # type: ignore[attr-defined]
+                w.ready = True
+        except (EOFError, OSError):
+            w.process.join(timeout=1)
+            why = f"died while it started (exit code {w.process.exitcode})"
+        if not w.ready:
+            print(f"pdf-tools: a worker {why}", file=sys.stderr, flush=True)
+        return w.ready
+
     def _job(self, w: _Worker, op: str, args: tuple, timeout: float) -> tuple[_Worker, object]:
         """Runs one job on w; answers the worker to put back (w or its
         replacement) and the reply or a Problem."""
@@ -192,6 +215,9 @@ class Pool:
             w = self._replace(w)
             if not w.process.is_alive():
                 return w, Problem("internal", "no worker could be started")
+        if not w.ready and not self._started(w):
+            w = self._replace(w)
+            return w, Problem("internal", "no worker could be started")
         try:
             w.conn.send((op, args))  # type: ignore[attr-defined]
         except (OSError, EOFError, ValueError):

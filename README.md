@@ -393,6 +393,25 @@ so a migration that waits for a lock fails fast instead of holding the table's r
 (`internal/migrate` tests every file newer than 20261206160000). Such a file leaves nothing behind and the release
 before goes on serving: run the release again, it applies what is missing.
 
+**Verify file.** Each new migration comes with `db/migrations/<timestamp>.verify.sql`, one statement,
+`SELECT CASE WHEN <condition> THEN 1 ELSE 0 END;`: 0 before the migration, 1 after it and after the later ones of
+the same release. The release asks the files of all the migrations it brings before the first of them runs, so a file
+also says 0, without an error, while the earlier migrations of its release are missing. When one migration creates
+`notes` and the next adds a column to it, `'public.notes'::regclass` in the second file fails before the table is
+there and stops the release; `to_regclass('public.notes')` is NULL then and the file says 0:
+
+```sql
+SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = to_regclass('public.notes') AND attname = 'pinned' AND NOT attisdropped)
+THEN 1 ELSE 0 END;
+```
+
+`internal/migrate/verify_pg_test.go` asks every file before every earlier migration, back to the oldest one that has a
+file. A file that cannot say 0 without an earlier migration (it looks for a dropped column, or reads a table's rows)
+waits until that migration is in production, then its test's `needsReleased` names the two with the reason. A
+migration that drops what a released file looks for is named in `removedLater`: a released file never changes.
+
 **Migration job.** `core-backend migrate`, from the same image, applies the migrations and exits; the release runs it
 in a one-off container before the deploy ([ADR 0050](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0050-secrets-rotate-nightly-and-database-logins-alternate.md), [ADR 0105](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0105-production-changes-go-through-an-approved-github-pipeline-and-a-pull-agent-applies-them-on-the-server.md)). It opens no port, starts
 no worker and reads only the database address: `DATABASE_MIGRATIONS_URL` (the role that owns the schema; only the
@@ -421,7 +440,7 @@ make test         # go test ./...
   changes it), or use the server `CORE_TEST_POSTGRES_URL` names. Each test has a database of its own:
   `testpostgres.StartMigrated` copies a template the migrations ran on once for the package, `Start` gives an
   empty one (for the tests of the migrations).
-- Redis, RabbitMQ, OpenBao and ClamAV tests start their own containers; without Docker they skip (CI fails on a skip).
+- Redis, RabbitMQ, OpenBao, ClamAV and S3 (Garage) tests start their own containers; without Docker they skip (CI fails on a skip).
 - `pdf-tools/` has its own pytest suite, run inside its image (`pdf-tools/README.md`).
 - `test/erasure-harness/run.sh` brings up a whole local stack and runs the account erasure scenarios end to end.
 

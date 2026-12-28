@@ -68,6 +68,11 @@ const (
 	// with pdf_tools_unavailable; it never loops.
 	pdfToolsAttempts = 2
 	pdfToolsMaxWait  = 2 * time.Second
+	// pdfToolsBudget is the most one call takes, its second try included.
+	// At its slowest pdf-tools waits 10 s for a worker and 10 s for that
+	// one to start, and runs a PDF job 15 s; a font job runs 10 s, after 10
+	// more for the font before it (pdf-tools/README.md).
+	pdfToolsBudget = 45 * time.Second
 )
 
 // pngSignature opens every PNG file.
@@ -202,6 +207,8 @@ func (c *PDFToolsClient) call(ctx context.Context, path string, pdf []byte, para
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, pdfToolsBudget)
+	defer cancel()
 	var lastErr error
 	for attempt := 1; attempt <= pdfToolsAttempts; attempt++ {
 		body, retryAfter, err := c.post(ctx, path, form, contentType, accept, limit)
@@ -352,6 +359,6 @@ func (c *PDFToolsClient) client() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	// A job runs at most 15 s and waits at most 10 s for a worker.
-	return &http.Client{Timeout: 30 * time.Second, Transport: obs.Transport(nil)}
+	// call bounds the time (pdfToolsBudget).
+	return &http.Client{Transport: obs.Transport(nil)}
 }
