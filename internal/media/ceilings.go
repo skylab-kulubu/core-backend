@@ -104,6 +104,10 @@ var (
 	// ErrCeilingNewsImage: a News image (news_image) is a raster image,
 	// re-encoded (no SVG, no document).
 	ErrCeilingNewsImage = errors.New("media purpose catalogue: a News image is a re-encoded raster image")
+	// ErrCeilingCSV: a CSV proves no type in its bytes, any text is one, so
+	// only the files core alone reads (csvPurposes) accept it, and nothing
+	// else: private, with no read link.
+	ErrCeilingCSV = errors.New("media purpose catalogue: only an answer key and a file of predictions are CSV, private and core's own")
 )
 
 // MaxScanBytes is the largest file the malware scanner takes: clamd's
@@ -128,6 +132,10 @@ var videoPurposes = []string{PurposeVideo}
 // uploads them.
 var framePurposes = []string{PurposeVideoFrame}
 
+// csvPurposes are the only purposes that may accept CSV, and accept nothing
+// else.
+var csvPurposes = []string{PurposeCompetitionAnswerKey, PurposeCompetitionPrediction}
+
 // directTypes are the only types a Direct upload purpose may accept.
 var directTypes = []string{pdfType, zipType, mp4Type}
 
@@ -143,6 +151,7 @@ const (
 	zipType  = "application/zip"
 	docxType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+	csvType  = "text/csv"
 )
 
 func checkCeilings(p Purpose) error {
@@ -163,6 +172,10 @@ func checkCeilings(p Purpose) error {
 	}
 	if slices.Contains(framePurposes, p.Name) && !coreMadeImage(p) {
 		return fmt.Errorf("%s: %w", p.Name, ErrCeilingVideoFrame)
+	}
+	if csv := slices.Contains(csvPurposes, p.Name); csv != p.accepts(csvType) ||
+		csv && (len(p.Types) != 1 || p.Visibility != VisibilityPrivate || p.Attach != AttachCore) {
+		return fmt.Errorf("%s: %w", p.Name, ErrCeilingCSV)
 	}
 	limit := int64(MaxUploadBytes)
 	if p.Transport == TransportDirect {

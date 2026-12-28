@@ -177,6 +177,30 @@
       "attach": "core",
       "image": { "reencode": true, "max_dimension": 2560 }
     },
+    "competition_answer_key": {
+      "description": "The answer key of a Competition's Stage that files of predictions are scored against (docs/competition-predictions.md): uploaded by an organizer while COMPETITION_METRIC is on, linked by core to the Stage, read by core alone. Nobody gets a read link to it.",
+      "upload": "competition_metric",
+      "types": ["text/csv"],
+      "max_mib": 10,
+      "visibility": "private",
+      "encrypted": true,
+      "scan": false,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core"
+    },
+    "competition_prediction": {
+      "description": "A file of predictions an Entrant sent for a Competition's Stage (docs/competition-predictions.md): uploaded while COMPETITION_METRIC is on, linked by core to the prediction it is scored as, read by core alone. Nobody gets a read link to it.",
+      "upload": "competition_metric",
+      "types": ["text/csv"],
+      "max_mib": 10,
+      "visibility": "private",
+      "encrypted": true,
+      "scan": false,
+      "pending_ttl": "24h",
+      "transport": "single_step",
+      "attach": "core"
+    },
     "competition_submission": {
       "description": "A file handed in for a Competition's Stage (docs/competition-submissions.md): uploaded while Entrants hand in files, linked by core to one Entrant's submission, opened through a read link only by that Entrant's people and the Competition's organizers.",
       "upload": "competition_submitter",

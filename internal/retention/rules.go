@@ -81,6 +81,10 @@ const (
 	// docs/competition-submissions.md "Retention"), the Event's end + a year
 	// (ADR-0062). An award winner's last version is the Club archive's.
 	CompetitionSubmissionPeriod = 365 * day
+	// CompetitionPredictionPeriod: a file of predictions an Entrant sent for a
+	// Stage and who sent it (competition_predictions,
+	// docs/competition-predictions.md "Retention"), the Event's end + 90 days.
+	CompetitionPredictionPeriod = 90 * day
 	// FormRespondentPeriod: an Unticketed respondent (event_form_respondents,
 	// docs/form-respondents.md), the Event's end + 2 years, as a guest's
 	// identity (an Event without a date: the row's created_at).
@@ -227,6 +231,7 @@ func Rules(c Config, s Schema) []Rule {
 	rules = append(rules, clubMembershipRule(c))
 	rules = append(rules, competitionSubmissionRules()...)
 	rules = append(rules, competitionJudgingRules()...)
+	rules = append(rules, competitionPredictionRules()...)
 	return append(rules, auditRules(c)...)
 }
 
@@ -577,6 +582,26 @@ func competitionJudgingRules() []Rule {
 		where:      recorded + ended("ca.competition_id") + ` < $1`,
 		anchorless: recorded + ended("ca.competition_id") + ` IS NULL`,
 		set:        `actor_id = NULL`,
+	}}
+}
+
+// competitionPredictionRules take the files of predictions of a Competition
+// (docs/competition-predictions.md "Retention") 90 days after its Event, and who
+// sent each: its Media is detached and purged as any detached Media. The scores
+// stay; one nobody scored is not scored any more. An Event with no date is
+// counted and left.
+func competitionPredictionRules() []Rule {
+	const kept = `(cp.media_id IS NOT NULL OR cp.submitted_by IS NOT NULL) AND `
+	ended := `(SELECT ` + eventEndSQL("se") + ` FROM events se JOIN competitions sc ON sc.event_id = se.id WHERE sc.id = cp.competition_id)`
+	return []Rule{{
+		Name: "competition_prediction_files", Version: 1, Kind: KindSweep, Action: ActionScrub,
+		Table: "competition_predictions", alias: "cp", key: "id", Period: CompetitionPredictionPeriod,
+		where:      kept + ended + ` < $1`,
+		anchorless: kept + ended + ` IS NULL`,
+		set: `media_id = NULL, submitted_by = NULL, claimed_until = NULL,
+			failure = CASE state WHEN 'queued' THEN 'removed' ELSE failure END,
+			final_at = CASE state WHEN 'queued' THEN NULL ELSE final_at END,
+			state = CASE state WHEN 'queued' THEN 'failed' ELSE state END`,
 	}}
 }
 

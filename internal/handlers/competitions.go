@@ -133,6 +133,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
 	case errors.Is(err, competition.ErrStageChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
+	case errors.Is(err, competition.ErrPredictionsExist):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu aşamaya tahmin gönderildi. Ölçü, herkese açık puana giren satırların oranı ve cevap anahtarı artık değişmez.", "predictions_exist")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrLastStageEmpty):
@@ -150,6 +152,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
 	case errors.Is(err, event.ErrCancelled):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Etkinlik iptal edildi. İptal edilmiş etkinliğe yarışma eklenmez, arşivdeki yarışması geri alınmaz.", "event_cancelled")
+	case errors.Is(err, competition.ErrPredictsHere):
+		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Bu yarışmada yarışıyorsunuz. Gizli puanları sonuç ilan edilince görürsünüz.", "competes_here")
 	case errors.Is(err, competition.ErrCompetesHere):
 		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Bu yarışmada yarışıyorsunuz. Jürinin verdiği puanları sonuç ilan edilince görürsünüz.", "competes_here")
 	case errors.Is(err, competition.ErrJudgesHere):

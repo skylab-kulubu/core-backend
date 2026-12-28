@@ -294,6 +294,11 @@ type LeaderboardRow struct {
 	// Stage asks for, or one of them not on every criterion; absent when not,
 	// and in a Stage judges do not score.
 	PartiallyJudged bool `json:"partiallyJudged,omitempty"`
+	// PublicScore is the Entrant's best score on the public rows of the answer
+	// key, by which the table outside the organizers' screens ranks it, before
+	// the penalties and bonuses; Score is on the private rows. Absent in a Stage
+	// that files of predictions do not score.
+	PublicScore *scoring.Points `json:"publicScore,omitempty"`
 }
 
 // HistoryEvent is a row of a Competition's lifecycle record
@@ -343,9 +348,9 @@ type CopyWrite struct {
 	EventID  uuid.UUID
 	Name     *string
 	By       audit.Actor
-	// Judging is whether judges score (WithJudging): a judged Stage is scored by
-	// hand in the copy where they do not.
-	Judging bool
+	// Off are the strategies that are off (service.off): a Stage one of them
+	// scores is scored by hand in the copy.
+	Off []string
 }
 
 // CreateInput is a new Competition of an Event.
