@@ -2,6 +2,7 @@ package competition
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -257,6 +258,60 @@ func queryOpened(ctx context.Context, q querier, entrantID uuid.UUID) (map[uuid.
 	return out, err
 }
 
+// querySolves is how many Entrants had solved each of the Stage's Items at that
+// moment, as its table then has them (Past.at): the active ones in the Stage, by
+// what was written and not taken back yet, on the Items it had. The table itself
+// needs the whole ledger, and every look at the tasks asks this.
+func querySolves(ctx context.Context, q querier, competitionID uuid.UUID, st Stage, at time.Time) (map[uuid.UUID]int, error) {
+	var items []byte
+	err := q.QueryRow(ctx, `
+		SELECT strategy, items FROM competition_stage_past_settings
+		WHERE stage_id = $1 AND replaced_at > $2 ORDER BY replaced_at, config_version LIMIT 1`, st.ID, at).Scan(&st.Strategy, &items)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, err
+	default:
+		st.items = nil
+		if err := json.Unmarshal(items, &st.items); err != nil {
+			return nil, err
+		}
+	}
+	out := map[uuid.UUID]int{}
+	if !st.takesVerdicts() {
+		return out, nil
+	}
+	ids := []uuid.UUID{}
+	for _, item := range st.liveItems() {
+		ids = append(ids, item.ID)
+	}
+	rows, err := q.Query(ctx, `
+		WITH shown AS MATERIALIZED (
+			SELECT e.id FROM competition_entrants e
+			WHERE e.competition_id = $1 AND e.created_at <= $3
+			  AND COALESCE((SELECT a.data->>'from' FROM competition_audit_events a
+				WHERE a.competition_id = $1 AND a.kind = $4 AND a.at > $3 AND a.data->>'entrantId' = e.id::text
+				ORDER BY a.at, a.id LIMIT 1), e.status) = 'active'
+			  AND ($5 OR EXISTS (SELECT 1 FROM competition_advancements v
+				JOIN competition_advancement_entrants x ON x.advancement_id = v.id AND x.entrant_id = e.id
+				WHERE v.to_stage_id = $2 AND v.recorded_at <= $3 AND (v.revoked_at IS NULL OR v.revoked_at > $3)))
+		)
+		SELECT s.item_id, count(DISTINCT s.entrant_id) FROM competition_submissions s JOIN shown ON shown.id = s.entrant_id
+		WHERE s.stage_id = $2 AND s.item_id = ANY($6) AND s.verdict = 'accepted'
+		  AND s.recorded_at <= $3 AND s.occurred_at <= $3 AND (s.revoked_at IS NULL OR s.revoked_at > $3)
+		GROUP BY s.item_id`, competitionID, st.ID, at, string(audit.EntrantStatus), st.Position <= 1, ids)
+	if err != nil {
+		return nil, err
+	}
+	var id uuid.UUID
+	var solves int
+	_, err = pgx.ForEachRow(rows, []any{&id, &solves}, func() error {
+		out[id] = solves
+		return nil
+	})
+	return out, err
+}
+
 // queryWorth is what the Stage's tasks give now, but for those whose value says
 // how many solved them while the Entrants may not see that: the table is hidden
 // from them, another Stage's is shown, or a result is published. public is
@@ -291,28 +346,13 @@ func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stag
 	if !view.to(AudienceParticipants) || view.State == TablePublished || c.shownStage().ID != st.ID {
 		return out, nil
 	}
-	l, err := queryLedger(ctx, q, competitionID)
+	at := now
+	if !view.until.IsZero() && view.until.Before(now) {
+		at = view.until
+	}
+	solves, err := querySolves(ctx, q, competitionID, st, at)
 	if err != nil {
 		return nil, err
-	}
-	if !view.until.IsZero() {
-		past, err := queryPast(ctx, q, competitionID)
-		if err != nil {
-			return nil, err
-		}
-		st, l = past.at(st, l, view.until)
-	}
-	standings, _, err := l.occurredBy(now).standings(st)
-	if err != nil {
-		return nil, err
-	}
-	solves := map[uuid.UUID]int{}
-	for _, s := range standings {
-		for _, r := range s.Items {
-			if r.Solved {
-				solves[r.ItemID]++
-			}
-		}
 	}
 	for id, task := range tasks {
 		if task.Dynamic() {
