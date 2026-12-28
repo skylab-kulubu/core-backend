@@ -762,21 +762,28 @@ func TestPostgresTaskValuesFollowTheTable(t *testing.T) {
 	if got := s.worth(t, "Alan"); got != "web-1 480" {
 		t.Errorf("live: %s", got)
 	}
-	// They see no table while the public pages are off, or the Event is a draft.
+	// They see no table while the public pages are off, or the Event is not
+	// published; of a draft they see nothing.
 	on := s.flags
 	s.flags = s.keyed(t, s.fixture, "a", competition.WithPublic(nil))
 	if got := s.worth(t, "Alan"); got != "web-1 ?" {
 		t.Errorf("without the public pages: %s", got)
 	}
 	s.flags = on
-	for _, status := range []string{"draft", "published"} {
-		if _, err := s.pool.Exec(t.Context(), `UPDATE events SET status = $1`, status); err != nil {
+	becomes := func(status string) {
+		t.Helper()
+		if _, err := s.pool.Exec(t.Context(), `UPDATE events SET status = $1, cancelled_at = CASE $1 WHEN 'cancelled' THEN now() END`, status); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := s.worth(t, "Alan"), map[string]string{"draft": "web-1 ?", "published": "web-1 480"}[status]; got != want {
-			t.Errorf("its Event %s: %s, want %s", status, got, want)
-		}
 	}
+	becomes("cancelled")
+	if got := s.worth(t, "Alan"); got != "web-1 ?" {
+		t.Errorf("its Event cancelled: %s", got)
+	}
+	becomes("draft")
+	_, err := s.flags.Mine(t.Context(), s.people["Alan"], s.id, s.first)
+	wantErr(t, "its Event a draft", err, competition.ErrNotFound)
+	becomes("published")
 	s.shown(t, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: optional.Field[time.Time]{Set: true, Value: freeze}})
 	s.solve(t, "Alan", web, "sky{web-1}")
 	if got := s.worth(t, "Alan"); got != "web-1 480" {
