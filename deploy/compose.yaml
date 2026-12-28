@@ -135,6 +135,13 @@ services:
       COMPETITION_SUBMISSIONS: ${COMPETITION_SUBMISSIONS:-off}
       # Judges who score it (docs/competition-judging.md).
       COMPETITION_JUDGING: ${COMPETITION_JUDGING:-off}
+      # Files of predictions core scores (docs/competition-predictions.md).
+      COMPETITION_METRIC: ${COMPETITION_METRIC:-off}
+      # Teams that competitors make themselves (docs/competition-team-signup.md).
+      COMPETITION_TEAM_SIGNUP: ${COMPETITION_TEAM_SIGNUP:-off}
+      # Tasks solved by their flags (docs/competition-flags.md).
+      COMPETITION_CTF: ${COMPETITION_CTF:-off}
+      COMPETITION_FLAG_KEY: ${COMPETITION_FLAG_KEY:-}
       # Problem reports and their screenshots (docs/problem-reports.md).
       PROBLEM_REPORTS: ${PROBLEM_REPORTS:-off}
       PROBLEM_REPORT_IMAGES: ${PROBLEM_REPORT_IMAGES:-off}

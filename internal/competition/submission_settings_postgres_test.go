@@ -36,12 +36,18 @@ type handingIn struct {
 func newHandingIn(t *testing.T, names ...string) handingIn {
 	t.Helper()
 	f, pool := postgresFixture(t)
+	h := submissionsOf(f, pool)
+	h.several = f.several(t, names...)
+	h.set(t, h.first, openSettings())
+	return h
+}
+
+// submissionsOf are the submissions of f's Competitions, of none yet.
+func submissionsOf(f fixture, pool *pgxpool.Pool) handingIn {
 	h := handingIn{pool: pool, links: &readLinks{}}
 	store := media.NewPostgresStore(pool)
 	h.subs = competition.NewSubmissions(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresSubmissions(pool),
 		competition.SubmissionMedia{Store: store, Linker: media.NewLinker(store), Links: h.links, Types: []string{"application/pdf", "application/zip"}})
-	h.several = f.several(t, names...)
-	h.set(t, h.first, openSettings())
 	return h
 }
 

@@ -165,7 +165,12 @@ type Entrant struct {
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
 	CreatedAt   time.Time `json:"createdAt"`
-	// addedBy is who added it, for the organizers' Awards (ranOwn).
+	// OpenedByMember is whether one of its own people opened the team
+	// (TeamSignup): it has a captain, and its members leave on their own.
+	// Absent on every other Entrant.
+	OpenedByMember bool `json:"openedByMember,omitempty"`
+	// addedBy is the organizer who added it, for the organizers' Awards
+	// (ranOwn); nil on a team one of its own people opened.
 	addedBy *uuid.UUID
 }
 
@@ -193,7 +198,8 @@ type Entry struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	// Source is scoring.SourceManual or scoring.SourceImport.
+	// Source is scoring.SourceManual, scoring.SourceImport or, of a task solved
+	// by its flag, scoring.SourceNative.
 	Source string `json:"source"`
 	// ImportID is the import that wrote the row, ExternalRank the place its
 	// source gave the score; absent on a row typed in. A score that brings
@@ -294,6 +300,11 @@ type LeaderboardRow struct {
 	// Stage asks for, or one of them not on every criterion; absent when not,
 	// and in a Stage judges do not score.
 	PartiallyJudged bool `json:"partiallyJudged,omitempty"`
+	// PublicScore is the Entrant's best score on the public rows of the answer
+	// key, by which the table outside the organizers' screens ranks it, before
+	// the penalties and bonuses; Score is on the private rows. Absent in a Stage
+	// that files of predictions do not score.
+	PublicScore *scoring.Points `json:"publicScore,omitempty"`
 }
 
 // HistoryEvent is a row of a Competition's lifecycle record
@@ -308,8 +319,8 @@ type HistoryEvent struct {
 	// ActorName is their name now, "Silinmiş kullanıcı" without an account.
 	ActorName string `json:"actorName" example:"Ayşe Işık"`
 	// Basis is what their right rested on (privileged, leader,
-	// member_setting, staff, judge); absent for a change made with the
-	// Event's.
+	// member_setting, staff, judge, entrant); absent for a change made with
+	// the Event's.
 	Basis string `json:"basis,omitempty" example:"leader"`
 	// PersonName is who was assigned as staff or as a judge, or taken back, by
 	// their name now (staff_granted, staff_revoked, judge_*); absent once the
@@ -343,9 +354,9 @@ type CopyWrite struct {
 	EventID  uuid.UUID
 	Name     *string
 	By       audit.Actor
-	// Judging is whether judges score (WithJudging): a judged Stage is scored by
-	// hand in the copy where they do not.
-	Judging bool
+	// Off are the strategies that are off (service.off): a Stage one of them
+	// scores is scored by hand in the copy.
+	Off []string
 }
 
 // CreateInput is a new Competition of an Event.
