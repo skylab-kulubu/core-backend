@@ -110,8 +110,8 @@ type recipientsFixture struct {
 // each with the Primary e-mail <name>@example.test, verified and enabled,
 // unless said:
 //
-//	member: in WEBLAB (no Group is read by the question: membership plays
-//	  no part)
+//	member: in WEBLAB (membership is answered; it plays no part in the
+//	  decision)
 //	guest: in no Group
 //	unverified: Primary e-mail not verified
 //	ytu: School e-mail Okul.Adi@STD.Yildiz.edu.tr  , linked to YTÜ, never
@@ -138,7 +138,7 @@ func newRecipientsFixture(t *testing.T) *recipientsFixture {
 		p:        map[string]uuid.UUID{},
 	}
 	f.prefs = NewService(TestConfig(testKey(), "https://api.example.test"), f.store, f.kc, authz.DefaultPrivilegedRoots())
-	f.recipients = NewRecipients(f.prefs, f.book, f.accounts, testYTUAlias)
+	f.recipients = NewRecipients(f.prefs, f.book, f.kc, f.accounts, testYTUAlias)
 	f.prefs.SetClock(f.now)
 	f.recipients.SetClock(f.now)
 	f.recipients.SetPageSize(3)
@@ -187,6 +187,9 @@ func (f *recipientsFixture) add(name string, change func(*identity.AddressHolder
 		change(&h)
 	}
 	f.book.set(func(b *fakeAddressBook) { b.holders = append(b.holders, h) })
+	f.kc.mu.Lock()
+	defer f.kc.mu.Unlock()
+	f.kc.people[id] = identity.AudiencePerson{Person: identity.Person{ID: id}}
 	return id
 }
 
@@ -253,6 +256,7 @@ func (f *recipientsFixture) wantRefused(d RecipientDecision, name string, reason
 
 func wantUnmatched(t *testing.T, what string, d RecipientDecision) {
 	t.Helper()
+	d.Unproven = false // said of one not matched (TestRecipientsAnUnprovenAddressIsNoYearMembers)
 	if d != (RecipientDecision{}) {
 		t.Fatalf("%s matched: %+v", what, d)
 	}
@@ -300,6 +304,149 @@ func TestRecipientsAmbiguousAddress(t *testing.T) {
 	}
 	// Each one's own address and sub still answer for them.
 	f.wantAllowed(f.one(Club(KindAnnouncement), sub(f.p["twinB"])), "twinB")
+}
+
+// member names who is in a Group that makes its people Members, whatever the
+// decision is: not who is only in /UYELER, where an account that signed
+// itself up lands, or in an area. An address nobody or two accounts hold
+// says nothing about anybody.
+func TestRecipientsSayWhoIsAMember(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.kc.groups = append(f.kc.groups,
+		identity.Group{ID: "g-admin", Name: "ADMIN", Path: "/ADMIN"},
+		identity.Group{ID: "g-roller", Name: "FORMS-ACCESS", Path: "/ROLLER/FORMS-ACCESS"})
+	for name, group := range map[string]string{
+		"selfRegistered": "g-uyeler", "inArea": "g-arge", "inRole": "g-roller",
+		"subTeam": "g-front", "leader": "g-weblab-l", "board": "g-yk", "admin": "g-admin",
+	} {
+		f.kc.members[group] = append(f.kc.members[group], f.add(name, nil))
+	}
+	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["erased"], f.p["service"])
+	club := Club(KindAnnouncement)
+	f.choose("member", club, false)
+	for name, member := range map[string]bool{
+		"member": true, "subTeam": true, "leader": true, "board": true, "admin": true, "disabled": true, "erased": true,
+		"guest": false, "selfRegistered": false, "inArea": false, "inRole": false,
+	} {
+		for _, q := range []RecipientQuery{email(name + "@example.test"), sub(f.p[name])} {
+			if d := f.one(club, q); d.Sub != f.p[name] || d.Member != member {
+				t.Errorf("%s: %+v, want member %v", name, d, member)
+			}
+		}
+	}
+	if d := f.one(club, email("ortak@example.test")); d.Reason != RecipientAmbiguous || d.Member {
+		t.Errorf("ambiguous: %+v", d)
+	}
+	wantUnmatched(t, "a stranger", f.one(club, email("kimse@example.com")))
+	wantUnmatched(t, "a service account", f.one(club, sub(f.p["service"])))
+
+	// Who joins or leaves is seen with the next read of the directory.
+	f.kc.mu.Lock()
+	f.kc.members["g-weblab"] = []uuid.UUID{f.p["guest"]}
+	f.kc.mu.Unlock()
+	f.advance(AddressDirectoryMaxAge)
+	if joined, left := f.one(club, sub(f.p["guest"])), f.one(club, sub(f.p["member"])); !joined.Member || left.Member {
+		t.Errorf("after the change: guest %+v, member %+v", joined, left)
+	}
+}
+
+// TeamMembers counts who is a Member and not disabled. It waits for no read
+// once there was one, however old, and fails only when there was none.
+func TestRecipientsTeamMembers(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.kc.members["g-weblab"] = append(f.kc.members["g-weblab"], f.p["disabled"], f.p["service"])
+	f.kc.members["g-uyeler"] = append(f.kc.members["g-uyeler"], f.p["guest"])
+	want := func(what string, names ...string) {
+		t.Helper()
+		got, err := f.recipients.TeamMembers(context.Background())
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if len(got) != len(names) {
+			t.Errorf("%s: %v, want %v", what, got, names)
+		}
+		for _, name := range names {
+			if !slices.Contains(got, f.p[name]) {
+				t.Errorf("%s: without %s", what, name)
+			}
+		}
+	}
+	want("the first question", "member")
+
+	f.kc.mu.Lock()
+	f.kc.members["g-weblab"] = []uuid.UUID{f.p["member"], f.p["ytu"]}
+	f.kc.mu.Unlock()
+	f.advance(24 * time.Hour)
+	want("a day later, before the read", "member")
+	waitRead(f.recipients)
+	want("after the read", "member", "ytu")
+
+	never := newRecipientsFixture(t)
+	never.book.failLinks = true
+	if got, err := never.recipients.TeamMembers(context.Background()); err == nil {
+		t.Errorf("never read: %v", got)
+	}
+}
+
+// keycloakWithout is the test tree read badly: listErr is what its complete
+// Group list answers, membersErr what the members of a Group do.
+type keycloakWithout struct {
+	*fakeKeycloak
+	listErr    error
+	membersErr map[string]error
+}
+
+func (k keycloakWithout) ListGroupsComplete(ctx context.Context) ([]identity.Group, error) {
+	if k.listErr != nil {
+		return nil, k.listErr
+	}
+	return k.ListGroups(ctx)
+}
+
+func (k keycloakWithout) AudienceMembers(ctx context.Context, id string) ([]identity.AudiencePerson, error) {
+	if err := k.membersErr[id]; err != nil {
+		return nil, err
+	}
+	return k.fakeKeycloak.AudienceMembers(ctx, id)
+}
+
+// A read that may have missed a Member is no read: the old directory answers
+// while it may, then the question is refused. Nobody stops being a Member by
+// it.
+func TestRecipientsKeepTheOldDirectoryWhenTheGroupsAreReadInPart(t *testing.T) {
+	for what, broken := range map[string]func(*fakeKeycloak) AudienceDirectory{
+		"a list without /UYELER": func(k *fakeKeycloak) AudienceDirectory {
+			rootless := &fakeKeycloak{members: k.members, people: k.people}
+			rootless.groups = slices.DeleteFunc(testGroups(), func(g identity.Group) bool { return g.Path == authz.MembersRoot })
+			return rootless
+		},
+		"a list with a branch missing": func(k *fakeKeycloak) AudienceDirectory {
+			return keycloakWithout{fakeKeycloak: k, listErr: identity.ErrIncompleteGroups}
+		},
+		"a team whose members are not found": func(k *fakeKeycloak) AudienceDirectory {
+			return keycloakWithout{fakeKeycloak: k, membersErr: map[string]error{"g-weblab": identity.ErrNotFound}}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			f := newRecipientsFixture(t)
+			club := Club(KindAnnouncement)
+			if d := f.one(club, sub(f.p["member"])); !d.Member {
+				t.Fatalf("member: %+v", d)
+			}
+			f.recipients.groups = broken(f.kc)
+			f.advance(AddressDirectoryFresh)
+			for range 2 {
+				if d := f.one(club, sub(f.p["member"])); !d.Member {
+					t.Fatalf("on the old directory: %+v", d)
+				}
+				waitRead(f.recipients)
+			}
+			f.advance(AddressDirectoryMaxAge)
+			if _, err := f.recipients.Resolve(context.Background(), ChannelEmail, club, []RecipientQuery{sub(f.p["member"])}); !errors.Is(err, ErrAddressDirectoryUnavailable) {
+				t.Fatalf("too old: %v", err)
+			}
+		})
+	}
 }
 
 // Offset paging answering one account twice does not make its address
@@ -367,6 +514,58 @@ func TestRecipientsOptOuts(t *testing.T) {
 	f.wantRefused(f.one(Team("g-projex", KindAnnouncement), sub(f.p["ytu"])), "ytu", RecipientOptedOut)
 }
 
+// An Event notification's push is answered as allowed_channels says it when
+// the notification is sent, whatever the person chose, without a link and
+// without the team tree. An account that is closed is inactive first.
+func TestRecipientsEventPushIsAllowedChannels(t *testing.T) {
+	f := newRecipientsFixture(t)
+	f.one(Club(KindNews), sub(f.p["guest"])) // reads the directory
+	f.kc.mu.Lock()
+	f.kc.fail = errKeycloakDown
+	f.kc.mu.Unlock()
+	allowed := 0
+	for name, choices := range map[string][]Change{
+		"nothing chosen":       nil,
+		"master off":           {push(Master(), false)},
+		"master on, kind off":  {push(Master(), true), push(Event(KindReminders), false)},
+		"kind off":             {push(Event(KindMessages), false)},
+		"kind on, master off":  {push(Event(KindUpdates), true), push(Master(), false)},
+		"e-mail off, push on":  {set(Master(), false), set(Event(KindMessages), false)},
+		"both off for updates": {push(Event(KindUpdates), false), set(Master(), false)},
+	} {
+		f.store = NewMemoryStore()
+		f.prefs.store = f.store
+		if err := f.store.Apply(context.Background(), f.p["guest"], choices, SourceAccountCenter, f.now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range EventKinds {
+			channels, err := f.prefs.EventChannels(context.Background(), kind, []uuid.UUID{f.p["guest"]})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := slices.Contains(channels[f.p["guest"]], ChannelPush)
+			out, err := f.recipients.Resolve(context.Background(), ChannelPush, Event(kind), []RecipientQuery{
+				sub(f.p["guest"]), sub(f.p["disabled"]), sub(f.p["erased"]), sub(uuid.New()),
+			})
+			if err != nil {
+				t.Fatalf("%s, %s: %v", name, kind, err)
+			}
+			if d := out[0]; d.Sub != f.p["guest"] || d.Allowed != want || (d.Reason == RecipientOptedOut) == want || d.UnsubscribeURL != "" {
+				t.Errorf("%s, %s: %+v, allowed_channels %v", name, kind, d, channels)
+			}
+			if want {
+				allowed++
+			}
+			f.wantRefused(out[1], "disabled", RecipientInactive)
+			f.wantRefused(out[2], "erased", RecipientInactive)
+			wantUnmatched(t, "a stranger", out[3])
+		}
+	}
+	if allowed != 12 {
+		t.Errorf("allowed %d times, want 12", allowed)
+	}
+}
+
 // The link answered turns exactly the category off: the next question for
 // the same person answers opted_out, another category stays allowed.
 func TestRecipientsLinkClosesOnlyTheCategory(t *testing.T) {
@@ -384,6 +583,49 @@ func TestRecipientsLinkClosesOnlyTheCategory(t *testing.T) {
 	f.wantRefused(f.one(cat, email("kisisel@example.org")), "personal", RecipientOptedOut)
 	f.wantAllowed(f.one(Team("g-weblab", KindAnnouncement), email("kisisel@example.org")), "personal")
 	f.wantAllowed(f.one(Club(KindNews), email("kisisel@example.org")), "personal")
+}
+
+// The answer says when the person turned exactly the category on themselves,
+// so that the sender's older record of a closed address gives way to it; not
+// for a default, a team above, another source, or an address that is not
+// proven theirs.
+func TestRecipientsSayWhenTheCategoryWasTurnedOn(t *testing.T) {
+	f := newRecipientsFixture(t)
+	club, front := Club(KindAnnouncement), Team("g-front", KindAnnouncement)
+	at := f.now()
+	for _, name := range []string{"member", "personal", "unverified", "disabled"} {
+		f.choose(name, club, true)
+	}
+	f.choose("member", Team("g-weblab", KindAnnouncement), true)
+	if err := f.store.Apply(context.Background(), f.p["guest"], []Change{set(club, true)}, SourceAdmin, at); err != nil {
+		t.Fatal(err)
+	}
+	f.advance(time.Hour)
+	for what, c := range map[string]struct {
+		cat  Category
+		q    RecipientQuery
+		want time.Time
+	}{
+		"by address":                {club, email("member@example.test"), at},
+		"by subject":                {club, sub(f.p["member"]), at},
+		"a proven Personal address": {club, email("kisisel@example.org"), at},
+		"an unproven address":       {club, sub(f.p["unverified"]), time.Time{}},
+		"a default":                 {club, email("ytu@example.test"), time.Time{}},
+		"an administrator":          {club, email("guest@example.test"), time.Time{}},
+		"another category":          {Club(KindNews), email("member@example.test"), time.Time{}},
+		"a team above":              {front, email("member@example.test"), time.Time{}},
+	} {
+		if d := f.one(c.cat, c.q); !d.Allowed || !d.TurnedOnAt.Equal(c.want) {
+			t.Errorf("%s: %+v, want turned on at %v", what, d, c.want)
+		}
+	}
+	if d := f.one(club, sub(f.p["disabled"])); d.Allowed || !d.TurnedOnAt.IsZero() {
+		t.Errorf("not allowed: %+v", d)
+	}
+	f.choose("member", club, false)
+	if d := f.one(club, email("member@example.test")); d.Allowed || !d.TurnedOnAt.IsZero() {
+		t.Errorf("turned off: %+v", d)
+	}
 }
 
 // The answers come in the order asked, one per recipient, addresses and
@@ -573,6 +815,11 @@ func TestRecipientsRefusals(t *testing.T) {
 		"master switch": {ChannelEmail, Master(), one},
 		"no category":   {ChannelEmail, Category{}, one},
 		"other channel": {Channel("sms"), Club(KindAnnouncement), one},
+		"News by push":  {ChannelPush, Club(KindAnnouncement), one},
+		"push's master": {ChannelPush, Master(), one},
+		"event by mail": {ChannelEmail, Event(KindMessages), one},
+		"event no kind": {ChannelPush, Event(KindNews), one},
+		"event a team":  {ChannelPush, Category{Scope: ScopeEvent, GroupID: "g-weblab", Kind: KindUpdates}, one},
 		"none":          {ChannelEmail, Club(KindAnnouncement), nil},
 		"too many":      {ChannelEmail, Club(KindAnnouncement), many},
 		"both fields":   {ChannelEmail, Club(KindAnnouncement), []RecipientQuery{{Email: "a@example.com", Sub: uuid.New()}}},
@@ -609,7 +856,7 @@ func TestRecipientsRefusals(t *testing.T) {
 		t.Fatalf("tree: %v", err)
 	}
 	// Without the link key: off.
-	off := NewRecipients(NewService(Config{}, f.store, f.kc, nil), f.book, f.accounts, testYTUAlias)
+	off := NewRecipients(NewService(Config{}, f.store, f.kc, nil), f.book, f.kc, f.accounts, testYTUAlias)
 	if _, err := off.Resolve(ctx, ChannelEmail, Club(KindAnnouncement), one); !errors.Is(err, ErrDisabled) || off.Enabled() {
 		t.Fatalf("off: %v", err)
 	}
@@ -666,11 +913,12 @@ func TestRecipientsDirectoryReadLogsCounts(t *testing.T) {
 	}
 	want := `{"event":"recipients_directory_read","ok":true,"ms":`
 	if !strings.HasPrefix(lines[0], want) ||
-		!strings.HasSuffix(lines[0], `,"accounts":12,"linked":1,"school_email":2,"primary_unverified":1}`) {
+		!strings.HasSuffix(lines[0], `,"accounts":12,"linked":1,"school_email":2,"primary_unverified":1,"members":1}`) {
 		t.Fatalf("line: %s", lines[0])
 	}
+	values := strings.Replace(lines[0], `"members":`, "", 1) // the count's own name
 	for _, name := range []string{"member", "ytu", "unlinked"} {
-		if strings.Contains(lines[0], name) || strings.Contains(lines[0], f.p[name].String()) {
+		if strings.Contains(values, name) || strings.Contains(values, f.p[name].String()) {
 			t.Fatalf("names a person: %s", lines[0])
 		}
 	}
@@ -692,7 +940,7 @@ func TestRecipientsDirectoryReadLogsCounts(t *testing.T) {
 // School e-mail: the alias is probably wrong, and it is said.
 func TestRecipientsDirectoryWarnsOfAnUnlinkedAlias(t *testing.T) {
 	f := newRecipientsFixture(t)
-	f.recipients = NewRecipients(f.prefs, f.book, f.accounts, "OBS-typo")
+	f.recipients = NewRecipients(f.prefs, f.book, f.kc, f.accounts, "OBS-typo")
 	f.recipients.SetClock(f.now)
 	f.recipients.SetPageSize(3)
 	var logs logLines

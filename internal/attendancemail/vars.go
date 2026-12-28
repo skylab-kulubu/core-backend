@@ -164,11 +164,9 @@ func certificateLine(c counts) string {
 // date. An Event of one day takes that day's programme whatever its date.
 func (s *Service) day(date string, p Progress) (string, []slot) {
 	program := []slot{}
-	on, err := time.ParseInLocation("2006-01-02", date, s.location)
-	if err != nil {
+	if _, err := time.ParseInLocation("2006-01-02", date, s.location); err != nil {
 		return "", program
 	}
-	label := ticketpage.DayLine(on.Add(12 * time.Hour))
 	var dayID uuid.UUID
 	index := -1
 	for i, d := range p.Days {
@@ -180,11 +178,9 @@ func (s *Service) day(date string, p Progress) (string, []slot) {
 	if index < 0 && len(p.Days) == 1 {
 		dayID, index = p.Days[0].ID, 0
 	}
+	label := s.dayLabel(date, index, len(p.Days))
 	if index < 0 {
 		return label, program
-	}
-	if len(p.Days) > 1 {
-		label = strconv.Itoa(index+1) + ". gün · " + label
 	}
 	for _, sess := range p.Sessions {
 		if sess.DayID != dayID {
@@ -193,6 +189,20 @@ func (s *Service) day(date string, p Progress) (string, []slot) {
 		program = append(program, slot{Time: s.span(sess.Start, sess.End), Title: sess.Title})
 	}
 	return label, program
+}
+
+// dayLabel names date (YYYY-MM-DD), the Event's index'th day of days (-1:
+// none starts on it).
+func (s *Service) dayLabel(date string, index, days int) string {
+	on, err := time.ParseInLocation("2006-01-02", date, s.location)
+	if err != nil {
+		return ""
+	}
+	label := ticketpage.DayLine(on.Add(12 * time.Hour))
+	if index >= 0 && days > 1 {
+		label = strconv.Itoa(index+1) + ". gün · " + label
+	}
+	return label
 }
 
 // span is a Session's hours: "10:00–10:45", "10:00" without an end, empty

@@ -20,8 +20,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/accessgate"
+	"github.com/skylab-kulubu/core-backend/internal/accessrequest"
+	"github.com/skylab-kulubu/core-backend/internal/accessreview"
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/apppref"
+	"github.com/skylab-kulubu/core-backend/internal/attendancedisplay"
 	"github.com/skylab-kulubu/core-backend/internal/attendancemail"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
@@ -33,6 +36,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/competition"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
+	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
 	"github.com/skylab-kulubu/core-backend/internal/coorganizermail"
 	"github.com/skylab-kulubu/core-backend/internal/dashboard"
 	"github.com/skylab-kulubu/core-backend/internal/doorqr"
@@ -58,10 +62,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/media"
 	"github.com/skylab-kulubu/core-backend/internal/media/readlinksubject"
 	"github.com/skylab-kulubu/core-backend/internal/mediaframe"
+	"github.com/skylab-kulubu/core-backend/internal/membership"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/memlimit"
 	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/news"
+	"github.com/skylab-kulubu/core-backend/internal/newsnotice"
 	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
@@ -71,12 +77,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/securitynotice"
+	"github.com/skylab-kulubu/core-backend/internal/sessionlock"
 	"github.com/skylab-kulubu/core-backend/internal/shell"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/subjectrequest"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
+	"github.com/skylab-kulubu/core-backend/internal/teaminvite"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
@@ -160,11 +168,17 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == guestAccountLinkCommandName {
 		os.Exit(runGuestAccountLink(os.Args[2:], os.Getenv, os.Stdout))
 	}
+	if len(os.Args) > 1 && os.Args[1] == clubMembershipErasureCommandName {
+		os.Exit(runClubMembershipErasure(os.Args[2:], os.Getenv, os.Stdout))
+	}
 	if len(os.Args) > 1 && os.Args[1] == retentionSweepCommandName {
 		os.Exit(runRetentionSweep(os.Args[2:], os.Getenv, os.Stdout))
 	}
 	if len(os.Args) > 1 && os.Args[1] == instagramImportCommandName {
 		os.Exit(runInstagramImport(os.Args[2:], os.Getenv, os.Stdout))
+	}
+	if len(os.Args) > 1 && os.Args[1] == teamHistoryImportCommandName {
+		os.Exit(runTeamHistoryImport(os.Args[2:], os.Getenv, os.Stdin, os.Stdout))
 	}
 	// The observability contract (docs/observability.md): one JSON object
 	// per log line on stdout (slog, and the log package's lines through
@@ -304,6 +318,9 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("app assignments: %s (%s), %d apps", map[bool]string{false: "off", true: "on"}[appAssignments], authz.AppAssignmentsEnv, len(apps))
+	for _, role := range authz.UnlabelledRoles(apps) {
+		log.Printf("app assignments: WARN %s has no label (roleLabels); nobody is told when it changes", role)
+	}
 	// The team workspace (TEAM_WORKSPACE, docs/team-workspace.md, ADR
 	// 0096): off unless set. It rests on Team managers, so pilot and on
 	// need team delegation; a value core cannot read stops startup.
@@ -312,6 +329,39 @@ func main() {
 		obslog.Fatal(err)
 	}
 	taskNotices, err := teamTaskNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	workStreams, err := teamWorkNotificationsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	newsNotices, err := newsNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	newsMail, newsMailSummary, err := newsMailOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	recordNotices, err := recordNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	resultNotices, err := competitionResultNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	membershipMails, err := clubMembershipMailsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	membershipRenewals, err := clubMembershipRenewalsOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Where a person opens an account: the Account center's sign-in does it.
+	registerURL, err := teaminvite.AccountCenterURL(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -351,6 +401,10 @@ func main() {
 	authzPolicy.TeamDelegation = teamDelegation
 	authzPolicy.LeaderTeamCodes = leaderTeamCodes
 	authzPolicy.AppAssignments = appAssignments
+	if authzPolicy.ClubMembership, err = membership.EnabledFromEnv(os.Getenv); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("club memberships: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	messagesOn, err := eventMessagesOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -358,12 +412,22 @@ func main() {
 	authzPolicy.EventMessages = messagesOn
 	// A task's submission file is uploaded only while a workspace is open.
 	authzPolicy.TeamWorkspace = workspaceConfig.Enabled()
+	// So is a file an Entrant hands in, while they are taken.
+	if authzPolicy.CompetitionSubmissions, err = onOff(os.Getenv, "COMPETITION_SUBMISSIONS"); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition submissions: %s (COMPETITION_SUBMISSIONS)", onOffWord(authzPolicy.CompetitionSubmissions))
+	judgingOn, err := competitionJudgingOn(os.Getenv, authzPolicy.CompetitionSubmissions)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
 	groupNames := teamcode.NewRules(authzPolicy)
 	users := user.NewPostgresStore(pool)
-	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent)
+	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(judgingOn))
 	seasons := season.NewPostgresStore(pool)
 	tickets := ticket.NewPostgresStore(pool)
 	competitors := competitor.NewPostgresStore(pool)
@@ -536,10 +600,15 @@ func main() {
 	}
 	decodeBudget := media.NewDecodeBudget(decodeConfig)
 	log.Printf("media decode budget: %s", decodeBudget)
-	media.MaintainCoverColorBackfill(workers, mediaStore, blobs, decodeBudget, time.Minute, func(err error) {
+	// The backfills finish what an earlier release left, on one replica at a
+	// time: each makes its passes under a lock of its own.
+	backfillLock := func(name string) media.BackfillLock {
+		return sessionlock.New(pool, "core-backend backfill "+name)
+	}
+	media.MaintainCoverColorBackfill(workers, backfillLock("media cover colors"), mediaStore, blobs, decodeBudget, time.Minute, func(err error) {
 		log.Printf("media cover color backfill: %v", err)
 	})
-	media.MaintainServingPolicyBackfill(workers, mediaStore, blobs, time.Minute, func(err error) {
+	media.MaintainServingPolicyBackfill(workers, backfillLock("media serving policy"), mediaStore, blobs, time.Minute, func(err error) {
 		log.Printf("media serving policy backfill: %v", err)
 	})
 	// Video frames (MEDIA_FRAME_ADDR, docs/media-lifecycle.md): an Event
@@ -569,17 +638,17 @@ func main() {
 	} else {
 		log.Printf("media frames: off (%s is not set); videos without an uploaded poster have none", media.FrameAddrEnv)
 	}
-	rerunImageSizes := media.MaintainImageSizeBackfill(workers, mediaStore, blobs, mediaPurposes, decodeBudget, time.Minute, func(err error) {
+	rerunImageSizes := media.MaintainImageSizeBackfill(workers, backfillLock("media image sizes"), mediaStore, blobs, mediaPurposes, decodeBudget, time.Minute, func(err error) {
 		log.Printf("media image size backfill: %v", err)
 	})
-	certificate.MaintainAssetServingPolicyBackfill(workers, certs, blobs, time.Minute, func(err error) {
+	certificate.MaintainAssetServingPolicyBackfill(workers, backfillLock("certificate asset serving policy"), certs, blobs, time.Minute, func(err error) {
 		log.Printf("certificate template asset serving policy backfill: %v", err)
 	})
 	// Legacy Media core attaches get the purpose of their use (media redesign
 	// ticket 08). Only the purpose changes; the blobs stay where they are.
 	// The size backfill may have finished its pass before a Media got its
 	// purpose, so each pass that assigns one runs it again.
-	media.MaintainLegacyPurposeBackfill(workers, mediaStore, mediaPurposes, time.Minute, rerunImageSizes, func(report media.LegacyPurposeReport) {
+	media.MaintainLegacyPurposeBackfill(workers, backfillLock("media legacy purposes"), mediaStore, mediaPurposes, time.Minute, rerunImageSizes, func(report media.LegacyPurposeReport) {
 		log.Printf("media legacy purpose backfill: assigned %d, kept legacy %d (their purpose would be private) and %d (mixed uses), skipped %d, failed %d",
 			report.Assigned, report.KeptPrivate, report.KeptMixed, report.Skipped, report.Failed)
 	}, func(err error) {
@@ -693,6 +762,11 @@ func main() {
 	// above an Event's Owner team leads it too (ADR-0065 decision 2,
 	// ekip-yetkileri ticket 12). The realm's Groups are kept a minute.
 	teamTree := identity.NewTeamTree(dir, identity.TeamTreeOptions{Logf: log.Printf})
+	publicResults, err := publicCompetitions(os.Getenv, competitions)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("public competition results: %s (PUBLIC_COMPETITIONS)", onOffWord(publicResults != nil))
 	problemReports, err := onOff(os.Getenv, "PROBLEM_REPORTS")
 	if err != nil {
 		obslog.Fatal(err)
@@ -913,14 +987,26 @@ func main() {
 		obslog.Fatal(err)
 	}
 	var recipients *commpref.Recipients
-	if addressDirectory, ok := dir.(commpref.AddressDirectory); ok {
-		recipients = commpref.NewRecipients(communicationPreferences, addressDirectory, users, ytuIdentityProvider)
+	if directory, ok := dir.(interface {
+		commpref.AddressDirectory
+		commpref.AudienceDirectory
+	}); ok {
+		recipients = commpref.NewRecipients(communicationPreferences, directory, directory, users, ytuIdentityProvider)
 	}
 	recipientsState := "off"
 	if recipients.Enabled() {
 		recipientsState = "on"
 	}
 	log.Printf("recipient question: %s (YTÜ identity provider %s)", recipientsState, ytuIdentityProvider)
+	// The membership year's members in both (docs/news-audience.md "The
+	// year's members").
+	memberships := membership.NewPostgresStore(pool, nil)
+	if authzPolicy.ClubMembership {
+		newsAudience.SetYearMembership(memberships)
+		recipients.SetYearMembership(memberships)
+		newsAudience.SetRecipients(recipients)
+	}
+	log.Printf("membership year in the audience and the recipient question: %s (%s)", onOffWord(authzPolicy.ClubMembership), membership.ModeEnv)
 	// Guest Tickets and certificates linked to the account their address is
 	// (docs/guest-account-links.md): a new guest Ticket is written linked,
 	// the user sync's pass links what the accounts' addresses now name. One
@@ -932,6 +1018,9 @@ func main() {
 	if recipients != nil {
 		guestOwners = guestlink.NewResolver(guestLinks, recipients, log.Printf)
 		guestLinker = guestlink.NewLinker(guestLinks, recipients, log.Printf)
+		if authzPolicy.ClubMembership {
+			guestLinker.SetMemberships(memberships)
+		}
 		log.Print("guest account links: ready (the switch is in the database)")
 	} else {
 		log.Print("guest account links: off (no Keycloak)")
@@ -984,10 +1073,11 @@ func main() {
 		// The watchdog counts open, overdue (ACCOUNT_ERASURE_ALERT_AFTER) and
 		// manual-intervention requests every five minutes for /v1/metrics and
 		// writes one account_erasure_attention line per request that needs a
-		// person.
+		// person. Every replica counts; the one with the lock writes.
 		erasureGauges = account.NewErasureGauges()
 		account.MaintainWatchdog(workers, account.NewWatchdog(users, erasureGauges, account.WatchdogConfig{
-			AlertAfter: erasureConfig.AlertAfter,
+			AlertAfter:    erasureConfig.AlertAfter,
+			AttentionLock: sessionlock.New(pool, "core-backend account erasure attention"),
 		}), account.DefaultWatchdogInterval, func(err error) {
 			log.Printf("account erasure watchdog: %v", err)
 		})
@@ -1027,6 +1117,7 @@ func main() {
 				SkyPassWallet:            wallet,
 				CommunicationPreferences: communicationPreferences,
 				AppPreferences:           appPreferences,
+				Anonymized:               publicResults.Forget,
 				Notices:                  deletionNotices,
 			}, media.NewImmediateBlobEraser(mediaStore, blobs)),
 			2*time.Second,
@@ -1036,6 +1127,12 @@ func main() {
 		log.Print("account erasure worker disabled: ACCOUNT_ERASURE_WORKER_ENABLED is not true")
 	}
 
+	// The screen shows a News switch as SkyNotify applies it: off while the
+	// person closed their address from a mail's link and did not turn it on since.
+	if closures := newAddressClosures(os.Getenv, base, realm); closures != nil {
+		communicationPreferences.SetAddressClosures(accountDir, closures, ytuIdentityProvider, log.Printf)
+	}
+
 	var welcomeMailer usersync.Mailer
 	var sky *mail.SkyNotify
 	if base != "" && realm != "" && os.Getenv("KEYCLOAK_CLIENT_ID") != "" && os.Getenv("KEYCLOAK_CLIENT_SECRET") != "" {
@@ -1043,6 +1140,7 @@ func main() {
 		sky.EventChannels = communicationPreferences.NotificationChannels
 		sky.TemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_WELCOME_TEMPLATE_KEY", mail.DefaultWelcomeTemplateKey)
 		sky.CertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_TEMPLATE_KEY", mail.DefaultCertificateTemplateKey)
+		sky.AwardCertificateTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY", mail.DefaultAwardCertificateTemplateKey)
 		// The publisher's mail when an Event's attendance closes by itself
 		// (docs/certificate-rule.md); an empty key turns it off.
 		sky.CertificateAutoFinalizedTemplateKey = templateKey(os.LookupEnv, "SKYNOTIFY_CERTIFICATE_AUTO_FINALIZED_TEMPLATE_KEY", mail.DefaultCertificateAutoFinalizedTemplateKey)
@@ -1073,9 +1171,9 @@ func main() {
 	// The account security notices (docs/account-security-notices.md): a
 	// person is told that their password, a passkey, an authenticator app or
 	// an e-mail address changed, whoever changed it. Off unless
-	// SECURITY_NOTIFICATION is on. Three places queue them: Keycloak's
-	// credential events, the user sync's comparison of the e-mail addresses
-	// and the person card's administrator writes.
+	// SECURITY_NOTIFICATION is on. Four places queue them: Keycloak's
+	// credential events, the user sync's comparison of the e-mail addresses,
+	// the person card's administrator writes and the console audit.
 	securityNotification, err := securityNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1127,7 +1225,8 @@ func main() {
 	// The privilege notice (docs/privilege-change-mail.md) rides the same
 	// worker: a role mapping changed tells ADMIN, a Privileged Group's
 	// membership changed tells ADMIN and that root's members.
-	// MEMBERSHIP_NOTIFICATION sends the membership mail to the inbox too.
+	// MEMBERSHIP_NOTIFICATION sends the membership mail, the privilege notice
+	// and the management term mails (below) to the inbox too.
 	membershipNotification, err := membershipNotificationOn(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1233,6 +1332,7 @@ func main() {
 	ticketImages := &ticketimage.Service{Store: &ticketimage.PostgresStore{Pool: pool}, Events: events, Authz: az,
 		Linker: media.NewLinker(mediaStore), Media: mediaStore, Address: media.ConfiguredAddresses().Object}
 	ticketPage.TicketImages = ticketImages.Store
+	ticketPage.Authz = az
 	// The Ticket's PDF with its mail (TICKET_PDF_ATTACHMENT): the ticket
 	// page's PDF, drawn by the worker just before each send.
 	ticketPDFAttachment, err := ticketPDFAttachmentOn(os.Getenv)
@@ -1262,7 +1362,8 @@ func main() {
 	worker("event reminder", startEventReminder(workers, eventReminder, eventreminder.NewPostgresQueue(pool), events, tickets, users, sky,
 		ticketPageConfig, os.Getenv("PUBLIC_API_ORIGIN"), log.Printf))
 	// The door's mails (docs/attendance-mail.md): "hoş geldin" on the day's
-	// first entry, "katılımın alındı" on each Session Check-in.
+	// first entry, "katılımın alındı" on each Session Check-in, "günün
+	// özeti" once the day's last Session is over.
 	attendanceMail, err := attendanceMailFromEnv(os.Getenv, os.LookupEnv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1291,6 +1392,16 @@ func main() {
 	}
 	if certificateNotification {
 		log.Printf("certificate mail: an account's goes as a Notification")
+	}
+	// An Award certificate's mail (docs/award-certificates.md).
+	awardCertificateNotification, err := awardCertificateNotificationOn(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if awardCertificateNotification {
+		log.Printf("award certificate mail: on")
+	} else {
+		log.Printf("award certificate mail: off, it waits in the queue (AWARD_CERTIFICATE_NOTIFICATION is not on)")
 	}
 	// pdf-tools (PDF_TOOLS_URL, pdf-tools/README.md): places a PDF
 	// background with a placement and reads and previews PDF assets. Unset,
@@ -1343,6 +1454,7 @@ func main() {
 		Media:            media.NewLinker(mediaStore),
 		MailPDF:          certificatePDFAttachment,
 		MailNotification: certificateNotification,
+		AwardMail:        awardCertificateNotification,
 		PDFTools:         pdfTools,
 		Uploads:          mediaSvc,
 		OwnerTeams:       ownerteam.New(teamTree, authzPolicy),
@@ -1355,6 +1467,11 @@ func main() {
 	// backoff while it is unreachable.
 	worker("certificate mail", certificate.MaintainMails(workers, certSvc, 5*time.Second, certificate.MailBatch, func(err error) {
 		log.Printf("certificate mail worker: %v", err)
+	}))
+	// The Award certificates of a Competition follow its last published
+	// result (docs/award-certificates.md).
+	worker("award certificates", certificate.MaintainAwards(workers, certSvc, 15*time.Second, func(err error) {
+		log.Printf("award certificates: %v", err)
 	}))
 	// Automatic attendance finalization (docs/certificate-rule.md): every
 	// minute, the Events whose last live Session ended an hour ago close
@@ -1371,6 +1488,13 @@ func main() {
 		mailDeliverers[mailoutbox.KindCertificateAutoFinalized] = d
 	}
 	registerSecurityNotices(securityNotices, mailDeliverers)
+	recordNotices = prepareRecordNotices(recordNotices, pool, recordStores{links: guestLinks, audit: teamAudit, certificates: certs, competitors: competitors}, sky, dir, mailDeliverers, log.Printf)
+	prepareCompetitionResultNotices(resultNotices, pool, competitions, sky, publicResultsSite(publicResults != nil, newsSurfaces), mailDeliverers, log.Printf)
+	var membershipMailer handlers.ClubMembershipMails
+	if prepareClubMembershipMails(membershipMails, pool, memberships, sky, registerURL, verifiedAddresses{recipients}, mailDeliverers, log.Printf) {
+		membershipMailer = memberships
+	}
+	renewals := prepareClubMembershipRenewals(membershipRenewals, memberships, az, teamAudit, recipients, sky, mailDeliverers, log.Printf)
 	reportStore := prepareProblemReports(reportApps != nil, pool, sky, reportApps.ProblemReportAppKeys(), mailDeliverers, log.Printf)
 	// The worker itself starts once the identity service the team notices
 	// read leaders with exists (below).
@@ -1477,6 +1601,16 @@ func main() {
 		Store: raffle.NewPostgres(pool), Events: events, Authz: az, Attendance: certs, Audit: raffleAudit,
 		Teams: raffle.DirectoryTeams{Dir: dir}, People: users.Accounts,
 	}
+	displayURL, err := attendancedisplay.URLFromEnv(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	displays, displayMetrics, err := attendanceDisplays(displayURL, ticketSvc, attendancedisplay.Service{
+		Store: attendancedisplay.NewPostgresStore(pool), Events: events, Gate: doorQR, People: users.Accounts,
+	})
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	messageStore := eventmessage.NewPostgresStore(pool)
 	eventMessages, eventMessagesStopped, err := startEventMessages(workers, messagesOn, messageStore, az, raffleAudit,
 		func() (eventmessage.Worker, error) {
@@ -1537,13 +1671,23 @@ func main() {
 		formsCounters.recorder = formsRecorder
 	}
 	worker("integration events", eventsStopped)
-	urlSvc := shorturl.NewService(urlStore, az)
+	// A link to a News's page is counted for the News, whoever made it.
+	urlSvc := shorturl.NewService(urlStore, az, shorturl.WithNewsPages(news.Pages{Store: news.NewPostgresStore(pool), Surfaces: newsSurfaces}))
 	githubActivity := githubActivityFromEnv(os.Getenv, az, log.Printf)
 
 	dashboardStore := dashboard.NewPostgresStore(pool)
-	dashboardSvc, err := dashboard.NewService(dashboard.Options{
+	dashboardOptions := dashboard.Options{
 		Events: events, Store: dashboardStore, Home: dashboardStore, Seasons: seasons, Authz: az, Directory: dir,
-	})
+	}
+	// Who is a member of the club's year, on the panel's home page and on a
+	// Team's list (docs/club-membership.md "Where it shows").
+	var yearMembers identity.YearMembers
+	if authzPolicy.ClubMembership {
+		members := membership.Members{Store: memberships, Addresses: verifiedAddresses{recipients}}
+		yearMembers = members
+		dashboardOptions.ClubMembership, dashboardOptions.TeamMembers = members, recipients
+	}
+	dashboardSvc, err := dashboard.NewService(dashboardOptions)
 	if err != nil {
 		obslog.Fatal(err)
 	}
@@ -1559,6 +1703,7 @@ func main() {
 	var delegation *identity.TeamDelegation
 	if reads, ok := dir.(identity.TeamReads); ok {
 		teamDelegationOptions.Logf = log.Printf
+		teamDelegationOptions.Base = workers
 		delegation = identity.NewTeamDelegation(authzPolicy, dir, reads, teamDelegationOptions)
 	}
 	// The client roles nobody has classified that protection reads found,
@@ -1586,7 +1731,8 @@ func main() {
 	// the holder out (MANAGEMENT_TERMS_AUTO_REMOVE, off by default).
 	terms, err := startManagementTerms(workers, os.Getenv, managementTermsDeps{
 		pool: pool, dir: dir, seasons: seasons, users: users, sky: sky, audit: teamAudit, az: az,
-		rules: membershipterm.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+		rules:  membershipterm.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+		notify: membershipNotification,
 	}, worker, log.Printf)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1594,23 +1740,43 @@ func main() {
 	if workspaceConfig.Enabled() && !delegation.On() {
 		obslog.Fatalf("%s=%s needs %s=on: the workspace's Leaders are Team managers", workspace.ModeEnv, workspaceConfig.Mode, authz.TeamDelegationEnv)
 	}
-	log.Printf("team workspace: %s (%s)", workspaceConfig, workspace.ModeEnv)
+	log.Printf("team workspace: %s (%s), notices %s (%s)", workspaceConfig, workspace.ModeEnv, onOffWord(workspaceConfig.Notices), workspace.NoticesEnv)
+	// What the Entrants hand in for a Stage (docs/competition-submissions.md).
+	var competitionSubmissions *competition.Submissions
+	if authzPolicy.CompetitionSubmissions {
+		purpose, _ := mediaPurposes.Lookup(media.PurposeCompetitionSubmission)
+		competitionSubmissions = competition.NewSubmissions(competitions, events, az, competition.NewPostgresSubmissions(pool),
+			competition.SubmissionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc, Types: purpose.Types})
+	}
+	// Who scores that (docs/competition-judging.md).
+	var competitionJudging *competition.Judging
+	var judged []competition.Option
+	if judgingOn {
+		judges := competition.NewPostgresJudging(pool)
+		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
+		judged = append(judged, competition.WithJudging(judges))
+	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
+	var workNotices *workspace.NoticeJob
 	if delegation != nil {
 		workspaceSvc, err = workspace.NewService(workspace.Options{
 			Config: workspaceConfig, Store: workspaceStore, Dir: delegation, Authz: az, Seasons: seasons, Logf: log.Printf,
 			// A task's submission files (docs/team-workspace.md "Tasks").
 			Files: &workspace.SubmissionFiles{Store: mediaStore, Linker: media.NewLinker(mediaStore), Links: mediaSvc},
+			Audit: teamAudit,
 		})
 		if err != nil {
 			obslog.Fatal(err)
 		}
 		// Before the job, which opens assignments: they queue notices.
 		prepareTeamTaskNotices(taskNotices, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
-		if workspaceConfig.Enabled() {
-			worker("team workspace series", workspaceSvc.Maintain(workers, workspace.JobInterval))
+		workNotices = prepareTeamWorkNotices(workStreams, workspaceConfig, workspaceStore, workspaceSvc, communicationPreferences, sky, mailDeliverers, log.Printf)
+		if workNotices != nil {
+			worker("team work notices", workNotices.Maintain(workers, workspace.NoticeJobInterval))
 		}
+		// Off too: it still closes the polls past their date.
+		worker("team workspace job", workspaceSvc.Maintain(workers, workspace.JobInterval))
 	}
 	if newsMode == news.ModeOn && !delegation.On() {
 		obslog.Fatalf("%s=%s needs %s=on: the News's Leaders are Team managers", news.ModeEnv, newsMode, authz.TeamDelegationEnv)
@@ -1622,6 +1788,13 @@ func main() {
 		newsInscribed, err := newsPublisher(os.Getenv, newsMode)
 		if err != nil {
 			obslog.Fatal(err)
+		}
+		newsHooks, noSecret, err := newsSurfaces.RevalidateHooksFromEnv(os.Getenv)
+		if err != nil {
+			obslog.Fatal(err)
+		}
+		if len(newsHooks)+len(noSecret) > 0 {
+			log.Printf("news revalidation: %d sites are told about a change; not told, their secret unset: %v", len(newsHooks), noSecret)
 		}
 		newsSvc, err = news.NewService(news.Options{
 			Mode: newsMode, Store: newsStore, Dir: delegation, Authz: az,
@@ -1636,22 +1809,31 @@ func main() {
 			// publisher runs or not (without one, they wait).
 			Outbox:    news.PostgresOutbox{},
 			Inscribed: newsInscribed,
+			// The sites told about a change (docs/news-workflow.md "Site
+			// revalidation").
+			Revalidate: newsHooks,
+			ShortLinks: urlSvc,
 			// The names of the people an answer names (people): core's
 			// accounts, one read an answer.
 			Names: news.AccountNames{Accounts: users},
+			// Who is shown the name of a hidden Team, as GET /v1/owner-teams.
+			PrivilegedRoots: privilegedRoots,
 		})
 		if err != nil {
 			obslog.Fatal(err)
 		}
 		newsAuthors.svc = newsSvc
 		newsTeams.news = newsSvc
-		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
-		// approved versions at their time, ends, featurings, reminders,
-		// drops and the notices. Off, it does nothing.
-		worker("news scheduler", newsSvc.RunScheduler(workers))
+		// Before the workers and the routes, which read it.
+		newsSky := newSkyNotify(base, realm, os.Getenv("KEYCLOAK_CLIENT_ID"), os.Getenv("KEYCLOAK_CLIENT_SECRET"), os.Getenv("SKYNOTIFY_URL"), newsMailTimeout)
+		prepareNewsMail(newsMail, newsSky.NewsSendConfigured(), newsSvc, news.Mail{Mailer: newsSky, Audiences: newsAudience,
+			People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Summary: newsMailSummary, Totals: newsSky}, log.Printf)
+		worker("news mail", newsSvc.RunMailer(workers))
+		worker("news measures", newsSvc.RunMeasures(workers))
 		// The publisher and the nightly consistency check: off with the
 		// switch, or without NEWS_INSCRIBED_URL.
 		worker("news publisher", newsSvc.RunPublisher(workers))
+		worker("news revalidation", newsSvc.RunRevalidations(workers))
 	}
 	identityService := identity.NewServiceWithOptions(auditedDir, users, az, identity.Options{
 		AccountErasureEnabled: workerEnabled,
@@ -1666,6 +1848,7 @@ func main() {
 		Delegation:            delegation,
 		TeamAudit:             teamAudit,
 		DirectUserRoles:       directUserRoles,
+		RoleNotices:           recordNotices,
 		AdminGroups:           adminGroups,
 		UserSync:              userSync,
 		NoMemberSeatSearch:    !memberSeatSearch,
@@ -1677,7 +1860,20 @@ func main() {
 		TeamWorkspace:         workspaceConfig.Opens,
 		NewsWorkflow:          newsMode == news.ModeOn,
 		ProblemReportApps:     reportApps,
+		TeamLogos: media.NewTeamLogos(mediaStore,
+			media.Addresses{Base: cdnBase, Mode: imageAddressMode, Catalogue: mediaPurposes}),
+		YearMembers: yearMembers,
 	})
+	if newsSvc != nil {
+		prepareNewsNotices(newsNotices, sky.NewsNoticeConfigured(), newsSvc, &newsnotice.Sender{
+			Records: news.NewPostgresStore(pool), Mailer: sky, Directory: dir, People: teammail.DirectoryPeople{Directory: dir, Accounts: users},
+			Principals: identityService, Authz: az, LeaderSubgroups: authzPolicy.LeaderSubgroups, PrivilegedRoots: privilegedRoots,
+			PanelURL: os.Getenv("PANEL_URL"), Logf: log.Printf}, log.Printf)
+		// The workflow's scheduler (docs/news-workflow.md "Scheduler"):
+		// approved versions at their time, ends, featurings, reminders,
+		// drops and the notices. Off, it does nothing.
+		worker("news scheduler", newsSvc.RunScheduler(workers))
+	}
 	var personalReports *problemreport.Service
 	var reportTeams handlers.ProblemReportTeams
 	var reportImageReader handlers.ProblemReportImages
@@ -1706,6 +1902,32 @@ func main() {
 	consents.SetKick(mailWorker.Kick)
 	worker("mail outbox", mailWorker.Run(workers, mailoutbox.DefaultInterval))
 	terms.UseMemberships(identityService)
+	// Team invitations (docs/team-invitations.md): whoever may change a
+	// Team's membership invites an e-mail address to it.
+	invitations, err := startTeamInvitations(workers, os.Getenv, teamInvitationsDeps{
+		pool: pool, dir: dir, users: users, accounts: accountDir, memberships: identityService, sky: sky, passKey: passKey, ytuProvider: ytuIdentityProvider,
+		rules: teaminvite.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups},
+	}, worker, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// Access requests (docs/access-requests.md): a person asks to join a
+	// Team, whoever may change its membership decides. A delegation that is
+	// nil stays a nil interface: on, the requests then stop core.
+	accessRequestsConfig := accessrequest.Config{Store: accessrequest.NewPostgresStore(pool), Memberships: identityService, Groups: dir, Accounts: users, Logf: log.Printf,
+		Mail: accessrequest.MailConfig{Mailer: sky, People: teammail.DirectoryPeople{Directory: dir, Accounts: users}, Directory: dir,
+			LeadersDecide: delegation.On(), LeaderSubgroups: authzPolicy.LeaderSubgroups, PrivilegedRoots: privilegedRoots}}
+	if delegation != nil {
+		accessRequestsConfig.Teams = delegation
+	}
+	accessRequests, err := startAccessRequests(workers, os.Getenv, accessRequestsConfig, worker)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	clubMembership, err := clubMemberships(authzPolicy, memberships, az, recipients, dir, teamAudit)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 	// Keycloak's console changes in the same record (docs/console-audit.md,
 	// KEYCLOAK_CONSOLE_AUDIT): read back from Keycloak's admin events and
 	// told as the panel's are, the management terms included.
@@ -1713,18 +1935,38 @@ func main() {
 	if err != nil {
 		obslog.Fatal(err)
 	}
-	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
-		teamMembership, managementTermsNotifier(terms), groupRolesNotice, log.Printf)
-	worker("keycloak console audit", consoleAuditStopped)
 	var accountNotices identity.AccountNotices
+	var consoleAccountNotices consoleaudit.AccountNotices
 	if tellSecurity {
-		accountNotices = securityNotices
+		accountNotices, consoleAccountNotices = securityNotices, securityNotices
+		if !consoleAudit.On {
+			log.Print("account security notices: a password, credential or sign-in account an administrator changes in Keycloak's console is not told, KEYCLOAK_CONSOLE_AUDIT is not on")
+		}
 	}
+	consoleAuditMetrics, consoleAuditStopped := startConsoleAudit(workers, consoleAudit, dir, pool, teamAudit,
+		teamMembership, managementTermsNotifier(terms), groupRolesNotice, consoleAccountNotices, log.Printf)
+	worker("keycloak console audit", consoleAuditStopped)
 	userAccounts := identity.NewUserAccounts(identity.UserAccountOptions{
 		Accounts: accountDirectory(accountDir, coreEvents, log.Printf), People: dir, Users: users, Authz: az,
 		PrivilegedRoots: privilegedRoots, Audit: teamAudit, YTUProvider: ytuIdentityProvider,
 		Notices: accountNotices, Logf: log.Printf,
 	})
+
+	// Access reviews (docs/access-reviews.md): once a season, whoever may
+	// change a Team's membership says of each member whether it stays.
+	reviewedApps := apps
+	if !appAssignments {
+		// Core changes no app role then, so an answer could not be acted on.
+		reviewedApps = nil
+	}
+	reviews, err := startAccessReviews(workers, os.Getenv, accessReviewsDeps{
+		pool: pool, dir: dir, seasons: seasons, users: users, teams: delegation, audit: teamAudit, az: az,
+		rules: accessreview.Rules{PrivilegedRoots: privilegedRoots, LeaderSubgroups: authzPolicy.LeaderSubgroups}, apps: reviewedApps,
+		members: identityService, sky: sky,
+	}, worker, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
 
 	// The Co-organizer writes (EVENT_CO_ORGANIZERS_WRITE,
 	// docs/co-organizers.md): off until the decisions, the audit record and
@@ -1781,10 +2023,13 @@ func main() {
 		ProblemReportTeams:     reportTeams,
 		ProblemReportImages:    reportImageReader,
 		Tickets:                ticketSvc,
-		Competitors:            competitor.NewService(competitors, events, az),
+		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(competitions, events, az),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
+		PublicCompetitions:     publicResults,
+		CompetitionSubmissions: competitionSubmissions,
+		CompetitionJudging:     competitionJudging,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,
@@ -1804,8 +2049,14 @@ func main() {
 		AccountAccessMetrics:   accessMetrics,
 		AccountErasureMetrics:  optionalErasureMetrics(erasureGauges),
 		MediaCDNPurgeMetrics:   cdnPurgeMetrics,
-		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices},
+		TeamMailMetrics:        joinedMetrics{teamMembershipMetrics, consoleAuditMetrics, securityNotices, workNotices},
+		AccessReviews:          reviews,
 		ManagementTerms:        terms,
+		TeamInvitations:        invitations,
+		ClubMembershipMails:    membershipMailer,
+		ClubMembershipRenewals: renewals,
+		AccessRequests:         accessRequests,
+		ClubMembership:         clubMembership,
 		TeamDelegationMetrics:  delegationMetrics,
 		RetentionMetrics:       retentionMetrics,
 		EventsMetrics:          joinedMetrics{eventsMetrics, formsCounters},
@@ -1831,6 +2082,8 @@ func main() {
 		AppAssignments:            appAssignments,
 		AuthzRoleMetrics:          authzRoleMetrics,
 		GuestCheckInMetrics:       doorQR,
+		AttendanceDisplays:        displays,
+		AttendanceDisplayMetrics:  displayMetrics,
 		DoorQRLimits:              &doorQRLimits,
 		TicketQR:                  ticketQR,
 		TicketPage:                ticketPage,
@@ -1849,6 +2102,7 @@ func main() {
 		MediaDecodeMetrics:        decodeBudget,
 		MemoryMetrics:             memory,
 		EventMapMetrics:           eventMapMetrics,
+		AttendanceMailMetrics:     attendancemail.Metrics{},
 		CertificateMetrics:        certificateMetrics,
 		TicketImages:              ticketImages,
 		MapRegions:                &mapregion.Service{Store: mapRegions, Authz: az, Address: media.ConfiguredAddresses().Object},
@@ -2061,8 +2315,8 @@ func prepareProblemReports(enabled bool, pool *pgxpool.Pool, sky *mail.SkyNotify
 // prepareProblemReportTeamNotices registers the team notice sender and lets
 // new reports queue notices. Off, or with anything it needs missing, a new
 // report queues nothing and nothing is sent: the reports work as without it.
-// The panel link waits for the panel's problem report page
-// (problemreport.TeamNoticePanelPath).
+// The link opens the panel's list of reports (problemreport.TeamNoticePanelPath):
+// turn notices on only where the panel serves it.
 func prepareProblemReportTeamNotices(on bool, store *problemreport.PostgresStore, apps []string, leaders problemreport.TeamLeaders, sky *mail.SkyNotify,
 	panelOrigin string, deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	if store != nil {
@@ -2142,6 +2396,23 @@ func gotenbergURL() string {
 		return explicit
 	}
 	return "http://gotenberg:3000"
+}
+
+// attendanceDisplays builds the attendance display links
+// (docs/attendance-display.md); without an address for their page there are
+// none, and both answers are nil interfaces.
+func attendanceDisplays(address string, tickets ticket.Service, svc attendancedisplay.Service) (handlers.AttendanceDisplays, interface{ Prometheus() string }, error) {
+	if address == "" {
+		log.Printf("attendance displays: off (%s unset)", attendancedisplay.URLEnv)
+		return nil, nil, nil
+	}
+	door, ok := tickets.(ticket.DoorEvents)
+	if !ok {
+		return nil, nil, errors.New("attendance displays: the ticket service does not read an event's door")
+	}
+	svc.URL, svc.Door, svc.Metrics = address, door, &attendancedisplay.Metrics{}
+	log.Printf("attendance displays: on (%s set)", attendancedisplay.URLEnv)
+	return &svc, svc.Metrics, nil
 }
 
 // doorQRGate builds guest check-in's door QR (docs/guest-self-check-in.md).

@@ -2,6 +2,7 @@ package commpref
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -281,7 +282,7 @@ func TestAudienceMembers(t *testing.T) {
 		t.Fatalf("skipped = %+v", page.Skipped)
 	}
 	front, _ := f.item(page, "front")
-	if !slices.Equal(front.Categories, []string{"club:duyuru"}) || front.Via != ViaMember || front.Reason != "SKY LAB üyesi olduğun için" ||
+	if !slices.Equal(front.Categories, []string{"club:duyuru"}) || front.Via != ViaMember || front.Reason != "SKY LAB hesabın olduğu için" ||
 		front.CategoryLabel != "Kulüp geneli · Duyurular" || front.Email != "front@example.test" || front.Name != "Ön Uç" {
 		t.Fatalf("front = %+v", front)
 	}
@@ -530,6 +531,54 @@ func TestAudienceUnsubscribeURLClosesOnlyItsCategories(t *testing.T) {
 		if _, ok := f.item(f.resolve(req), "both"); !ok {
 			t.Fatalf("%+v lost too", req)
 		}
+	}
+}
+
+// turnedOnAt is the person's own act on the send's own category in the Account
+// Center. A default, another category, the phone, the unsubscribe link or an
+// operator is none; neither is a team above, for the team below it.
+func TestAudienceSaysWhenThePersonTurnedItOn(t *testing.T) {
+	f := newAudienceFixture(t, false)
+	on := true
+	duyuru, later := Club(KindAnnouncement), f.clock.Add(time.Hour)
+	change := func(c Category, v *bool) Change { return Change{Channel: ChannelEmail, Category: c, Enabled: v} }
+	for _, step := range []struct {
+		name    string
+		source  Source
+		changes []Change
+		want    time.Time
+	}{
+		{"by default", SourceAccountCenter, nil, time.Time{}},
+		{"another category and the phone", SourceAccountCenter, []Change{change(Club(KindNews), &on), change(Master(), &on),
+			{Channel: ChannelPush, Category: duyuru, Enabled: &on}}, time.Time{}},
+		{"by the unsubscribe link", SourceUnsubscribeLink, []Change{change(duyuru, &on)}, time.Time{}},
+		{"an operator", SourceAdmin, []Change{change(duyuru, &on)}, time.Time{}},
+		{"in the Account Center", SourceAccountCenter, []Change{change(duyuru, &on)}, later},
+		{"back to the default", SourceAccountCenter, []Change{change(duyuru, nil)}, time.Time{}},
+	} {
+		if err := f.store.Apply(context.Background(), f.p["air"], step.changes, step.source, later); err != nil {
+			t.Fatal(err)
+		}
+		air, ok := f.item(f.resolve(AudienceRequest{Type: AudienceMembers, Kind: KindAnnouncement}), "air")
+		if !ok || !air.TurnedOnAt.Equal(step.want) {
+			t.Errorf("%s: turned on at %s, want %s", step.name, air.TurnedOnAt, step.want)
+		}
+		if raw, err := json.Marshal(air); err != nil || strings.Contains(string(raw), "turnedOnAt") == step.want.IsZero() {
+			t.Errorf("%s: %s %v", step.name, raw, err)
+		}
+	}
+	// follower turned WEBLAB on: that is WEBLAB's, not FRONT's below it.
+	for group, want := range map[string]time.Time{"g-weblab": f.clock, "g-front": {}} {
+		if follower, ok := f.item(f.resolve(duyuruTo(group)), "follower"); !ok || !follower.TurnedOnAt.Equal(want) {
+			t.Errorf("follower of WEBLAB, a send to %s: turned on at %s, want %s", group, follower.TurnedOnAt, want)
+		}
+	}
+	// Turning it on verifies no address.
+	if err := f.store.Apply(context.Background(), f.p["unverified"], []Change{change(duyuru, &on)}, SourceAccountCenter, later); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.item(f.resolve(AudienceRequest{Type: AudienceMembers, Kind: KindAnnouncement}), "unverified"); ok {
+		t.Error("turning it on made an unverified address a recipient")
 	}
 }
 

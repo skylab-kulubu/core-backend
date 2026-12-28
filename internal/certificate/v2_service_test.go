@@ -127,7 +127,7 @@ func TestQueuedIssuancePinsVersionAndKeepsPublicDTOPrivate(t *testing.T) {
 			t.Fatalf("public response leaks %q: %s", forbidden, raw)
 		}
 	}
-	reissue, err := service.Reissue(ctx, leader, issued.Serial)
+	reissue, err := service.Reissue(ctx, leader, issued.Serial, certificate.ReissueInput{})
 	if err != nil || reissue.Reason != "reissue" {
 		t.Fatalf("queue reissue: %v %+v", err, reissue)
 	}

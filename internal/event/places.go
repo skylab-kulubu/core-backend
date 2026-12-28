@@ -38,7 +38,7 @@ func (s *service) Places(ctx context.Context, p authz.Principal, ownerTeam strin
 		limit = PlacesLimit
 	}
 	if limit < 0 || limit > PlacesMax {
-		return nil, ErrInvalid
+		return nil, &InvalidError{Code: "invalid_query", Fields: map[string]any{"param": "limit"}}
 	}
 	drafts := ownerTeam != ""
 	switch {

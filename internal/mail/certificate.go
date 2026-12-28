@@ -35,11 +35,11 @@ func (s *SkyNotify) CertificateMail(ctx context.Context, idempotencyKey, recipie
 // field out. SkyNotify keeps them out of the Idempotency-Key's digest, so a
 // try with the file and one without are the same mail.
 func (s *SkyNotify) CertificateMailAttachments(ctx context.Context, idempotencyKey, recipientEmail, fullName string, vars map[string]string, attachments []Attachment) error {
-	if s.noBaseURL() {
-		return ErrTemplateUnconfigured
-	}
-	tpl := s.certificateTemplate()
-	if !tpl.configured() {
+	return s.certificateMail(ctx, kindCertificate, s.certificateTemplate(), idempotencyKey, recipientEmail, fullName, vars, attachments)
+}
+
+func (s *SkyNotify) certificateMail(ctx context.Context, kind string, tpl template, idempotencyKey, recipientEmail, fullName string, vars map[string]string, attachments []Attachment) error {
+	if s.noBaseURL() || !tpl.configured() {
 		return ErrTemplateUnconfigured
 	}
 	token, err := s.Tokens.Token(ctx)
@@ -47,17 +47,17 @@ func (s *SkyNotify) CertificateMailAttachments(ctx context.Context, idempotencyK
 		return &SendError{}
 	}
 	if tpl.key != "" {
-		status, _, code := s.postTask(ctx, kindCertificate, token, idempotencyKey, withAttachments(template{key: tpl.key}.task(recipientEmail, fullName, vars), attachments))
+		status, _, code := s.postTask(ctx, kind, token, idempotencyKey, withAttachments(template{key: tpl.key}.task(recipientEmail, fullName, vars), attachments))
 		if succeeded(status) {
 			return nil
 		}
 		if status != http.StatusNotFound || tpl.id == uuid.Nil {
 			return &SendError{Status: status, Code: code}
 		}
-		warn(s.Logger, eventCallFailed, kindCertificate, status, reasonKeyFallback, "")
+		warn(s.Logger, eventCallFailed, kind, status, reasonKeyFallback, "")
 		idempotencyKey += ":id"
 	}
-	status, _, code := s.postTask(ctx, kindCertificate, token, idempotencyKey, withAttachments(template{id: tpl.id}.task(recipientEmail, fullName, vars), attachments))
+	status, _, code := s.postTask(ctx, kind, token, idempotencyKey, withAttachments(template{id: tpl.id}.task(recipientEmail, fullName, vars), attachments))
 	if succeeded(status) {
 		return nil
 	}
@@ -94,6 +94,10 @@ func (s *SkyNotify) CertificateNotification(ctx context.Context, idempotencyKey 
 	if !s.CertificateNotifiable() {
 		return ErrTemplateUnconfigured
 	}
+	return s.certificateNotification(ctx, kindCertificate, s.certificateTemplate().key, idempotencyKey, to, certificate, vars, attachments)
+}
+
+func (s *SkyNotify) certificateNotification(ctx context.Context, kind, notificationType, idempotencyKey string, to CertificateRecipient, certificate uuid.UUID, vars map[string]string, attachments []Attachment) error {
 	variables := make(map[string]any, len(vars))
 	for name, value := range vars {
 		variables[name] = value
@@ -102,13 +106,43 @@ func (s *SkyNotify) CertificateNotification(ctx context.Context, idempotencyKey 
 	if runes := []rune(name); len(runes) > maxNotificationName {
 		name = string(runes[:maxNotificationName])
 	}
-	return s.notify(ctx, kindCertificate, idempotencyKey, Notification{
-		Type:        s.certificateTemplate().key,
+	return s.notify(ctx, kind, idempotencyKey, Notification{
+		Type:        notificationType,
 		Recipients:  []NotificationRecipient{{Sub: to.Sub, Email: to.Email, Name: name}},
 		Variables:   variables,
 		Source:      &NotificationSource{Kind: "certificate", Ref: certificate.String()},
 		Attachments: attachments,
 	})
+}
+
+// DefaultAwardCertificateTemplateKey is the SkyNotify template of an Award
+// certificate's mail, unless SKYNOTIFY_AWARD_CERTIFICATE_TEMPLATE_KEY says
+// otherwise.
+const DefaultAwardCertificateTemplateKey = "core.award-certificate"
+
+func (s *SkyNotify) awardCertificateTemplate() template {
+	return template{key: strings.TrimSpace(s.AwardCertificateTemplateKey)}
+}
+
+// AwardCertificateConfigured reports whether an Award certificate's mail has
+// a template to go with (docs/award-certificates.md).
+func (s *SkyNotify) AwardCertificateConfigured() bool {
+	return !s.noBaseURL() && s.awardCertificateTemplate().configured()
+}
+
+// AwardCertificateMail is CertificateMailAttachments for an Award
+// certificate, a guest's.
+func (s *SkyNotify) AwardCertificateMail(ctx context.Context, idempotencyKey, recipientEmail, fullName string, vars map[string]string, attachments []Attachment) error {
+	return s.certificateMail(ctx, kindAwardCertificate, s.awardCertificateTemplate(), idempotencyKey, recipientEmail, fullName, vars, attachments)
+}
+
+// AwardCertificateNotification is CertificateNotification for an Award
+// certificate, an account's.
+func (s *SkyNotify) AwardCertificateNotification(ctx context.Context, idempotencyKey string, to CertificateRecipient, certificate uuid.UUID, vars map[string]string, attachments []Attachment) error {
+	if !s.AwardCertificateConfigured() {
+		return ErrTemplateUnconfigured
+	}
+	return s.certificateNotification(ctx, kindAwardCertificate, s.awardCertificateTemplate().key, idempotencyKey, to, certificate, vars, attachments)
 }
 
 // withAttachments puts attachments into a /mail_tasks/single body; none

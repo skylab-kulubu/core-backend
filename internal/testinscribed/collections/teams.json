@@ -1,0 +1,77 @@
+{
+  "key": "teams",
+  "displayName": "Takımlar",
+  "allowAnonymousRead": true,
+  "slug": {
+    "source": "ClaimDerived",
+    "claim": "groups",
+    "pattern": "^(?:.*/)?([^/]+)/(?:LIDERLER|KOORDINATORLER)$"
+  },
+  "fields": [
+    {
+      "name": "desc",
+      "type": "LongText",
+      "label": "Açıklama",
+      "required": true
+    },
+    {
+      "name": "longDesc",
+      "type": "RichText",
+      "label": "Uzun Açıklama"
+    },
+    {
+      "name": "topics",
+      "type": "StringArray",
+      "label": "Konular"
+    },
+    {
+      "name": "stack",
+      "type": "StringArray",
+      "label": "Teknolojiler"
+    },
+    {
+      "name": "recruiting",
+      "type": "Bool",
+      "label": "Alım Durumu",
+      "required": true
+    },
+    {
+      "name": "recruitingFor",
+      "type": "ShortText",
+      "label": "Pozisyon"
+    },
+    {
+      "name": "applyUrl",
+      "type": "Url",
+      "label": "Başvuru Linki"
+    },
+    {
+      "name": "works",
+      "type": "ObjectArray",
+      "label": "Çalışmalar",
+      "itemFields": [
+        {
+          "name": "title",
+          "type": "ShortText",
+          "label": "Başlık",
+          "required": true
+        },
+        {
+          "name": "image",
+          "type": "Url",
+          "label": "Görsel"
+        },
+        {
+          "name": "description",
+          "type": "LongText",
+          "label": "Açıklama"
+        },
+        {
+          "name": "tags",
+          "type": "StringArray",
+          "label": "Etiketler"
+        }
+      ]
+    }
+  ]
+}

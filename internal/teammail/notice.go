@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 )
 
 // The privilege notice (docs/privilege-change-mail.md; no mail goes
@@ -95,6 +96,9 @@ type NoticeMailer interface {
 	// without one it is off.
 	PrivilegeNoticeConfigured() bool
 	PrivilegeNotice(ctx context.Context, recipient, fullName string, vars map[string]string) error
+	// PrivilegeNoticeNotification sends it as a Notification (inbox and
+	// e-mail), the same one on every try of the notice id.
+	PrivilegeNoticeNotification(ctx context.Context, id uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error
 }
 
 // Rosters reads who sits in a Group's tree.

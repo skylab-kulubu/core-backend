@@ -3,12 +3,18 @@ name: Migrations
 # Every migration is checked before it reaches production (ADR 0105): the migrations already in
 # production stay byte for byte, a migration merged into main is never changed or deleted, a new
 # migration is numbered after production's last one and passes squawk (lock rules; a deliberate
-# exception is a squawk-ignore comment with its reason on the same line), and its optional
-# "-- kilit: <tables>" header and verify file are well formed. The release train (toplu yayın) reads the report
+# exception is a squawk-ignore comment with its reason on the same line), its optional
+# "-- kilit: <tables>" header is well formed, and it comes with its verify file (<version>.verify.sql:
+# one SELECT that says 0 before the migration and 1 after it). The release train (toplu yayın) reads the report
 # (artifact goc-denetimi) of the main push run of the commit it ships.
+#
+# A pull request into another pull request's branch (a stacked one) is checked too, before it is
+# reviewed: only the migrations it brings itself make it red. It may not change its base's
+# migrations; those are changed in the base's own pull request.
 on:
   pull_request:
-    branches: [main]   # release PRs into production are not checked
+    branches-ignore: [production]   # release PRs into production are not checked
+    types: [opened, synchronize, reopened, edited]   # edited: a stacked PR moved to another base
     paths: ['db/migrations/**', '.github/workflows/goc.yml']
   push:
     branches: [main]   # every main commit gets a report, migrations changed or not
@@ -24,6 +30,6 @@ jobs:
   goc:
     permissions:
       contents: read
-    uses: skylab-kulubu/e-skylab/.github/workflows/goc-denetimi.yml@c0dfba0da77b298373c419c6c9c5cafcbf79394f # v3.2.0
+    uses: skylab-kulubu/e-skylab/.github/workflows/goc-denetimi.yml@a7b2b7b70a8fa42c08299fc6f6b0884966534f11 # v5.0.0
     with:
       motor: golang-migrate

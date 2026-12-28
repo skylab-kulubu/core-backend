@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/skylab-kulubu/core-backend/internal/csvtext"
 )
 
 // Reading an attendee list (docs/attendee-import.md): a CSV file's text or
@@ -39,6 +41,9 @@ var (
 	// ErrImportTooManyRows is a list of more than MaxImportRows rows (413
 	// import_too_many_rows).
 	ErrImportTooManyRows = errors.New("ticket: the import list has too many rows")
+	// ErrImportTooManyCells is a list with a row of more cells than
+	// ReadListUpTo's caller takes.
+	ErrImportTooManyCells = errors.New("ticket: a row of the import list has too many cells")
 	// ErrImportNoEmail is a list in which no column holds e-mail addresses
 	// (400 import_no_email_column).
 	ErrImportNoEmail = errors.New("ticket: no e-mail column in the import list")
@@ -97,7 +102,7 @@ const (
 	colSession
 )
 
-// headerNames are the column names read, folded (foldHeader): Turkish and
+// headerNames are the column names read, folded (FoldHeader): Turkish and
 // English, as Microsoft Forms, Google Forms and spreadsheets name them.
 var headerNames = map[string]columnKind{
 	"ad": colFirst, "adi": colFirst, "adiniz": colFirst, "isim": colFirst, "isminiz": colFirst,
@@ -113,9 +118,9 @@ var headerNames = map[string]columnKind{
 	"session": colSession, "sessions": colSession,
 }
 
-// foldHeader is a header cell compared: lower case, Turkish letters as
+// FoldHeader is a header cell compared: lower case, Turkish letters as
 // their ASCII ones, only letters and digits.
-func foldHeader(s string) string {
+func FoldHeader(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.ReplaceAll(s, "İ", "i")) {
 		switch r {
@@ -163,7 +168,7 @@ var stemAliases = map[string]string{
 // possessive endings off ("Adınız Soyadınız" is "Ad Soyad"). A line with
 // a cell that is an address is a row, never a header (parseImport).
 func classifyHeader(cell string) columnKind {
-	folded := foldHeader(cell)
+	folded := FoldHeader(cell)
 	if folded == "" {
 		return colNone
 	}
@@ -175,7 +180,7 @@ func classifyHeader(cell string) columnKind {
 	}
 	var stems strings.Builder
 	for _, word := range strings.FieldsFunc(cell, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		w := foldHeader(word)
+		w := FoldHeader(word)
 		if _, ok := headerNames[w]; !ok && stemAliases[w] == "" {
 			for _, end := range possessiveEndings {
 				if stem, cut := strings.CutSuffix(w, end); cut && len(stem) >= 2 {
@@ -193,7 +198,9 @@ func classifyHeader(cell string) columnKind {
 }
 
 // cleanCell is a cell without the blanks around it and the invisible
-// characters spreadsheets leave (a zero-width space, a byte order mark).
+// characters spreadsheets leave (a zero-width space, a byte order mark), and
+// without the apostrophe core's own CSV export put before a phone, a number
+// or a date ('+905551112233), so an exported list reads back as it was.
 func cleanCell(s string) string {
 	s = strings.Map(func(r rune) rune {
 		switch r {
@@ -205,7 +212,7 @@ func cleanCell(s string) string {
 		}
 		return r
 	}, s)
-	return strings.TrimSpace(s)
+	return strings.TrimSpace(csvtext.Unescape(strings.TrimSpace(s)))
 }
 
 // detectDelimiter is the list's separator, read from its first line: a tab
@@ -235,33 +242,91 @@ func delimiterName(r rune) string {
 	return "comma"
 }
 
-// parseImport reads the list: its rows, the header left out, and which
-// columns were read as what.
-func parseImport(text string) ([]importLine, ImportColumns, error) {
-	if len(text) > MaxImportBytes {
-		return nil, ImportColumns{}, ErrImportTooLarge
+// ListRow is a row of a list that is not blank: its line and its cells,
+// clean.
+type ListRow struct {
+	Line  int
+	Cells []string
+}
+
+// ReadList reads a CSV file's text or rows pasted from a spreadsheet, the
+// header's among them: ErrImportTooLarge, ErrImportUnreadable,
+// ErrImportTooManyRows past MaxImportRows and a header, ErrImportEmpty.
+func ReadList(text string) ([]ListRow, error) {
+	rows, _, err := ReadListUpTo(text, MaxImportBytes, MaxImportRows, 0)
+	return rows, err
+}
+
+// ReadListUpTo is ReadList with limits of the caller's own, maxCells of a row
+// among them (ErrImportTooManyCells; 0 for none: a form's export is as wide as
+// its questions); it says the separator too.
+func ReadListUpTo(text string, maxBytes, maxRows, maxCells int) ([]ListRow, rune, error) {
+	records, lines, delim, err := readList(text, maxBytes, maxRows, maxCells)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]ListRow, len(records))
+	for i, cells := range records {
+		out[i] = ListRow{Line: lines[i], Cells: cells}
+	}
+	return out, delim, nil
+}
+
+// tooWide reports whether a row of text has more than max cells, divided as
+// csv.Reader does with LazyQuotes. It makes none of them: the reader has the
+// whole row in memory, a string for each cell, before anybody can count.
+func tooWide(text string, delim byte, max int) bool {
+	cells, quoted, first := 1, false, true // first: at a cell's first byte
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case quoted && c == '"' && i+1 < len(text) && text[i+1] == '"':
+			i++ // a quote written twice
+		case quoted:
+			// A quote ends the cell only before a separator or a line's end.
+			quoted = c != '"' || i+1 < len(text) && text[i+1] != delim && text[i+1] != '\n'
+		case c == delim:
+			if cells++; cells > max {
+				return true
+			}
+			first = true
+			continue
+		case c == '\n':
+			cells, first = 1, true
+			continue
+		case first && c == '"':
+			quoted = true
+		}
+		first = false
+	}
+	return false
+}
+
+func readList(text string, maxBytes, maxRows, maxCells int) (records [][]string, lines []int, delim rune, err error) {
+	if len(text) > maxBytes {
+		return nil, nil, 0, ErrImportTooLarge
 	}
 	// Bytes that are not UTF-8 (a CSV Excel saved in Windows-1254) become
 	// U+FFFD: the rows they are in are invalid, the others are read.
 	text = strings.ToValidUTF8(text, string(utf8.RuneError))
 	text = strings.TrimPrefix(text, "\ufeff")
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	delim := detectDelimiter(strings.TrimLeft(text, "\n"))
+	delim = detectDelimiter(strings.TrimLeft(text, "\n"))
+	if maxCells > 0 && tooWide(text, byte(delim), maxCells) {
+		return nil, nil, 0, ErrImportTooManyCells
+	}
 	r := csv.NewReader(strings.NewReader(text))
 	r.Comma = delim
 	r.FieldsPerRecord = -1
 	r.LazyQuotes = true
 	r.ReuseRecord = false
 
-	var records [][]string
-	var lines []int
 	for {
 		rec, err := r.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, ImportColumns{}, ErrImportUnreadable
+			return nil, nil, 0, ErrImportUnreadable
 		}
 		line, _ := r.FieldPos(0)
 		blank := true
@@ -276,12 +341,22 @@ func parseImport(text string) ([]importLine, ImportColumns, error) {
 		}
 		records = append(records, rec)
 		lines = append(lines, line)
-		if len(records) > MaxImportRows+1 {
-			return nil, ImportColumns{}, ErrImportTooManyRows
+		if len(records) > maxRows+1 {
+			return nil, nil, 0, ErrImportTooManyRows
 		}
 	}
 	if len(records) == 0 {
-		return nil, ImportColumns{}, ErrImportEmpty
+		return nil, nil, 0, ErrImportEmpty
+	}
+	return records, lines, delim, nil
+}
+
+// parseImport reads the list: its rows, the header left out, and which
+// columns were read as what.
+func parseImport(text string) ([]importLine, ImportColumns, error) {
+	records, lines, delim, err := readList(text, MaxImportBytes, MaxImportRows, 0)
+	if err != nil {
+		return nil, ImportColumns{}, err
 	}
 
 	cols := ImportColumns{Delimiter: delimiterName(delim)}
@@ -494,12 +569,12 @@ func msFormsExport(header []string) bool {
 	if len(header) < msFormsColumns {
 		return false
 	}
-	switch foldHeader(header[0]) {
+	switch FoldHeader(header[0]) {
 	case "id", "kimlik", "yanitlayankimligi":
 	default:
 		return false
 	}
-	return strings.Contains(foldHeader(header[1]), "saat") || strings.Contains(foldHeader(header[1]), "time")
+	return strings.Contains(FoldHeader(header[1]), "saat") || strings.Contains(FoldHeader(header[1]), "time")
 }
 
 // splitFullName splits "Ayşe Nur Yılmaz" at its last blank: the last word is

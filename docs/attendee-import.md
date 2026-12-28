@@ -76,7 +76,9 @@ English `ID`, `Start time`, `Completion time`, `Email`, `Name`, in Turkish
 respondent columns are blank or "anonymous" unless the form records who
 answered, so the form's own name and e-mail questions win over them; only
 a form that asks neither is read from them, and its `Name`/`Ad` is then a
-full name, never a first name. Without a
+full name, never a first name. In a list core exported itself
+([attendee-export.md](attendee-export.md)) the apostrophe it put before a
+phone, a number, a date or a formula is taken off again. Without a
 header, the column holding an address is the e-mail and the others, in
 order, the first name, the last name and the Session. Blank lines are
 skipped. Addresses are kept in lower case.

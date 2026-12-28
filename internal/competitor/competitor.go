@@ -18,6 +18,9 @@ type Competitor struct {
 	WithdrawnBy *uuid.UUID      `json:"withdrawnBy,omitempty"`
 	CreatedAt   time.Time       `json:"createdAt"`
 	UpdatedAt   time.Time       `json:"updatedAt"`
+	// By is who makes this write (Create, Update), for the person's notice;
+	// never kept nor answered.
+	By uuid.UUID `json:"-"`
 }
 
 type CreateInput struct {

@@ -11,7 +11,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/account"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/testredis"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -43,12 +42,9 @@ func (w *pausedProjectionWriter) EnsureContract(ctx context.Context) error {
 }
 
 func TestCommittedDeletionCannotReachWorkerOrOutboxBeforeRedisProjection(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	redisClient := testredis.Start(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	gate := accessgate.NewRedisGate(redisClient, time.Second, 0, 0)
 	if err := gate.EnsureContract(ctx); err != nil {
 		t.Fatal(err)

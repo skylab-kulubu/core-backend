@@ -93,6 +93,12 @@ func TestDecodeKeycloak(t *testing.T) {
 			typ:     "keycloak.remove_credential",
 			want:    Event{Type: "REMOVE_CREDENTIAL", UserID: "u-1", CredentialType: CredentialPasskey},
 		},
+		"a linked sign-in account": {
+			message: events.Message{Body: []byte(`{"id":"e-1","type":"FEDERATED_IDENTITY_LINK","userId":"u-1","details":{"identity_provider":"OBS","identity_provider_username":"ayse@example.test"}}`)},
+			id:      "e-1",
+			typ:     "keycloak.federated_identity_link",
+			want:    Event{Type: "FEDERATED_IDENTITY_LINK", UserID: "u-1"},
+		},
 		"a credential type core does not know": {
 			message: events.Message{Body: []byte(keycloakCredential("UPDATE_CREDENTIAL", `"ayse's phone"`))},
 			id:      "e-1",
@@ -324,6 +330,20 @@ func TestDecodeKeycloakCloudEventRefuses(t *testing.T) {
 	} {
 		if _, err := Decode(m); !errors.Is(err, events.ErrInvalidEnvelope) {
 			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+}
+
+func TestSignInAccountChange(t *testing.T) {
+	for want, kinds := range map[bool][]Event{
+		true: {{Type: "FEDERATED_IDENTITY_LINK"}, {Type: "REMOVE_FEDERATED_IDENTITY"}},
+		false: {{Type: "REGISTER"}, {Type: "LOGIN"}, {Type: "IDENTITY_PROVIDER_FIRST_LOGIN"}, {Type: "REMOVE_CREDENTIAL"},
+			{Admin: true, ResourceType: "USER", OperationType: "CREATE"}},
+	} {
+		for _, kc := range kinds {
+			if got := kc.SignInAccountChange(); got != want {
+				t.Errorf("%+v: %v", kc, got)
+			}
 		}
 	}
 }

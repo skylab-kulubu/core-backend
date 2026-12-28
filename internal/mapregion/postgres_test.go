@@ -13,7 +13,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mapimage"
 	"github.com/skylab-kulubu/core-backend/internal/mapimage/maptest"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -37,10 +36,7 @@ func buildServer(t *testing.T, archive []byte) *httptest.Server {
 
 func newStore(t *testing.T) *Store {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	return NewPostgresStore(pool)
 }
 

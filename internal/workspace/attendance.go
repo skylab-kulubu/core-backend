@@ -280,7 +280,7 @@ func (s *Service) CheckIn(ctx context.Context, p authz.Principal, in CheckInInpu
 	case SourceQR:
 		source = SourceQR
 	default:
-		return CheckInResult{}, ErrInvalid
+		return CheckInResult{}, invalid("via")
 	}
 	now := s.now().UTC()
 	// The attempt counts as a wrong code before its code is looked at, under
@@ -411,22 +411,24 @@ type AttendanceView struct {
 	Status    Status         `json:"status"`
 	Counts    map[string]int `json:"counts"`
 	// Rows are everyone's, for the meeting's managers and Privileged
-	// readers; nil for a member, who sees only the counts and their own
-	// (ADR 0096 karar 11).
+	// readers; nil for a member, who sees only the counts and their own.
 	Rows []AttendanceLine `json:"rows"`
 	Mine *MyAttendance    `json:"mine"`
 }
 
 // AttendanceLine is one person's line in the list.
 type AttendanceLine struct {
-	UserID    *uuid.UUID       `json:"userId"`
-	FirstName string           `json:"firstName"`
-	LastName  string           `json:"lastName"`
-	Erased    bool             `json:"erased"`
-	Status    AttendanceStatus `json:"status"`
-	Source    string           `json:"source,omitempty"`
-	MarkedAt  *time.Time       `json:"markedAt,omitempty"`
-	Notice    *Notice          `json:"notice"`
+	UserID    *uuid.UUID `json:"userId"`
+	FirstName string     `json:"firstName"`
+	LastName  string     `json:"lastName"`
+	// Erased: the person's account is erased. Removed: the row is kept as
+	// a count past the time it names a person.
+	Erased   bool             `json:"erased"`
+	Removed  bool             `json:"removed"`
+	Status   AttendanceStatus `json:"status"`
+	Source   string           `json:"source,omitempty"`
+	MarkedAt *time.Time       `json:"markedAt,omitempty"`
+	Notice   *Notice          `json:"notice"`
 }
 
 // Attendance answers a meeting's attendance: while it is not closed the
@@ -486,7 +488,7 @@ func (s *Service) Attendance(ctx context.Context, p authz.Principal, groupID str
 	}
 	for _, r := range rows {
 		at := r.MarkedAt
-		lines = append(lines, AttendanceLine{UserID: r.UserID, Status: r.Status, Source: r.Source, MarkedAt: &at, Erased: r.UserID == nil})
+		lines = append(lines, AttendanceLine{UserID: r.UserID, Status: r.Status, Source: r.Source, MarkedAt: &at, Erased: r.UserID == nil && !r.removed, Removed: r.removed})
 	}
 	out := AttendanceView{MeetingID: m.ID, Status: m.Status, Counts: map[string]int{
 		string(AttendancePresent): 0, string(AttendanceLate): 0, string(AttendanceExcused): 0,
@@ -561,7 +563,7 @@ func (s *Service) Mark(ctx context.Context, p authz.Principal, groupID string, i
 		return AttendanceRow{}, ErrForbidden
 	}
 	if !ValidStatus(status) {
-		return AttendanceRow{}, ErrInvalid
+		return AttendanceRow{}, invalid("status")
 	}
 	if m.Status != StatusOpen && m.Status != StatusClosed {
 		return AttendanceRow{}, problem(http.StatusConflict, CodeMeetingNotOpen, "the attendance is not open or closed")
@@ -622,7 +624,7 @@ func (s *Service) PutNotice(ctx context.Context, p authz.Principal, groupID stri
 	}
 	note = cleanText(note, false)
 	if utf8.RuneCountInString(note) > MaxNote {
-		return Notice{}, ErrInvalid
+		return Notice{}, invalid("note")
 	}
 	n, err := s.store.PutNotice(ctx, m.ID, c.id, note, s.now().UTC())
 	if errors.Is(err, errConflict) {

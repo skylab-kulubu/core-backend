@@ -88,12 +88,16 @@ func (e redactedError) Unwrap() error { return e.cause }
 //   - answer_file, answer_file_large, team_submission, problem_report_image: theirs;
 //   - profile_picture: theirs, unless it is someone's current profile
 //     picture, which makes it that person's;
+//   - competition_submission: theirs, unless a submission still holds it:
+//     anonymize_core has let go of their own (docs/competition-submissions.md
+//     "Account erasure"), so what is left they uploaded as an organizer for
+//     another Entrant;
 //   - legacy: theirs while only personal
 //     uses hold it (a Skyforms answer); any other use (another product's
 //     Media attachment, one of core's own links, the safety net, someone's
 //     profile) makes it club content;
 //   - every other purpose (event_cover, event_gallery, cms_image, cms_file,
-//     club_file, video, certificate_asset): club content.
+//     club_file, video, certificate_asset, team_resource, team_logo): club content.
 //
 // A guest Answer file (answer_file_guest) and a video's frame have no
 // uploader: no person's erasure records them, so the rule never reads them.
@@ -103,6 +107,7 @@ func personalOnErasureSQL(id string) string {
 			WHEN '` + PurposeAnswerFileLarge + `' THEN true
 			WHEN '` + PurposeTeamSubmission + `' THEN true
 			WHEN '` + PurposeProblemReportImage + `' THEN true
+			WHEN '` + PurposeCompetitionSubmission + `' THEN NOT EXISTS (SELECT 1 FROM competition_submission_files WHERE media_id = upload.id)
 			WHEN '` + PurposeProfilePicture + `' THEN NOT EXISTS (SELECT 1 FROM users WHERE profile_picture_id = upload.id)
 			WHEN '` + PurposeLegacy + `' THEN NOT EXISTS (
 				SELECT 1 FROM media_attachments link

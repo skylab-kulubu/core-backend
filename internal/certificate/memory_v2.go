@@ -218,6 +218,19 @@ func (s *MemoryStore) CreateBatch(_ context.Context, batch Batch, ticketIDs []uu
 		s.finalizedAt[batch.EventID] = now
 		s.finalizedSource[batch.EventID] = finalizedSource(batch)
 	}
+	if batch.Replaces != nil {
+		old := s.byID[*batch.Replaces].cert
+		for _, job := range s.jobs {
+			if job.TicketID == old.TicketID && (job.Status == "queued" || job.Status == "running") {
+				return Batch{}, ErrConflict
+			}
+		}
+		for _, rec := range s.byID {
+			if rec.cert.TicketID == old.TicketID && rec.cert.IssuedAt.After(old.IssuedAt) {
+				return Batch{}, conflict(CodeReplaced)
+			}
+		}
+	}
 	batch.CreatedAt = now
 	batch.TotalCount = len(ticketIDs)
 	batch.QueuedCount = len(ticketIDs)
@@ -368,22 +381,65 @@ func (s *MemoryStore) FailJob(_ context.Context, jobID, leaseToken uuid.UUID, er
 	return nil
 }
 
+// overtakenLocked is whether nothing is to come of a failed job
+// (PostgresStore.RetryBatch).
+func (s *MemoryStore) overtakenLocked(failed Job) bool {
+	batch := s.batches[failed.BatchID]
+	active, revoked := false, false
+	for _, rec := range s.byID {
+		if rec.cert.TicketID != failed.TicketID {
+			continue
+		}
+		if batch.Reason == "reissue" && rec.cert.IssuedAt.After(batch.CreatedAt) && (rec.cert.JobID == nil || *rec.cert.JobID != failed.ID) {
+			return true
+		}
+		active = active || rec.cert.RevokedAt == nil
+		revoked = revoked || rec.cert.RevokedAt != nil && rec.cert.RevokedAt.After(batch.CreatedAt)
+	}
+	return revoked && !active
+}
+
+// waitsLocked is whether another job waits to take the place a reissue's
+// failed job was to take.
+func (s *MemoryStore) waitsLocked(failed Job) bool {
+	if s.batches[failed.BatchID].Reason != "reissue" {
+		return false
+	}
+	for _, job := range s.jobs {
+		if job.TicketID == failed.TicketID && (job.Status == "queued" || job.Status == "running") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *MemoryStore) RetryBatch(_ context.Context, batchID uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	found := false
+	found, ended := false, false
 	now := time.Now().UTC()
 	for id, job := range s.jobs {
-		if job.BatchID == batchID && job.Status == "failed" {
+		if job.BatchID != batchID || job.Status != "failed" {
+			continue
+		}
+		switch {
+		case s.overtakenLocked(job):
+			job.Status, job.CompletedAt = "cancelled", &now
+			ended = true
+		case s.waitsLocked(job):
+			continue
+		default:
 			job.Status, job.NextAttemptAt, job.CompletedAt, job.ErrorCode = "queued", now, nil, ""
-			s.jobs[id] = job
 			found = true
 		}
+		s.jobs[id] = job
+	}
+	if found || ended {
+		s.refreshBatchLocked(batchID)
 	}
 	if !found {
 		return ErrConflict
 	}
-	s.refreshBatchLocked(batchID)
 	return nil
 }
 
@@ -443,9 +499,13 @@ func (s *MemoryStore) refreshBatchLocked(batchID uuid.UUID) {
 		return
 	}
 	batch.QueuedCount, batch.IssuedCount, batch.FailedCount = 0, 0, 0
+	standing := 0
 	for _, job := range s.jobs {
 		if job.BatchID != batchID {
 			continue
+		}
+		if job.Status != "cancelled" {
+			standing++
 		}
 		switch job.Status {
 		case "queued", "running":
@@ -463,9 +523,11 @@ func (s *MemoryStore) refreshBatchLocked(batchID uuid.UUID) {
 		now := time.Now().UTC()
 		batch.CompletedAt = &now
 		switch {
-		case batch.IssuedCount == batch.TotalCount:
+		case standing == 0:
+			batch.Status = "cancelled"
+		case batch.IssuedCount == standing:
 			batch.Status = "completed"
-		case batch.FailedCount == batch.TotalCount:
+		case batch.FailedCount == standing:
 			batch.Status = "failed"
 		default:
 			batch.Status = "partial"

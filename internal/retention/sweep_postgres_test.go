@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/retention"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
@@ -26,10 +25,7 @@ var testNow = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
 
 func migrated(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	return pool
 }
 
@@ -337,6 +333,26 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	want["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["event_messages_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// The team invitations have their own test (team_invitations_postgres_test.go).
+	want["team_invitations_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["team_invitation_address_counts_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["access_review_items_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// So has access_requests_age (access_requests_postgres_test.go).
+	want["access_requests_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// news_mail_outbox_age has its own test (news_mail_outbox_postgres_test.go).
+	want["news_mail_outbox_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// competition_result_names has its own test (competition_result_names_postgres_test.go).
+	want["competition_result_names"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_result_member_names"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// competition_staff has its own test (competition_staff_postgres_test.go).
+	want["competition_staff"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// So have the competition submissions' (competition_submissions_postgres_test.go).
+	want["competition_submission_files"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_submission_content"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	// And the judging's (competition_judging_postgres_test.go).
+	want["competition_judge_comments"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_judge_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	want["competition_judge_record"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	want["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// form_respondents has its own test (form_respondents_postgres_test.go).
 	want["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
@@ -345,10 +361,18 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	// door_undos_age has its own test (door_undos_postgres_test.go).
 	want["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	// The team workspace's rules have their own test (team_workspace_postgres_test.go).
-	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people"} {
+	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age", "team_action_item_requests_age",
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes",
+		"team_resource_files", "team_module_progress_people", "team_status_updates_age", "team_notices_archived"} {
 		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	}
+	// The News rules have their own tests (news_postgres_test.go); without
+	// their switch an apply run counts them too.
+	for _, name := range []string{"news_trash", "news_unpublished_versions", "news_without_versions", "news_events_age", "news_surface_pins_ended"} {
+		want[name] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
+	}
+	// So does the club membership rule (club_memberships_postgres_test.go).
+	want["club_membership_cancelled_people"] = counts{0, 0, 0, 0, 0, retention.RuleDryRun}
 	check(t, "dry run", dry, want)
 
 	apply, err := s.Run(ctx, retention.RunOptions{Mode: retention.ModeApply, Trigger: retention.TriggerSchedule})
@@ -377,13 +401,32 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 	applied["management_terms_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["event_change_notices_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["event_messages_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["team_invitations_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["team_invitation_address_counts_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["access_review_items_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["access_requests_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["news_mail_outbox_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_result_names"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_result_member_names"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_staff"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_submission_files"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_submission_content"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_judge_comments"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_judge_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	applied["competition_judge_record"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["co_organizer_people"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["form_respondents"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["linked_guest_details"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
 	applied["door_undos_age"] = counts{0, 0, 0, 0, 0, retention.RuleOK}
-	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age",
-		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people"} {
+	for _, name := range []string{"team_absence_notes", "team_attendance_changes_age", "team_attendance_people", "team_checkin_failures_age", "team_action_item_requests_age",
+		"team_task_files", "team_task_submission_content", "team_task_people", "team_task_comments", "team_task_named_people", "team_poll_votes",
+		"team_resource_files", "team_module_progress_people", "team_status_updates_age", "team_notices_archived"} {
 		applied[name] = counts{0, 0, 0, 0, 0, retention.RuleOK}
+	}
+	for name, c := range want {
+		if strings.HasPrefix(name, "news_") && name != "news_mail_outbox_age" || name == "club_membership_cancelled_people" {
+			applied[name] = c
+		}
 	}
 	check(t, "apply", apply, applied)
 	for name, r := range results(dry) {
@@ -477,8 +520,8 @@ func TestDryRunCountsWhatApplyChangesAndApplyIsIdempotent(t *testing.T) {
 			t.Errorf("row id %s reached a record or a log line", id)
 		}
 	}
-	// Three runs of the 36 rules.
-	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 108 {
+	// Three runs of the 61 rules.
+	if got := scalar[int](t, pool, `SELECT count(*) FROM retention_run_rules`); got != 183 {
 		t.Fatalf("rule records %d", got)
 	}
 	if got := scalar[string](t, pool, `SELECT string_agg(mode || ':' || status || ':' || triggered_by, ',' ORDER BY started_at, mode DESC) FROM retention_runs`); got != "dry-run:ok:schedule,apply:ok:schedule,apply:ok:schedule" {

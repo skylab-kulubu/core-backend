@@ -528,6 +528,27 @@ func TestTeamOf(t *testing.T) {
 	}
 }
 
+func TestMemberPath(t *testing.T) {
+	t.Parallel()
+	for path, want := range map[string]bool{
+		"/UYELER/ARGE/WEBLAB":          true,
+		"/UYELER/ARGE/WEBLAB/FRONT":    true,
+		"/UYELER/ARGE/WEBLAB/LIDERLER": true,
+		"/ADMIN":                       true,
+		"/UYELER/YK":                   true,
+		"/UYELER/YK/BASKAN":            true,
+		"/UYELER":                      false, // an account that signed itself up
+		"/UYELER/ARGE":                 false,
+		"/ROLLER/FORMS-ACCESS":         false,
+		"/OTHER/A/B":                   false,
+		"":                             false,
+	} {
+		if got := MemberPath(path, DefaultPrivilegedRoots(), DefaultPolicy().LeaderSubgroups); got != want {
+			t.Errorf("%q: %v, want %v", path, got, want)
+		}
+	}
+}
+
 // A Group whose name only looks like a leader subgroup's (LIDERLER-ESKI,
 // "LIDERLER " with a blank, liderler) is neither a Leader group nor a Team
 // a Leader manages: paths read by substring elsewhere could take its

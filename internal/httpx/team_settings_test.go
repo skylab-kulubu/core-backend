@@ -8,6 +8,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
@@ -75,11 +77,11 @@ func TestTeamSettingsRetiredMembersManageCompetitors(t *testing.T) {
 	}
 }
 
-// End to end, as main wires it (no member adds anyone under any name):
-// a plain member of the Owner team enters
-// and withdraws only themselves, whatever members_manage_competitors an
-// older core left on the Team; the Leader, a coordinator and YK add anyone;
-// "Yarışmaları kim yönetir: Tüm üyeler" lets the members add others too.
+// End to end, as main wires it, on the old records (none is added any more):
+// a plain member of the Owner team withdraws only themselves, whatever
+// members_manage_competitors an older core left on the Team; the Leader, a
+// coordinator and YK write anyone's; "Yarışmaları kim yönetir: Tüm üyeler"
+// lets the members write others' too.
 func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 	t.Parallel()
 	e := newDelegationEnv(t, delegationSetup{on: true, teamTree: true})
@@ -101,62 +103,38 @@ func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "publish", e.send(yk, fiber.MethodPost, "/v1/events/"+ev.ID+"/publish", ""), fiber.StatusOK, "")
-	add := func(as, who string) rawResponse {
-		return e.send(e.token(as), fiber.MethodPost, "/v1/competitors",
-			`{"eventId":"`+ev.ID+`","userId":"`+e.people[who].String()+`","score":90,"isWinner":true}`)
-	}
-	id := func(r rawResponse) string {
+	add := func(eventID, who string) string {
 		t.Helper()
-		var c struct {
-			ID string `json:"id"`
-		}
-		if err := json.Unmarshal(r.body, &c); err != nil {
+		c, err := e.competitors.Create(context.Background(), authz.Principal{ID: e.people["yk"].String(), Groups: []string{"/UYELER/YK"}},
+			competitor.CreateInput{UserID: e.people[who], EventID: uuid.MustParse(eventID)})
+		if err != nil {
 			t.Fatal(err)
 		}
-		return c.ID
+		return "/v1/competitors/" + c.ID.String()
 	}
+	own, other, leaderOwn := add(ev.ID, "member"), add(ev.ID, "newcomer"), add(ev.ID, "webLeader")
+	member, leader := e.token("member"), e.token("webLeader")
 
-	wantStatus(t, "a member adds someone else", add("member", "outsider"), fiber.StatusForbidden, "")
-	wantStatus(t, "a Sub-team member adds someone else", add("frontMember", "outsider"), fiber.StatusForbidden, "")
-	wantStatus(t, "an outsider adds someone else", add("outsider", "newcomer"), fiber.StatusForbidden, "")
-	own := add("member", "member")
-	wantStatus(t, "a member enters themselves", own, fiber.StatusCreated, "")
-	var self struct {
-		Score    *float64 `json:"score"`
-		IsWinner bool     `json:"isWinner"`
+	for _, as := range []string{"member", "frontMember", "outsider", "mobLeader"} {
+		wantStatus(t, as+" edits someone else", e.send(e.token(as), fiber.MethodPut, other, `{"score":1}`), fiber.StatusForbidden, "")
+		wantStatus(t, as+" removes someone else", e.send(e.token(as), fiber.MethodDelete, other, ""), fiber.StatusForbidden, "")
 	}
-	if err := json.Unmarshal(own.body, &self); err != nil || self.Score != nil || self.IsWinner {
-		t.Errorf("a member gave themselves %s", own.body)
+	wantStatus(t, "a member edits their own score", e.send(member, fiber.MethodPut, own, `{"score":100}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a member withdraws themselves", e.send(member, fiber.MethodDelete, own, ""), fiber.StatusNoContent, "")
+	for _, as := range []string{"webLeader", "webCoord", "yk"} {
+		wantStatus(t, as+" edits", e.send(e.token(as), fiber.MethodPut, other, `{"score":70}`), fiber.StatusOK, "")
 	}
-	wantStatus(t, "an outsider enters themselves", add("outsider", "outsider"), fiber.StatusCreated, "")
-
-	leaders := add("webLeader", "newcomer")
-	wantStatus(t, "the Leader adds someone", leaders, fiber.StatusCreated, "")
-	wantStatus(t, "a coordinator adds someone", add("webCoord", "frontMember"), fiber.StatusCreated, "")
-	wantStatus(t, "YK adds someone", add("yk", "exLeader"), fiber.StatusCreated, "")
-	wantStatus(t, "another Team's Leader", add("mobLeader", "webCoord"), fiber.StatusForbidden, "")
-
-	other := id(leaders)
-	member := e.token("member")
-	wantStatus(t, "a member edits someone else", e.send(member, fiber.MethodPut, "/v1/competitors/"+other, `{"score":1}`), fiber.StatusForbidden, "")
-	wantStatus(t, "a member removes someone else", e.send(member, fiber.MethodDelete, "/v1/competitors/"+other, ""), fiber.StatusForbidden, "")
-	wantStatus(t, "a member edits their own score", e.send(member, fiber.MethodPut, "/v1/competitors/"+id(own), `{"score":100}`), fiber.StatusForbidden, "")
-	wantStatus(t, "a member withdraws themselves", e.send(member, fiber.MethodDelete, "/v1/competitors/"+id(own), ""), fiber.StatusNoContent, "")
-	wantStatus(t, "the Leader edits", e.send(e.token("webLeader"), fiber.MethodPut, "/v1/competitors/"+other, `{"score":70}`), fiber.StatusOK, "")
 
 	// Withdrawn by the Leader, the member does not bring themselves back;
 	// withdrawn by themselves, they do.
-	wantStatus(t, "a member brings back their own withdrawal", e.send(member, fiber.MethodPost, "/v1/competitors/"+id(own)+"/reinstate", ""), fiber.StatusOK, "")
-	leader := e.token("webLeader")
-	wantStatus(t, "the Leader withdraws the member", e.send(leader, fiber.MethodDelete, "/v1/competitors/"+id(own), ""), fiber.StatusNoContent, "")
-	wantStatus(t, "a member brings back the Leader's withdrawal", e.send(member, fiber.MethodPost, "/v1/competitors/"+id(own)+"/reinstate", ""), fiber.StatusForbidden, "")
-	wantStatus(t, "the Leader brings it back", e.send(leader, fiber.MethodPost, "/v1/competitors/"+id(own)+"/reinstate", ""), fiber.StatusOK, "")
+	wantStatus(t, "a member brings back their own withdrawal", e.send(member, fiber.MethodPost, own+"/reinstate", ""), fiber.StatusOK, "")
+	wantStatus(t, "the Leader withdraws the member", e.send(leader, fiber.MethodDelete, own, ""), fiber.StatusNoContent, "")
+	wantStatus(t, "a member brings back the Leader's withdrawal", e.send(member, fiber.MethodPost, own+"/reinstate", ""), fiber.StatusForbidden, "")
+	wantStatus(t, "the Leader brings it back", e.send(leader, fiber.MethodPost, own+"/reinstate", ""), fiber.StatusOK, "")
 
 	// Nobody scores themselves, the Leader neither.
-	leaderOwn := add("webLeader", "webLeader")
-	wantStatus(t, "the Leader enters themselves", leaderOwn, fiber.StatusCreated, "")
-	wantStatus(t, "the Leader scores themselves", e.send(leader, fiber.MethodPut, "/v1/competitors/"+id(leaderOwn), `{"score":100,"isWinner":true}`), fiber.StatusForbidden, "own_competitor")
-	wantStatus(t, "YK scores the Leader", e.send(yk, fiber.MethodPut, "/v1/competitors/"+id(leaderOwn), `{"score":100}`), fiber.StatusOK, "")
+	wantStatus(t, "the Leader scores themselves", e.send(leader, fiber.MethodPut, leaderOwn, `{"score":100,"isWinner":true}`), fiber.StatusForbidden, "own_competitor")
+	wantStatus(t, "YK scores the Leader", e.send(yk, fiber.MethodPut, leaderOwn, `{"score":100}`), fiber.StatusOK, "")
 
 	// The capabilities say so: the panel hides "Yarışmacı ekle" from a member.
 	got := e.send(member, fiber.MethodGet, "/v1/users/me/capabilities", "")
@@ -177,7 +155,7 @@ func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 	}
 
 	// Editing the Event is not managing its Competitions:
-	// a GECEKODU member adds only themselves to GECEKODU's Event.
+	// a GECEKODU member withdraws only themselves from GECEKODU's Event.
 	gk := e.send(yk, fiber.MethodPost, "/v1/events", `{"name":"Gece","location":"YTÜ","ownerTeam":"GECEKODU"}`)
 	wantStatus(t, "GECEKODU event", gk, fiber.StatusCreated, "")
 	var gkEv struct {
@@ -187,16 +165,14 @@ func TestCompetitorWritesAreTheEventManagers(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantStatus(t, "publish GECEKODU", e.send(yk, fiber.MethodPost, "/v1/events/"+gkEv.ID+"/publish", ""), fiber.StatusOK, "")
-	addTo := func(as, who string) rawResponse {
-		return e.send(e.token(as), fiber.MethodPost, "/v1/competitors",
-			`{"eventId":"`+gkEv.ID+`","userId":"`+e.people[who].String()+`"}`)
-	}
-	wantStatus(t, "a GECEKODU member adds someone else", addTo("gecekoduMember", "outsider"), fiber.StatusForbidden, "")
-	wantStatus(t, "a GECEKODU member enters themselves", addTo("gecekoduMember", "gecekoduMember"), fiber.StatusCreated, "")
-	wantStatus(t, "YK adds to GECEKODU", addTo("yk", "outsider"), fiber.StatusCreated, "")
+	gkOwn, gkOther := add(gkEv.ID, "gecekoduMember"), add(gkEv.ID, "outsider")
+	gecekoduMember := e.token("gecekoduMember")
+	wantStatus(t, "a GECEKODU member edits someone else", e.send(gecekoduMember, fiber.MethodPut, gkOther, `{"score":1}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a GECEKODU member withdraws themselves", e.send(gecekoduMember, fiber.MethodDelete, gkOwn, ""), fiber.StatusNoContent, "")
+	wantStatus(t, "YK edits GECEKODU's", e.send(yk, fiber.MethodPut, gkOther, `{"score":1}`), fiber.StatusOK, "")
 
 	wantStatus(t, "all members manage", e.setting("webLeader", web, `{"competitionManagers":"members"}`), fiber.StatusOK, "")
-	wantStatus(t, "a member, all members manage", add("member", "mobLeader"), fiber.StatusCreated, "")
+	wantStatus(t, "a member, all members manage", e.send(member, fiber.MethodPut, other, `{"score":2}`), fiber.StatusOK, "")
 }
 
 // "Yarışmaları kim yönetir": the Team's
@@ -318,8 +294,8 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 		return nil
 	}
 
-	wantStatus(t, "a member, the default", create(), fiber.StatusForbidden, "")
-	if can := capabilities(); can["competition.manage"] {
+	wantStatus(t, "a member, the default", create(), fiber.StatusForbidden, "forbidden")
+	if can := capabilities(); can["competition.manage"] || can["competition.publish"] {
 		t.Errorf("default: %v", can)
 	}
 
@@ -332,16 +308,16 @@ func TestTeamSettingsDecideCompetitionWrites(t *testing.T) {
 	if err := json.Unmarshal(got.body, &c); err != nil {
 		t.Fatal(err)
 	}
-	if can := capabilities(); !can["competition.manage"] || can["competition.archive"] {
+	if can := capabilities(); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] {
 		t.Errorf("setting on: %v", can)
 	}
 	wantStatus(t, "a member edits", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"Hafta 1 (AGC)"}`), fiber.StatusOK, "")
 	wantStatus(t, "a member's candidates", e.send(member, fiber.MethodGet, "/v1/competitions/"+c.ID+"/entrant-candidates?checkedIn=false", ""), fiber.StatusOK, "")
 	wantStatus(t, "a bad checkedIn", e.send(member, fiber.MethodGet, "/v1/competitions/"+c.ID+"/entrant-candidates?checkedIn=yes", ""), fiber.StatusBadRequest, "")
-	wantStatus(t, "a member archives", e.send(member, fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusForbidden, "")
-	wantStatus(t, "an outsider", e.send(e.token("outsider"), fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"x"}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a member archives", e.send(member, fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusForbidden, "forbidden")
+	wantStatus(t, "an outsider", e.send(e.token("outsider"), fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"x"}`), fiber.StatusForbidden, "forbidden")
 
 	wantStatus(t, "close", e.setting("webLeader", "/UYELER/ARGE/WEBLAB", `{"competitionManagers":"leaders"}`), fiber.StatusOK, "")
-	wantStatus(t, "a member, closed again", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"y"}`), fiber.StatusForbidden, "")
+	wantStatus(t, "a member, closed again", e.send(member, fiber.MethodPatch, "/v1/competitions/"+c.ID, `{"name":"y"}`), fiber.StatusForbidden, "forbidden")
 	wantStatus(t, "the Leader archives", e.send(e.token("webLeader"), fiber.MethodPost, "/v1/competitions/"+c.ID+"/archive", ""), fiber.StatusNoContent, "")
 }

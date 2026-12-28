@@ -26,6 +26,8 @@ type termsFake struct {
 	handover membershipterm.HandoverInput
 	actor    teamaudit.Actor
 	err      error
+	// writes counts the changes asked for.
+	writes int
 }
 
 func (f *termsFake) List(_ context.Context, _ authz.Principal, filter membershipterm.Filter) ([]membershipterm.Item, error) {
@@ -34,23 +36,35 @@ func (f *termsFake) List(_ context.Context, _ authz.Principal, filter membership
 }
 
 func (f *termsFake) Extend(ctx context.Context, _ authz.Principal, _ uuid.UUID, endsAt time.Time) (membershipterm.Item, error) {
+	f.writes++
 	f.endsAt = endsAt
 	f.actor, _ = teamaudit.ActorFrom(ctx)
 	return membershipterm.Item{EndsAt: &endsAt}, f.err
 }
 
 func (f *termsFake) Handover(_ context.Context, _ authz.Principal, _ uuid.UUID, in membershipterm.HandoverInput) (membershipterm.Item, error) {
+	f.writes++
 	f.handover = in
 	return membershipterm.Item{}, f.err
 }
 
-func (f *termsFake) Remove(context.Context, authz.Principal, uuid.UUID) error { return f.err }
+func (f *termsFake) Remove(context.Context, authz.Principal, uuid.UUID) error {
+	f.writes++
+	return f.err
+}
 
 func termsApp(fake *termsFake) *fiber.App {
+	return termsAppAs(fake, &authn.Identity{ID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), Groups: []string{"/UYELER/YK"}})
+}
+
+// termsAppAs serves the routes to caller; nil is a request with no identity.
+func termsAppAs(fake *termsFake, caller *authn.Identity) *fiber.App {
 	h := NewManagementTermsHandler(fake)
 	app := fiber.New(fiber.Config{ErrorHandler: ErrorHandler})
 	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, authn.Identity{ID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), Groups: []string{"/UYELER/YK"}})
+		if caller != nil {
+			c.Locals(authn.LocalsIdentity, *caller)
+		}
 		return c.Next()
 	})
 	app.Get("/v1/management-memberships", h.List)
@@ -75,6 +89,35 @@ func termsCall(t *testing.T, app *fiber.App, method, target, body string) (int, 
 	out := map[string]any{}
 	_ = json.Unmarshal(raw, &out)
 	return resp.StatusCode, out
+}
+
+// A route that refused the term id or the caller stops there: the answer is
+// that refusal alone, and nothing is asked of the terms. The service here
+// would answer 404, as it does for a term id that names nothing.
+func TestManagementTermRefusalsStop(t *testing.T) {
+	t.Parallel()
+	const base = "/v1/management-memberships/"
+	for _, route := range []struct{ name, method, suffix, body string }{
+		{"extend", http.MethodPost, "/extend", `{"endsAt":"2027-09-30"}`},
+		{"handover", http.MethodPost, "/handover", `{"userId":"` + uuid.NewString() + `","mode":"immediate"}`},
+		{"remove", http.MethodDelete, "", ""},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &termsFake{err: membershipterm.ErrNotFound}
+			status, body := termsCall(t, termsApp(fake), route.method, base+"not-a-uuid"+route.suffix, route.body)
+			if status != http.StatusBadRequest || body["status"] != float64(http.StatusBadRequest) || body["code"] != "invalid_id" || body["param"] != "termId" {
+				t.Errorf("a bad id: %d %v", status, body)
+			}
+			status, body = termsCall(t, termsAppAs(fake, nil), route.method, base+uuid.NewString()+route.suffix, route.body)
+			if status != http.StatusUnauthorized || body["status"] != float64(http.StatusUnauthorized) {
+				t.Errorf("no caller: %d %v", status, body)
+			}
+			if fake.writes != 0 {
+				t.Errorf("the terms were asked %d times", fake.writes)
+			}
+		})
+	}
 }
 
 func TestManagementTermRoutes(t *testing.T) {
@@ -126,13 +169,13 @@ func TestManagementTermRoutes(t *testing.T) {
 		{&membershipterm.RefusalError{Status: http.StatusConflict, Code: membershipterm.CodeTermNotExpired}, http.StatusConflict, "term_not_expired"},
 		{membershipterm.ErrOff, http.StatusNotFound, ""},
 		{membershipterm.ErrNotFound, http.StatusNotFound, ""},
-		{membershipterm.ErrInvalid, http.StatusBadRequest, ""},
+		{membershipterm.ErrInvalid, http.StatusBadRequest, "term_invalid"},
 		{identity.ErrForbidden, http.StatusForbidden, ""},
 		{teamaudit.ErrUnavailable, http.StatusServiceUnavailable, "audit_unavailable"},
 	} {
 		fake.err = test.err
 		status, body := termsCall(t, app, http.MethodDelete, term, "")
-		if code, _ := body["code"].(string); status != test.status || code != test.code {
+		if code, _ := body["code"].(string); status != test.status || code != codeOf(test.status, test.code) {
 			t.Errorf("%v: %d %v", test.err, status, body)
 		}
 	}

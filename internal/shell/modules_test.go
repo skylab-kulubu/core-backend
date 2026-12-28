@@ -185,6 +185,59 @@ func TestAnswerWithoutPinsIsUnchanged(t *testing.T) {
 	}
 }
 
+// Notify's module in the catalogue core ships: whoever sees Notify gets it
+// once it is pinned, with skynotify:access or as a Team's Leader, and nobody
+// else. Until then the answer is what it was before the module, byte for
+// byte; with it the app keeps its own address.
+func TestNotifysModuleInTheBinary(t *testing.T) {
+	t.Parallel()
+	kc := newFakeKeycloak()
+	withRole := kc.person(map[string][]string{"skynotify": {"skynotify:access"}})
+	leader := kc.person(nil, "/UYELER/ARGE/EKIPLER/AIRLAB/LIDERLER")
+	otherRole := kc.person(map[string][]string{"skynotify": {"skynotify:templates:read"}})
+	const admin = `{"id":"admin","name":"Yönetim","description":"Kişiler ve etkinlikler","icon":"shield-check","url":"https://admin.yildizskylab.com"},`
+	const notify = `{"id":"notify","name":"Notify","description":"E-posta ve bildirim gönderimi","icon":"send","url":"https://notify.yildizskylab.com"`
+	const module = `,"module":{"prefix":"/notify","contract":1,"version":"sha-1b2c3d4","entry":"/_mf/notify/sha-1b2c3d4/remoteEntry.js","integrity":"` + goodIntegrity + `"}`
+	const account = `{"id":"account","name":"Hesap merkezi","description":"Profil, giriş ve güvenlik","icon":"circle-user","url":"https://my.yildizskylab.com"}]`
+	catalogue, err := LoadCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pins := func(name, content string) *ModulePins {
+		path := filepath.Join(dir, name+".json")
+		if content != "" {
+			replaceFile(t, path, content)
+		}
+		return newModulePins(path, catalogue, Production, log.New(&bytes.Buffer{}, "", 0), time.Now)
+	}
+	for _, tc := range []struct {
+		name   string
+		pins   *ModulePins
+		module string
+	}{
+		{"no variable", NewModulePins("", catalogue, Production), ""},
+		{"no file", pins("none", ""), ""},
+		{"empty file", pins("empty", pinFile()), ""},
+		{"pinned", pins("pinned", pinFile(pinRow("notify", "sha-1b2c3d4"))), module},
+	} {
+		l := launcher(t, Production, kc, Options{Modules: tc.pins})
+		for who, want := range map[uuid.UUID]string{
+			withRole:  "[" + notify + tc.module + "}," + account,
+			leader:    "[" + admin + notify + tc.module + "}," + account,
+			otherRole: "[" + account,
+		} {
+			got, _, err := l.For(context.Background(), who)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, _ := json.Marshal(got); string(raw) != want {
+				t.Errorf("%s:\n%s\nwant\n%s", tc.name, raw, want)
+			}
+		}
+	}
+}
+
 // A row that is wrong is left out alone, a file that is wrong pins nothing;
 // the problem is named without what the file holds.
 func TestParseModulePinsRefuses(t *testing.T) {
@@ -434,6 +487,47 @@ func TestModulesSurviveAHangingDisk(t *testing.T) {
 	}
 }
 
+// Pins are not used for ever while a read hangs: after ModulesDropAfter the
+// answers carry no module, said once, and they come back when the read ends,
+// also when the file has not changed.
+func TestModulesAreDroppedWhenAReadHangsLong(t *testing.T) {
+	t.Parallel()
+	clock := newTestClock()
+	var logs bytes.Buffer
+	p := modulePins("modules.json", modulesCatalogue(t), Production, log.New(&logs, "", 0), clock.Now)
+	p.wait = time.Minute
+	file := pinFile(pinRow("notify", "sha-1b2c3d4"))
+	p.read = func(string) (string, string) { return file, "" }
+	if got := p.current(context.Background()); len(got) != 1 {
+		t.Fatalf("before: %+v", got)
+	}
+	release := make(chan struct{})
+	p.read = func(string) (string, string) { <-release; return file, "" }
+	p.wait = 10 * time.Millisecond
+	clock.advance(ModulesRereadAfter)
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 1}, {ModulesDropAfter - time.Second, 1}, {time.Second, 0}, {time.Hour, 0}} {
+		clock.advance(step.after)
+		if got := p.current(context.Background()); len(got) != step.want {
+			t.Errorf("%s on: %+v, want %d", step.after, got, step.want)
+		}
+	}
+	p.mu.Lock()
+	reading, warnings := p.reading, strings.Count(logs.String(), "left out until")
+	p.mu.Unlock()
+	if warnings != 1 {
+		t.Errorf("%d warnings, want 1", warnings)
+	}
+	close(release)
+	<-reading
+	p.wait = time.Minute
+	if got := p.current(context.Background()); got["notify"].Version != "sha-1b2c3d4" {
+		t.Errorf("after: %+v", got)
+	}
+}
+
 // A request that is given up does not wait for the file.
 func TestModulesFollowTheRequestsDeadline(t *testing.T) {
 	t.Parallel()
@@ -497,6 +591,7 @@ func TestParseCatalogueRefusesAModule(t *testing.T) {
 		"escape":          `{"prefix":"/%61","contract":1}`,
 		"line break":      `{"prefix":"/a\n","contract":1}`,
 		"the panel's":     `{"prefix":"/events","contract":1}`,
+		"its reports":     `{"prefix":"/problem-reports","contract":1}`,
 		"the API's":       `{"prefix":"/api","contract":1}`,
 		"a version":       `{"prefix":"/a","contract":1,"version":"1.0.0"}`,
 	} {

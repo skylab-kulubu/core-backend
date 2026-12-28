@@ -2,9 +2,11 @@ package certificate
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // memoryMail is a MemoryStore row of the certificate mail queue.
@@ -19,9 +21,65 @@ type memoryMail struct {
 	bulk bool
 }
 
+// memoryResend is a MemoryStore row of certificate_mail_resends.
+type memoryResend struct {
+	certificateID uuid.UUID
+	requestHash   string
+	queued        bool
+	at            time.Time
+}
+
+// ResendMail answers as PostgresStore does.
+func (s *MemoryStore) ResendMail(_ context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	var counted []time.Time
+	for _, r := range s.resends {
+		if r.certificateID != m.CertificateID {
+			continue
+		}
+		if requestHash != "" && r.requestHash == requestHash {
+			out := oneResend(r.queued)
+			out.Replayed = true
+			return out, nil
+		}
+		if r.queued {
+			counted = append(counted, r.at)
+		}
+	}
+	waiting := slices.ContainsFunc(s.mails, func(row *memoryMail) bool {
+		return row.CertificateID == m.CertificateID && row.Status == MailQueued
+	})
+	if !waiting {
+		// How long the nth newest stays within in, as ticket.ResendWaits.
+		wait := func(nth int, in time.Duration) time.Duration {
+			if nth <= 0 || len(counted) < nth {
+				return 0
+			}
+			return counted[len(counted)-nth].Add(in).Sub(now)
+		}
+		if err := ticket.RefuseResend(wait(limits.PerWindow, limits.Window), wait(limits.PerDay, limits.DayWindow), ErrResendLimited, ErrResendDailyLimited); err != nil {
+			return MailResend{}, err
+		}
+	}
+	queued, err := s.enqueueMailLocked(m)
+	if err != nil {
+		return MailResend{}, err
+	}
+	if queued || requestHash != "" {
+		s.resends = append(s.resends, memoryResend{certificateID: m.CertificateID, requestHash: requestHash, queued: queued, at: now})
+	}
+	return oneResend(queued), nil
+}
+
 func (s *MemoryStore) EnqueueMail(_ context.Context, m Mail) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.enqueueMailLocked(m)
+}
+
+func (s *MemoryStore) enqueueMailLocked(m Mail) (bool, error) {
 	if _, ok := s.byID[m.CertificateID]; !ok {
 		return false, ErrNotFound
 	}
@@ -41,7 +99,7 @@ func (s *MemoryStore) EnqueueMail(_ context.Context, m Mail) (bool, error) {
 
 // ClaimMails decides a mail's way as PostgresStore does; it knows no
 // Ticket's type, so an owner is an account's Ticket.
-func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error) {
+func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Duration, ways MailWays) ([]Mail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -54,7 +112,7 @@ func (s *MemoryStore) ClaimMails(_ context.Context, limit int, lease time.Durati
 			continue
 		}
 		if row.FirstTriedAt.IsZero() || (row.ViaNotification && row.ClaimToken == uuid.Nil && (row.ErrorCode == "skynotify_409" || row.ErrorCode == "skynotify_422")) {
-			row.ViaNotification = notify && s.byID[row.CertificateID].cert.OwnerID != nil && !(row.bulk && s.inInbox(row.CertificateID))
+			row.ViaNotification = ways.Notify && s.byID[row.CertificateID].cert.OwnerID != nil && !(row.bulk && s.inInbox(row.CertificateID))
 		}
 		until := now.Add(lease)
 		row.claimedUntil, row.ClaimToken, row.updatedAt = &until, uuid.New(), now

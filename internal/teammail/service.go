@@ -116,6 +116,8 @@ type Config struct {
 	// Notification sends each change as a Notification, to the inbox and by
 	// e-mail (MEMBERSHIP_NOTIFICATION), and leaves out a person's own change
 	// of a team or a plain Group; off, every change is mailed by address.
+	// The privilege notice goes the same way; whoever made the change never
+	// gets one.
 	Notification bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time

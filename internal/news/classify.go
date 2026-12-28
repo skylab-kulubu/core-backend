@@ -10,7 +10,8 @@ import (
 
 // Terms are what a version shows its readers once it may go out: its
 // content with YK's terms in place of the content's own (the surfaces and
-// the e-mail YK kept, the publication time and the featuring YK set). A
+// the e-mail YK kept, the publication time and the featuring YK set), less
+// the sites whose Leaders took it off while it waited for its time. A
 // version not approved shows its content.
 func (v Version) Terms() Content {
 	c := v.Content.normalized()
@@ -18,7 +19,7 @@ func (v Version) Terms() Content {
 		return c
 	}
 	if v.ApprovedSurfaces != nil {
-		c.Surfaces = slices.Clone(v.ApprovedSurfaces)
+		c.Surfaces = withoutRemoved(v.ApprovedSurfaces, v.SurfaceRequests)
 	}
 	c.Email = v.ApprovedEmail
 	c.PublishAt = v.ApprovedPublishAt

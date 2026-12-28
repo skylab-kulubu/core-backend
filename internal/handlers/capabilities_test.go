@@ -237,12 +237,14 @@ func TestCapabilitiesManagedTeams(t *testing.T) {
 	}
 }
 
-type attendanceMailFake struct{ welcome, recorded bool }
+type attendanceMailFake struct{ welcome, recorded, summary bool }
 
-func (f attendanceMailFake) AttendanceMailOn() (bool, bool) { return f.welcome, f.recorded }
+func (f attendanceMailFake) AttendanceMailOn() (bool, bool, bool) {
+	return f.welcome, f.recorded, f.summary
+}
 
 // features says whether a scan queues the door's mails now, for every
-// caller; without a source both are off.
+// caller; without a source all are off.
 func TestCapabilitiesFeaturesAttendanceMail(t *testing.T) {
 	t.Parallel()
 	ident := authn.Identity{ID: uuid.New()}
@@ -251,10 +253,10 @@ func TestCapabilitiesFeaturesAttendanceMail(t *testing.T) {
 		source AttendanceMailSource
 		want   string
 	}{
-		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false}`},
-		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false}`},
-		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false}`},
-		{"on", attendanceMailFake{welcome: true, recorded: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true}`},
+		{"no source", nil, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"attendanceSummaryMail":false,"accessReviews":false,"accessReviewsTrial":false,"competitionCopy":false,"clubOverview":false,"teamNotices":false}`},
+		{"off", attendanceMailFake{}, `{"attendanceWelcomeMail":false,"attendanceRecordedMail":false,"attendanceSummaryMail":false,"accessReviews":false,"accessReviewsTrial":false,"competitionCopy":false,"clubOverview":false,"teamNotices":false}`},
+		{"welcome only", attendanceMailFake{welcome: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":false,"attendanceSummaryMail":false,"accessReviews":false,"accessReviewsTrial":false,"competitionCopy":false,"clubOverview":false,"teamNotices":false}`},
+		{"on", attendanceMailFake{welcome: true, recorded: true, summary: true}, `{"attendanceWelcomeMail":true,"attendanceRecordedMail":true,"attendanceSummaryMail":true,"accessReviews":false,"accessReviewsTrial":false,"competitionCopy":false,"clubOverview":false,"teamNotices":false}`},
 	} {
 		h := NewCapabilitiesHandler(authz.NewAuthorizer(authz.DefaultPolicy()), nil)
 		if tc.source != nil {

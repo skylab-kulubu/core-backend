@@ -15,10 +15,6 @@ import (
 // uploader or who may read a template linking it reads it.
 const assetCacheControl = "private, max-age=300"
 
-// maxTextConversionBody bounds a text conversion's request: 500 ids and
-// their kinds fit many times over.
-const maxTextConversionBody = 256 << 10
-
 // AssetInfo answers GET /v1/certificate-assets/{id}/info: the asset's size
 // in layout px, with a PDF's page and text counts (pdf-tools).
 //
@@ -73,8 +69,8 @@ func (h *CertificateHandler) AssetPreview(c fiber.Ctx) error {
 	}
 	maxPx := certificate.DefaultAssetPreviewPx
 	if raw := strings.TrimSpace(c.Query("max")); raw != "" {
-		if maxPx, err = strconv.Atoi(raw); err != nil {
-			return certError(c, certificate.ErrInvalid)
+		if maxPx, err = strconv.Atoi(raw); err != nil || maxPx < certificate.MinAssetPreviewPx || maxPx > certificate.MaxAssetPreviewPx {
+			return badQuery(c, "max")
 		}
 	}
 	preview, err := h.svc.AssetPreview(c.Context(), p, id, maxPx)
@@ -149,7 +145,7 @@ func (h *CertificateHandler) AssetText(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"certificate_asset yükleme ya da templateId'deki şablonu yazma yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Varlık yok, sertifika varlığı değil ya da kişi düzenleyemiyor; templateId'deki şablon yok"
-//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'tan büyük; gövde 1 MiB'den büyükse body_too_large (max)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503	{object}	openapi.Problem	"pdf-tools cevap vermiyor (pdf_tools_unavailable); varlık deposu kurulu değil (asset_storage_unavailable)"
 //	@Router			/certificate-assets/{id}/text-conversion [post]
 func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {
@@ -157,12 +153,9 @@ func (h *CertificateHandler) ConvertAssetText(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	if bodyLen(c) > maxTextConversionBody {
-		return problem(c, fiber.StatusRequestEntityTooLarge, "Request Entity Too Large")
-	}
 	var req certificate.TextConversionRequest
 	if err := json.Unmarshal(c.Body(), &req); err != nil {
-		return certError(c, certificate.ErrInvalid)
+		return badBody(c)
 	}
 	conversion, err := h.svc.ConvertAssetText(c.Context(), p, id, req)
 	if err != nil {

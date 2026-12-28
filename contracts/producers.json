@@ -5,7 +5,7 @@
     "queue: örneklerin core'da düştüğü kuyruk (çözücüyü seçer)."
   ],
   "producers": [
-    { "file": "keycloak.asyncapi.json", "repo": "skylab-kulubu/e-skylab-keycloak", "path": "rabbitmq-provider/asyncapi.json", "sha256": "c297ce41e6042d4bfa29915e139e46453f20981a3efeb1179205ce60f4f5639c", "queue": "core.keycloak" },
+    { "file": "keycloak.asyncapi.json", "repo": "skylab-kulubu/e-skylab-keycloak", "path": "rabbitmq-provider/asyncapi.json", "sha256": "ec3038d3d26bc0f958a24c028f9a90d0a00c2f39e11da8b1617cc687590f65c2", "queue": "core.keycloak" },
     { "file": "forms.asyncapi.json", "repo": "skylab-kulubu/e-skylab", "path": "docs/events/forms.asyncapi.json", "sha256": "98c4acb63f98045371055979a39311ec2f44660ded3cf36e23a7d0fd5f6dd72f", "queue": "core.forms" }
   ]
 }

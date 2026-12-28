@@ -101,7 +101,7 @@ func (s *service) Uncancel(ctx context.Context, p authz.Principal, id uuid.UUID,
 		return Event{}, err
 	}
 	if e.Status == StatusCancelled {
-		changed, err := s.store.Uncancel(ctx, id, notify)
+		changed, err := s.store.Uncancel(ctx, id, lifecycle.ActorID(p.ID), notify)
 		if err != nil {
 			return Event{}, err
 		}

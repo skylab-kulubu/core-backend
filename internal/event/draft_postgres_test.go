@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -19,11 +18,8 @@ import (
 // The lists leave drafts out in SQL (ADR 0066) unless asked for them; a
 // Season's list never carries one.
 func TestPostgresStoreListsLeaveDraftsOut(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	s, err := season.NewPostgresStore(pool).Create(ctx, season.Season{Name: "2026"})
 	if err != nil {
@@ -68,11 +64,8 @@ func TestPostgresStoreListsLeaveDraftsOut(t *testing.T) {
 // current draft with a name, a location and a start date; unpublish only a
 // published Event without a Ticket.
 func TestPostgresStorePublishAndUnpublish(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	actor := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, actor, user.Profile{Email: "publisher@example.test"}); err != nil {
@@ -157,11 +150,8 @@ func TestPostgresStorePublishAndUnpublish(t *testing.T) {
 // A published Event with a current Competitor stays published: their reads
 // would otherwise carry a draft's summary. A withdrawn one does not hold it.
 func TestPostgresStoreUnpublishRefusesCompetitors(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	person := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, person, user.Profile{Email: "competitor@example.test"}); err != nil {

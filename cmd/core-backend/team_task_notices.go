@@ -18,11 +18,11 @@ func teamTaskNotificationOn(getenv func(string) string) (bool, error) {
 	return onOff(getenv, "TEAM_TASK_NOTIFICATION")
 }
 
-// noTaskNotices settles the rows left from when the notices were on, so none
+// noNotices settles the rows left from when their notices were on, so none
 // waits for good.
-type noTaskNotices struct{}
+type noNotices struct{}
 
-func (noTaskNotices) DeliverMail(context.Context, uuid.UUID, string) error {
+func (noNotices) DeliverMail(context.Context, uuid.UUID, string) error {
 	return mailoutbox.ErrNothingToSend
 }
 
@@ -32,7 +32,7 @@ func (noTaskNotices) DeliverMail(context.Context, uuid.UUID, string) error {
 func prepareTeamTaskNotices(on bool, config workspace.Config, store *workspace.PostgresStore, svc *workspace.Service, channels workspace.TaskChannels, sky *mail.SkyNotify,
 	deliverers map[mailoutbox.Kind]mailoutbox.Deliverer, logf func(string, ...any)) {
 	store.NotifyTasks(false)
-	deliverers[mailoutbox.KindTaskAssigned], deliverers[mailoutbox.KindTaskReviewed] = noTaskNotices{}, noTaskNotices{}
+	deliverers[mailoutbox.KindTaskAssigned], deliverers[mailoutbox.KindTaskReviewed] = noNotices{}, noNotices{}
 	if !on {
 		return
 	}

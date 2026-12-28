@@ -57,10 +57,7 @@ func NewTree(groups []identity.Group, privilegedRoots []string) *Tree {
 		if display == "" {
 			display = code
 		}
-		listing := strings.ToLower(strings.TrimSpace(g.Attributes["public_listing"]))
-		if listing != "true" && listing != "" {
-			listing = "false"
-		}
+		listing := identity.PublicListing(g)
 		t.teams[g.ID] = &TeamNode{
 			ID: g.ID, Path: g.Path, Code: code, DisplayName: display,
 			Public: listing == "true", listing: listing,

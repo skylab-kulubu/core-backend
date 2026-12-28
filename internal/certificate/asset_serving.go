@@ -55,9 +55,10 @@ func applyAssetServingPolicy(ctx context.Context, store AssetServingStore, blobs
 }
 
 // MaintainAssetServingPolicyBackfill runs BackfillAssetServingPolicy in the
-// background until a pass leaves nothing failed.
-func MaintainAssetServingPolicyBackfill(ctx context.Context, store AssetServingStore, blobs media.BlobStore, retryEvery time.Duration, onError func(error)) {
-	media.MaintainBackfill(ctx, func(ctx context.Context) (media.BackfillReport, error) {
+// background until a pass leaves nothing failed. Its passes are made under
+// lock (media.MaintainBackfill).
+func MaintainAssetServingPolicyBackfill(ctx context.Context, lock media.BackfillLock, store AssetServingStore, blobs media.BlobStore, retryEvery time.Duration, onError func(error)) {
+	media.MaintainBackfill(ctx, lock, func(ctx context.Context) (media.BackfillReport, error) {
 		return BackfillAssetServingPolicy(ctx, store, blobs, onError)
 	}, retryEvery, onError)
 }

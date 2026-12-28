@@ -106,6 +106,8 @@ func (s *service) postMail(ctx context.Context, sender CertificateMailer, m Mail
 	key := MailIdempotencyKeyPrefix + m.ID.String()
 	var err error
 	switch {
+	case c.Award != nil:
+		err = s.postAwardMail(ctx, sender, m, key, attachments)
 	case m.ViaNotification:
 		notifier, ok := sender.(CertificateNotifier)
 		if !ok || c.OwnerID == nil {

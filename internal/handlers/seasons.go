@@ -37,6 +37,7 @@ type seasonPatchBody struct {
 } //	@name	SeasonPatch
 
 func seasonError(c fiber.Ctx, err error) error {
+	var invalid *season.InvalidError
 	switch {
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
@@ -44,8 +45,14 @@ func seasonError(c fiber.Ctx, err error) error {
 		return problem(c, fiber.StatusForbidden, "Forbidden")
 	case errors.Is(err, season.ErrNotFound), errors.Is(err, event.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "season_invalid", fiber.Map{"reason": invalid.Reason})
 	case errors.Is(err, season.ErrInvalid), errors.Is(err, event.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "season_invalid")
+	case errors.Is(err, season.ErrHasMemberships):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "season_has_memberships")
+	case errors.Is(err, season.ErrMembershipOverlap):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "membership_year_overlap")
 	default:
 		return err
 	}
@@ -71,7 +78,7 @@ func seasonError(c fiber.Ctx, err error) error {
 func (h *SeasonHandler) List(c fiber.Ctx) error {
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	activeOnly := c.Query("active") == "true"
 	var items []season.Season
@@ -94,7 +101,7 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 // Season.
 //
 //	@Summary		Dönemi arşivden geri al
-//	@Description	Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Arşivlenmiş dönemi geri alır; arşivde değilse olduğu gibi döner. Dönemin üyelik yılı arşivde olmayan başka bir dönemin üyelik yılıyla çakışıyorsa geri alınmaz (409). Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				restoreSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -105,6 +112,7 @@ func (h *SeasonHandler) List(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
+//	@Failure		409	{object}	openapi.Problem	"Üyelik yılı başka bir dönemin üyelik yılıyla çakışıyor (membership_year_overlap)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id}/restore [post]
 func (h *SeasonHandler) Restore(c fiber.Ctx) error {
@@ -114,7 +122,7 @@ func (h *SeasonHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.seasons.Restore(c.Context(), p, id)
 	if err != nil {
@@ -141,7 +149,7 @@ func (h *SeasonHandler) Restore(c fiber.Ctx) error {
 func (h *SeasonHandler) Get(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	item, err := h.seasons.Get(c.Context(), id)
 	if err != nil {
@@ -173,7 +181,7 @@ func (h *SeasonHandler) Create(c fiber.Ctx) error {
 	}
 	var body seasonBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.seasons.Create(c.Context(), p, season.Season{
 		Name: body.Name, StartDate: body.StartDate, EndDate: body.EndDate, Active: body.Active,
@@ -209,12 +217,12 @@ func (h *SeasonHandler) Update(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	// PUT and PATCH alike write only the fields the body sends (ticket 13).
 	var body season.Patch
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.seasons.Patch(c.Context(), p, id, body)
 	if err != nil {
@@ -246,7 +254,7 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 // Delete is DELETE /v1/seasons/{id}: it archives the Season.
 //
 //	@Summary		Dönemi arşivle
-//	@Description	Dönemi arşivler (geri alınabilir: POST /seasons/{id}/restore); arşivdeyse bir şey değişmez. Etkinliklerin dönem bağı kalır. Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Dönemi arşivler (geri alınabilir: POST /seasons/{id}/restore); arşivdeyse bir şey değişmez. Etkinliklerin dönem bağı kalır. Üyelik kaydı olan dönem arşivlenmez (409). Yetki: season:manage (ya da ADMIN, YK grubu); Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				deleteSeason
 //	@Tags			Dönemler
 //	@Security		keycloak
@@ -256,6 +264,7 @@ func (h *SeasonHandler) Patch(c fiber.Ctx) error { return h.Update(c) }
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"season:manage yok"
 //	@Failure		404	{object}	openapi.Problem	"Dönem yok"
+//	@Failure		409	{object}	openapi.Problem	"Dönemde üyelik kaydı var (season_has_memberships)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/seasons/{id} [delete]
 func (h *SeasonHandler) Delete(c fiber.Ctx) error {
@@ -265,7 +274,7 @@ func (h *SeasonHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.seasons.Delete(c.Context(), p, id); err != nil {
 		return seasonError(c, err)
@@ -291,7 +300,7 @@ func (h *SeasonHandler) Delete(c fiber.Ctx) error {
 func (h *SeasonHandler) ListEvents(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if _, err := h.seasons.Get(c.Context(), id); err != nil {
 		return seasonError(c, err)
@@ -332,11 +341,11 @@ func (h *SeasonHandler) AssignEvent(c fiber.Ctx) error {
 	}
 	seasonID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	if _, err := h.seasons.Get(c.Context(), seasonID); err != nil {
 		return seasonError(c, err)
@@ -372,7 +381,7 @@ func (h *SeasonHandler) UnassignEvent(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	updated, err := h.events.AssignSeason(c.Context(), p, eventID, nil)
 	if err != nil {

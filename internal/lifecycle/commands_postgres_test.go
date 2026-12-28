@@ -159,7 +159,7 @@ func TestPostgresShortURLDisablePreservesHitHistory(t *testing.T) {
 	ctx := context.Background()
 
 	actorID := ensureLifecycleUser(t, pool, ctx, "url-disable-operator@example.com")
-	store := shorturl.NewPostgresStore(pool)
+	store := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	created, err := store.Create(ctx, shorturl.URL{
 		Alias:     "durable-link",
 		URL:       "https://example.com/durable",
@@ -304,7 +304,7 @@ func TestPostgresLifecycleCommandsAreIdempotent(t *testing.T) {
 		{
 			name:    "competitor",
 			archive: func() error { return competitorStore.Withdraw(ctx, createdCompetitor.ID, &actorID) },
-			restore: func() error { return competitorStore.Reinstate(ctx, createdCompetitor.ID) },
+			restore: func() error { return competitorStore.Reinstate(ctx, createdCompetitor.ID, nil) },
 			state: func() (*time.Time, *uuid.UUID, error) {
 				got, err := competitorStore.GetIncludingWithdrawn(ctx, createdCompetitor.ID)
 				return got.WithdrawnAt, got.WithdrawnBy, err

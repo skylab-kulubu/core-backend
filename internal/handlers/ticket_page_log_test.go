@@ -16,15 +16,17 @@ import (
 func TestLoggedPathCutsTheTicketKey(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{
-		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ":     "/v1/public/tickets/ABCD…",
-		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ/pdf": "/v1/public/tickets/ABCD…/pdf",
-		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ/x/y": "/v1/public/tickets/ABCD…/x/y",
-		"/v1/public/tickets/":                               "/v1/public/tickets/…",
-		"/V1/PUBLIC/TICKETS/ABCDEFGHIJKLMNOPQRSTUVWXYZ/pdf": "/V1/PUBLIC/TICKETS/ABCD…/pdf",
-		"/v1/Public/Tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ":     "/v1/Public/Tickets/ABCD…",
-		"/v1/public/ticket":                                 "/v1/public/ticket",
-		"/v1/tickets/3f1c2b6e-1111-4a2b-8c3d-000000000001":  "/v1/tickets/3f1c2b6e-1111-4a2b-8c3d-000000000001",
-		"/v1/certificates/verify/SERIAL":                    "/v1/certificates/verify/SERIAL",
+		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ":              "/v1/public/tickets/ABCD…",
+		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ/pdf":          "/v1/public/tickets/ABCD…/pdf",
+		"/v1/public/tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ/x/y":          "/v1/public/tickets/ABCD…/x/y",
+		"/v1/public/tickets/":                                        "/v1/public/tickets/…",
+		"/V1/PUBLIC/TICKETS/ABCDEFGHIJKLMNOPQRSTUVWXYZ/pdf":          "/V1/PUBLIC/TICKETS/ABCD…/pdf",
+		"/v1/Public/Tickets/ABCDEFGHIJKLMNOPQRSTUVWXYZ":              "/v1/Public/Tickets/ABCD…",
+		"/v1/public/ticket":                                          "/v1/public/ticket",
+		"/v1/attendance-displays/ABCDEFGHIJKLMNOPQRSTUVWXYZ/current": "/v1/attendance-displays/ABCD…/current",
+		"/V1/Attendance-Displays/ABCDEFGHIJKLMNOPQRSTUVWXYZ":         "/V1/Attendance-Displays/ABCD…",
+		"/v1/tickets/3f1c2b6e-1111-4a2b-8c3d-000000000001":           "/v1/tickets/3f1c2b6e-1111-4a2b-8c3d-000000000001",
+		"/v1/certificates/verify/SERIAL":                             "/v1/certificates/verify/SERIAL",
 	} {
 		if got := loggedPath(in); got != want {
 			t.Errorf("loggedPath(%q) = %q, want %q", in, got, want)

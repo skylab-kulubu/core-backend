@@ -17,7 +17,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -91,14 +90,15 @@ type teamNoticeRig struct {
 
 func newTeamNoticeRig(t *testing.T, on bool) *teamNoticeRig {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	r := &teamNoticeRig{t: t, pool: pool, store: NewPostgresStore(pool), team: uuid.New(), leaders: &mutableLeaders{}, sky: &noticeSky{status: http.StatusCreated}}
 	r.svc = NewService(r.store, owners{"skyapp": r.team})
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}
-	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports", []string{"skyapp"})
+	panel, err := TeamNoticePanelURL("https://admin.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, panel, []string{"skyapp"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func (r *teamNoticeRig) checkSent(got sentNotice, count int, leaders ...uuid.UUI
 	slices.SortFunc(leaders, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
 	if got.n.Type != mail.ProblemReportedType || !slices.Equal(to, leaders) || len(got.n.Variables) != 3 ||
 		got.n.Variables["AppName"] != "SkyApp" || got.n.Variables["Count"] != float64(count) ||
-		got.n.Variables["PanelUrl"] != "https://admin.example.test/reports" {
+		got.n.Variables["PanelUrl"] != panelReportsPage {
 		r.t.Fatalf("wanted %d reports to %d leaders, got %s", count, len(leaders), got.body)
 	}
 	for _, private := range []string{"Gizli", "Zeynep", "Gizlisoyad", "@example.test", "description", "reporter"} {
@@ -288,7 +288,11 @@ func TestPostgresTeamNoticesConcurrent(t *testing.T) {
 
 func (r *teamNoticeRig) workerDeliverer() mailoutbox.Deliverer {
 	sky := &mail.SkyNotify{BaseURL: "https://notify.invalid", Tokens: mail.StaticToken("test"), HTTP: &http.Client{Transport: r.sky}}
-	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, "https://admin.example.test/reports", []string{"skyapp"})
+	panel, err := TeamNoticePanelURL("https://admin.example.test")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	d, err := NewTeamNoticeMailer(r.store, r.leaders, sky, panel, []string{"skyapp"})
 	if err != nil {
 		r.t.Fatal(err)
 	}

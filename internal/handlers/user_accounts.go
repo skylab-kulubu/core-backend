@@ -53,7 +53,7 @@ func accountProblem(c fiber.Ctx, err error) error {
 func (h *UserAccountHandler) target(c fiber.Ctx) (uuid.UUID, bool, error) {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return uuid.Nil, false, problem(c, fiber.StatusBadRequest, "Bad Request")
+		return uuid.Nil, false, badID(c, "id")
 	}
 	return id, true, nil
 }
@@ -175,8 +175,11 @@ func (h *UserAccountHandler) SetEnabled(c fiber.Ctx) error {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if !decode(c, &body) || body.Enabled == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if !decode(c, &body) {
+		return badBody(c)
+	}
+	if body.Enabled == nil {
+		return missingField(c, "enabled")
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 		return h.svc.SetEnabled(ctx, p, id, *body.Enabled)
@@ -211,7 +214,7 @@ func (h *UserAccountHandler) SetPassword(c fiber.Ctx) error {
 		Password string `json:"password"`
 	}
 	if bodyLen(c) > 0 && !decode(c, &body) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	p, err := caller(c)
 	if err != nil {
@@ -309,7 +312,7 @@ func (h *UserAccountHandler) ChangeEmail(c fiber.Ctx) error {
 		Primary  bool   `json:"primary"`
 	}
 	if !decode(c, &body) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 		return h.svc.ChangeEmail(ctx, p, id, identity.EmailChange{
@@ -345,7 +348,7 @@ func (h *UserAccountHandler) VerifyEmail(c fiber.Ctx) error {
 		Kind string `json:"kind"`
 	}
 	if bodyLen(c) > 0 && !decode(c, &body) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 		return h.svc.VerifyEmail(ctx, p, id, body.Kind)
@@ -378,7 +381,7 @@ func (h *UserAccountHandler) SetPrimary(c fiber.Ctx) error {
 		Kind string `json:"kind"`
 	}
 	if !decode(c, &body) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 		return h.svc.SetPrimary(ctx, p, id, body.Kind)
@@ -410,8 +413,11 @@ func (h *UserAccountHandler) SetRequiredActions(c fiber.Ctx) error {
 	var body struct {
 		Actions []string `json:"actions"`
 	}
-	if !decode(c, &body) || body.Actions == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if !decode(c, &body) {
+		return badBody(c)
+	}
+	if body.Actions == nil {
+		return missingField(c, "actions")
 	}
 	return h.run(c, func(ctx context.Context, p authz.Principal, id uuid.UUID) error {
 		return h.svc.SetRequiredActions(ctx, p, id, body.Actions)

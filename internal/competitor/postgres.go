@@ -10,11 +10,37 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/lifecycle"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// tellEntries: somebody else's change to a person's entry queues their
+	// notice (NotifyEntries).
+	tellEntries bool
+}
+
+// NotifyEntries sets whether a person is told that somebody else entered them
+// in a competition or took them out (docs/record-notices.md).
+func (s *PostgresStore) NotifyEntries(on bool) { s.tellEntries = on }
+
+// tell queues kind for the person of entry id. A change that undoes another
+// not told yet takes that notice back instead: they learn of neither.
+func (s *PostgresStore) tell(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, opposite mailoutbox.Kind) error {
+	if !s.tellEntries {
+		return nil
+	}
+	undone, err := mailoutbox.Cancel(ctx, tx, opposite, id)
+	if err != nil || undone {
+		return err
+	}
+	_, err = mailoutbox.EnqueueAfter(ctx, tx, kind, []uuid.UUID{id}, mailoutbox.RecordNoticeDelay)
+	return err
+}
+
+func (s *PostgresStore) tellAdded(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	return s.tell(ctx, tx, id, mailoutbox.KindCompetitionEntryAdded, mailoutbox.KindCompetitionEntryRemoved)
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
@@ -70,10 +96,17 @@ func (s *PostgresStore) Create(ctx context.Context, c Competitor) (Competitor, e
 	if c.ID == uuid.Nil {
 		c.ID = uuid.New()
 	}
-	got, err := scanCompetitor(s.pool.QueryRow(ctx, `
+	var got Competitor
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		got, err = scanCompetitor(tx.QueryRow(ctx, `
 			INSERT INTO competitors (id, user_id, event_id, score, is_winner)
 			VALUES ($1, $2, $3, $4, $5)
 			RETURNING `+competitorCols, c.ID, c.UserID, c.EventID, c.Score, c.IsWinner))
+		if err != nil || c.By == c.UserID {
+			return err
+		}
+		return s.tellAdded(ctx, tx, c.ID)
+	})
 	if subjectlock.IsInactiveAccountReference(err) {
 		return Competitor{}, ErrAccountNotActive
 	}
@@ -84,11 +117,25 @@ func (s *PostgresStore) Create(ctx context.Context, c Competitor) (Competitor, e
 }
 
 func (s *PostgresStore) Update(ctx context.Context, c Competitor) (Competitor, error) {
-	got, err := scanCompetitor(s.pool.QueryRow(ctx, `
-		UPDATE competitors SET
-			user_id = $2, event_id = $3, score = $4, is_winner = $5, updated_at = now()
-		WHERE id = $1 AND withdrawn_at IS NULL
-		RETURNING `+competitorCols, c.ID, c.UserID, c.EventID, c.Score, c.IsWinner))
+	var got Competitor
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		var same bool
+		if err := tx.QueryRow(ctx, `
+			SELECT user_id = $2 AND event_id = $3 FROM competitors WHERE id = $1 AND withdrawn_at IS NULL FOR UPDATE`,
+			c.ID, c.UserID, c.EventID).Scan(&same); err != nil {
+			return err
+		}
+		got, err = scanCompetitor(tx.QueryRow(ctx, `
+			UPDATE competitors SET
+				user_id = $2, event_id = $3, score = $4, is_winner = $5, updated_at = now()
+			WHERE id = $1
+			RETURNING `+competitorCols, c.ID, c.UserID, c.EventID, c.Score, c.IsWinner))
+		if err != nil || same || c.By == c.UserID {
+			return err
+		}
+		// Another person, or another Event, is a new entry.
+		return s.tellAdded(ctx, tx, c.ID)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Competitor{}, ErrNotFound
 	}
@@ -102,49 +149,65 @@ func (s *PostgresStore) Update(ctx context.Context, c Competitor) (Competitor, e
 }
 
 func (s *PostgresStore) Withdraw(ctx context.Context, id uuid.UUID, actorID *uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE competitors
-		SET withdrawn_at = COALESCE(withdrawn_at, now()),
-			withdrawn_by = CASE WHEN withdrawn_at IS NULL THEN $2 ELSE withdrawn_by END,
-			updated_at = CASE WHEN withdrawn_at IS NULL THEN now() ELSE updated_at END
-		WHERE id = $1`, id, actorID)
-	if err != nil {
-		if subjectlock.IsInactiveAccountReference(err) {
-			return ErrForbidden
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var othersChange bool
+		if err := tx.QueryRow(ctx, `
+			WITH was AS (SELECT id AS was_id, withdrawn_at IS NULL AS entered FROM competitors WHERE id = $1 FOR UPDATE)
+			UPDATE competitors
+			SET withdrawn_at = COALESCE(withdrawn_at, now()),
+				withdrawn_by = CASE WHEN withdrawn_at IS NULL THEN $2 ELSE withdrawn_by END,
+				updated_at = CASE WHEN withdrawn_at IS NULL THEN now() ELSE updated_at END
+			FROM was WHERE id = was_id
+			RETURNING entered AND user_id IS NOT NULL AND user_id IS DISTINCT FROM $2::uuid`, id, actorID).Scan(&othersChange); err != nil {
+			return err
 		}
-		return err
-	}
-	if tag.RowsAffected() == 0 {
+		if !othersChange {
+			return nil
+		}
+		return s.tell(ctx, tx, id, mailoutbox.KindCompetitionEntryRemoved, mailoutbox.KindCompetitionEntryAdded)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	if subjectlock.IsInactiveAccountReference(err) {
+		return ErrForbidden
+	}
+	return err
 }
 
-func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `
+func (s *PostgresStore) Reinstate(ctx context.Context, id uuid.UUID, actorID *uuid.UUID) error {
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var othersChange bool
+		if err := tx.QueryRow(ctx, `
+			WITH was AS (SELECT id AS was_id, withdrawn_at IS NOT NULL AS withdrawn FROM competitors WHERE id = $1 FOR UPDATE)
 			UPDATE competitors
 			SET withdrawn_at = NULL,
 				withdrawn_by = NULL,
 				updated_at = CASE WHEN withdrawn_at IS NOT NULL THEN now() ELSE updated_at END
-			WHERE id = $1 AND user_id IS NOT NULL`, id)
+			FROM was WHERE id = was_id AND user_id IS NOT NULL
+			RETURNING withdrawn AND user_id IS DISTINCT FROM $2::uuid`, id, actorID).Scan(&othersChange); err != nil {
+			return err
+		}
+		if !othersChange {
+			return nil
+		}
+		return s.tellAdded(ctx, tx, id)
+	})
 	if subjectlock.IsInactiveAccountReference(err) {
 		return ErrAccountNotActive
 	}
-	if err != nil {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		var exists bool
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competitors WHERE id = $1)`, id).Scan(&exists); err != nil {
-			return err
-		}
-		if exists {
-			// A missing user link alone says nothing about account state.
-			return ErrConflict
-		}
-		return ErrNotFound
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM competitors WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return err
 	}
-	return nil
+	if exists {
+		// A missing user link alone says nothing about account state.
+		return ErrConflict
+	}
+	return ErrNotFound
 }
 
 func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID) ([]Competitor, error) {

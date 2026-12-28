@@ -236,7 +236,7 @@ func TestGuestApplyFromTheEdgeIsDecidedBeforeTheBody(t *testing.T) {
 	})
 	for who, token := range map[string]string{"expired": expired, "malformed": "not-a-jwt"} {
 		got := e.apply(t, token, publicClient, `{"firstName":`)
-		if got.status != fiber.StatusUnauthorized || got.body["code"] != nil {
+		if got.status != fiber.StatusUnauthorized || got.body["code"] != "token_invalid" {
 			t.Fatalf("%s token through the edge: status %d body %v", who, got.status, got.body)
 		}
 	}

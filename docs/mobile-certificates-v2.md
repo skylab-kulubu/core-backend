@@ -51,7 +51,11 @@ Example valid item:
 
 ## Verification page attendance (2026-11-24)
 
-The public verification (`GET /v1/public/certificates/{serial}`, opened through `verifyUrl`) may carry an optional `attendance: {attended, total, programMinutes}`; the website shows it. `/v1/certificates/me` does not change and mobile needs no change. If mobile ever reads the verification JSON, the field is optional: older certificates and older core omit it.
+The public verification (`GET /v1/public/certificates/{serial}`, opened through `verifyUrl`) may carry an optional `attendance: {attended, total, programMinutes}`; the website shows it. `/v1/certificates/me` does not carry it and mobile needs no change. If mobile ever reads the verification JSON, the field is optional: older certificates and older core omit it.
+
+## Award certificates (2026-12-23)
+
+`/v1/certificates/me` also lists the certificates of an Award in a Competition, beside the participation ones of the same Event. Every item has `kind`, `participation` or `award`; an award one also has `award: {title, competitionName, teamName?}` and its `share.title` is "Birincilik sertifikası". The other fields are the same, so a list that ignores the new ones still opens and shares it; show `award.title` as the row's title to tell the two apart. An older core sends neither field: treat a missing `kind` as `participation`.
 
 ## Deliberately absent fields
 

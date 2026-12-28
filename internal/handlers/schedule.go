@@ -93,11 +93,11 @@ type sessionRequest struct {
 func (h *ScheduleHandler) ListDays(c fiber.Ctx) error {
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var days []event.Day
 	if visibility == lifecycle.CurrentOnly {
@@ -140,7 +140,7 @@ func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.RestoreDay(c.Context(), p, id)
 	if err != nil {
@@ -167,7 +167,7 @@ func (h *ScheduleHandler) RestoreDay(c fiber.Ctx) error {
 func (h *ScheduleHandler) GetDay(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	day, err := h.svc.GetDay(c.Context(), callerOrNil(c), id)
 	if err != nil {
@@ -200,7 +200,7 @@ func (h *ScheduleHandler) CreateDay(c fiber.Ctx) error {
 	}
 	var body dayBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.CreateDay(c.Context(), p, event.Day{
 		EventID: body.EventID, Name: body.Name, StartDate: body.StartDate, EndDate: body.EndDate,
@@ -236,11 +236,11 @@ func (h *ScheduleHandler) UpdateDay(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body dayBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.UpdateDay(c.Context(), p, id, event.Day{
 		Name: body.Name, StartDate: body.StartDate, EndDate: body.EndDate,
@@ -273,7 +273,7 @@ func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.DeleteDay(c.Context(), p, id); err != nil {
 		return eventError(c, err)
@@ -302,11 +302,11 @@ func (h *ScheduleHandler) DeleteDay(c fiber.Ctx) error {
 func (h *ScheduleHandler) ListSessions(c fiber.Ctx) error {
 	dayID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var sessions []event.Session
 	if visibility == lifecycle.CurrentOnly {
@@ -349,7 +349,7 @@ func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.RestoreSession(c.Context(), p, id)
 	if err != nil {
@@ -378,13 +378,13 @@ func (h *ScheduleHandler) RestoreSession(c fiber.Ctx) error {
 func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 	dayID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	at := time.Now().UTC()
 	if raw := c.Query("at"); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "at")
 		}
 		at = parsed
 	}
@@ -413,7 +413,7 @@ func (h *ScheduleHandler) CurrentSession(c fiber.Ctx) error {
 func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	sess, err := h.svc.GetSession(c.Context(), callerOrNil(c), id)
 	if err != nil {
@@ -442,7 +442,7 @@ func (h *ScheduleHandler) GetSession(c fiber.Ctx) error {
 func (h *ScheduleHandler) SessionQR(c fiber.Ctx) error {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if _, err := h.svc.GetSession(c.Context(), callerOrNil(c), id); err != nil {
 		return eventError(c, err)
@@ -571,7 +571,7 @@ func (h *ScheduleHandler) DeleteSession(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.DeleteSession(c.Context(), p, id); err != nil {
 		return eventError(c, err)

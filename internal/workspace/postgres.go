@@ -16,6 +16,8 @@ type PostgresStore struct {
 	pool *pgxpool.Pool
 	// notifyTasks: new assignments and reviews queue their notices.
 	notifyTasks atomic.Bool
+	// streams are the other notices that are on (NotifyWork).
+	streams atomic.Pointer[NoticeStreams]
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
@@ -39,18 +41,20 @@ func scanSeries(row pgx.Row) (Series, error) {
 const meetingColumns = `m.id, m.team_group_id, m.series_id, to_char(m.occurrence_date, 'YYYY-MM-DD'), m.season_id, m.title,
 	m.starts_at, m.ends_at, m.location, m.online_url, m.agenda, m.status, m.late_after_minutes, m.leaders_included, m.detached,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_meeting_scope sc WHERE sc.meeting_id = m.id), '{}'),
-	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at, m.opened_at, m.closed_at, m.code_secret`
+	m.created_by, m.created_at, m.updated_at, m.cancelled_at, m.archived_at, m.opened_at, m.closed_at, m.code_secret,
+	(SELECT mn.published_at FROM team_meeting_minutes mn WHERE mn.meeting_id = m.id)`
 
 func scanMeeting(row pgx.Row) (Meeting, error) {
 	var m Meeting
 	err := row.Scan(&m.ID, &m.TeamGroupID, &m.SeriesID, &m.OccurrenceDate, &m.SeasonID, &m.Title,
 		&m.StartsAt, &m.EndsAt, &m.Location, &m.OnlineURL, &m.Agenda, &m.Status, &m.LateAfterMinutes, &m.LeadersIncluded, &m.Detached,
-		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt, &m.codeSecret)
+		&m.Scope, &m.CreatedBy, &m.CreatedAt, &m.UpdatedAt, &m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt, &m.codeSecret,
+		&m.MinutesPublishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Meeting{}, ErrNotFound
 	}
 	m.StartsAt, m.EndsAt, m.CreatedAt, m.UpdatedAt = m.StartsAt.UTC(), m.EndsAt.UTC(), m.CreatedAt.UTC(), m.UpdatedAt.UTC()
-	for _, t := range []**time.Time{&m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt} {
+	for _, t := range []**time.Time{&m.CancelledAt, &m.ArchivedAt, &m.OpenedAt, &m.ClosedAt, &m.MinutesPublishedAt} {
 		if *t != nil {
 			u := (*t).UTC()
 			*t = &u
@@ -114,8 +118,10 @@ func (s *PostgresStore) CreateSeries(ctx context.Context, in Series) (Series, er
 // hangs on it (the absence notices), which takes the new title, place,
 // link, time, Season, Leaders and scope; a day no longer planned is taken
 // away (a new weekday, an end moved earlier); a day planned with no
-// meeting yet is made. Meetings that began, ended or were changed on their
-// own stay.
+// meeting yet is made. One taken away that its people have heard of
+// (heardOf) is archived instead, so that its notice can name it, and comes
+// back if its day is planned again. Meetings that began, ended or were
+// changed on their own stay.
 func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []Meeting, by uuid.UUID, now time.Time) (Series, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -137,6 +143,15 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []M
 	if err := writeScope(ctx, tx, "team_meeting_series_scope", "series_id", in.ID, in.Scope); err != nil {
 		return Series{}, err
 	}
+	before, err := s.meetingsBefore(ctx, tx, `m.series_id = $1 AND m.status = 'scheduled' AND NOT m.detached
+		AND (m.starts_at > $2 OR m.archived_at IS NOT NULL)`, in.ID, now)
+	if err != nil {
+		return Series{}, err
+	}
+	kept, err := heardOf(ctx, tx, before, now)
+	if err != nil {
+		return Series{}, err
+	}
 	days := make([]string, 0, len(planned))
 	for _, m := range planned {
 		if m.OccurrenceDate != nil {
@@ -146,16 +161,22 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []M
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM team_meetings
 		WHERE series_id = $1 AND status = 'scheduled' AND NOT detached AND archived_at IS NULL AND starts_at > $2
-		  AND NOT (occurrence_date = ANY($3::text[]::date[]))`, in.ID, now, days); err != nil {
+		  AND NOT (occurrence_date = ANY($3::text[]::date[])) AND NOT (id = ANY($4::uuid[]))`, in.ID, now, days, kept); err != nil {
+		return Series{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE team_meetings SET archived_at = $2, archived_by = $4, updated_at = $2, updated_by = $4
+		WHERE id = ANY($5::uuid[]) AND series_id = $1 AND archived_at IS NULL AND NOT (occurrence_date = ANY($3::text[]::date[]))`,
+		in.ID, now, days, by, kept); err != nil {
 		return Series{}, err
 	}
 	for _, m := range planned {
 		var id uuid.UUID
 		err := tx.QueryRow(ctx, `
 			UPDATE team_meetings SET season_id = $3, title = $4, starts_at = $5, ends_at = $6, location = $7, online_url = $8,
-				leaders_included = $9, updated_by = $10, updated_at = $11
-			WHERE series_id = $1 AND occurrence_date = $2::date AND status = 'scheduled' AND NOT detached AND archived_at IS NULL
-			  AND starts_at > $11
+				leaders_included = $9, updated_by = $10, updated_at = $11, archived_at = NULL, archived_by = NULL
+			WHERE series_id = $1 AND occurrence_date = $2::date AND status = 'scheduled' AND NOT detached
+			  AND (starts_at > $11 OR archived_at IS NOT NULL)
 			RETURNING id`,
 			in.ID, m.OccurrenceDate, m.SeasonID, m.Title, m.StartsAt, m.EndsAt, m.Location, m.OnlineURL, m.LeadersIncluded, by, now).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -172,6 +193,9 @@ func (s *PostgresStore) UpdateSeries(ctx context.Context, in Series, planned []M
 		if err := writeScope(ctx, tx, "team_meeting_scope", "meeting_id", id, in.Scope); err != nil {
 			return Series{}, err
 		}
+	}
+	if err := queueMeetingChanges(ctx, tx, before, now); err != nil {
+		return Series{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Series{}, err
@@ -211,9 +235,16 @@ func (s *PostgresStore) ArchiveSeries(ctx context.Context, teamID, id, by uuid.U
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	before, err := s.meetingsBefore(ctx, tx, `m.series_id = $1 AND m.status = 'scheduled' AND NOT m.detached AND m.archived_at IS NULL AND m.starts_at > $2`, id, now)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE team_meetings SET archived_at = $2, archived_by = $3, updated_at = $2, updated_by = $3
 		WHERE series_id = $1 AND status = 'scheduled' AND NOT detached AND archived_at IS NULL AND starts_at > $2`, id, now, by); err != nil {
+		return err
+	}
+	if err := queueMeetingChanges(ctx, tx, before, now); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -321,6 +352,10 @@ func (s *PostgresStore) UpdateMeeting(ctx context.Context, m Meeting, from Statu
 		return Meeting{}, err
 	}
 	defer tx.Rollback(ctx)
+	before, err := s.meetingsBefore(ctx, tx, `m.id = $1`, m.ID)
+	if err != nil {
+		return Meeting{}, err
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE team_meetings SET season_id = $4, title = $5, starts_at = $6, ends_at = $7, location = $8, online_url = $9, agenda = $10,
 			late_after_minutes = $11, leaders_included = $12, detached = $13, status = $14, cancelled_at = $15, cancelled_by = $16,
@@ -335,6 +370,9 @@ func (s *PostgresStore) UpdateMeeting(ctx context.Context, m Meeting, from Statu
 		return Meeting{}, errConflict
 	}
 	if err := writeScope(ctx, tx, "team_meeting_scope", "meeting_id", m.ID, m.Scope); err != nil {
+		return Meeting{}, err
+	}
+	if err := queueMeetingChanges(ctx, tx, before, now); err != nil {
 		return Meeting{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

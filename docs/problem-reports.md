@@ -250,11 +250,12 @@ being told about them are separate.
 - A retried report (`Idempotency-Key`), a refused one and a rate-limited
   one count nothing.
 
-`PanelUrl` is `PANEL_URL` followed by the panel's problem report page
-(`problemreport.TeamNoticePanelPath`). That page is not decided yet: while
-the path is empty, turning the switch on logs
-`problem report team notices: OFF` and changes nothing. SkyNotify's inbox
-link for `app.problem-reported` must name the same path.
+`PanelUrl` is `PANEL_URL` followed by `/problem-reports`
+(`problemreport.TeamNoticePanelPath`), the panel's list of reports with the
+open ones shown. A notice names no report, so the link opens the list and
+not one report. Release that page before turning the switch on: a panel
+without it answers 404. SkyNotify's inbox link for `app.problem-reported`
+must name the same path.
 
 An app without a name in `problemreport.appNames` keeps the switch from
 turning on, as it does for answers.

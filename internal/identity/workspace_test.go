@@ -48,3 +48,32 @@ func TestWorkspaceGroupKeepsNoRequestBytes(t *testing.T) {
 		}
 	}
 }
+
+// A Team without its own public_listing takes the nearest Team above's; one
+// without any is hidden. An area's is no Team's.
+func TestWorkspaceGroupListed(t *testing.T) {
+	policy := authz.DefaultPolicy()
+	policy.TeamDelegation = true
+	dir := identity.NewMemory()
+	want := map[string]bool{"AIRLAB": true, "CV": true, "NLP": false, "BERT": false, "WEBLAB": false}
+	ids := map[string]string{}
+	for _, g := range []identity.Group{
+		{Name: "UYELER", Path: "/UYELER"},
+		{Name: "ARGE", Path: "/UYELER/ARGE", Attributes: map[string]string{"public_listing": "true"}},
+		{Name: "AIRLAB", Path: "/UYELER/ARGE/AIRLAB", Attributes: map[string]string{"public_listing": "true"}},
+		{Name: "CV", Path: "/UYELER/ARGE/AIRLAB/CV"},
+		{Name: "NLP", Path: "/UYELER/ARGE/AIRLAB/NLP", Attributes: map[string]string{"public_listing": "false"}},
+		{Name: "BERT", Path: "/UYELER/ARGE/AIRLAB/NLP/BERT"},
+		{Name: "WEBLAB", Path: "/UYELER/ARGE/WEBLAB"},
+	} {
+		g.ID = uuid.NewString()
+		ids[g.Name] = g.ID
+		dir.PutGroup(g)
+	}
+	d := identity.NewTeamDelegation(policy, dir, dir, identity.TeamDelegationOptions{})
+	for code, listed := range want {
+		if g, err := d.WorkspaceGroup(context.Background(), ids[code]); err != nil || g.Listed != listed {
+			t.Errorf("%s: listed %v, %v", code, g.Listed, err)
+		}
+	}
+}

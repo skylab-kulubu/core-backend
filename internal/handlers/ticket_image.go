@@ -54,7 +54,7 @@ func (h *TicketImageHandler) Get(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	view, err := h.svc.Get(c.Context(), p, id)
 	if err != nil {
@@ -90,7 +90,7 @@ func (h *TicketImageHandler) Put(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var body ticketimage.Input
 	if err := c.Bind().Body(&body); err != nil {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
 	"github.com/skylab-kulubu/core-backend/internal/season"
@@ -168,6 +170,50 @@ func TestTermRoutes(t *testing.T) {
 	handovers := f.auditRows(t, teamaudit.ActionTermHandover)
 	if len(handovers) != 1 || handovers[0]["target"] != p.lead.String() || handovers[0]["successor"] != p.member.String() || handovers[0]["outcome"] != "ok" {
 		t.Fatalf("handover rows %v", handovers)
+	}
+}
+
+// The service decides on its own, whatever a route lets through: the zero id
+// names no term even for YK, and a Principal with no person, or a member who
+// may not change the Group, changes none that is there.
+func TestTermChangesNeedATermAndTheRight(t *testing.T) {
+	f := newFixture(t, membershipterm.ModeApply)
+	p := f.people
+	f.run(t, membershipterm.ModeApply)
+	f.setNow(termEnd.Add(time.Second)) // Remove takes an expired term only.
+	f.run(t, membershipterm.ModeApply)
+	before := f.open(t)
+	board := f.termOf(t, p.yk2, gYK)
+	ctxYK, yk := as(p.yk1, "/UYELER/YK")
+	ctxMember, member := as(p.member, "/UYELER/ARGE/WEBLAB")
+	for _, who := range []struct {
+		name string
+		ctx  context.Context
+		p    authz.Principal
+		id   uuid.UUID
+		want error
+	}{
+		{"YK, the zero id", ctxYK, yk, uuid.Nil, membershipterm.ErrNotFound},
+		{"nobody, the zero id", context.Background(), authz.Principal{}, uuid.Nil, membershipterm.ErrNotFound},
+		{"nobody", context.Background(), authz.Principal{}, board.ID, identity.ErrForbidden},
+		{"a member", ctxMember, member, board.ID, identity.ErrForbidden},
+	} {
+		if _, err := f.svc.Extend(who.ctx, who.p, who.id, day(t, "2027-09-30")); !errors.Is(err, who.want) {
+			t.Errorf("%s extends: %v", who.name, err)
+		}
+		if _, err := f.svc.Handover(who.ctx, who.p, who.id, membershipterm.HandoverInput{UserID: p.newcomer, Mode: membershipterm.HandoverImmediate}); !errors.Is(err, who.want) {
+			t.Errorf("%s hands over: %v", who.name, err)
+		}
+		if err := f.svc.Remove(who.ctx, who.p, who.id); !errors.Is(err, who.want) {
+			t.Errorf("%s removes: %v", who.name, err)
+		}
+	}
+	if after := f.open(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("the open terms changed: %+v, were %+v", after, before)
+	}
+	members, err := f.dir.Members(context.Background(), gYK.String())
+	if err != nil || len(members) != 2 {
+		t.Errorf("YK's members %v %v", members, err)
 	}
 }
 

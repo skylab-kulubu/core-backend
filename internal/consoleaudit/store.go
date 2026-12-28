@@ -48,7 +48,7 @@ func (p *PostgresStore) Locked(ctx context.Context, fn func(ctx context.Context)
 
 func (p *PostgresStore) Load(ctx context.Context) (Cursor, bool, error) {
 	var c Cursor
-	err := p.pool.QueryRow(ctx, `SELECT event_time, event_ids FROM console_audit_cursor WHERE id = 1`).Scan(&c.Time, &c.IDs)
+	err := p.pool.QueryRow(ctx, `SELECT event_time, event_ids, COALESCE(accounts_since, 0) FROM console_audit_cursor WHERE id = 1`).Scan(&c.Time, &c.IDs, &c.AccountsSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Cursor{}, false, nil
 	}
@@ -64,8 +64,8 @@ func (p *PostgresStore) Save(ctx context.Context, c Cursor) error {
 		ids = []string{}
 	}
 	_, err := p.pool.Exec(context.WithoutCancel(ctx), `
-		INSERT INTO console_audit_cursor (id, event_time, event_ids, updated_at) VALUES (1, $1, $2, now())
-		ON CONFLICT (id) DO UPDATE SET event_time = $1, event_ids = $2, updated_at = now()`, c.Time, ids)
+		INSERT INTO console_audit_cursor (id, event_time, event_ids, accounts_since, updated_at) VALUES (1, $1, $2, NULLIF($3::bigint, 0), now())
+		ON CONFLICT (id) DO UPDATE SET event_time = $1, event_ids = $2, accounts_since = NULLIF($3::bigint, 0), updated_at = now()`, c.Time, ids, c.AccountsSince)
 	return err
 }
 
@@ -98,12 +98,15 @@ func (m *MemoryStore) Load(context.Context) (Cursor, bool, error) {
 	if m.cursor == nil {
 		return Cursor{}, false, nil
 	}
-	return Cursor{Time: m.cursor.Time, IDs: slices.Clone(m.cursor.IDs)}, true, nil
+	c := *m.cursor
+	c.IDs = slices.Clone(c.IDs)
+	return c, true, nil
 }
 
 func (m *MemoryStore) Save(_ context.Context, c Cursor) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.cursor = &Cursor{Time: c.Time, IDs: slices.Clone(c.IDs)}
+	c.IDs = slices.Clone(c.IDs)
+	m.cursor = &c
 	return nil
 }

@@ -297,7 +297,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 // RetryBatch is POST /v1/certificate-batches/{id}/retry.
 //
 //	@Summary		Sertifika partisinin başarısız işlerini yeniden dene
-//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; başarısız işi olmayan parti 409. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Partinin başarısız (failed) işlerini yeniden kuyruğa alır ve partiyi 202 ile döner; partiden sonra sertifikası elle iptal edilmiş iş ile, yeniden verme ya da derece işiyse sertifikası sonradan başka bir istekle verilmiş iş alınmaz, cancelled olur ve başarısız sayılmaz. Yeniden verme ya da derece işinin yenisi kuyruktaysa iş failed kalır. Kuyruğa alınacak işi olmayan parti 409; cancelled olanlar öyle kalır. Yetki: partiyi okuyabilen ve etkinlikte sertifika verebilen: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da certificate:issue rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				retryCertificateBatch
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -308,7 +308,7 @@ func (h *CertificateHandler) GetBatch(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Partiyi okuma ya da etkinlikte sertifika verme yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Parti yok ya da etkinliğini kişi göremiyor"
-//	@Failure		409	{object}	openapi.Problem	"Partide başarısız iş yok"
+//	@Failure		409	{object}	openapi.Problem	"Partide yeniden denenecek iş yok"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificate-batches/{id}/retry [post]
 func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
@@ -331,16 +331,20 @@ func (h *CertificateHandler) RetryBatch(c fiber.Ctx) error {
 // Ticket is queued for a new one.
 //
 //	@Summary		Sertifikayı yeniden ver
-//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404.
+//	@Description	Sertifikanın biletini, etkinliğin bugünkü şablonuyla yeni sertifika için kuyruğa yazar (reason reissue); 202 ile toplu iş. İşçi yeni sertifikayı yeni seri numarasıyla yazar, etkin eskisinin yerine geçer; posta yeniden gider. Yetki: sertifikayı verebilen ve, sertifika etkinse, iptal de edebilen: certificate:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue (etkin sertifikada certificate:revoke da) taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz. Bağlı yayımlanmış şablon yoksa 404. Derece sertifikası, ilan edilmiş son sonuçtaki ödülüyle yeniden verilir; ödülü kalmadıysa 409. Gövde isteğe bağlıdır: unlessReplaced true ise istek yalnız adresteki sertifika biletin (ve ödülün) hâlâ son sertifikasıysa yazılır; yenisi kuyruktaysa 409 (kodsuz), verildiyse 409 certificate_replaced. Böylece yanıtı kaybolan ya da iki kişinin gönderdiği istek ikinci sertifika ve posta üretmez. Gövdesiz istekte katılım sertifikası için bu denetimlerin hiçbiri, derece sertifikası için yalnız kuyruk denetimi yapılır.
 //	@ID				reissueCertificate
 //	@Tags			Sertifikalar
 //	@Security		keycloak
+//	@Accept			json
 //	@Produce		json
-//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Param			serial	path		string						true	"Sertifikanın seri numarası"
+//	@Param			body	body		certificate.ReissueInput	false	"Yalnız hâlâ son sertifikaysa"
 //	@Success		202	{object}	certificate.Batch
+//	@Failure		400	{object}	openapi.Problem	"Gövde geçersiz (invalid_body)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Sertifikayı yeniden veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor, etkinliği yok ya da kişi göremiyor (taslak) veya bağlı yayımlanmış şablon yok"
+//	@Failure		409	{object}	openapi.Problem	"Yenisi verilmiş (certificate_replaced, yalnız unlessReplaced ile) ya da zaten kuyrukta (kodsuz). Yalnız derece sertifikası: son sonuç bu ödülü vermiyor (award_not_granted), yarışma iptal edilmiş (competition_status), etkinlik yayında değil (event_not_published, event_cancelled)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/certificates/{serial}/reissue [post]
 func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
@@ -348,7 +352,14 @@ func (h *CertificateHandler) Reissue(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	result, err := h.svc.Reissue(c.Context(), p, c.Params("serial"))
+	// The body is optional.
+	var in certificate.ReissueInput
+	if len(c.Body()) > 0 {
+		if err := c.Bind().Body(&in); err != nil {
+			return badBody(c)
+		}
+	}
+	result, err := h.svc.Reissue(c.Context(), p, c.Params("serial"), in)
 	if err != nil {
 		return certError(c, err)
 	}
@@ -591,7 +602,7 @@ func (h *CertificateHandler) PublishTemplate(c fiber.Ctx) error {
 // PreviewTemplate is POST /v1/certificate-templates/{id}/preview.
 //
 //	@Summary		Sertifika şablonunun önizlemesini al
-//	@Description	Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.
+//	@Description	Taslak düzeni gövdedeki örnek verilerle PDF olarak çizer; hiçbir şey saklanmaz. Gövde isteğe bağlı: boş alanlar örnek değerle dolar (recipientName Ada Lovelace, eventName SKY LAB Etkinliği, ownerTeam şablonunki, serial ÖRNEK-2026, issueDate bugün; derece katmanları awardTitle Birincilik, competitionName SKY LAB Yarışması, rank 1, teamName Örnek Takım). Yetki: certificate:manage (ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), şablonun Owner team'inin Lideri (üst ekibin Lideri dahil) ya da certificate:template:manage veya certificate:binding:manage rolüyle ekibin üyesi; kulüp şablonunu (ownerTeam boş) her ekip Lideri ve bu iki rolden birini taşıyan her ekip üyesi okur. Etkinlik şablonunu etkinliği düzenleyebilen ya da etkinliğin sertifika çalışma alanını okuyabilen okur.
 //	@ID				previewCertificateTemplate
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -629,7 +640,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 // SetBinding is PUT /v1/certificate-template-bindings.
 //
 //	@Summary		Sertifika şablonu bağla
-//	@Description	Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu) ya da event (scopeKey etkinlik id'si). Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Bir kapsamın (scope) sertifikalarının alacağı şablonu belirler, varsa öncekinin yerine. scope club (scopeKey yok sayılır, SKY_LAB), ownerTeam (scopeKey ekip kodu), event (scopeKey etkinlik id'si), derece sertifikaları için competition (scopeKey yarışma id'si) ya da award (scopeKey ödül id'si). Son ikisinin şablonu ödülün adını (awardTitle) basmalı; kuralları yarışmanın etkinliğininkilerdir. Şablonun yayımlanmış sürümü olmalı. Ekip şablonu yalnız kendi ekibinin kapsamına bağlanır; etkinliğe ayrıca panel dışında gösterilen Ortak düzenleyici ekibin şablonu da bağlanabilir (o ekibin şablonlarını okuyabilene). Etkinlik şablonu yalnız kendi etkinliğine (400 template_event_scoped). Gövdedeki id, updatedBy ve updatedAt yok sayılır. Yetki: certificate:manage (ya da ADMIN, YK grubu) her kapsamda, kulüp kapsamında yalnız o; ekip kapsamında ekibin Lideri (üst ekibin Lideri dahil) ya da certificate:binding:manage rolüyle ekibin üyesi; etkinlik kapsamında etkinliği düzenleyebilen (Ortak düzenleyiciler dahil), düzenleyici ekiplerden birinin Lideri ya da certificate:binding:manage rolüyle düzenleyici ekibin üyesi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				setCertificateTemplateBinding
 //	@Tags			Sertifika şablonları
 //	@Security		keycloak
@@ -637,7 +648,7 @@ func (h *CertificateHandler) PreviewTemplate(c fiber.Ctx) error {
 //	@Produce		json
 //	@Param			body	body	certificate.Binding	true	"scope, scopeKey ve templateId"
 //	@Success		200	{object}	certificate.Binding
-//	@Failure		400	{object}	openapi.Problem	"Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
+//	@Failure		400	{object}	openapi.Problem	"Gövde (invalid_body), scope (binding_scope_invalid), scopeKey (binding_scope_key_invalid) ya da templateId (template_id_required) geçersiz; şablon burada bağlanamaz, ör. başka bir ekibin (template_binding_invalid); yarışmaya ya da ödüle bağlanan şablonda ödülün adı yok (template_award_title_missing); Etkinlik şablonu başka kapsama (template_event_scoped); sahip ekip ekip değil (owner_team_invalid, reason: privileged_team yönetim kökünün altındaki grup, ör. BASKAN; unknown_team ekip olmayan ya da bulunamayan grup, ör. LIDERLER; invalid_code yol)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Bu kapsama bağlama yetkisi yok"
 //	@Failure		404	{object}	openapi.Problem	"Şablon yok ya da yayımlanmış sürümü yok; etkinlik yok ya da kişi göremiyor"
@@ -738,21 +749,26 @@ func certificateTemplateCaller(c fiber.Ctx) (authz.Principal, uuid.UUID, error) 
 }
 
 // ResendMail queues one certificate's mail again (docs/certificate-mail.md):
-// 202 with what was queued; 409 for a revoked certificate.
+// 202 with what was queued; 409 for a revoked certificate. An Idempotency-Key
+// header makes a repeated request answer as the first, with nothing queued
+// again.
 //
 //	@Summary		Sertifika postasını yeniden gönder
-//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Tek sertifikanın postasını yeniden kuyruğa yazar, son postası ne olursa olsun; 202 ile kuyruğa yazılan (queued) ve zaten bekleyen (alreadyQueued) sayısı: bekleyen posta ikilenmez. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Sertifika başına saatte 3, günde 6 gönderim, anahtarlı ya da anahtarsız; aşılınca 429 certificate_resend_rate_limited (Retry-After: yeniden gönderilebileceği ana kadar saniye). İptal edilmiş sertifika kodsuz 409. Sertifika postası kuyruğu kapalıysa 503 certificate_mail_unavailable. Yetki: certificate:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri, Ortak düzenleyici kişi ya da Owner team'in (ya da üyeleriyle Ortak düzenleyen ekibin) certificate:issue taşıyan üyesi; Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				resendCertificateMail
 //	@Tags			Sertifikalar
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			serial	path		string	true	"Sertifikanın seri numarası"
+//	@Param			serial			path		string	true	"Sertifikanın seri numarası"
+//	@Param			Idempotency-Key	header		string	false	"İsteğin tekrar anahtarı, en çok 128 karakter"
 //	@Success		202	{object}	certificate.MailResend
+//	@Failure		400	{object}	openapi.Problem	"Idempotency-Key 128 karakterden uzun (request_key_too_long)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Etkinliğin sertifikasını veremez"
 //	@Failure		404	{object}	openapi.Problem	"Seri numarası bilinmiyor ya da etkinliği yok veya kişi göremiyor (taslak)"
 //	@Failure		409	{object}	openapi.Problem	"Sertifika iptal edilmiş"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		429	{object}	openapi.Problem	"Sertifikanın gönderim sınırı aşıldı (certificate_resend_rate_limited)"
 //	@Failure		503	{object}	openapi.Problem	"Sertifika postası kuyruğu kapalı (certificate_mail_unavailable)"
 //	@Router			/certificates/{serial}/mail/resend [post]
 func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
@@ -760,7 +776,7 @@ func (h *CertificateHandler) ResendMail(c fiber.Ctx) error {
 	if err != nil {
 		return certError(c, err)
 	}
-	result, err := h.svc.ResendMail(c.Context(), p, c.Params("serial"))
+	result, err := h.svc.ResendMail(c.Context(), p, c.Params("serial"), c.Get("Idempotency-Key"))
 	if err != nil {
 		return certError(c, err)
 	}

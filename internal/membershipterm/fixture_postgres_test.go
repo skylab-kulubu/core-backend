@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
+	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/membershipterm"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/season"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teammail"
@@ -75,10 +75,7 @@ func (f *fixture) clock() time.Time {
 
 func newFixture(t *testing.T, mode membershipterm.Mode) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := &fixture{pool: pool, store: membershipterm.NewPostgresStore(pool), dir: identity.NewMemory(), seasons: season.NewMemoryStore(),
 		audit: teamaudit.NewPostgres(pool), mail: &mailSpy{on: true}, now: time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)}
 	f.audit.SetClock(f.clock)
@@ -282,6 +279,8 @@ type mailSpy struct {
 	mu   sync.Mutex
 	on   bool
 	sent []sentMail
+	// notified is what went as a Notification instead of by address.
+	notified []sentMail
 }
 
 func (m *mailSpy) ManagementTermConfigured() bool { return m.on }
@@ -290,5 +289,12 @@ func (m *mailSpy) ManagementTerm(_ context.Context, recipient, _ string, vars ma
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sent = append(m.sent, sentMail{recipient: recipient, vars: vars})
+	return nil
+}
+
+func (m *mailSpy) ManagementTermNotification(_ context.Context, _ uuid.UUID, to mail.MembershipRecipient, vars map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.notified = append(m.notified, sentMail{recipient: to.Email, vars: vars})
 	return nil
 }

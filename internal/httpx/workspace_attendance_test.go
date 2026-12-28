@@ -88,7 +88,7 @@ func TestWorkspaceAttendance(t *testing.T) {
 
 	wantStatus(t, "nlp notice", e.send("nlpMember", fiber.MethodPut, meeting+"/absence-notice", `{"note":"Sınav haftası"}`), fiber.StatusOK, "")
 	wantStatus(t, "outsider notice", e.send("outsider", fiber.MethodPut, meeting+"/absence-notice", `{"note":"x"}`), fiber.StatusForbidden, "")
-	wantStatus(t, "long note", e.send("member", fiber.MethodPut, meeting+"/absence-notice", `{"note":"`+longNote+`"}`), fiber.StatusBadRequest, "")
+	wantStatus(t, "long note", e.send("member", fiber.MethodPut, meeting+"/absence-notice", `{"note":"`+longNote+`"}`), fiber.StatusBadRequest, "workspace_invalid")
 
 	for _, as := range []string{"member", "dk", "cvLeader"} {
 		wantStatus(t, as+" opens", e.send(as, fiber.MethodPost, meeting+"/open", ""), fiber.StatusForbidden, "")
@@ -191,7 +191,7 @@ func TestWorkspaceAttendance(t *testing.T) {
 	}
 	wantStatus(t, "dk marks", mark("dk", "cvMember", "excused"), fiber.StatusForbidden, "")
 	wantStatus(t, "member marks", mark("member", "cvMember", "excused"), fiber.StatusForbidden, "")
-	wantStatus(t, "unknown status", mark("leader", "cvMember", "raporlu"), fiber.StatusBadRequest, "")
+	wantStatus(t, "unknown status", mark("leader", "cvMember", "raporlu"), fiber.StatusBadRequest, "workspace_invalid")
 	wantStatus(t, "someone not expected", mark("leader", "outsider", "present"), fiber.StatusConflict, workspace.CodeAttendanceNotRecorded)
 	wantStatus(t, "leader marks", mark("leader", "cvMember", "excused"), fiber.StatusOK, "")
 

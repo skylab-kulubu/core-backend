@@ -341,6 +341,8 @@ func TestDraftWrites(t *testing.T) {
 	notFound := want{status: fiber.StatusNotFound}
 	registration := want{fiber.StatusConflict, "event_not_published", ""}
 	closed := want{fiber.StatusForbidden, "session_closed", "event_not_published"}
+	// The Competition routes' refusals have a code each.
+	unauthorized, hidden := want{fiber.StatusUnauthorized, "unauthorized", ""}, want{fiber.StatusNotFound, "not_found", ""}
 	for _, tc := range []struct {
 		name, method, path, body string
 		// by caller name; a caller left out gets notFound.
@@ -380,10 +382,12 @@ func TestDraftWrites(t *testing.T) {
 			"editor": {status: fiber.StatusOK}, "DK": {status: fiber.StatusForbidden}, "signed out": {status: fiber.StatusUnauthorized},
 		}},
 		{"competitions", fiber.MethodGet, "/v1/events/" + draft + "/competitions", "", map[string]want{
-			"editor": {status: fiber.StatusOK}, "DK": {status: fiber.StatusOK}, "signed out": {status: fiber.StatusUnauthorized},
+			"editor": {status: fiber.StatusOK}, "DK": {status: fiber.StatusOK}, "signed out": unauthorized,
+			"team member": hidden, "door staff": hidden, "other team's leader": hidden,
 		}},
 		{"competition create", fiber.MethodPost, "/v1/events/" + draft + "/competitions", `{"name":"Yarışma"}`, map[string]want{
-			"editor": {status: fiber.StatusCreated}, "DK": {status: fiber.StatusForbidden}, "signed out": {status: fiber.StatusUnauthorized},
+			"editor": {status: fiber.StatusCreated}, "DK": {fiber.StatusForbidden, "forbidden", ""}, "signed out": unauthorized,
+			"team member": hidden, "door staff": hidden, "other team's leader": hidden,
 		}},
 	} {
 		for _, c := range draftCallers {
@@ -393,7 +397,7 @@ func TestDraftWrites(t *testing.T) {
 			}
 			got := draftCall(t, e.app(t, c.ident), tc.method, tc.path, tc.body)
 			code, reason := problemCodeOf(got)
-			if got.status != w.status || code != w.code || reason != w.reason {
+			if got.status != w.status || code != codeOf(w.status, w.code) || reason != w.reason {
 				t.Errorf("%s by %s: %d %q %q, want %d %q %q %s", tc.name, c.name, got.status, code, reason, w.status, w.code, w.reason, got.raw)
 			}
 		}

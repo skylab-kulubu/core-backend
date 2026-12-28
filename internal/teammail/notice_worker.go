@@ -116,13 +116,25 @@ func (s *Service) handleNotice(parent context.Context, n Notice) (outcome string
 	if err != nil {
 		return failed()
 	}
+	if skip == SkipNoEmail && s.notification && !recipient.ServiceAccount {
+		// The inbox needs no address.
+		skip = ""
+	}
 	if skip != "" {
 		return "skipped_" + string(skip), false, nil
 	}
-	err = s.notice.Mail.PrivilegeNotice(ctx, recipient.Email, recipient.FullName, s.noticeVars(ctx, n))
+	vars := s.noticeVars(ctx, n)
+	if s.notification {
+		err = s.notice.Mail.PrivilegeNoticeNotification(ctx, n.ID, mail.MembershipRecipient{
+			Sub: *n.RecipientID, Email: recipient.Email, FullName: recipient.FullName,
+		}, vars)
+	} else {
+		err = s.notice.Mail.PrivilegeNotice(ctx, recipient.Email, recipient.FullName, vars)
+	}
 	var refused *mail.SendError
 	switch {
-	case err == nil:
+	case err == nil, errors.As(err, &refused) && refused.KeyReused():
+		// A key reused: an earlier try went and its answer was lost.
 		return "sent", false, nil
 	case errors.Is(err, mail.ErrTemplateUnconfigured):
 		return "skipped_" + string(SkipKindOff), false, nil

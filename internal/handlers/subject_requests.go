@@ -134,7 +134,7 @@ func (h *SubjectRequestHandler) Create(c fiber.Ctx) error {
 	}
 	var body subjectrequest.Input
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.requests.Create(c.Context(), p, body)
 	if err != nil {
@@ -174,7 +174,7 @@ func (h *SubjectRequestHandler) Update(c fiber.Ctx) error {
 	}
 	var body subjectrequest.Patch
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.requests.Update(c.Context(), p, id, body)
 	if err != nil {

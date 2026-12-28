@@ -55,7 +55,7 @@ func consentError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "consent_invalid")
 	}
 	obslog.Printf(c.Context(), log.Default(), "contact consent: %v", err)
-	return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+	return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 }
 
 func (h *ConsentHandler) enabled() bool { return h.svc.Enabled() }

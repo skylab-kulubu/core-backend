@@ -142,6 +142,7 @@ const (
 	mp4Type  = "video/mp4"
 	zipType  = "application/zip"
 	docxType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 )
 
 func checkCeilings(p Purpose) error {

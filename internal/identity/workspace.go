@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"golang.org/x/sync/errgroup"
 )
 
 // The team workspace's reads (docs/team-workspace.md, ADR
@@ -31,7 +31,10 @@ type WorkspaceGroup struct {
 	// TopTeamID is the top Team (/UYELER/<area>/<team>) the Group is or is
 	// under: the workspace it belongs to.
 	TopTeamID string
-	managed   authz.ManagedGroup
+	// Listed: the Team is publicly listed (RequestTeam.Listed). One that is
+	// not is hidden: shown to those in it and to ReadsOwnerTeams alone.
+	Listed  bool
+	managed authz.ManagedGroup
 }
 
 // TopTeam reports whether g is a top Team itself: a workspace.
@@ -72,7 +75,7 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 		return entry.group, nil
 	}
 	generation := d.current()
-	target, g, err := d.target(ctx, id, false)
+	target, chain, err := d.targetChain(ctx, id, false)
 	var refused *DelegationError
 	if errors.As(err, &refused) {
 		return WorkspaceGroup{}, ErrNotFound
@@ -83,8 +86,9 @@ func (d *TeamDelegation) WorkspaceGroup(ctx context.Context, id string) (Workspa
 	if !d.isTeam(target.Group) {
 		return WorkspaceGroup{}, ErrNotFound
 	}
+	g := chain[0]
 	out := WorkspaceGroup{
-		ID: g.ID, Code: g.Name, Path: g.Path, DisplayName: displayName(g), Attributes: g.Attributes, managed: target,
+		ID: g.ID, Code: g.Name, Path: g.Path, DisplayName: displayName(g), Attributes: g.Attributes, Listed: d.listed(chain), managed: target,
 	}
 	for _, node := range append([]authz.GroupNode{target.Group}, target.Ancestors...) {
 		if strings.Count(node.Path, "/") == minTopTeamSegments && d.isTeam(node) {
@@ -239,21 +243,87 @@ func (d *TeamDelegation) WorkspaceSubTeams(ctx context.Context, team WorkspaceGr
 // does not count its Leaders). A read for the live list keeps its answer
 // TTL; fresh (the close) reads Keycloak again.
 func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceGroup, leaders, fresh bool) ([]Person, error) {
+	scope, err := d.workspaceScope(ctx, g, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if leaders {
+		return scope.people, nil
+	}
+	out := make([]Person, 0, len(scope.people))
+	for _, p := range scope.people {
+		if !scope.leaderOnly[p.ID] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// WorkspaceLeader is a person in one of a Team's own Leader groups.
+type WorkspaceLeader struct {
+	UserID  uuid.UUID
+	GroupID string
+	// Disabled: Keycloak lets the account sign in no more.
+	Disabled bool
+}
+
+// WorkspacePeople are a Team's people: everybody in its scope
+// (WorkspaceScopeMembers) and who is in its own Leader groups, a Sub-team's
+// aside.
+type WorkspacePeople struct {
+	People  []Person
+	Leaders []WorkspaceLeader
+}
+
+// workspaceReads is how many Teams' people are read from Keycloak at once.
+const workspaceReads = 8
+
+// WorkspaceTeamsPeople reads the people of every one of teams, by Team id,
+// each kept TTL as WorkspaceScopeMembers. The Teams are read side by side,
+// workspaceReads at a time; one that cannot be read fails the whole answer.
+func (d *TeamDelegation) WorkspaceTeamsPeople(ctx context.Context, teams []WorkspaceGroup) (map[string]WorkspacePeople, error) {
 	if d == nil {
 		return nil, errNoDelegation
 	}
-	key := g.ID + "/" + strconv.FormatBool(leaders)
+	found := make([]WorkspacePeople, len(teams))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(workspaceReads)
+	for i, team := range teams {
+		g.Go(func() error {
+			scope, err := d.workspaceScope(gctx, team, false)
+			if err != nil {
+				return err
+			}
+			found[i] = WorkspacePeople{People: scope.people, Leaders: scope.leaders}
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+	out := make(map[string]WorkspacePeople, len(teams))
+	for i, team := range teams {
+		out[team.ID] = found[i]
+	}
+	return out, nil
+}
+
+// workspaceScope walks g's own Group and every Group under it, kept TTL.
+func (d *TeamDelegation) workspaceScope(ctx context.Context, g WorkspaceGroup, fresh bool) (workspaceScopeEntry, error) {
+	if d == nil {
+		return workspaceScopeEntry{}, errNoDelegation
+	}
 	if !fresh {
 		d.mu.Lock()
-		entry, ok := d.workspaceScopes[key]
+		entry, ok := d.workspaceScopes[g.ID]
 		d.mu.Unlock()
 		if ok && d.options.Now().Before(entry.expires) {
-			return entry.people, nil
+			return entry, nil
 		}
 	}
 	generation := d.current()
 	seen := map[uuid.UUID]Person{}
-	leaderOnly := map[uuid.UUID]bool{}
+	out := workspaceScopeEntry{leaderOnly: map[uuid.UUID]bool{}}
 	var walk func(id, path string, leaderGroup bool, depth int) error
 	walk = func(id, path string, leaderGroup bool, depth int) error {
 		if depth >= maxGroupDepth {
@@ -270,10 +340,13 @@ func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceG
 			_, known := seen[p.ID]
 			if leaderGroup {
 				if !known {
-					leaderOnly[p.ID] = true
+					out.leaderOnly[p.ID] = true
+				}
+				if depth == 1 {
+					out.leaders = append(out.leaders, WorkspaceLeader{UserID: p.ID, GroupID: id, Disabled: !p.Enabled})
 				}
 			} else {
-				delete(leaderOnly, p.ID)
+				delete(out.leaderOnly, p.ID)
 			}
 			seen[p.ID] = Person{ID: p.ID, FirstName: p.FirstName, LastName: p.LastName}
 		}
@@ -295,23 +368,117 @@ func (d *TeamDelegation) WorkspaceScopeMembers(ctx context.Context, g WorkspaceG
 		return nil
 	}
 	if err := walk(g.ID, g.Path, false, 0); err != nil {
-		return nil, err
+		return workspaceScopeEntry{}, err
 	}
-	out := make([]Person, 0, len(seen))
-	for id, p := range seen {
-		if !leaders && leaderOnly[id] {
-			continue
-		}
-		out = append(out, p)
+	out.people = make([]Person, 0, len(seen))
+	for _, p := range seen {
+		out.people = append(out.people, p)
 	}
-	slices.SortFunc(out, func(a, b Person) int { return strings.Compare(a.ID.String(), b.ID.String()) })
-	d.keep(generation, func() {
-		d.workspaceScopes[key] = workspaceScopeEntry{people: out, expires: d.options.Now().Add(d.options.TTL)}
-	})
+	slices.SortFunc(out.people, func(a, b Person) int { return strings.Compare(a.ID.String(), b.ID.String()) })
+	out.expires = d.options.Now().Add(d.options.TTL)
+	d.keep(generation, func() { d.workspaceScopes[g.ID] = out })
 	return out, nil
 }
 
+// workspaceScopeEntry is a scope's people in id order, which of them are
+// only in a Leader group of it, and who is in g's own Leader groups. Its
+// slices and map are shared by every reader and never changed.
 type workspaceScopeEntry struct {
-	people  []Person
+	people     []Person
+	leaderOnly map[uuid.UUID]bool
+	leaders    []WorkspaceLeader
+	expires    time.Time
+}
+
+// WorkspaceArea is an area of the members' tree (/UYELER/<area>).
+type WorkspaceArea struct {
+	ID          string
+	Code        string
+	Path        string
+	DisplayName LocalizedText
+}
+
+// WorkspaceClub is the members' tree down to its top Teams: the areas and
+// the Teams, each in path order. AreaOf is a Team's area by the Team's id.
+type WorkspaceClub struct {
+	// RootID and RootPath are the members' tree's own Group.
+	RootID   string
+	RootPath string
+	Areas    []WorkspaceArea
+	Teams    []WorkspaceGroup
+	AreaOf   map[string]WorkspaceArea
+}
+
+type workspaceClubEntry struct {
+	club    WorkspaceClub
 	expires time.Time
+}
+
+// WorkspaceClub reads every top Team (/UYELER/<area>/<team>) by id under the
+// members' tree, a Privileged root left out, kept TTL. Its Teams carry no
+// chain: a decision on one reads it again by id (WorkspaceGroup).
+func (d *TeamDelegation) WorkspaceClub(ctx context.Context) (WorkspaceClub, error) {
+	if d == nil {
+		return WorkspaceClub{}, errNoDelegation
+	}
+	d.mu.Lock()
+	entry := d.workspaceClub
+	d.mu.Unlock()
+	if d.options.Now().Before(entry.expires) {
+		return entry.club, nil
+	}
+	generation := d.current()
+	root, err := d.dir.GetGroup(ctx, authz.MembersRoot)
+	if err != nil {
+		// Without the members' tree there is no club to count: an error,
+		// never an empty one.
+		return WorkspaceClub{}, err
+	}
+	if root.Path != authz.MembersRoot {
+		return WorkspaceClub{}, ErrNotFound
+	}
+	out := WorkspaceClub{RootID: root.ID, RootPath: authz.MembersRoot, AreaOf: map[string]WorkspaceArea{}}
+	areas, err := d.dir.Subgroups(ctx, root.ID)
+	if err != nil {
+		return WorkspaceClub{}, err
+	}
+	for _, g := range areas {
+		if g.ID == "" || g.Path != authz.MembersRoot+"/"+g.Name || strings.Contains(g.Name, "/") ||
+			authz.PrivilegedRoot(d.policy.PrivilegedRoots, g.Path) != "" || slices.Contains(d.policy.LeaderSubgroups, g.Name) {
+			continue
+		}
+		out.Areas = append(out.Areas, WorkspaceArea{ID: g.ID, Code: g.Name, Path: g.Path, DisplayName: displayName(g)})
+	}
+	slices.SortFunc(out.Areas, func(a, b WorkspaceArea) int { return strings.Compare(a.Path, b.Path) })
+	under := make([][]Group, len(out.Areas))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(workspaceReads)
+	for i, area := range out.Areas {
+		g.Go(func() error {
+			teams, err := d.dir.Subgroups(gctx, area.ID)
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			under[i] = teams
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return WorkspaceClub{}, err
+	}
+	for i, area := range out.Areas {
+		for _, team := range under[i] {
+			if _, err := uuid.Parse(team.ID); err != nil || strings.Contains(team.Name, "/") || team.Path != area.Path+"/"+team.Name || !d.isTeam(nodeOf(team, area.ID)) {
+				continue
+			}
+			out.Teams = append(out.Teams, WorkspaceGroup{ID: team.ID, Code: team.Name, Path: team.Path, DisplayName: displayName(team),
+				Attributes: team.Attributes, TopTeamID: team.ID})
+			out.AreaOf[team.ID] = area
+		}
+	}
+	slices.SortFunc(out.Teams, func(a, b WorkspaceGroup) int { return strings.Compare(a.Path, b.Path) })
+	d.keep(generation, func() {
+		d.workspaceClub = workspaceClubEntry{club: out, expires: d.options.Now().Add(d.options.TTL)}
+	})
+	return out, nil
 }

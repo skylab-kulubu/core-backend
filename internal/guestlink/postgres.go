@@ -3,11 +3,13 @@ package guestlink
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
@@ -15,7 +17,15 @@ import (
 // Postgres is Store on core's database.
 type Postgres struct {
 	pool *pgxpool.Pool
+	// notify: what the user sync's pass links is told (NotifyLinks). The sync
+	// may run already when it is set.
+	notify atomic.Bool
 }
+
+// NotifyLinks sets whether the person is told of what the user sync's pass
+// links (docs/record-notices.md). The one-time command's links and a Ticket
+// written linked never are.
+func (p *Postgres) NotifyLinks(on bool) { p.notify.Store(on) }
 
 // NewPostgres builds the store on pool.
 func NewPostgres(pool *pgxpool.Pool) *Postgres {
@@ -177,12 +187,10 @@ const switchOnSQL = `EXISTS (SELECT 1 FROM guest_account_link_settings gs WHERE 
 // (tickets_owner_event_idx), an active account (active_account_reference,
 // which also serializes with an erasure request).
 func (p *Postgres) LinkTicket(ctx context.Context, l Link, source ticket.LinkSource) (LinkOutcome, error) {
-	tag, err := p.pool.Exec(ctx, `
+	return p.link(ctx, l, source, `
 		UPDATE tickets t SET owner_id = $2, owner_link_source = $3, owner_linked_at = now()
 		WHERE t.id = $1 AND t.owner_id IS NULL AND t.ticket_type = 'GUEST' AND `+guestAddressSQL+` = $4
-		  AND `+switchOnSQL,
-		l.ID, l.Owner, string(source), l.Address)
-	return linkOutcome(tag.RowsAffected(), err)
+		  AND `+switchOnSQL)
 }
 
 // LinkCertificate writes l's owner on the certificate while it has none,
@@ -190,12 +198,29 @@ func (p *Postgres) LinkTicket(ctx context.Context, l Link, source ticket.LinkSou
 // (certificates_require_active_owner, the same active_account_reference
 // rule) refuses an account that is not active.
 func (p *Postgres) LinkCertificate(ctx context.Context, l Link, source ticket.LinkSource) (LinkOutcome, error) {
-	tag, err := p.pool.Exec(ctx, `
+	return p.link(ctx, l, source, `
 		UPDATE certificates SET owner_id = $2, owner_link_source = $3, owner_linked_at = now()
 		WHERE id = $1 AND owner_id IS NULL AND btrim(recipient_email) <> '' AND lower(btrim(recipient_email)) = $4
-		  AND `+switchOnSQL,
-		l.ID, l.Owner, string(source), l.Address)
-	return linkOutcome(tag.RowsAffected(), err)
+		  AND `+switchOnSQL)
+}
+
+// link runs update, l's guarded write, and queues the owner's notice with
+// it. A notice still waiting takes this link in.
+func (p *Postgres) link(ctx context.Context, l Link, source ticket.LinkSource, update string) (LinkOutcome, error) {
+	var linked int64
+	err := pgx.BeginFunc(ctx, p.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, update, l.ID, l.Owner, string(source), l.Address)
+		if err != nil {
+			return err
+		}
+		linked = tag.RowsAffected()
+		if linked == 0 || !p.notify.Load() || source != ticket.LinkSync {
+			return nil
+		}
+		_, err = mailoutbox.EnqueueAfter(ctx, tx, mailoutbox.KindGuestItemsLinked, []uuid.UUID{l.Owner}, mailoutbox.RecordNoticeDelay)
+		return err
+	})
+	return linkOutcome(linked, err)
 }
 
 func linkOutcome(rows int64, err error) (LinkOutcome, error) {

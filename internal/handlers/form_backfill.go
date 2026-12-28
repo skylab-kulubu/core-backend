@@ -78,11 +78,11 @@ func (h *FormBackfillHandler) Request(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil || formID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	queued, err := h.backfills.Request(c.Context(), p, eventID, formID)
 	h.log(c, eventID, formID, queued, err)

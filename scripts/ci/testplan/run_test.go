@@ -36,6 +36,33 @@ func TestReadResultFindsFailuresSkipsAndTimings(t *testing.T) {
 	}
 }
 
+// The race detector's report, filed under a test that passed, is the package's,
+// so a failed unit prints it.
+func TestReadResultGivesARaceToThePackage(t *testing.T) {
+	events := `{"Action":"output","Package":"p","Test":"TestOK","Output":"=== CONT  TestOK\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"==================\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"WARNING: DATA RACE\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"Read at 0x01 by goroutine 7:\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"  p_test.go:9 +0x1\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"==================\n"}
+{"Action":"output","Package":"p","Test":"TestOK","Output":"after\n"}
+{"Action":"pass","Package":"p","Test":"TestOK","Elapsed":1}
+{"Action":"output","Package":"p","Test":"TestBad","Output":"    testing.go:1: race detected during execution of test\n"}
+{"Action":"fail","Package":"p","Test":"TestBad","Elapsed":1}
+`
+	result, err := readResult(strings.NewReader(events))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "WARNING: DATA RACE\nRead at 0x01 by goroutine 7:\n  p_test.go:9 +0x1\n==================\n"
+	if got := result.Output[""]; got == nil || got.String() != want {
+		t.Fatalf("the package's output: %v, want %q", got, want)
+	}
+	if got := result.Output["TestOK"].String(); !strings.HasSuffix(got, "after\n") || strings.Contains(got, "DATA RACE") {
+		t.Fatalf("TestOK's output: %q", got)
+	}
+}
+
 // A unit whose listed tests do not run (a build tag leaves them out) fails;
 // one that runs its test passes.
 func TestRunUnitFailsWhenNoTestRan(t *testing.T) {

@@ -71,7 +71,7 @@ type moveSides struct {
 // a team.move row. Every kept Group read is forgotten.
 func (s *service) MoveTeam(ctx context.Context, p authz.Principal, groupRef, parentRef string) (Group, error) {
 	if _, err := uuid.Parse(parentRef); err != nil {
-		return Group{}, ErrInvalid
+		return Group{}, invalid("parent_id_invalid")
 	}
 	var moved Group
 	if s.allow(p, authz.TypeGroup, authz.Update) == nil {
@@ -151,7 +151,7 @@ func (s *service) delegatedMoveTarget(ctx context.Context, m authz.TeamManager, 
 // break is Allowed false with its code, not an error.
 func (s *service) MoveTeamPreview(ctx context.Context, p authz.Principal, groupRef, parentRef string) (MovePreview, error) {
 	if _, err := uuid.Parse(parentRef); err != nil {
-		return MovePreview{}, ErrInvalid
+		return MovePreview{}, invalid("parent_id_invalid")
 	}
 	// The move's own decision: the write permission, so a Privileged
 	// reader (DK) previews as a Leader or not at all.

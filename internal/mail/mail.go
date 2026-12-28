@@ -33,7 +33,9 @@ const (
 
 	kindWelcome     = "welcome"
 	kindCertificate = "certificate"
-	kindToken       = "token"
+	// kindAwardCertificate is an Award certificate's.
+	kindAwardCertificate = "award_certificate"
+	kindToken            = "token"
 
 	reasonTemplateMissing = "template_missing"
 	reasonUpstreamError   = "upstream_error"
@@ -127,6 +129,9 @@ type SkyNotify struct {
 	TemplateKey            string
 	CertificateTemplateID  uuid.UUID
 	CertificateTemplateKey string
+	// AwardCertificateTemplateKey addresses an Award certificate's mail
+	// (certificate.go, docs/award-certificates.md); empty turns it off.
+	AwardCertificateTemplateKey string
 	// TeamMembershipTemplateKey, RoleMembershipTemplateKey and
 	// GroupMembershipTemplateKey address the membership mails
 	// (team_membership.go): a team's, a Privileged Group's and any other
@@ -159,6 +164,12 @@ type SkyNotify struct {
 	// (management_term.go, docs/management-membership-terms.md); empty
 	// turns them off.
 	ManagementTermTemplateKey string
+	// TeamInvitationTemplateKey addresses the team invitation
+	// (team_invitation.go, docs/team-invitations.md); empty turns it off.
+	TeamInvitationTemplateKey string
+	// AccessRequestTemplateKey addresses the access request mails
+	// (access_request.go, docs/access-requests.md); empty turns them off.
+	AccessRequestTemplateKey string
 	// FeedbackNotification sends a member's feedback mail as a Notification
 	// of the template's type (FEEDBACK_NOTIFICATION): SkyNotify
 	// sends it by e-mail and to the inbox. Off, it goes by address alone.

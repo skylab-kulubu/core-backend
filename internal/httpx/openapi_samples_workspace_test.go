@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 )
 
 // The sample answers of the team workspace (api-belge 09 B): each route is
@@ -220,4 +221,299 @@ func TestOpenAPISampleWorkspaceTasks(t *testing.T) {
 	e.scanClean()
 	workspaceSample(t, e, "cvLeader", fiber.MethodPost, link, linkPath, "", fiber.StatusCreated)
 	workspaceSample(t, e, "nlpMember", fiber.MethodPost, link, linkPath, "", fiber.StatusNotFound)
+}
+
+// A meeting's minutes: the draft, its publication, an action item and the
+// search.
+func TestOpenAPISampleWorkspaceMinutes(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const (
+		minutesPath = "/workspaces/{groupId}/meetings/{meetingId}/minutes"
+		searchPath  = "/workspaces/{groupId}/minutes"
+	)
+	ahead := e.ws(airlab) + "/meetings/" + workspaceSampleField(t, workspaceSample(t, e, "leader", fiber.MethodPost, e.ws(airlab)+"/meetings",
+		"/workspaces/{groupId}/meetings", `{"title":"Yarın","startsAt":"2026-12-02T15:00:00Z","durationMinutes":60}`, fiber.StatusCreated), "id")
+	minutes := e.held("leader", "Haftalık") + "/minutes"
+	workspaceSample(t, e, "leader", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusNotFound)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusUnauthorized)
+	write := `{"version":0,"notes":"## Notlar\nVeri kümesi hazır","decisions":["YOLO ile başlanacak"]}`
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", `{"version":0}`, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", `{}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "member", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, `{"version":0}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPut, ahead+"/minutes", minutesPath, write, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath, write, fiber.StatusConflict)
+	item := `{"title":"Fiyat al","userId":"` + e.people["member"].String() + `","dueAt":"2026-12-08T20:59:00Z"}`
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", item, fiber.StatusCreated)
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", `{"title":"Fiyat al"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPost, ahead+"/minutes/action-items", minutesPath+"/action-items", item, fiber.StatusConflict)
+	workspaceSample(t, e, "dk", fiber.MethodPost, minutes+"/action-items", minutesPath+"/action-items", item, fiber.StatusForbidden)
+	workspaceSample(t, e, "dk", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", `{"version":1}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, minutes+"/publish", minutesPath+"/publish", `{"version":1}`, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPut, minutes, minutesPath,
+		`{"version":2,"notes":"Düzeltildi: YOLO","decisions":[],"chairId":"`+e.people["leader"].String()+`"}`, fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, minutes, minutesPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, e.ws(airlab)+"/minutes?q=yolo", searchPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, e.ws(airlab)+"/minutes?season=x", searchPath, "", fiber.StatusBadRequest)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, e.ws(airlab)+"/minutes", searchPath, "", fiber.StatusForbidden)
+}
+
+// A poll's life: ideas added and voted on, the close, an option made a task,
+// the archive; and the refusals.
+func TestOpenAPISampleWorkspacePolls(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const (
+		pollsPath  = "/workspaces/{groupId}/polls"
+		pollPath   = pollsPath + "/{pollId}"
+		optionPath = pollPath + "/options/{optionId}"
+	)
+	polls := e.ws(airlab) + "/polls"
+	created := workspaceSample(t, e, "leader", fiber.MethodPost, polls, pollsPath,
+		`{"title":"Sıradaki proje","kind":"ideas","closesAt":"2026-12-08T18:00:00Z","options":[{"title":"Drone","link":"https://example.org/drone"}]}`, fiber.StatusCreated)
+	poll := polls + "/" + workspaceSampleField(t, created, "id")
+	workspaceSample(t, e, "leader", fiber.MethodPost, polls, pollsPath, `{"title":"Eksik"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "dk", fiber.MethodPost, polls, pollsPath, `{"title":"x","kind":"ideas","closesAt":"2026-12-08T18:00:00Z"}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"Robot kol","description":"Altı eksen"}`, fiber.StatusCreated)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":" "}`, fiber.StatusBadRequest)
+	option := e.poll("member", poll).option(t, "Robot kol").ID
+	vote := `{"optionId":"` + option + `","value":1}`
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", `{"optionId":"`+option+`"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "yk", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", `{"optionId":"`+e.people["yk"].String()+`","value":1}`, fiber.StatusNotFound)
+	workspaceSample(t, e, "member", fiber.MethodGet, poll, pollPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "outsider", fiber.MethodGet, poll, pollPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "member", fiber.MethodGet, poll+"0", pollPath, "", fiber.StatusNotFound)
+	workspaceSample(t, e, "", fiber.MethodGet, poll, pollPath, "", fiber.StatusUnauthorized)
+	workspaceSample(t, e, "member", fiber.MethodGet, polls+"?status=open", pollsPath, "", fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodGet, polls+"?status=x", pollsPath, "", fiber.StatusBadRequest)
+	workspaceSample(t, e, "member", fiber.MethodGet, "/v1/users/me/work", "/users/me/work", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"membersMayAdd":false,"weights":{"support":5,"neutral":1,"against":-5}}`, fiber.StatusOK)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"x"}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"kind":"multi"}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "member", fiber.MethodPatch, poll, pollPath, `{"title":"x"}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPatch, poll, pollPath, `{"resultVisibility":"after_close"}`, fiber.StatusConflict)
+	drone := poll + "/options/" + e.poll("leader", poll).option(t, "Drone").ID
+	workspaceSample(t, e, "member", fiber.MethodDelete, drone, optionPath, "", fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodDelete, drone, optionPath, "", fiber.StatusNoContent)
+	workspaceSample(t, e, "leader", fiber.MethodDelete, drone, optionPath, "", fiber.StatusNotFound)
+	task := poll + "/options/" + option + "/to-task"
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{"dueAt":"2026-12-20T18:00:00Z"}`, fiber.StatusConflict)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/close", pollPath+"/close", `{}`, fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/close", pollPath+"/close", `{"outcome":"Robot kol yapılacak"}`, fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/close", pollPath+"/close", `{}`, fiber.StatusConflict)
+	workspaceSample(t, e, "member", fiber.MethodPut, poll+"/vote", pollPath+"/vote", vote, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/options", pollPath+"/options", `{"title":"Geç"}`, fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{}`, fiber.StatusBadRequest)
+	workspaceSample(t, e, "leader", fiber.MethodPost, task, optionPath+"/to-task", `{"dueAt":"2026-12-20T18:00:00Z"}`, fiber.StatusCreated)
+	workspaceSample(t, e, "member", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusForbidden)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/archive", pollPath+"/archive", "", fiber.StatusConflict)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusOK)
+	workspaceSample(t, e, "leader", fiber.MethodPost, poll+"/restore", pollPath+"/restore", "", fiber.StatusConflict)
+}
+
+// A Team's status, and the club's overview with its file.
+func TestOpenAPISampleWorkspaceClub(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	seedReport(t, e)
+	const (
+		statusPath = "/workspaces/{groupId}/status-updates"
+		clubPath   = "/club/workspaces"
+		csvPath    = "/club/workspaces.csv"
+	)
+	status, club := e.ws(airlab)+"/status-updates", "/v1/club/workspaces"
+	const body = `{"status":"at_risk","note":"Vize haftası; iki kişi ayrıldı"}`
+	for _, c := range []struct {
+		as, method, target, path, body string
+		want                           int
+	}{
+		{"leader", fiber.MethodPost, status, statusPath, body, fiber.StatusCreated},
+		{"leader", fiber.MethodPost, status, statusPath, `{"status":"done"}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPost, status, statusPath, body, fiber.StatusUnauthorized},
+		{"dk", fiber.MethodPost, status, statusPath, body, fiber.StatusForbidden},
+		{"admin", fiber.MethodPost, e.ws(weblab) + "/status-updates", statusPath, body, fiber.StatusNotFound},
+		{"leader", fiber.MethodPost, status, statusPath, `{"status":"on_track","note":"` + strings.Repeat("x", 17<<10) + `"}`, fiber.StatusRequestEntityTooLarge},
+		{"dk", fiber.MethodGet, status, statusPath, "", fiber.StatusOK},
+		{"", fiber.MethodGet, status, statusPath, "", fiber.StatusUnauthorized},
+		{"member", fiber.MethodGet, status, statusPath, "", fiber.StatusForbidden},
+		{"admin", fiber.MethodGet, e.ws(weblab) + "/status-updates", statusPath, "", fiber.StatusNotFound},
+		{"dk", fiber.MethodGet, club, clubPath, "", fiber.StatusOK},
+		{"dk", fiber.MethodGet, club + "?weeks=x", clubPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, club, clubPath, "", fiber.StatusUnauthorized},
+		{"leader", fiber.MethodGet, club, clubPath, "", fiber.StatusForbidden},
+		{"dk", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusOK},
+		{"dk", fiber.MethodGet, club + ".csv?area=" + uuid.NewString(), csvPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusUnauthorized},
+		{"leader", fiber.MethodGet, club + ".csv", csvPath, "", fiber.StatusForbidden},
+	} {
+		workspaceSample(t, e, c.as, c.method, c.target, c.path, c.body, c.want)
+	}
+}
+
+// A Team's notices.
+func TestOpenAPISampleWorkspaceNotices(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const listPath, onePath = "/workspaces/{groupId}/notices", "/workspaces/{groupId}/notices/{noticeId}"
+	list := e.ws(airlab) + "/notices"
+	one := list + "/" + workspaceSampleField(t, workspaceSample(t, e, "leader", fiber.MethodPost, list, listPath,
+		`{"body":"Bu hafta toplantı Zoom'da","pinnedUntil":"2026-12-08T09:00:00Z","scope":["`+e.ids[airlab+"/CV"]+`"]}`, fiber.StatusCreated), "id")
+	large := `{"body":"` + strings.Repeat("x", 17<<10) + `"}`
+	for _, c := range []struct {
+		as, method, target, path, body string
+		want                           int
+	}{
+		{"leader", fiber.MethodPost, list, listPath, `{"body":""}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPost, list, listPath, `{"body":"x"}`, fiber.StatusUnauthorized},
+		{"member", fiber.MethodPost, list, listPath, `{"body":"x"}`, fiber.StatusForbidden},
+		{"admin", fiber.MethodPost, e.ws(weblab) + "/notices", listPath, `{"body":"x"}`, fiber.StatusNotFound},
+		{"leader", fiber.MethodPost, list, listPath, large, fiber.StatusRequestEntityTooLarge},
+		{"cvMember", fiber.MethodGet, list, listPath, "", fiber.StatusOK},
+		{"cvMember", fiber.MethodGet, list + "?archived=x", listPath, "", fiber.StatusBadRequest},
+		{"", fiber.MethodGet, list, listPath, "", fiber.StatusUnauthorized},
+		{"outsider", fiber.MethodGet, list, listPath, "", fiber.StatusForbidden},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"pinnedUntil":null}`, fiber.StatusOK},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"pinnedUntil":"2020-01-01T00:00:00Z"}`, fiber.StatusBadRequest},
+		{"", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusUnauthorized},
+		{"cvMember", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusForbidden},
+		{"nlpMember", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusNotFound},
+		{"cvLeader", fiber.MethodPatch, one, onePath, large, fiber.StatusRequestEntityTooLarge},
+		{"cvMember", fiber.MethodGet, "/v1/users/me/work", "/users/me/work", "", fiber.StatusOK},
+		{"", fiber.MethodDelete, one, onePath, "", fiber.StatusUnauthorized},
+		{"cvMember", fiber.MethodDelete, one, onePath, "", fiber.StatusForbidden},
+		{"nlpMember", fiber.MethodDelete, one, onePath, "", fiber.StatusNotFound},
+		{"cvLeader", fiber.MethodDelete, one, onePath, "", fiber.StatusNoContent},
+		{"cvLeader", fiber.MethodPatch, one, onePath, `{"body":"x"}`, fiber.StatusConflict},
+		{"cvLeader", fiber.MethodGet, list + "?archived=true", listPath, "", fiber.StatusOK},
+	} {
+		workspaceSample(t, e, c.as, c.method, c.target, c.path, c.body, c.want)
+	}
+}
+
+// A Team's report, a person's card and the downloads.
+func TestOpenAPISampleWorkspaceReport(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	seedReport(t, e)
+	const (
+		reportPath   = "/workspaces/{groupId}/report"
+		progressPath = "/workspaces/{groupId}/members/{userId}/progress"
+		exportPath   = "/workspaces/{groupId}/exports/{file}"
+	)
+	ws := e.ws(airlab)
+	card := ws + "/members/" + e.people["cvMember"].String() + "/progress"
+	for _, c := range []struct {
+		as, target, path string
+		want             int
+	}{
+		{"leader", ws + "/report", reportPath, fiber.StatusOK},
+		{"cvLeader", ws + "/report?scope=" + e.ids[airlab+"/CV"], reportPath, fiber.StatusOK},
+		{"leader", ws + "/report?from=x", reportPath, fiber.StatusBadRequest},
+		{"", ws + "/report", reportPath, fiber.StatusUnauthorized},
+		{"member", ws + "/report", reportPath, fiber.StatusForbidden},
+		{"admin", e.ws("/UYELER/ARGE/WEBLAB") + "/report", reportPath, fiber.StatusNotFound},
+		{"cvMember", card, progressPath, fiber.StatusOK},
+		{"cvLeader", card, progressPath, fiber.StatusOK},
+		{"leader", ws + "/members/x/progress", progressPath, fiber.StatusBadRequest},
+		{"", card, progressPath, fiber.StatusUnauthorized},
+		{"outsider", card, progressPath, fiber.StatusForbidden},
+		{"member", card, progressPath, fiber.StatusNotFound},
+		{"leader", ws + "/exports/attendance.csv", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/attendance.xlsx", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.csv", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.xlsx", exportPath, fiber.StatusOK},
+		{"leader", ws + "/exports/tasks.xlsx?scope=" + e.ids["/UYELER/ARGE/WEBLAB"], exportPath, fiber.StatusBadRequest},
+		{"", ws + "/exports/tasks.csv", exportPath, fiber.StatusUnauthorized},
+		{"member", ws + "/exports/tasks.csv", exportPath, fiber.StatusForbidden},
+		{"leader", ws + "/exports/people.csv", exportPath, fiber.StatusNotFound},
+	} {
+		workspaceSample(t, e, c.as, fiber.MethodGet, c.target, c.path, "", c.want)
+	}
+	e.audit.SetUnavailable(true)
+	workspaceSample(t, e, "leader", fiber.MethodGet, ws+"/exports/tasks.csv", exportPath, "", fiber.StatusServiceUnavailable)
+}
+
+// The learning path and the resource library.
+func TestOpenAPISampleWorkspaceLearning(t *testing.T) {
+	e := newWorkspaceEnv(t, "pilot")
+	const (
+		coursesPath   = "/workspaces/{groupId}/courses"
+		coursePath    = coursesPath + "/{courseId}"
+		modulePath    = "/workspaces/{groupId}/modules/{moduleId}"
+		resourcesPath = "/workspaces/{groupId}/resources"
+		resourcePath  = resourcesPath + "/{resourceId}"
+	)
+	ws := e.ws(airlab)
+	nowhere := e.people["yk"].String()
+	sample := func(as, method, target, path, body string, want int) []byte {
+		t.Helper()
+		return workspaceSample(t, e, as, method, ws+target, path, body, want)
+	}
+	course := "/courses/" + workspaceSampleField(t, sample("leader", fiber.MethodPost, "/courses", coursesPath, `{"title":"Derin öğrenme","summary":"On hafta"}`, fiber.StatusCreated), "id")
+	sample("leader", fiber.MethodPost, "/courses", coursesPath, `{}`, fiber.StatusBadRequest)
+	sample("dk", fiber.MethodPost, "/courses", coursesPath, `{"title":"x"}`, fiber.StatusForbidden)
+	sample("leader", fiber.MethodPatch, course, coursePath, `{"summary":"Sekiz hafta"}`, fiber.StatusOK)
+	sample("leader", fiber.MethodPatch, course, coursePath, `{"title":""}`, fiber.StatusBadRequest)
+	sample("member", fiber.MethodPatch, course, coursePath, `{"title":"x"}`, fiber.StatusForbidden)
+	sample("leader", fiber.MethodPatch, "/courses/"+nowhere, coursePath, `{"title":"x"}`, fiber.StatusNotFound)
+	sample("leader", fiber.MethodPost, course+"/modules", coursePath+"/modules", `{"title":"CNN","startsOn":"2026-12-07"}`, fiber.StatusCreated)
+	sample("leader", fiber.MethodPost, course+"/modules", coursePath+"/modules", `{"title":"x","startsOn":"x"}`, fiber.StatusBadRequest)
+	sample("member", fiber.MethodPost, course+"/modules", coursePath+"/modules", `{"title":"x"}`, fiber.StatusForbidden)
+	hand := "/modules/" + e.courses("leader", "")["Derin öğrenme"].Modules[0].ID
+	sample("member", fiber.MethodPut, hand+"/progress", modulePath+"/progress", "", fiber.StatusOK)
+	sample("yk", fiber.MethodPut, hand+"/progress", modulePath+"/progress", "", fiber.StatusForbidden)
+	sample("member", fiber.MethodGet, "/courses", coursesPath, "", fiber.StatusOK)
+	sample("", fiber.MethodGet, "/courses", coursesPath, "", fiber.StatusUnauthorized)
+	sample("outsider", fiber.MethodGet, "/courses", coursesPath, "", fiber.StatusForbidden)
+	sample("leader", fiber.MethodGet, course+"/progress", coursePath+"/progress", "", fiber.StatusOK)
+	sample("leader", fiber.MethodGet, course+"/progress?scope=x", coursePath+"/progress", "", fiber.StatusBadRequest)
+	sample("member", fiber.MethodGet, course+"/progress", coursePath+"/progress", "", fiber.StatusForbidden)
+	sample("leader", fiber.MethodGet, "/report", "/workspaces/{groupId}/report", "", fiber.StatusOK)
+	sample("member", fiber.MethodGet, "/members/"+e.people["member"].String()+"/progress", "/workspaces/{groupId}/members/{userId}/progress", "", fiber.StatusOK)
+	sample("member", fiber.MethodDelete, hand+"/progress", modulePath+"/progress", "", fiber.StatusNoContent)
+	sample("leader", fiber.MethodPatch, hand, modulePath, `{"completion":"task","position":1}`, fiber.StatusOK)
+	sample("leader", fiber.MethodPatch, hand, modulePath, `{"completion":"x"}`, fiber.StatusBadRequest)
+	sample("member", fiber.MethodPatch, hand, modulePath, `{"title":"x"}`, fiber.StatusForbidden)
+	sample("member", fiber.MethodPut, hand+"/progress", modulePath+"/progress", "", fiber.StatusConflict)
+	sample("member", fiber.MethodDelete, hand+"/progress", modulePath+"/progress", "", fiber.StatusConflict)
+	sample("member", fiber.MethodDelete, "/modules/"+nowhere+"/progress", modulePath+"/progress", "", fiber.StatusNotFound)
+
+	resource := "/resources/" + workspaceSampleField(t, sample("member", fiber.MethodPost, "/resources", resourcesPath,
+		`{"kind":"note","title":"Kurulum","note":"1. Python","tags":["kurulum"],"moduleId":"`+strings.TrimPrefix(hand, "/modules/")+`"}`, fiber.StatusCreated), "id")
+	sample("member", fiber.MethodPost, "/resources", resourcesPath, `{"kind":"link","title":"x","url":"x"}`, fiber.StatusBadRequest)
+	sample("dk", fiber.MethodPost, "/resources", resourcesPath, `{"kind":"note","title":"x","note":"y","scope":["`+e.ids[airlab+"/CV"]+`"]}`, fiber.StatusForbidden)
+	sample("member", fiber.MethodPost, "/resources", resourcesPath, `{"kind":"file","title":"x","mediaId":"`+nowhere+`"}`, fiber.StatusUnprocessableEntity)
+	sample("member", fiber.MethodGet, "/resources?q=python&tag=kurulum", resourcesPath, "", fiber.StatusOK)
+	sample("member", fiber.MethodGet, "/resources?kind=x", resourcesPath, "", fiber.StatusBadRequest)
+	sample("cvMember", fiber.MethodGet, resource, resourcePath, "", fiber.StatusOK)
+	sample("cvMember", fiber.MethodGet, "/resources/"+nowhere, resourcePath, "", fiber.StatusNotFound)
+	sample("cvMember", fiber.MethodPost, resource+"/link", resourcePath+"/link", "", fiber.StatusNotFound)
+	sample("member", fiber.MethodPatch, resource, resourcePath, `{"moduleId":null}`, fiber.StatusOK)
+	sample("member", fiber.MethodPatch, resource, resourcePath, `{"kind":"link"}`, fiber.StatusBadRequest)
+	sample("cvMember", fiber.MethodPatch, resource, resourcePath, `{"title":"x"}`, fiber.StatusForbidden)
+	sample("cvMember", fiber.MethodDelete, resource, resourcePath, "", fiber.StatusForbidden)
+	sample("member", fiber.MethodDelete, resource, resourcePath, "", fiber.StatusNoContent)
+	sample("member", fiber.MethodPatch, resource, resourcePath, `{"title":"x"}`, fiber.StatusConflict)
+
+	pdf := make([]byte, 2048)
+	copy(pdf, "%PDF-1.7\n")
+	var uploaded struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(e.uploadPurpose("member", "team_resource", "ders.pdf", pdf).body, &uploaded); err != nil {
+		t.Fatal(err)
+	}
+	file := "/resources/" + workspaceSampleField(t, sample("member", fiber.MethodPost, "/resources", resourcesPath,
+		`{"kind":"file","title":"Ders notu","mediaId":"`+uploaded.ID+`"}`, fiber.StatusCreated), "id")
+	sample("cvMember", fiber.MethodPost, file+"/link", resourcePath+"/link", "", fiber.StatusConflict)
+	e.scanClean()
+	sample("cvMember", fiber.MethodPost, file+"/link", resourcePath+"/link", "", fiber.StatusCreated)
+
+	sample("leader", fiber.MethodPatch, hand, modulePath, `{"archived":true}`, fiber.StatusOK)
+	sample("leader", fiber.MethodPatch, hand, modulePath, `{"title":"x"}`, fiber.StatusConflict)
+	sample("leader", fiber.MethodPatch, course, coursePath, `{"archived":true}`, fiber.StatusOK)
+	sample("leader", fiber.MethodPatch, course, coursePath, `{"title":"x"}`, fiber.StatusConflict)
+	sample("leader", fiber.MethodPost, course+"/modules", coursePath+"/modules", `{"title":"x"}`, fiber.StatusConflict)
 }

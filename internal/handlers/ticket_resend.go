@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"math"
+	"strconv"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -12,15 +14,24 @@ import (
 	"github.com/skylab-kulubu/skykit-go/obs"
 )
 
+// resendRetryAfter sets Retry-After to the seconds until a resend refused for
+// its limits may go (a Ticket's, a certificate's).
+func resendRetryAfter(c fiber.Ctx, err error) {
+	var refused *ticket.ResendRefusedError
+	if errors.As(err, &refused) {
+		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(int(math.Ceil(refused.RetryAfter.Seconds()))))
+	}
+}
+
 // resendError answers a refused resend or renewal (docs/ticket-resend.md).
 func resendError(c fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, ticket.ErrResendLimited):
-		c.Set(fiber.HeaderRetryAfter, "3600")
+		resendRetryAfter(c, err)
 		return problemDetailCode(c, fiber.StatusTooManyRequests, "Too Many Requests",
 			"Bu bilet son bir saatte 3 kez gönderildi.", "ticket_resend_rate_limited")
 	case errors.Is(err, ticket.ErrResendDailyLimited):
-		c.Set(fiber.HeaderRetryAfter, "3600")
+		resendRetryAfter(c, err)
 		return problemDetailCode(c, fiber.StatusTooManyRequests, "Too Many Requests",
 			"Bu bilet son 24 saatte 6 kez gönderildi.", "ticket_resend_rate_limited")
 	case errors.Is(err, teamaudit.ErrUnavailable):
@@ -41,7 +52,7 @@ func resendError(c fiber.Ctx, err error) error {
 // as the first, with nothing written again.
 //
 //	@Summary		Bileti yeniden gönder
-//	@Description	Panelin "Bileti yeniden gönder"i: biletin "Biletin hazır" postası yeniden kuyruğa girer (resend: kaçıncı gönderim). Yalnız yayımlanmış, bitmemiş etkinliğin etkin bileti, bilet postaları açıkken. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Bilet başına saatte 3, günde 6 gönderim; aşılınca 429 ticket_resend_rate_limited (Retry-After 3600). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable ve posta gitmez. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
+//	@Description	Panelin "Bileti yeniden gönder"i: biletin "Biletin hazır" postası yeniden kuyruğa girer (resend: kaçıncı gönderim). Yalnız yayımlanmış, bitmemiş etkinliğin etkin bileti, bilet postaları açıkken. Idempotency-Key başlığı (en çok 128 karakter) aynı isteğin tekrarını ilk yanıtla karşılar, yeniden yazmaz (replayed true). Bilet başına saatte 3, günde 6 gönderim; aşılınca 429 ticket_resend_rate_limited (Retry-After: yeniden gönderilebileceği ana kadar saniye). Ekip denetim kaydına yazılır; kayıt açılamazsa 503 audit_unavailable ve posta gitmez. Yetki: ticket:manage (ya da ADMIN, YK grubu), düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) yazamaz.
 //	@ID				resendTicket
 //	@Tags			Başvurular ve biletler
 //	@Security		keycloak

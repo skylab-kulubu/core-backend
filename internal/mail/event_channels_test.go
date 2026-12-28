@@ -67,10 +67,11 @@ func TestEventNotificationChannels(t *testing.T) {
 			"event.ticket-created", "event.ticket-cancelled", "event.waitlist-promoted",
 			"event.updated", "event.changed", "core.event-cancelled", "core.event-reinstated",
 			"event.door-staff-added", "core.event-co-organizer-added", "core.event-co-organizer-removed",
+			"competition.result-published",
 		},
 		"reminders": {"event.reminder", "core.feedback-request", "core.feedback-reminder"},
 		"messages":  {"event.message"},
-		"":          {"event.waitlist-joined", "event.registration-full", "event.attendance-welcome", "event.attendance-recorded"},
+		"":          {"event.waitlist-joined", "event.registration-full", "event.attendance-welcome", "event.attendance-recorded", "event.attendance-day-summary"},
 	} {
 		for _, typ := range types {
 			t.Run(typ, func(t *testing.T) {

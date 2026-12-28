@@ -3,6 +3,8 @@ package mail
 import (
 	"context"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // DefaultManagementTermTemplateKey is the SkyNotify template of the
@@ -38,4 +40,14 @@ func (s *SkyNotify) ManagementTerm(ctx context.Context, recipient, fullName stri
 		return nil
 	}
 	return &SendError{Status: status}
+}
+
+// ManagementTermNotification posts a management term mail as a Notification of its
+// template's type (MEMBERSHIP_NOTIFICATION), so it lands in the inbox too, as
+// MembershipNotification does. id is the queued row's.
+func (s *SkyNotify) ManagementTermNotification(ctx context.Context, id uuid.UUID, to MembershipRecipient, vars map[string]string) error {
+	if !s.ManagementTermConfigured() {
+		return ErrTemplateUnconfigured
+	}
+	return s.notifyMember(ctx, kindManagementTerm, strings.TrimSpace(s.ManagementTermTemplateKey), kindManagementTerm, id, to, vars)
 }

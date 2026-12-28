@@ -164,7 +164,7 @@ func TestAttendanceSnapshotAtIssue(t *testing.T) {
 	// Ayşe attends a seventh Session; the reissue takes 7/8/630.
 	sess := f.sessions["Talk 7"]
 	f.checkIn(t, ayse, sess)
-	if _, err := f.svc.Reissue(ctx, f.leader, first.Serial); err != nil {
+	if _, err := f.svc.Reissue(ctx, f.leader, first.Serial, certificate.ReissueInput{}); err != nil {
 		t.Fatal(err)
 	}
 	processAll(t, f)

@@ -359,9 +359,13 @@ func readSchema(ctx context.Context, conn *pgxpool.Conn) (Schema, error) {
 // result as a code, never as text.
 func (s *Sweeper) runRule(ctx context.Context, conn *pgxpool.Conn, rule Rule, opts RunOptions, now time.Time) RuleResult {
 	result := RuleResult{Rule: rule}
+	mode := opts.Mode
+	if rule.CountOnly != "" {
+		mode = ModeDryRun
+	}
 	if rule.NotApplicable != "" {
 		result.Status = RuleNotApplicable
-		s.logRule(opts.Mode, result)
+		s.logRule(mode, result)
 		return result
 	}
 	cutoff := now.Add(-rule.Period)
@@ -369,7 +373,7 @@ func (s *Sweeper) runRule(ctx context.Context, conn *pgxpool.Conn, rule Rule, op
 	fail := func(err error) RuleResult {
 		result.Status = RuleFailed
 		result.ErrorCode = errorCode(err)
-		s.logRule(opts.Mode, result)
+		s.logRule(mode, result)
 		return result
 	}
 	var err error
@@ -386,7 +390,7 @@ func (s *Sweeper) runRule(ctx context.Context, conn *pgxpool.Conn, rule Rule, op
 		// overdue.
 		result.Overdue = result.Matched
 		result.Status = RuleOK
-		s.logRule(opts.Mode, result)
+		s.logRule(mode, result)
 		return result
 	}
 	tableRows, err := count(ctx, conn, rule.tableRowsSQL())
@@ -396,9 +400,9 @@ func (s *Sweeper) runRule(ctx context.Context, conn *pgxpool.Conn, rule Rule, op
 	result.TableRows = &tableRows
 	refuse := brakeRefuses(result.Matched, tableRows)
 	switch {
-	case opts.Mode == ModeDryRun && refuse:
+	case mode == ModeDryRun && refuse:
 		result.Status = RuleWouldRefuseLarge
-	case opts.Mode == ModeDryRun:
+	case mode == ModeDryRun:
 		result.Status = RuleDryRun
 	case refuse && !opts.AllowLarge:
 		result.Status = RuleRefusedLarge
@@ -411,7 +415,7 @@ func (s *Sweeper) runRule(ctx context.Context, conn *pgxpool.Conn, rule Rule, op
 	if result.Overdue, err = count(ctx, conn, rule.countSQL(), cutoff.Add(-overdueGrace)); err != nil {
 		return fail(err)
 	}
-	s.logRule(opts.Mode, result)
+	s.logRule(mode, result)
 	return result
 }
 

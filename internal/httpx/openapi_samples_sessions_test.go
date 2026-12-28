@@ -247,6 +247,18 @@ func TestOpenAPISampleManagementMemberships(t *testing.T) {
 		"/v1/management-memberships/"+term.ID.String()+"/handover", `{"userId":"`+uuid.Nil.String()+`"}`), fiber.StatusBadRequest)
 	sessionsSampleStatus(t, fiber.MethodDelete, "/management-memberships/{termId}", sessionsSampleCall(t, app, yk, fiber.MethodDelete,
 		"/v1/management-memberships/"+term.ID.String(), ""), fiber.StatusConflict)
+
+	// A malformed id is refused as one, a request with no token before that.
+	for _, route := range []struct{ method, suffix, body string }{
+		{fiber.MethodPost, "/extend", `{"endsAt":"2027-09-30"}`},
+		{fiber.MethodPost, "/handover", `{"userId":"` + uuid.NewString() + `","mode":"immediate"}`},
+		{fiber.MethodDelete, "", ""},
+	} {
+		sessionsSampleStatus(t, route.method, "/management-memberships/{termId}"+route.suffix, sessionsSampleCall(t, app, yk, route.method,
+			"/v1/management-memberships/not-a-uuid"+route.suffix, route.body), fiber.StatusBadRequest)
+		sessionsSampleStatus(t, route.method, "/management-memberships/{termId}"+route.suffix, sessionsSampleCall(t, app, "", route.method,
+			"/v1/management-memberships/not-a-uuid"+route.suffix, route.body), fiber.StatusUnauthorized)
+	}
 }
 
 func TestOpenAPISampleDashboard(t *testing.T) {

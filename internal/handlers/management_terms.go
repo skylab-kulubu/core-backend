@@ -40,7 +40,7 @@ func NewManagementTermsHandler(svc ManagementTerms) *ManagementTermsHandler {
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
 //	@Produce		json
-//	@Param			season	query		string	false	"Sezon kimliği"	format(uuid)
+//	@Param			season	query		string	false	"Yıl kimliği"	format(uuid)
 //	@Param			role	query		string	false	"Grubun kökü: YK (board), DK (audit), öteki Privileged (privileged), ekip Liderleri (team-leaders)"	Enums(board,audit,privileged,team-leaders)
 //	@Param			status	query		string	false	"Dönemin durumu"	Enums(active,expiring,expired)
 //	@Success		200		{array}		membershipterm.Item
@@ -57,15 +57,15 @@ func (h *ManagementTermsHandler) List(c fiber.Ctx) error {
 	if raw := strings.TrimSpace(c.Query("season")); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "season")
 		}
 		f.SeasonID = &id
 	}
 	if f.Role = strings.TrimSpace(c.Query("role")); f.Role != "" && !membershipterm.ValidRole(f.Role) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "role")
 	}
 	if f.Status = membershipterm.Status(strings.TrimSpace(c.Query("status"))); f.Status != "" && !membershipterm.ValidStatus(f.Status) {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "status")
 	}
 	items, err := h.svc.List(c.Context(), p, f)
 	if err != nil {
@@ -84,7 +84,7 @@ type extendTermBody struct {
 // Extend answers POST /v1/management-memberships/{termId}/extend.
 //
 //	@Summary		Dönemi uzat
-//	@Description	Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki sezonun sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Description	Açık dönemin bitişini endsAt gününün sonuna (İstanbul) taşır; süre dolmuş işareti ve uyarılar silinir, yeni bitiş yeniden uyarılır. endsAt bugünden sonra olmalı; en geç bir sonraki yılın sonu (tanımlı değilse bir yıl sonra), ötesi 422 term_too_long. Kimse kendi dönemini uzatamaz (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
 //	@ID				extendManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
@@ -104,17 +104,17 @@ type extendTermBody struct {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId}/extend [post]
 func (h *ManagementTermsHandler) Extend(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	var body extendTermBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	endsAt, err := membershipterm.ParseDay(body.EndsAt)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return termError(c, err)
 	}
 	item, err := h.svc.Extend(auditContext(c, p), p, id, endsAt)
 	if err != nil {
@@ -137,7 +137,7 @@ type handoverTermBody struct {
 // the successor's term.
 //
 //	@Summary		Dönemi devret
-//	@Description	userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin sezonun sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
+//	@Description	userId'deki kişiyi dönemin grubuna üye ekleme yoluyla ekler ve ona bir dönem verir; yanıt halefin dönemidir. mode immediate eski sahibi hemen gruptan çıkarır, at_term_end onu kendi döneminin sonuna dek bırakır. endsAt (gün) verilmezse halefin dönemi etkin yılın sonunda biter. YTÜ bağlı olmayan birini Privileged gruba eklemenin uyarısı unverifiedAck ile onaylanır. Kimse kendine devredemez (403 self_extension). Yetki: grubun üyeliğini değiştirebilen: groups:manage (ya da ADMIN, YK grubu); TEAM_DELEGATION açıksa ekibin Lideri de. Privileged okuyucu (DK, global:read) değiştiremez.
 //	@ID				handOverManagementMembership
 //	@Tags			Yönetim üyelikleri
 //	@Security		keycloak
@@ -157,19 +157,22 @@ type handoverTermBody struct {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId}/handover [post]
 func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	var body handoverTermBody
-	if err := c.Bind().Body(&body); err != nil || body.UserID == uuid.Nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	if err := c.Bind().Body(&body); err != nil {
+		return badBody(c)
+	}
+	if body.UserID == uuid.Nil {
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "field_required", fiber.Map{"field": "userId"})
 	}
 	in := membershipterm.HandoverInput{UserID: body.UserID, Mode: membershipterm.HandoverMode(body.Mode)}
 	if strings.TrimSpace(body.EndsAt) != "" {
 		endsAt, err := membershipterm.ParseDay(body.EndsAt)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return termError(c, err)
 		}
 		in.EndsAt = &endsAt
 	}
@@ -201,8 +204,8 @@ func (h *ManagementTermsHandler) Handover(c fiber.Ctx) error {
 //	@Failure		503		{object}	openapi.Problem	"Değişikliğin denetim kaydı açılamadı (audit_unavailable) ya da grup koruması doğrulanamadı (protection_unverified)"
 //	@Router			/management-memberships/{termId} [delete]
 func (h *ManagementTermsHandler) Remove(c fiber.Ctx) error {
-	p, id, err := termRequest(c)
-	if err != nil {
+	p, id, ok, err := termRequest(c)
+	if !ok {
 		return err
 	}
 	if err := h.svc.Remove(auditContext(c, p), p, id); err != nil {
@@ -211,18 +214,16 @@ func (h *ManagementTermsHandler) Remove(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-// termRequest is the caller and the route's term id; a written error
-// answer otherwise.
-func termRequest(c fiber.Ctx) (authz.Principal, uuid.UUID, error) {
-	p, err := caller(c)
-	if err != nil {
-		return p, uuid.Nil, identityError(c, err)
+// termRequest is the caller and the route's term id. When ok is false the
+// refusal is written and the route returns err, which is nil once it is.
+func termRequest(c fiber.Ctx) (p authz.Principal, id uuid.UUID, ok bool, err error) {
+	if p, err = caller(c); err != nil {
+		return p, uuid.Nil, false, identityError(c, err)
 	}
-	id, err := uuid.Parse(c.Params("termId"))
-	if err != nil {
-		return p, uuid.Nil, problem(c, fiber.StatusBadRequest, "Bad Request")
+	if id, err = uuid.Parse(c.Params("termId")); err != nil {
+		return p, uuid.Nil, false, badID(c, "termId")
 	}
-	return p, id, nil
+	return p, id, true, nil
 }
 
 func termError(c fiber.Ctx, err error) error {
@@ -236,8 +237,10 @@ func termError(c fiber.Ctx, err error) error {
 		return problemCode(c, refused.Status, title, refused.Code)
 	case errors.Is(err, membershipterm.ErrOff), errors.Is(err, membershipterm.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
+	case errors.Is(err, membershipterm.ErrEndsAtInvalid):
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "ends_at_invalid")
 	case errors.Is(err, membershipterm.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "term_invalid")
 	}
 	return identityError(c, err)
 }

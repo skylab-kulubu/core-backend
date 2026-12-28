@@ -2941,6 +2941,929 @@ $guard$)
 		WHERE conrelid=to_regclass('public.mail_outbox')
 		  AND conname='mail_outbox_kind_check' AND convalidated
 		  AND pg_get_constraintdef(oid) LIKE '%''security_notice''%'`,
+	// The mail_outbox kinds of a person's own records (docs/record-notices.md).
+	20261222140000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_entry_removed''%'`,
+	// The kind check 20261222140000 widened NOT VALID, validated.
+	20261222141000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_entry_removed''%'`,
+	// A team meeting's minutes (docs/team-workspace.md "Minutes").
+	20261222180000: `
+		SELECT 1 WHERE to_regclass('public.team_meeting_minutes') IS NOT NULL
+		  AND to_regclass('public.team_action_item_requests') IS NOT NULL`,
+	// When the retention sweep took the person off a row.
+	20261222181000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND column_name = 'person_removed_at'
+		  AND table_name IN ('team_meeting_attendance', 'team_task_assignments')
+		HAVING count(*) = 2`,
+	// A Team's polls (docs/team-workspace.md "Polls").
+	20261222190000: `
+		SELECT 1 WHERE to_regclass('public.team_polls_open_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_scope') IS NOT NULL
+		  AND to_regclass('public.team_poll_options') IS NOT NULL
+		  AND to_regclass('public.team_poll_votes_user_idx') IS NOT NULL
+		  AND to_regclass('public.team_poll_option_totals') IS NOT NULL`,
+	// The Team audit record's workspace.export (docs/team-workspace.md
+	// "Report").
+	20261222200000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
+	// The check 20261222200000 widened NOT VALID, validated.
+	20261222201000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.team_audit_records') AND conname = 'team_audit_records_action_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''workspace.export''%'`,
+	// The Competitions' lifecycle record, with its kinds and the triggers
+	// that keep it append-only and its actor an active account.
+	20261223100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_audit_events') IS NOT NULL
+		  AND to_regclass('public.competition_audit_events_competition_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events')
+			  AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''copied_from''%'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_audit_events') AND NOT tgisinternal
+			  AND tgname IN ('competition_audit_events_append_only', 'competition_audit_events_require_active_actor')
+		  ) = 2`,
+	// What a Competition's adjustment rests on: its writer's and revoker's
+	// basis, and whom a tiebreak decides over.
+	20261223110000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_adjustments'
+			  AND column_name IN ('actor_basis', 'revoked_basis', 'ahead_of')
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_adjustments')
+			  AND conname = 'competition_adjustments_revoked_basis_revoked'
+		  )`,
+	// Who changed a Competition Entrant's status, on what right and when,
+	// and the revoked score a ledger row brings back.
+	20261223120000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public'
+			  AND ((table_name = 'competition_entrants' AND column_name IN ('status_changed_by', 'status_changed_at', 'status_basis'))
+				OR (table_name = 'competition_submissions' AND column_name IN ('restores_id', 'restore_reason')))
+		  ) = 5
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.competition_entrants') AND NOT tgisinternal
+			  AND tgname = 'competition_entrants_require_active_status_changer'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_status_changed_by_fkey')
+			   OR (conrelid = to_regclass('public.competition_submissions')
+				AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason'))
+		  ) = 3`,
+	// The constraints 20261223120000 added NOT VALID, validated.
+	20261223121000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_status_changed_by_fkey')
+				OR (conrelid = to_regclass('public.competition_submissions')
+					AND conname IN ('competition_submissions_restores_id_fkey', 'competition_submissions_restore_has_reason')))
+		  ) = 3`,
+	// Team invitations (docs/team-invitations.md): the invitations, their two
+	// account guards and the club-wide count of an address.
+	20261223130000: `
+		SELECT 1
+		WHERE to_regclass('public.team_invitations_mail_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitations_open_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitations_decline_idx') IS NOT NULL
+		  AND to_regclass('public.team_invitation_address_counts_day_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.team_invitations')
+			  AND tgname IN ('team_invitations_inviter', 'team_invitations_accepted')
+		  ) = 2`,
+	// One adjustment per author and Idempotency-Key of a Competition.
+	20261223140000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_adjustments') AND convalidated
+			  AND conname = 'competition_adjustments_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_adjustments_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
+	// The attendance display links.
+	20261223141000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_displays') AND conname = 'attendance_displays_key_hash_key')
+		  AND to_regclass('public.attendance_displays_event_idx') IS NOT NULL
+		  AND to_regclass('public.attendance_displays_session_idx') IS NOT NULL`,
+	// The messages core owes the sites that show a News.
+	20261223142000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_revalidations') AND conname = 'news_revalidations_event_check')
+		  AND to_regclass('public.news_revalidations_due_idx') IS NOT NULL`,
+	// The learning path and the resource library: the tables, the one
+	// completion per person, the statement triggers that write a resource's
+	// Media attachment, and the role tables that know its role.
+	20261223150000: `
+		SELECT 1
+		WHERE to_regclass('public.team_courses') IS NOT NULL
+		  AND to_regclass('public.team_course_scope') IS NOT NULL
+		  AND to_regclass('public.team_course_modules') IS NOT NULL
+		  AND to_regclass('public.team_module_progress_person_idx') IS NOT NULL
+		  AND to_regclass('public.team_module_progress_user_idx') IS NOT NULL
+		  AND to_regclass('public.team_resources') IS NOT NULL
+		  AND to_regclass('public.team_resource_scope') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('team_resources_attachments_insert', 4),
+				('team_resources_attachments_update', 16),
+				('team_resources_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.team_resources')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'team_resource') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''team_resource'', ''team_resource'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''team_resource'')%'
+		  )`,
+	// The Media role of a Team's logo (docs/team-delegation.md, "Team
+	// profile").
+	20261223160000: `
+		SELECT 1
+		WHERE EXISTS (SELECT 1 FROM media_role_purposes()
+		    WHERE owner_service='core' AND role='team_logo' AND purpose='team_logo')
+		  AND EXISTS (SELECT 1 FROM media_roles_without_legacy()
+		    WHERE owner_service='core' AND role='team_logo')`,
+	// The day's summary (docs/attendance-mail.md): the Event's switch, the
+	// queue's kind and its two columns, the planned days and since when.
+	20261223170000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'events' AND column_name = 'attendance_summary_mail')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND conname = 'attendance_mails_event_day_fkey')
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND conname = 'attendance_mails_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''summary''%' AND pg_get_constraintdef(oid) LIKE '%lead_ticket_id%')
+		  AND to_regclass('public.attendance_summary_days') IS NOT NULL
+		  AND to_regclass('public.attendance_summary_since') IS NOT NULL`,
+	// The key and the check 20261223170000 left NOT VALID, validated.
+	20261223171000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.attendance_mails') AND convalidated
+			  AND (conname = 'attendance_mails_event_day_fkey'
+				OR (conname = 'attendance_mails_kind_check' AND pg_get_constraintdef(oid) LIKE '%''summary''%'))
+		) = 2`,
+	// One summary a Ticket a day, valid.
+	20261223172000: `
+		SELECT 1 FROM pg_index i
+		WHERE i.indexrelid = to_regclass('public.attendance_mails_summary_key')
+		  AND i.indrelid = to_regclass('public.attendance_mails')
+		  AND i.indisvalid AND i.indisunique AND i.indpred IS NOT NULL`,
+	20261223180000: `
+		SELECT 1 FROM (VALUES
+			(to_regclass('public.access_reviews_one_open_idx')), (to_regclass('public.access_reviews_yearly_idx')),
+			(to_regclass('public.access_review_items_member_idx')), (to_regclass('public.access_review_items_assignment_idx')),
+			(to_regclass('public.access_review_items_user_idx')), (to_regclass('public.access_review_items_decider_idx'))
+		) AS index(found)
+		HAVING count(found) = 6 AND (SELECT count(*) FROM pg_trigger
+			WHERE tgname IN ('access_reviews_creator', 'access_review_items_decider')
+			  AND tgrelid IN (to_regclass('public.access_reviews'), to_regclass('public.access_review_items'))) = 2`,
+	20261223181000: `
+		SELECT 1
+		WHERE to_regclass('public.access_review_mails_due_idx') IS NOT NULL
+		  AND to_regclass('public.access_review_mails_recipient_idx') IS NOT NULL
+		  AND EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'access_reviews' AND column_name = 'last_notice')`,
+	// One row per Entrant of a bulk score write's Idempotency-Key.
+	20261223190000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions') AND convalidated
+			  AND conname = 'competition_submissions_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_submissions_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(competition_id, recorded_by, request_hash, entrant_id) WHERE (request_hash IS NOT NULL)')`,
+	// Access requests (docs/access-requests.md): the table and its two
+	// account guards.
+	20261223200000: `
+		SELECT 1
+		WHERE to_regclass('public.access_requests_open_idx') IS NOT NULL
+		  AND to_regclass('public.access_requests_decided_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger WHERE tgrelid = to_regclass('public.access_requests')
+			  AND tgname IN ('access_requests_requester', 'access_requests_decided')
+		  ) = 2`,
+	// The access request mails, the approvers' turns and the reminder's mark
+	// (docs/access-requests.md).
+	20261223201000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'access_requests' AND column_name = 'reminded_at'
+		  AND to_regclass('public.access_request_approvers') IS NOT NULL
+		  AND to_regclass('public.access_request_mails_due_idx') IS NOT NULL
+		  AND to_regclass('public.access_request_mails_request_idx') IS NOT NULL
+		  AND to_regclass('public.access_request_mails_recipient_idx') IS NOT NULL`,
+	// A Competition's published results, their rows, the triggers that keep
+	// both as published, whether the public pages may show them, and the
+	// Entrants whose name they do not show.
+	20261223210000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_results') IS NOT NULL
+		  AND to_regclass('public.competition_result_rows') IS NOT NULL
+		  AND to_regclass('public.competition_result_rows_entrant_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'public_results' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants' AND column_name = 'name_hidden' AND is_nullable = 'NO'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal
+			  AND ((tgrelid = to_regclass('public.competition_results')
+					AND tgname IN ('competition_results_append_only', 'competition_results_require_active_publisher'))
+				OR (tgrelid = to_regclass('public.competition_result_rows') AND tgname = 'competition_result_rows_append_only'))
+		  ) = 3`,
+	// How the Teams stand (docs/team-workspace.md "Team status").
+	20261223220000: `SELECT 1 WHERE to_regclass('public.team_status_updates_team_idx') IS NOT NULL`,
+	// The Competitions' public addresses, made by the database.
+	20261223230000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'slug' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competitions_slug_key') AND indisunique AND indisvalid
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competitions') AND tgname = 'competitions_set_slug'
+		  )`,
+	// The Series, the Competitions in them and their own audit rows.
+	20261224000000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_series') IS NOT NULL
+		  AND to_regclass('public.competition_series_periods') IS NOT NULL
+		  AND to_regclass('public.competition_series_owner_team_idx') IS NOT NULL
+		  AND to_regclass('public.competitions_series_idx') IS NOT NULL
+		  AND to_regclass('public.competition_audit_events_series_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'series_id'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_audit_events' AND column_name = 'competition_id' AND is_nullable = 'YES'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competitions') AND conname = 'competitions_series_id_fkey')
+			   OR (conrelid = to_regclass('public.competition_audit_events')
+				AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_series')
+			  AND tgname IN ('competition_series_require_active_creator', 'competition_series_require_active_archiver')
+		  ) = 2`,
+	// The constraints 20261224000000 added NOT VALID, validated.
+	20261224000100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competitions') AND conname = 'competitions_series_id_fkey')
+				OR (conrelid = to_regclass('public.competition_audit_events')
+					AND conname IN ('competition_audit_events_series_id_fkey', 'competition_audit_events_subject_check')))
+		  ) = 3`,
+	// The Teams' notices (docs/team-workspace.md "Notices").
+	20261224010000: `
+		SELECT 1
+		WHERE to_regclass('public.team_notices_team_idx') IS NOT NULL
+		  AND to_regclass('public.team_notices_archived_idx') IS NOT NULL
+		  AND to_regclass('public.team_notice_scope') IS NOT NULL`,
+	// The notices of a Team's work and their mail_outbox kinds
+	// (docs/team-workspace.md "Work notifications").
+	20261224011000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'
+		  AND to_regclass('public.team_work_notices_once_idx') IS NOT NULL
+		  AND to_regclass('public.team_work_notices_ref_idx') IS NOT NULL
+		  AND to_regclass('public.team_work_notices_created_idx') IS NOT NULL`,
+	// The kind check 20261224011000 widened NOT VALID, validated.
+	20261224012000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''team_status_reminder''%'`,
+	// A changed meeting's notice: what its people knew, and its kind.
+	20261224013000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''team_meeting_changed''%'
+		  AND EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('public.team_work_notices') AND attname='cancelled' AND NOT attisdropped)
+		  AND pg_get_indexdef(to_regclass('public.team_work_notices_once_idx')) LIKE '%team_meeting_changed%'`,
+	// The kind check 20261224013000 widened NOT VALID, validated.
+	20261224014000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''team_meeting_changed''%'`,
+	// Team Entrants: their limits and names, their members in a published
+	// result, the hidden ones and the record's kinds.
+	20261224100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_hidden_members') IS NOT NULL
+		  AND to_regclass('public.competition_result_members_ticket_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name IN ('team_min', 'team_max')
+		  ) = 2
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_entrants_team_name_key') AND indisunique AND indisvalid
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_result_members')
+			  AND tgname = 'competition_result_members_append_only'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.competitions') AND conname = 'competitions_team_size_check')
+			   OR (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_team_name_check')
+			   OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+				AND pg_get_constraintdef(oid) LIKE '%''member_joined''%')
+		  ) = 3`,
+	// The constraints 20261224100000 added NOT VALID, validated.
+	20261224100100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competitions') AND conname = 'competitions_team_size_check')
+				OR (conrelid = to_regclass('public.competition_entrants') AND conname = 'competition_entrants_team_name_check')
+				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+					AND pg_get_constraintdef(oid) LIKE '%''member_joined''%'))
+		  ) = 3`,
+	// The Awards, the published rows' and the lifecycle record's kinds.
+	20261224200000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_awards') IS NOT NULL
+		  AND to_regclass('public.competition_award_recipients') IS NOT NULL
+		  AND to_regclass('public.competition_awards_competition_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_result_rows' AND column_name = 'awards'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_result_rows') AND conname = 'competition_result_rows_awards_check'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%award_taken%'
+		  )`,
+	// The checks 20261224200000 added NOT VALID, validated.
+	20261224200100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.competition_result_rows') AND conname = 'competition_result_rows_awards_check')
+				OR (conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+					AND pg_get_constraintdef(oid) LIKE '%award_taken%'))
+		  ) = 2`,
+	// Items of a Stage and the verdicts on them: the table, the ledger's two
+	// columns with their constraints, and the live score index that leaves
+	// verdicts out.
+	20261224400000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_items') IS NOT NULL
+		  AND to_regclass('public.competition_items_stage_idx') IS NOT NULL
+		  AND to_regclass('public.competition_items_live_key_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_verdict_check', 'competition_submissions_item_id_fkey',
+				'competition_submissions_verdict_has_item', 'competition_submissions_manual_says')
+		  ) = 4
+		  AND pg_get_indexdef(to_regclass('public.competition_submissions_live_manual_idx')) LIKE '%item_id IS NULL%'`,
+	// The constraints 20261224400000 added NOT VALID, validated.
+	20261224400100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_item_id_fkey', 'competition_submissions_verdict_has_item',
+				'competition_submissions_manual_says')
+		  ) = 3`,
+	// What a rejected submission got from each subtask: the ledger's column
+	// and its rule.
+	20261224400200: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
+	// The constraint 20261224400200 added NOT VALID, validated.
+	20261224400300: `
+		SELECT 1
+		FROM pg_constraint
+		WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+		  AND conname = 'competition_submissions_subtasks_check'`,
+	// A Competition's staff, one live row per person, and the guards of the
+	// row's three account links.
+	20261224500000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_staff') IS NOT NULL
+		  AND to_regclass('public.competition_staff_user_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_staff_live_key') AND indisunique AND indisvalid
+		  )
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_staff')
+			  AND tgname IN ('competition_staff_require_active_subject', 'competition_staff_require_active_granter', 'competition_staff_require_active_revoker')
+		  ) = 3`,
+	// The batch a News notice was told in.
+	20261224600000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'news_notices' AND column_name = 'batch_id'`,
+	// "Publish and e-mail" (docs/news-workflow.md "E-mail").
+	20261224610000: `
+		SELECT 1
+		WHERE to_regclass('public.news_mail_outbox_audience_key') IS NOT NULL
+		  AND to_regclass('public.news_mail_outbox_due_idx') IS NOT NULL
+		  AND to_regclass('public.news_mail_outbox_check_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name IN ('leader_email', 'email_due')
+		  ) = 2
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%mail_failed%'
+		  )`,
+	20261224611000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.news_notices') AND conname = 'news_notices_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%mail_failed%'`,
+	// The Award certificates' columns, keys and checks, and the club's
+	// template.
+	20261224700000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_certificates') IS NOT NULL
+		  AND to_regclass('public.certificates_event_ticket_participation_key') IS NOT NULL
+		  AND to_regclass('public.certificates_award_ticket_key') IS NOT NULL
+		  AND to_regclass('public.certificates_competition_idx') IS NOT NULL
+		  AND to_regclass('public.certificate_batches_competition_idx') IS NOT NULL
+		  AND to_regclass('public.certificates_event_ticket_active_idx') IS NULL
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'certificates'
+			  AND column_name IN ('kind', 'competition_id', 'competition_result_id', 'award_id', 'award_title',
+				'award_rank', 'competition_name', 'team_name', 'superseded_by_result_id')
+		  ) = 9
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE (conrelid = to_regclass('public.certificates') AND conname IN ('certificates_award_check',
+					'certificates_competition_award_fkey', 'certificates_competition_result_fkey'))
+			   OR (conrelid = to_regclass('public.certificate_batches') AND conname IN ('certificate_batches_award_check',
+					'certificate_batches_competition_award_fkey', 'certificate_batches_competition_result_fkey'))
+			   OR (conname IN ('certificate_batches_reason_check', 'certificate_batches_template_source_check',
+					'certificate_template_bindings_scope_check') AND pg_get_constraintdef(oid) LIKE '%''award''%')
+		  ) = 9`,
+	// The checks and keys 20261224700000 added NOT VALID, validated.
+	20261224700100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated
+			  AND ((conrelid = to_regclass('public.certificates') AND conname IN ('certificates_award_check',
+					'certificates_competition_award_fkey', 'certificates_competition_result_fkey'))
+				OR (conrelid = to_regclass('public.certificate_batches') AND conname IN ('certificate_batches_award_check',
+					'certificate_batches_competition_award_fkey', 'certificate_batches_competition_result_fkey'))
+				OR (conname IN ('certificate_batches_reason_check', 'certificate_batches_template_source_check',
+					'certificate_template_bindings_scope_check') AND pg_get_constraintdef(oid) LIKE '%''award''%'))
+		  ) = 9`,
+	// The names hidden in a whole Series and the record's kind for one shown
+	// again.
+	20261224750000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_entrants_hidden_in_series_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants' AND column_name = 'name_hidden_in_series' AND is_nullable = 'NO'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'
+		  )`,
+	// The kind check 20261224750000 widened NOT VALID, validated.
+	20261224750100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''name_shown''%'`,
+	// The names hidden in a whole Series, by Ticket.
+	20261224760000: `SELECT 1 WHERE to_regclass('public.competition_series_hidden_tickets') IS NOT NULL`,
+	// The imports of external results, the ledger's two columns with their
+	// constraints, and the live score index that covers imported totals.
+	20261224770000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_imports') IS NOT NULL
+		  AND to_regclass('public.competition_imports_request_key') IS NOT NULL
+		  AND to_regclass('public.competition_submissions_import_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.competition_imports')
+			  AND tgname IN ('competition_imports_append_only', 'competition_imports_require_active_recorder', 'competition_imports_require_active_revoker')
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_import_id_fkey', 'competition_submissions_import_check',
+				'competition_submissions_external_rank_check')
+		  ) = 3
+		  AND pg_get_indexdef(to_regclass('public.competition_submissions_live_manual_idx')) LIKE '%native%'`,
+	// The constraints 20261224770000 added NOT VALID, validated.
+	20261224770100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.competition_submissions')
+			  AND conname IN ('competition_submissions_import_id_fkey', 'competition_submissions_import_check',
+				'competition_submissions_external_rank_check')
+		  ) = 3`,
+	// The lifecycle record's kinds of an import and an export.
+	20261224770200: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''emails_exported''%'`,
+	// The kind check 20261224770200 widened NOT VALID, validated.
+	20261224770300: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''emails_exported''%'`,
+	// The other Teams' sites a News version asks for.
+	20261224780000: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_requests') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_surface_requests_surface_idx') IS NOT NULL`,
+	// The News pinned on a Team's site.
+	20261224780100: `
+		SELECT 1
+		WHERE to_regclass('public.news_surface_pins') IS NOT NULL
+		  AND to_regclass('public.news_surface_pins_news_idx') IS NOT NULL`,
+	// Who sees a Stage's table, when it freezes, when a Competition was closed
+	// and how a Stage was scored before.
+	20261224790000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_stage_past_settings') IS NOT NULL
+		  AND to_regclass('public.competition_stage_past_settings_stage_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competitions' AND column_name = 'closed_at'
+		  )
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_stages')
+			  AND conname IN ('competition_stages_visibility_check', 'competition_stages_freeze_check')
+		  ) = 2`,
+	// Since when a person is told what the console did to their account.
+	20261224810000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.console_audit_cursor') AND conname = 'console_audit_cursor_accounts_since_check'`,
+	// Whether anybody but a News version's maker wrote its text.
+	20261224900000: `
+		SELECT 1 FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'news_versions' AND column_name = 'others_wrote'
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE NOT tgisinternal AND tgrelid = to_regclass('public.news_versions') AND tgname = 'news_versions_note_other_writer'
+		  )`,
+	// The mail_outbox kind of a published result (docs/competitions.md
+	// "Telling the competitors").
+	20261224910000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
+	// The kind check 20261224910000 widened NOT VALID, validated.
+	20261224911000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''competition_result_published''%'`,
+	// The yearly club membership: the Seasons' settings with their
+	// constraints and guard, the memberships, their keys and triggers.
+	20261224920000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'seasons'
+			  AND column_name IN ('membership_starts_on', 'membership_ends_on', 'membership_fee_kurus',
+				'membership_payment_note', 'membership_updated_by', 'membership_updated_at')
+		  ) = 6
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.seasons')
+			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey', 'seasons_membership_year_excl')
+		  ) = 3
+		  AND to_regclass('public.club_memberships_season_idx') IS NOT NULL
+		  AND to_regclass('public.club_memberships_user_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_index
+			WHERE indisunique AND indisvalid
+			  AND indexrelid IN (to_regclass('public.club_memberships_season_user_key'),
+				to_regclass('public.club_memberships_season_email_key'), to_regclass('public.club_memberships_request_key'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal
+			  AND ((tgrelid = to_regclass('public.seasons') AND tgname = 'seasons_require_active_membership_updater')
+				OR (tgrelid = to_regclass('public.club_memberships')
+					AND tgname IN ('club_memberships_append_only', 'club_memberships_require_active_member',
+						'club_memberships_require_active_receiver', 'club_memberships_require_active_recorder',
+						'club_memberships_require_active_canceller')))
+		  ) = 6`,
+	// The constraints 20261224920000 added NOT VALID, validated.
+	20261224920100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.seasons')
+			  AND conname IN ('seasons_membership_check', 'seasons_membership_updated_by_fkey')
+		  ) = 2`,
+	// The Team audit record's club_membership.year (docs/club-membership.md),
+	// whose target is neither a Group nor a person.
+	20261225100000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
+	// The three checks 20261225100000 widened NOT VALID, validated.
+	20261225100100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.year''%'
+		  ) = 3`,
+	// The mail_outbox kinds of a club membership (docs/club-membership.md
+	// "Mails").
+	20261225110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''club_membership_cancelled''%'`,
+	// The kind check 20261225110000 widened NOT VALID, validated.
+	20261225110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid=to_regclass('public.mail_outbox')
+		  AND conname='mail_outbox_kind_check' AND convalidated
+		  AND pg_get_constraintdef(oid) LIKE '%''club_membership_cancelled''%'`,
+	// Several Stages in a Competition: the advancements with their Entrants and
+	// triggers, the Stages' weight and archiving, the composite rule and the
+	// lifecycle record's kinds.
+	20261225200000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_advancements_live_key') IS NOT NULL
+		  AND to_regclass('public.competition_advancements_live_target_key') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_advancements') AND tgname IN ('competition_advancements_append_only',
+					'competition_advancements_require_active_recorder', 'competition_advancements_require_active_revoker')
+				OR tgrelid = to_regclass('public.competition_advancement_entrants') AND tgname = 'competition_advancement_entrants_append_only')
+		  ) = 4
+		  AND (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND (table_name, column_name) IN (('competitions', 'composite'),
+				('competition_stages', 'weight'), ('competition_stages', 'archived_at'), ('competition_results', 'composite'))
+		  ) = 4
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''stage_advanced''%'
+		  )`,
+	// The kind check 20261225200000 widened NOT VALID, validated.
+	20261225200100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''stage_advanced''%'`,
+	// What came of a News's e-mails.
+	20261225300000: `
+		SELECT 1 WHERE to_regclass('public.news_mail_totals') IS NOT NULL`,
+	// A News's short links and their clicks by day.
+	20261225310000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey'
+		  AND to_regclass('public.urls_page_news_idx') IS NOT NULL AND to_regclass('public.urls_current_news_idx') IS NOT NULL
+		  AND to_regclass('public.news_click_days') IS NOT NULL`,
+	// The links made before, bound to their News, and their clicks.
+	20261225310100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.urls') AND conname = 'urls_page_news_id_fkey' AND convalidated`,
+	// What Entrants hand in for a Stage (docs/competition-submissions.md):
+	// the three tables, the guards of their account links, the triggers that
+	// write the files' Media attachments, and the role tables that know
+	// their role.
+	20261226100000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_submission_settings') IS NOT NULL
+		  AND to_regclass('public.competition_submission_versions') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files') IS NOT NULL
+		  AND to_regclass('public.competition_submission_files_media_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_submission_settings') AND tgname = 'competition_submission_settings_require_active_editor'
+				OR tgrelid = to_regclass('public.competition_submission_versions') AND tgname IN (
+					'competition_submission_versions_require_active_submitter', 'competition_submission_versions_require_active_decider'))
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM (VALUES
+				('competition_submission_files_attachments_insert', 4),
+				('competition_submission_files_attachments_update', 16),
+				('competition_submission_files_attachments_delete', 8)
+			) expected(trigger_name, trigger_type)
+			JOIN pg_trigger actual
+			  ON actual.tgrelid = to_regclass('public.competition_submission_files')
+			 AND actual.tgname = expected.trigger_name
+			 AND actual.tgtype = expected.trigger_type
+			 AND actual.tgenabled = 'O'
+			 AND NOT actual.tgisinternal
+			 AND actual.tgfoid = to_regprocedure('public.sync_core_media_attachments()')
+			 AND strpos(encode(actual.tgargs, 'escape'), 'competition_submission') > 0
+		  ) = 3
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_role_purposes'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'', ''competition_submission'')%'
+		  )
+		  AND EXISTS (
+			SELECT 1 FROM pg_proc
+			WHERE proname = 'media_roles_without_legacy'
+			  AND prosrc LIKE '%(''core'', ''competition_submission'')%'
+		  )`,
+	// The lifecycle record's kinds of an organizer's submission and decision,
+	// NOT VALID in the first and validated in the second.
+	20261226110000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	20261226110100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_status''%''submission_sent''%'`,
+	// And of a submission emptied on request.
+	20261226130000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	20261226130100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.competition_audit_events') AND conname = 'competition_audit_events_kind_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''submission_removed''%'`,
+	// The mail that asks last year's members to renew
+	// (docs/club-membership.md "The renewal mail").
+	20261226200000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'seasons'
+			  AND column_name IN ('membership_renewal_sent_at', 'membership_renewal_sent_count', 'membership_renewal_request_hash')
+		  ) = 3
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.mail_outbox') AND conname = 'mail_outbox_kind_check'
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership_renewal''%'
+			  OR conrelid = to_regclass('public.team_audit_records')
+			  AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+			  AND pg_get_constraintdef(oid) LIKE '%''club_membership.renewal_mail''%'
+		  ) = 4`,
+	// The checks 20261226200000 widened NOT VALID, validated.
+	20261226200100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND (
+				conrelid = to_regclass('public.mail_outbox') AND conname = 'mail_outbox_kind_check'
+				AND pg_get_constraintdef(oid) LIKE '%''club_membership_renewal''%'
+				OR conrelid = to_regclass('public.team_audit_records')
+				AND conname IN ('team_audit_records_action_check', 'team_audit_records_group_id_check', 'team_audit_records_group_path_check')
+				AND pg_get_constraintdef(oid) LIKE '%''club_membership.renewal_mail''%')
+		  ) = 4`,
+	// Who judges a Competition and the scores they give
+	// (docs/competition-judging.md): the three tables, the guards of their
+	// account links and what keeps the scores and recusals.
+	20261226300000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_judges') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores') IS NOT NULL
+		  AND to_regclass('public.competition_judge_recusals') IS NOT NULL
+		  AND to_regclass('public.competition_judges_user_idx') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores_live_key') IS NOT NULL
+		  AND to_regclass('public.competition_judge_scores_judge_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_trigger
+			WHERE NOT tgisinternal AND (
+				tgrelid = to_regclass('public.competition_judges') AND tgname IN (
+					'competition_judges_require_active_subject', 'competition_judges_require_active_assigner', 'competition_judges_require_active_revoker', 'competition_judges_require_active_excluder')
+				OR tgrelid = to_regclass('public.competition_judge_scores') AND tgname = 'competition_judge_scores_append_only'
+				OR tgrelid = to_regclass('public.competition_judge_recusals') AND tgname = 'competition_judge_recusals_append_only')
+		  ) = 6`,
+	// The lifecycle record's kinds and basis of the judging, NOT VALID in the
+	// first and validated in the second.
+	20261226310000: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND (
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
+				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
+		) = 2`,
+	20261226310100: `
+		SELECT 1
+		WHERE (
+			SELECT count(*) FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND convalidated AND (
+				conname = 'competition_audit_events_kind_check' AND pg_get_constraintdef(oid) LIKE '%''judge_assigned''%''judge_scores_restored''%'
+				OR conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''judge''%')
+		) = 2`,
+	// One raffle per drawer and Idempotency-Key of an Event.
+	20261226320000: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.event_raffles') AND convalidated
+			  AND conname = 'event_raffles_request_hash_check')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.event_raffles_request_key') AND indisunique AND indisvalid
+			  AND pg_get_indexdef(indexrelid) LIKE '%(event_id, drawn_by, request_hash) WHERE (request_hash IS NOT NULL)')`,
+	// The record of one certificate's resends and its two indexes.
+	20261226330000: `
+		SELECT 1
+		WHERE to_regclass('public.certificate_mail_resends') IS NOT NULL
+		  AND to_regclass('public.certificate_mail_resends_recent_idx') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE
@@ -2952,6 +3875,7 @@ $guard$)
 var concurrentIndexes = map[int64]string{
 	20261005140000: "url_hits_personal_at_idx",
 	20261007120000: "url_hits_personal_at_v3_idx",
+	20261223172000: "attendance_mails_summary_key",
 }
 
 // LockName names the advisory lock Apply holds while it migrates. Advisory

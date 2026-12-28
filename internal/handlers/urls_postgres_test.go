@@ -9,18 +9,14 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
 func TestURLRedirectRejectsTheCommittedDeletionGapWithoutRecordingAHit(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	subjectID := uuid.MustParse("aaaaaaaa-bbbb-cccc-dddd-ffffffffffff")
 	if _, _, err := user.NewService(users).Ensure(ctx, subjectID, user.Profile{Email: "gap@example.test"}); err != nil {
@@ -96,13 +92,10 @@ func TestURLRedirectFailsClosedWhenAttributionDatabaseIsUnavailable(t *testing.T
 // the client the edge proxy observed, not the proxy and not a header the
 // caller wrote.
 func TestURLRedirectWritesTheClientAddressToURLHits(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 
-	urls := shorturl.NewPostgresStore(pool)
+	urls := shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute)
 	link, err := urls.Create(ctx, shorturl.URL{Alias: "club", URL: "https://skylab.com"})
 	if err != nil {
 		t.Fatal(err)

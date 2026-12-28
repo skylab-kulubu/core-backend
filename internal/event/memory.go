@@ -137,7 +137,7 @@ func (s *MemoryStore) detailed(e Event) Event {
 }
 
 // liveSessionsLocked reports whether the Event has a live Session, as
-// liveSessionsSQL does; s.mu is held.
+// LiveSessionsSQL does; s.mu is held.
 func (s *MemoryStore) liveSessionsLocked(eventID uuid.UUID) bool {
 	for _, sess := range s.sessions {
 		if sess.ArchivedAt != nil || sess.Cancelled {
@@ -231,6 +231,7 @@ func (s *MemoryStore) Create(ctx context.Context, e Event) (Event, error) {
 	}
 	e.AttendanceWelcomeMail = onUnlessOff(e.AttendanceWelcomeMail)
 	e.AttendanceRecordedMail = onUnlessOff(e.AttendanceRecordedMail)
+	e.AttendanceSummaryMail = onUnlessOff(e.AttendanceSummaryMail)
 	e.FormResponsesAutoTicket = onUnlessOff(e.FormResponsesAutoTicket)
 	if e.AttendeeNote == nil {
 		e.AttendeeNote = new(string)
@@ -280,6 +281,9 @@ func (s *MemoryStore) Update(ctx context.Context, e Event) (Event, error) {
 	}
 	if e.AttendanceRecordedMail == nil {
 		e.AttendanceRecordedMail = existing.AttendanceRecordedMail
+	}
+	if e.AttendanceSummaryMail == nil {
+		e.AttendanceSummaryMail = existing.AttendanceSummaryMail
 	}
 	if e.FormResponsesAutoTicket == nil {
 		e.FormResponsesAutoTicket = existing.FormResponsesAutoTicket
@@ -886,7 +890,7 @@ func (s *MemoryStore) Cancel(_ context.Context, id uuid.UUID, by *uuid.UUID, rea
 	return true, nil
 }
 
-func (s *MemoryStore) Uncancel(_ context.Context, id uuid.UUID, notify bool) (bool, error) {
+func (s *MemoryStore) Uncancel(_ context.Context, id uuid.UUID, _ *uuid.UUID, notify bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.byID[id]

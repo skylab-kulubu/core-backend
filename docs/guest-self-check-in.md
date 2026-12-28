@@ -9,7 +9,6 @@ into certificates ([ADR 0039](https://github.com/skylab-kulubu/e-skylab/blob/mai
 
 The door QR closes that: a short-lived token, signed by core, shown on a
 screen at the door. Scanning it is the proof that the guest is at the door.
-Source: the `core-internal-auth` spec, question 3.
 
 Members' own check-in (`POST /v1/sessions/{id}/check-in/me`, with their
 token) had the same hole: the Session QR was a static image of the
@@ -56,6 +55,9 @@ for a screen a whole room scans at once: it admits `ATTENDANCE_QR_MAX_USES`
   "refreshAfterSeconds": 15
 }
 ```
+
+A screen where nobody can sign in (a projector's computer, OBS) shows the
+`display` QR through a link instead: [attendance-display.md](attendance-display.md).
 
 The screen encodes `url` in the QR and asks for a new one every
 `refreshAfterSeconds`. `sessionQrMode` is `SESSION_QR_MODE`: in `qr` the

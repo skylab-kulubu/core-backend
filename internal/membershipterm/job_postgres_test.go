@@ -189,7 +189,7 @@ func TestWarningsThenTheMarkWithoutRemoval(t *testing.T) {
 	}
 	if len(lists2) != 1 || lists2[0].recipient != "Admin@example.test" || lists2[0].vars["Count"] != "5" ||
 		!strings.Contains(lists2[0].vars["Items"], "Yekta Test · YK · 31.05.2027") ||
-		!strings.Contains(lists2[0].vars["Items"], "Leyla Test · WEBLAB/LIDERLER · 31.05.2027") {
+		!strings.Contains(lists2[0].vars["Items"], "Leyla Test · WEBLAB (lider) · 31.05.2027") {
 		t.Fatalf("list mail %+v", lists2)
 	}
 

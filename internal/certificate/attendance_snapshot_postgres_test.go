@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -17,10 +16,7 @@ import (
 // a certificate issued before reads back without one.
 func TestPostgresAttendanceSnapshot(t *testing.T) {
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	store := certificate.NewPostgresStore(pool)
 	ev, sessions, dayOf := pgProgram(t, ctx, pool, "Program")
 	// S1–S3 last 90 minutes; S5 has no times; S6 ends before it starts;
@@ -104,7 +100,7 @@ func TestPostgresAttendanceSnapshot(t *testing.T) {
 			t.Fatalf("%s snapshot %+v", c.Serial, c.Attendance)
 		}
 	}
-	revoked, err := store.Revoke(ctx, "ESKI")
+	revoked, err := store.Revoke(ctx, "ESKI", uuid.Nil)
 	if err != nil || revoked.Attendance != nil {
 		t.Fatalf("revoked %v %+v", err, revoked.Attendance)
 	}

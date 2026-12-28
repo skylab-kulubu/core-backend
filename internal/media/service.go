@@ -672,11 +672,15 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 		return storedFile{}, &PurposeRefusal{Err: ErrTooLarge, Purpose: purpose.Name, MaxBytes: purpose.MaxBytes}
 	}
 	detected := detectContentType(data)
+	if detected == pptxType && !purpose.accepts(pptxType) {
+		// A purpose that names no presentation takes one as the ZIP it is.
+		detected = zipType
+	}
 	if detected == "" || !purpose.accepts(detected) {
 		return storedFile{}, purpose.typeRefusal()
 	}
-	if detected == pdfType || detected == docxType || detected == zipType || isFontType(detected) {
-		// PDF, DOCX, ZIP and a font are kept as they came (a font is
+	if detected == pdfType || detected == docxType || detected == pptxType || detected == zipType || isFontType(detected) {
+		// PDF, DOCX, PPTX, ZIP and a font are kept as they came (a font is
 		// checked by pdf-tools before core uses it:
 		// docs/certificate-fonts.md; a ZIP is private and scanned).
 		return storedFile{body: data, ctype: detected, kind: KindFile, keyPrefix: "files/"}, nil
@@ -806,7 +810,7 @@ func (s *service) ShowsDetails(p authz.Principal, m Media) bool {
 // ends, which shows them only their own upload. Attached or detached, the
 // owning product decides. A certificate asset's uploader is covered too.
 func (s *service) mayReadPrivate(p authz.Principal, m Media) bool {
-	if s.authz.Allow(p, authz.Resource{Type: authz.TypeMedia}, authz.List) {
+	if !ownRecordOnly(m.Purpose) && s.authz.Allow(p, authz.Resource{Type: authz.TypeMedia}, authz.List) {
 		return true
 	}
 	if uploader, err := uuid.Parse(p.ID); err == nil && uploader != uuid.Nil && uploader == m.UploadedBy &&
@@ -831,21 +835,27 @@ func (s *service) ListLifecycle(ctx context.Context, p authz.Principal, visibili
 	}
 	out := make([]Media, 0, len(items))
 	for _, m := range items {
-		if m.Purpose != PurposeProblemReportImage {
+		if !ownRecordOnly(m.Purpose) {
 			out = append(out, s.withURL(m))
 		}
 	}
 	return out, nil
 }
 
-// Screenshots follow their report's lifecycle. General media management
-// cannot reveal, archive or restore them independently of the report.
+// ownRecordOnly reports whether a Media of the purpose follows its report or
+// submission alone. General media management cannot reveal, archive or restore
+// it: core decides on that record who sees it, and an admin may be the
+// Entrant's rival.
+func ownRecordOnly(purpose string) bool {
+	return purpose == PurposeProblemReportImage || purpose == PurposeCompetitionSubmission
+}
+
 func (s *service) managedMedia(ctx context.Context, id uuid.UUID) (Media, error) {
 	m, err := s.media.GetIncludingDeleted(ctx, id)
 	if err != nil {
 		return Media{}, err
 	}
-	if m.Purpose == PurposeProblemReportImage {
+	if ownRecordOnly(m.Purpose) {
 		return Media{}, ErrNotFound
 	}
 	return m, nil

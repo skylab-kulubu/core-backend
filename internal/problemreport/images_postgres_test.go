@@ -10,16 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 func reportImageStore(t *testing.T) (*PostgresStore, uuid.UUID, uuid.UUID) {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	owner, other := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{owner, other} {
 		if _, err := pool.Exec(t.Context(), `INSERT INTO users (id,email,first_name,last_name) VALUES ($1,$2,'A','B')`,

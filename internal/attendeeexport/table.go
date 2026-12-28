@@ -7,19 +7,20 @@
 // Every date and time is Istanbul's wall clock. The XLSX has Turkish
 // column headers, a frozen header row and an auto filter; its cells are
 // values, never formulas. The CSV is UTF-8 with a byte order mark and
-// semicolons, as Excel opens it on a Turkish system, and a cell that a
-// spreadsheet would read as a formula is written as text (OWASP CSV
-// injection).
+// semicolons, as Excel opens it on a Turkish system; every cell is quoted,
+// and a text that a spreadsheet would read as a formula, a date or a number
+// is written so that it stays that text (package csvtext).
 package attendeeexport
 
 import (
 	"bytes"
-	"encoding/csv"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // Istanbul's clock whatever the image carries.
 
+	"github.com/skylab-kulubu/core-backend/internal/csvtext"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -33,6 +34,13 @@ const (
 	// DateTime cells are *time.Time (nil is empty), written as Istanbul's
 	// date and minute.
 	DateTime
+	// Stamp cells are a date, or several, core itself wrote as a string: a
+	// text in the XLSX, and in the CSV left for a spreadsheet to read as
+	// the date it is.
+	Stamp
+	// Decimal cells are float64s, written in the CSV with a decimal comma,
+	// as a Turkish spreadsheet reads them.
+	Decimal
 )
 
 // Column is a table's column.
@@ -48,8 +56,8 @@ type Table struct {
 	// Sheet is the workbook's sheet name (at most 31 characters).
 	Sheet   string
 	Columns []Column
-	// Rows hold a cell per column: string for Text, int for Number,
-	// *time.Time for DateTime.
+	// Rows hold a cell per column: string for Text and Stamp, int for
+	// Number, *time.Time for DateTime, float64 for Decimal; nil is empty.
 	Rows [][]any
 }
 
@@ -155,6 +163,11 @@ func xlsxCell(kind Kind, v any, when int) any {
 			return n
 		}
 		return nil
+	case Decimal:
+		if n, ok := v.(float64); ok {
+			return n
+		}
+		return nil
 	case DateTime:
 		if t, ok := v.(*time.Time); ok && t != nil {
 			return excelize.Cell{StyleID: when, Value: local(*t)}
@@ -171,21 +184,28 @@ func xlsxCell(kind Kind, v any, when int) any {
 // BOM is the UTF-8 byte order mark that makes Excel read a CSV as UTF-8.
 const BOM = "\xef\xbb\xbf"
 
-// CSV writes the table as a CSV file: BOM, semicolons, CRLF.
+// CSV writes the table as a CSV file: BOM, semicolons, CRLF, every cell
+// quoted: a program that splits at commas must not find a new cell, and a
+// formula in it, inside one.
 func CSV(t Table) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(BOM)
-	w := csv.NewWriter(&out)
-	w.Comma = ';'
-	w.UseCRLF = true
-	head := make([]string, len(t.Columns))
-	for i, col := range t.Columns {
-		head[i] = csvText(col.Header)
-	}
-	if err := w.Write(head); err != nil {
-		return nil, err
-	}
 	record := make([]string, len(t.Columns))
+	write := func() {
+		for i, cell := range record {
+			if i > 0 {
+				out.WriteByte(';')
+			}
+			out.WriteByte('"')
+			out.WriteString(strings.ReplaceAll(cell, `"`, `""`))
+			out.WriteByte('"')
+		}
+		out.WriteString("\r\n")
+	}
+	for i, col := range t.Columns {
+		record[i] = csvtext.Escape(col.Header)
+	}
+	write()
 	for _, row := range t.Rows {
 		for i, col := range t.Columns {
 			var v any
@@ -194,12 +214,9 @@ func CSV(t Table) ([]byte, error) {
 			}
 			record[i] = csvCell(col.Kind, v)
 		}
-		if err := w.Write(record); err != nil {
-			return nil, err
-		}
+		write()
 	}
-	w.Flush()
-	return out.Bytes(), w.Error()
+	return out.Bytes(), nil
 }
 
 func csvCell(kind Kind, v any) string {
@@ -209,25 +226,23 @@ func csvCell(kind Kind, v any) string {
 			return fmt.Sprint(n)
 		}
 		return ""
+	case Decimal:
+		if n, ok := v.(float64); ok {
+			return strings.Replace(strconv.FormatFloat(n, 'f', -1, 64), ".", ",", 1)
+		}
+		return ""
 	case DateTime:
 		if t, ok := v.(*time.Time); ok && t != nil {
 			return FormatTime(*t)
 		}
 		return ""
+	case Stamp:
+		s, _ := v.(string)
+		return s
 	default:
 		s, _ := v.(string)
-		return csvText(s)
+		return csvtext.Escape(s)
 	}
-}
-
-// csvText keeps a spreadsheet from reading s as a formula: a cell that
-// starts with = + - @ or a tab or carriage return gets a leading
-// apostrophe (OWASP's CSV injection advice).
-func csvText(s string) string {
-	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
-		return "'" + s
-	}
-	return s
 }
 
 // sheetName is name as Excel takes it: at most 31 characters, none of

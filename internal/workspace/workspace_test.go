@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,14 @@ func TestConfigFromEnv(t *testing.T) {
 		if err != nil || got.Mode != c.want || len(got.PilotTeams) != c.teams {
 			t.Errorf("%q %q: %+v %v", c.mode, c.pilot, got, err)
 		}
+	}
+	for raw, want := range map[string]bool{"": false, "off": false, "on": true} {
+		if got, err := ConfigFromEnv(env(map[string]string{ModeEnv: "on", NoticesEnv: raw})); err != nil || got.Notices != want {
+			t.Errorf("%s=%q: %+v %v", NoticesEnv, raw, got, err)
+		}
+	}
+	if _, err := ConfigFromEnv(env(map[string]string{ModeEnv: "on", NoticesEnv: "yes"})); err == nil || !strings.Contains(err.Error(), NoticesEnv) {
+		t.Errorf("another %s: %v", NoticesEnv, err)
 	}
 	pilot := Config{Mode: ModePilot, PilotTeams: []string{"AIRLAB"}}
 	if !pilot.Opens("airlab") || pilot.Opens("WEBLAB") || !(Config{Mode: ModeOn}).Opens("WEBLAB") || (Config{Mode: ModeOff}).Opens("AIRLAB") {
@@ -90,6 +99,20 @@ func TestSeasonFor(t *testing.T) {
 	if got := seasonFor(seasons, time.Date(2027, 1, 31, 20, 0, 0, 0, time.UTC)); got == nil || *got != fall {
 		t.Errorf("the last day of a Season is in it: %v", got)
 	}
+	// The last day ends, and the next Season's first begins, at Istanbul's
+	// midnight: 21:00 UTC. No moment between them is in neither.
+	if got := seasonFor(seasons, time.Date(2027, 1, 31, 20, 59, 59, 0, time.UTC)); got == nil || *got != fall {
+		t.Errorf("a second before Istanbul's midnight: %v", got)
+	}
+	if got := seasonFor(seasons, time.Date(2027, 1, 31, 21, 0, 0, 0, time.UTC)); got == nil || *got != spring {
+		t.Errorf("Istanbul's midnight after the last day: %v", got)
+	}
+	if got := seasonFor(seasons[:1], time.Date(2026, 8, 31, 21, 0, 0, 0, time.UTC)); got == nil || *got != fall {
+		t.Errorf("the first day's first moment: %v", got)
+	}
+	if got := seasonFor(seasons[:1], time.Date(2026, 8, 31, 20, 59, 59, 0, time.UTC)); got != nil {
+		t.Errorf("before the first day: %v", got)
+	}
 	if got := seasonFor(seasons, time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC)); got == nil || *got != spring {
 		t.Errorf("spring: %v", got)
 	}
@@ -101,19 +124,34 @@ func TestSeasonFor(t *testing.T) {
 	}
 }
 
+// A series without an end stops at the active Season's last day while that
+// day is not over in Istanbul.
+func TestActiveSeasonEnd(t *testing.T) {
+	t.Parallel()
+	last := time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	seasons := []season.Season{{ID: uuid.New(), Active: true, EndDate: &last}}
+	if got := activeSeasonEnd(seasons, time.Date(2027, 1, 31, 20, 59, 59, 0, time.UTC)); got == nil || got.Format(time.DateOnly) != "2027-01-31" {
+		t.Errorf("on the last day: %v", got)
+	}
+	if got := activeSeasonEnd(seasons, time.Date(2027, 1, 31, 21, 0, 0, 0, time.UTC)); got != nil {
+		t.Errorf("once it is over: %v", got)
+	}
+}
+
 func TestSettingsOf(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		attrs  map[string]string
-		late   int
-		excuse bool
+		attrs   map[string]string
+		late    int
+		excuse  bool
+		members bool
 	}{
-		{nil, 10, true},
-		{map[string]string{AttrLateMinutes: "15", AttrAbsenceNoticeExcused: "FALSE"}, 15, false},
-		{map[string]string{AttrLateMinutes: "-1", AttrAbsenceNoticeExcused: "no"}, 10, true},
-		{map[string]string{AttrLateMinutes: "999"}, 10, true},
+		{nil, 10, true, true},
+		{map[string]string{AttrLateMinutes: "15", AttrAbsenceNoticeExcused: "FALSE", AttrMemberResources: " False"}, 15, false, false},
+		{map[string]string{AttrLateMinutes: "-1", AttrAbsenceNoticeExcused: "no", AttrMemberResources: "no"}, 10, true, true},
+		{map[string]string{AttrLateMinutes: "999"}, 10, true, true},
 	} {
-		if got := SettingsOf(c.attrs); got.LateAfterMinutes != c.late || got.AbsenceNoticeExcused != c.excuse {
+		if got := SettingsOf(c.attrs); got.LateAfterMinutes != c.late || got.AbsenceNoticeExcused != c.excuse || got.MemberResources != c.members {
 			t.Errorf("%v: %+v", c.attrs, got)
 		}
 	}
@@ -124,19 +162,21 @@ func TestInputs(t *testing.T) {
 	str := func(s string) *string { return &s }
 	num := func(n int) *int { return &n }
 	base := Series{Title: "Haftalık", Weekday: 2, StartTime: "18:00", DurationMinutes: 90, StartsOn: "2026-12-01"}
-	for name, in := range map[string]SeriesInput{
-		"empty title":      {Title: str("  ")},
-		"weekday 0":        {Weekday: num(0)},
-		"clock":            {StartTime: str("24:00")},
-		"duration":         {DurationMinutes: num(4)},
-		"end before start": {EndsOn: str("2026-11-30")},
-		"end too far":      {EndsOn: str("2028-12-01")},
-		"javascript url":   {OnlineURL: str("javascript:alert(1)")},
-		"url with user":    {OnlineURL: str("https://a:b@meet.example.test")},
+	for name, c := range map[string]struct {
+		in    SeriesInput
+		field string
+	}{
+		"empty title":      {SeriesInput{Title: str("  ")}, "title"},
+		"weekday 0":        {SeriesInput{Weekday: num(0)}, "weekday"},
+		"clock":            {SeriesInput{StartTime: str("24:00")}, "startTime"},
+		"duration":         {SeriesInput{DurationMinutes: num(4)}, "durationMinutes"},
+		"end before start": {SeriesInput{EndsOn: str("2026-11-30")}, "endsOn"},
+		"end too far":      {SeriesInput{EndsOn: str("2028-12-01")}, "endsOn"},
+		"javascript url":   {SeriesInput{OnlineURL: str("javascript:alert(1)")}, "onlineUrl"},
+		"url with user":    {SeriesInput{OnlineURL: str("https://a:b@meet.example.test")}, "onlineUrl"},
 	} {
-		if _, err := in.applyTo(base); err != ErrInvalid {
-			t.Errorf("%s: %v", name, err)
-		}
+		_, err := c.in.applyTo(base)
+		wantInvalid(t, name, err, c.field)
 	}
 	got, err := SeriesInput{Title: str(" Haftalık\ttoplantı\x00 "), OnlineURL: str("https://meet.example.test/x"), EndsOn: str("")}.applyTo(base)
 	if err != nil || got.Title != "Haftalık toplantı" || got.EndsOn != nil {
@@ -152,8 +192,53 @@ func TestInputs(t *testing.T) {
 	if m2, err := (MeetingInput{StartsAt: &moved}).applyTo(m); err != nil || m2.DurationMinutes() != 60 {
 		t.Fatalf("moved %+v %v", m2, err)
 	}
-	if _, err := (MeetingInput{DurationMinutes: num(721)}).applyTo(m); err != ErrInvalid {
-		t.Fatalf("too long: %v", err)
+	_, err = MeetingInput{DurationMinutes: num(721)}.applyTo(m)
+	wantInvalid(t, "too long", err, "durationMinutes")
+	_, err = MeetingInput{EndsAt: &start}.applyTo(m)
+	wantInvalid(t, "ends as it starts", err, "endsAt")
+	_, err = MeetingInput{Agenda: str(strings.Repeat("a", MaxAgenda+1))}.applyTo(m)
+	wantInvalid(t, "long agenda", err, "agenda")
+}
+
+// wantInvalid checks that err refuses field, and is ErrInvalid.
+func wantInvalid(t *testing.T, name string, err error, field string) {
+	t.Helper()
+	var invalid *InvalidError
+	if !errors.As(err, &invalid) || invalid.Field != field || !errors.Is(err, ErrInvalid) {
+		t.Errorf("%s: %v, want %s refused", name, err, field)
+	}
+}
+
+// Which kind of task takes what: the field named is the one to change.
+func TestSubmissionRefusalsNameTheField(t *testing.T) {
+	t.Parallel()
+	file, link := []uuid.UUID{uuid.New()}, []string{"https://github.com/x/y"}
+	for _, c := range []struct {
+		name  string
+		kind  SubmissionType
+		in    SubmissionInput
+		field string
+	}{
+		{"a file task without files", SubmitFile, SubmissionInput{}, "files"},
+		{"a link for a file task", SubmitFile, SubmissionInput{Files: file, Links: link}, "links"},
+		{"the zero file", SubmitFile, SubmissionInput{Files: []uuid.UUID{uuid.Nil}}, "files"},
+		{"a link task without links", SubmitLink, SubmissionInput{}, "links"},
+		{"a file for a link task", SubmitLink, SubmissionInput{Files: file, Links: link}, "files"},
+		{"no link", SubmitLink, SubmissionInput{Links: []string{"x"}}, "links"},
+		{"a text task without text", SubmitText, SubmissionInput{Text: "  "}, "text"},
+		{"a link for a text task", SubmitText, SubmissionInput{Text: "x", Links: link}, "links"},
+		{"a file for a task that takes none", SubmitNone, SubmissionInput{Files: file}, "files"},
+		{"a long text", SubmitNone, SubmissionInput{Text: strings.Repeat("a", MaxSubmissionText+1)}, "text"},
+	} {
+		_, err := c.in.check(c.kind)
+		wantInvalid(t, c.name, err, c.field)
+	}
+	for kind, in := range map[SubmissionType]SubmissionInput{
+		SubmitFile: {Files: file, Text: "note"}, SubmitLink: {Links: link, Text: "note"}, SubmitText: {Text: "x"}, SubmitNone: {},
+	} {
+		if _, err := in.check(kind); err != nil {
+			t.Errorf("%s: %v", kind, err)
+		}
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -93,10 +92,7 @@ func pgProgram(t *testing.T, ctx context.Context, pool *pgxpool.Pool, name strin
 // its justification.
 func TestPostgresAttendanceInFixedQueries(t *testing.T) {
 	ctx := context.Background()
-	plain := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, plain); err != nil {
-		t.Fatal(err)
-	}
+	plain := testpostgres.StartMigrated(t)
 	config := plain.Config()
 	queries := &attendanceQueries{}
 	config.ConnConfig.Tracer = queries

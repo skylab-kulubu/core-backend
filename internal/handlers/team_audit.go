@@ -82,13 +82,18 @@ func (h *IdentityHandler) TeamAuditRecords(c fiber.Ctx) error {
 // after it has decided the caller may read at all.
 func auditQueryFrom(c fiber.Ctx) identity.AuditQuery {
 	q := identity.AuditQuery{GroupID: c.Query("groupId"), Outcome: c.Query("outcome"), Cursor: c.Query("cursor")}
-	bad := false
+	// The first parameter that could not be read.
+	unread := func(key string) {
+		if q.Malformed == "" {
+			q.Malformed = key
+		}
+	}
 	switch c.Query("subtree") {
 	case "", "false":
 	case "true":
 		q.Subtree = true
 	default:
-		bad = true
+		unread("subtree")
 	}
 	person := func(key string) uuid.UUID {
 		raw := c.Query(key)
@@ -97,7 +102,7 @@ func auditQueryFrom(c fiber.Ctx) identity.AuditQuery {
 		}
 		id, err := uuid.Parse(raw)
 		if err != nil || id == uuid.Nil {
-			bad = true
+			unread(key)
 		}
 		return id
 	}
@@ -116,7 +121,7 @@ func auditQueryFrom(c fiber.Ctx) identity.AuditQuery {
 		}
 		t, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
-			bad = true
+			unread(key)
 		}
 		return t
 	}
@@ -124,11 +129,10 @@ func auditQueryFrom(c fiber.Ctx) identity.AuditQuery {
 	if raw := c.Query("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			bad = true
+			unread("limit")
 		}
 		q.Limit = n
 	}
-	q.Malformed = bad
 	return q
 }
 

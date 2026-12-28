@@ -238,7 +238,7 @@ func (s *service) QueueManual(ctx context.Context, p authz.Principal, eventID, t
 	return s.queueResolved(ctx, p, ev, []uuid.UUID{ticketID}, "manual", reason)
 }
 
-func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string) (Batch, error) {
+func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string, in ReissueInput) (Batch, error) {
 	cert, _, err := s.store.GetBySerial(ctx, serial)
 	if err != nil {
 		return Batch{}, err
@@ -252,10 +252,32 @@ func (s *service) Reissue(ctx context.Context, p authz.Principal, serial string)
 	if err != nil {
 		return Batch{}, err
 	}
-	return s.queueResolved(ctx, p, ev, []uuid.UUID{cert.TicketID}, "reissue", nil)
+	var replaces *uuid.UUID
+	if in.UnlessReplaced {
+		replaces = &cert.ID
+	}
+	if cert.Award != nil {
+		return s.reissueAward(ctx, p, cert, replaces)
+	}
+	batch, err := s.resolvedBatch(ctx, p, ev, "reissue")
+	if err != nil {
+		return Batch{}, err
+	}
+	batch.Replaces = replaces
+	return s.jobs.CreateBatch(ctx, batch, []uuid.UUID{cert.TicketID})
 }
 
 func (s *service) queueResolved(ctx context.Context, p authz.Principal, ev event.Event, ticketIDs []uuid.UUID, reason string, justification *string) (Batch, error) {
+	batch, err := s.resolvedBatch(ctx, p, ev, reason)
+	if err != nil {
+		return Batch{}, err
+	}
+	batch.Justification = justification
+	return s.jobs.CreateBatch(ctx, batch, ticketIDs)
+}
+
+// resolvedBatch is a batch of the Event's template now, not written yet.
+func (s *service) resolvedBatch(ctx context.Context, p authz.Principal, ev event.Event, reason string) (Batch, error) {
 	if s.jobs == nil || s.templates == nil {
 		return Batch{}, ErrInvalid
 	}
@@ -263,8 +285,7 @@ func (s *service) queueResolved(ctx context.Context, p authz.Principal, ev event
 	if err != nil {
 		return Batch{}, err
 	}
-	batch := Batch{ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source, Reason: reason, Status: "queued", RequestedBy: principalUUIDPtr(p), Justification: justification}
-	return s.jobs.CreateBatch(ctx, batch, ticketIDs)
+	return Batch{ID: uuid.New(), EventID: ev.ID, TemplateVersionID: resolved.Version.ID, TemplateSource: resolved.Source, Reason: reason, Status: "queued", RequestedBy: principalUUIDPtr(p)}, nil
 }
 
 func (s *service) GetBatch(ctx context.Context, p authz.Principal, id uuid.UUID) (Batch, error) {
@@ -357,6 +378,9 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 	if err != nil {
 		return err
 	}
+	if batch.AwardID != nil {
+		return s.processAward(ctx, job, batch)
+	}
 	replaceSerial := ""
 	if active, err := s.store.GetActive(ctx, job.EventID, job.TicketID); err == nil {
 		// An earlier claim of this job wrote the certificate and lost its
@@ -378,28 +402,17 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 		replaceSerial = active.Serial
 	} else if !errors.Is(err, ErrNotFound) {
 		return err
+	} else if batch.Reason == "reissue" {
+		// Revoked before the reissue was asked for, or since the job started.
+		// The revocation cancels the job with the certificate, so a job still
+		// held is the former.
+		if err := s.jobs.RenewJobLease(ctx, job.ID, job.LeaseToken, jobLease); err != nil {
+			return err
+		}
 	}
-	version, err := s.templates.GetVersion(ctx, batch.TemplateVersionID)
-	if err != nil {
+	ev, item, version, ok, err := s.jobSubject(ctx, job, batch)
+	if err != nil || !ok {
 		return err
-	}
-	ev, err := s.events.Get(ctx, job.EventID)
-	if err != nil {
-		return mapEventError(err)
-	}
-	if ev.Status == event.StatusCancelled {
-		// Cancelled since the claim: issue nothing and leave the job as it
-		// is. Its lease runs out, and the claim takes it again once the
-		// cancellation is undone.
-		return nil
-	}
-	item, err := s.tickets.Get(ctx, job.TicketID)
-	if err != nil {
-		return mapTicketError(err)
-	}
-	// Cancelled since it was queued: as a Ticket that is gone.
-	if !item.Active() {
-		return ErrNotFound
 	}
 	created, err := s.materializeVersion(ctx, ev, item, version, batch, job, replaceSerial)
 	if err != nil {
@@ -419,43 +432,35 @@ func (s *service) processJob(ctx context.Context, job Job) error {
 	return nil
 }
 
+// jobSubject reads what a claimed job issues: its Event, its active Ticket
+// and the template version its batch chose. ok is false for an Event
+// cancelled since the claim: nothing is issued and the job is left as it is.
+// Its lease runs out, and the claim takes it again once the cancellation is
+// undone.
+func (s *service) jobSubject(ctx context.Context, job Job, batch Batch) (ev event.Event, item ticket.Ticket, version TemplateVersion, ok bool, err error) {
+	if version, err = s.templates.GetVersion(ctx, batch.TemplateVersionID); err != nil {
+		return ev, item, version, false, err
+	}
+	if ev, err = s.events.Get(ctx, job.EventID); err != nil {
+		return ev, item, version, false, mapEventError(err)
+	}
+	if ev.Status == event.StatusCancelled {
+		return ev, item, version, false, nil
+	}
+	if item, err = s.tickets.Get(ctx, job.TicketID); err != nil {
+		return ev, item, version, false, mapTicketError(err)
+	}
+	// Cancelled since it was queued: as a Ticket that is gone.
+	if !item.Active() {
+		return ev, item, version, false, ErrNotFound
+	}
+	return ev, item, version, true, nil
+}
+
 func (s *service) materializeVersion(ctx context.Context, ev event.Event, item ticket.Ticket, version TemplateVersion, batch Batch, job Job, replaceSerial string) (Certificate, error) {
-	if s.render == nil {
-		return Certificate{}, ErrInvalid
-	}
-	name, email, err := s.recipient(ctx, item)
+	cert, legacyPDF, err := s.renderCertificate(ctx, ev, item, version, batch, job, nil)
 	if err != nil {
 		return Certificate{}, err
-	}
-	attendance, err := s.attendanceSnapshot(ctx, ev.ID, item.ID)
-	if err != nil {
-		return Certificate{}, err
-	}
-	serial, err := newSerial()
-	if err != nil {
-		return Certificate{}, err
-	}
-	verifyURL := s.verifyURL(serial)
-	data := PreviewData{RecipientName: name, EventName: ev.Name, OwnerTeam: ev.OwnerTeam, Serial: serial, IssueDate: time.Now().Format("02.01.2006"), EventDates: eventDates(ev)}
-	pdf, err := s.renderLayoutPDF(ctx, version.Layout, data, verifyURL, s.assetsForVersion(version))
-	if err != nil {
-		return Certificate{}, err
-	}
-	sum := sha256.Sum256(pdf)
-	cert := Certificate{
-		ID: uuid.New(), EventID: ev.ID, TicketID: item.ID, OwnerID: item.OwnerID, Serial: serial,
-		RecipientName: name, RecipientEmail: email, EventName: ev.Name, OwnerTeam: ev.OwnerTeam,
-		VerifyURL: verifyURL, TemplateVersionID: &version.ID, TemplateSource: batch.TemplateSource,
-		PDFSHA256: hex.EncodeToString(sum[:]), BatchID: &batch.ID, JobID: &job.ID, Attendance: attendance,
-		CoOrganizerTeams: coOrganizerSnapshot(ev),
-	}
-	legacyPDF := pdf
-	if s.artifacts != nil {
-		cert.PDFKey = "certificates/" + serial + ".pdf"
-		if err := s.artifacts.Put(ctx, cert.PDFKey, pdf, media.ServingMetadata("application/pdf", "")); err != nil {
-			return Certificate{}, err
-		}
-		legacyPDF = nil
 	}
 	// A reissue keeps the previous credential valid until the replacement PDF is ready,
 	// then swaps both records atomically so an insert failure cannot leave no active credential.
@@ -463,6 +468,56 @@ func (s *service) materializeVersion(ctx context.Context, ev event.Event, item t
 		return s.store.Replace(ctx, replaceSerial, cert, legacyPDF)
 	}
 	return s.store.Create(ctx, cert, legacyPDF)
+}
+
+// renderCertificate prints a job's certificate, award's or, for nil, the
+// Ticket's participation one, and stores its PDF. The certificate is not
+// written; legacyPDF is what its row keeps of the PDF, nil once it is
+// stored.
+func (s *service) renderCertificate(ctx context.Context, ev event.Event, item ticket.Ticket, version TemplateVersion, batch Batch, job Job, award *CertificateAward) (cert Certificate, legacyPDF []byte, err error) {
+	if s.render == nil {
+		return Certificate{}, nil, ErrInvalid
+	}
+	name, email, err := s.recipient(ctx, item)
+	if err != nil {
+		return Certificate{}, nil, err
+	}
+	var attendance *AttendanceSnapshot
+	if award == nil {
+		if attendance, err = s.attendanceSnapshot(ctx, ev.ID, item.ID); err != nil {
+			return Certificate{}, nil, err
+		}
+	}
+	serial, err := newSerial()
+	if err != nil {
+		return Certificate{}, nil, err
+	}
+	verifyURL := s.verifyURL(serial)
+	data := PreviewData{RecipientName: name, EventName: ev.Name, OwnerTeam: ev.OwnerTeam, Serial: serial, IssueDate: time.Now().Format("02.01.2006"), EventDates: eventDates(ev)}
+	if award != nil {
+		data.AwardTitle, data.CompetitionName, data.Rank, data.TeamName = award.Title, award.CompetitionName, award.Rank, award.TeamName
+	}
+	pdf, err := s.renderLayoutPDF(ctx, version.Layout, data, verifyURL, s.assetsForVersion(version))
+	if err != nil {
+		return Certificate{}, nil, err
+	}
+	sum := sha256.Sum256(pdf)
+	cert = Certificate{
+		ID: uuid.New(), EventID: ev.ID, TicketID: item.ID, OwnerID: item.OwnerID, Serial: serial,
+		RecipientName: name, RecipientEmail: email, EventName: ev.Name, OwnerTeam: ev.OwnerTeam,
+		VerifyURL: verifyURL, TemplateVersionID: &version.ID, TemplateSource: batch.TemplateSource,
+		PDFSHA256: hex.EncodeToString(sum[:]), BatchID: &batch.ID, JobID: &job.ID, Attendance: attendance,
+		CoOrganizerTeams: coOrganizerSnapshot(ev), Award: award,
+	}
+	legacyPDF = pdf
+	if s.artifacts != nil {
+		cert.PDFKey = "certificates/" + serial + ".pdf"
+		if err := s.artifacts.Put(ctx, cert.PDFKey, pdf, media.ServingMetadata("application/pdf", "")); err != nil {
+			return Certificate{}, nil, err
+		}
+		legacyPDF = nil
+	}
+	return cert, legacyPDF, nil
 }
 
 func eventDates(ev event.Event) string {

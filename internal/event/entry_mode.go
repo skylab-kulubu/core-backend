@@ -37,9 +37,9 @@ func EffectiveEntryMode(chosen *EntryMode, liveSessions bool) EntryMode {
 	return EntryPerSession
 }
 
-// liveSessionsSQL is whether the Event e has a live Session: on a current
+// LiveSessionsSQL is whether the Event e has a live Session: on a current
 // day, current and not cancelled (the Sessions the certificate rule
 // counts from).
-const liveSessionsSQL = `EXISTS (SELECT 1 FROM event_days ld
+const LiveSessionsSQL = `EXISTS (SELECT 1 FROM event_days ld
 	JOIN sessions ls ON ls.event_day_id = ld.id AND ls.archived_at IS NULL AND NOT ls.cancelled
 	WHERE ld.event_id = e.id AND ld.archived_at IS NULL)`

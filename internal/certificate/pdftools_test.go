@@ -187,6 +187,31 @@ func mustJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// One call has 45 s in all: longer than pdf-tools takes at its slowest, and
+// the second try after a busy answer does not start them again.
+func TestPDFToolsClientBoundsTheWholeCall(t *testing.T) {
+	t.Parallel()
+	var deadlines []time.Time
+	busy := roundTrip(func(r *http.Request) (*http.Response, error) {
+		deadline, _ := r.Context().Deadline()
+		deadlines = append(deadlines, deadline)
+		return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	})
+	client := &certificate.PDFToolsClient{BaseURL: "http://pdf-tools:8080", HTTP: &http.Client{Transport: busy}, MaxBusyWait: time.Millisecond}
+	_, err := client.Inspect(context.Background(), onePagePDF())
+	assertPDFToolsUnavailable(t, err)
+	if len(deadlines) != 2 || !deadlines[0].Equal(deadlines[1]) {
+		t.Fatalf("deadlines %v, want the same for both tries", deadlines)
+	}
+	if left := time.Until(deadlines[0]); left > 45*time.Second || left < 40*time.Second {
+		t.Fatalf("%s left, want 45 s", left)
+	}
+}
+
 // A failure on pdf-tools' side is 503 pdf_tools_unavailable, tried again
 // by the caller, never ErrInvalid; a busy pdf-tools (503) gets one more
 // try and no more, so a call never loops.

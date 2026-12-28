@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 	"github.com/skylab-kulubu/core-backend/internal/usersync"
@@ -38,11 +37,8 @@ func (m *sentMail) Welcome(_ context.Context, key string, u user.User) mail.Welc
 // On PostgreSQL: the pass opens the missing row with a Sky number, fills a
 // row's blanks without overwriting, and marks each mail it sends once.
 func TestPostgresPass(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := user.NewPostgresStore(pool)
 	accounts := user.NewService(store)
 	since := time.Date(2026, 10, 18, 21, 0, 0, 0, time.UTC)
@@ -87,11 +83,8 @@ func TestPostgresPass(t *testing.T) {
 // only then; a forget takes back only its own note; the mark ends the tries;
 // a row being erased or without an e-mail is never tried.
 func TestPostgresWelcomeTryAndMark(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	rows := usersync.NewPostgres(pool)
 	id, pending, noEmail := uuid.New(), uuid.New(), uuid.New()
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email, first_name, username, school_email, sky_number) VALUES

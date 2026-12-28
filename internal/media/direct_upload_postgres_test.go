@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -27,11 +26,8 @@ func directUploadRecord(uploader uuid.UUID, expires time.Time) media.DirectUploa
 // expires, its multipart upload is aborted and its record, file name
 // included, is deleted.
 func TestDirectUploadsFollowTheirUploadersAccount(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewPostgresStore(pool)
 	uploader := uuid.New()
 	if _, _, err := user.NewService(users).Ensure(ctx, uploader, user.Profile{Email: "direct-upload@example.test"}); err != nil {
@@ -90,11 +86,8 @@ func TestDirectUploadsFollowTheirUploadersAccount(t *testing.T) {
 // An upload ended is gone for every later end, and a person has at most
 // maxOpen uploads open: expired ones do not count.
 func TestDirectUploadEndsOnceAndOpenOnesAreCounted(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	uploader := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, uploader, user.Profile{Email: "direct-once@example.test"}); err != nil {
 		t.Fatal(err)
@@ -143,11 +136,8 @@ func TestDirectUploadEndsOnceAndOpenOnesAreCounted(t *testing.T) {
 // object and the upload at the lease's end, the copy once a late copy can
 // no longer land.
 func TestDirectUploadClaimsLeaseTheirUpload(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	uploader := uuid.New()
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, uploader, user.Profile{Email: "direct-claim@example.test"}); err != nil {
 		t.Fatal(err)

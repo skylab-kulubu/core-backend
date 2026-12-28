@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -17,11 +16,8 @@ import (
 // migration 20260926161000). The copy must hold exactly rolePurposes: no
 // pair missing, none extra.
 func TestPostgresTheDatabaseRoleTableIsRolePurposes(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	type pair struct {
 		Product authz.Product
 		Role    Role

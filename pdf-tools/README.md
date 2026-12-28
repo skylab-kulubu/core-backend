@@ -7,7 +7,7 @@ writes them back as WOFF2. Core finds it at `PDF_TOOLS_URL`; with that
 unset, the features that need it stay off. Like Gotenberg it is on the
 internal network only, with no route from outside.
 
-Python 3.12; PDFium (pypdfium2) reads and renders, pikepdf (qpdf) edits;
+Python 3.15; PDFium (pypdfium2) reads and renders, pikepdf (qpdf) edits;
 OTS (opentype-sanitizer, the checker browsers run on web fonts) and fontTools
 check and convert fonts.
 The image is `ghcr.io/skylab-kulubu/core-pdf-tools`, built by core-backend's
@@ -221,7 +221,8 @@ A 4xx is the input's: the same request fails again. A 5xx may pass later.
   is read); one page, except for `/v1/inspect`; at most 5000 spans.
 - Two worker processes do the PDF and font work; a job runs at most 15 s (a
   font job 10 s, of which OTS has 7), then its worker is killed and
-  replaced. A job waits at most 10 s for a worker; at
+  replaced. A new worker loads its libraries first, 10 s at most; that is not
+  the job's time. A job waits at most 10 s for a worker; at
   most 4 requests are in at once. A worker is replaced after 200 jobs, and
   when it dies; one that cannot be started is tried again on the next job.
 - Each worker's data (heap, private writable memory) is capped at 300 MiB
@@ -255,15 +256,17 @@ PDFs and fonts are untrusted input. Run the container with:
 | no network out | an internal network shared with core only | |
 
 The image runs as user 10001, which can write only to `/tmp`. It has no
-outbound need at all. `deploy/compose.yaml` runs it in the `certs` profile
-next to Gotenberg with these settings (`http://pdf-tools:8080` inside the
-compose network, `localhost:3010` from the host).
+outbound need at all. It carries no apt, perl, mount or SQLite: install a
+package in the Dockerfile before the step that removes them.
+`deploy/compose.yaml` runs it in the `certs` profile next to Gotenberg with
+these settings (`http://pdf-tools:8080` inside the compose network,
+`localhost:3010` from the host).
 
 ## Development
 
 ```sh
 cd pdf-tools
-python3.12 -m venv .venv
+python3.15 -m venv .venv
 .venv/bin/pip install --require-hashes --no-deps -r requirements.txt -r requirements-test.txt
 .venv/bin/python -m pytest -q tests
 ```

@@ -12,10 +12,12 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/eventmail"
+	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketimage"
+	"github.com/skylab-kulubu/core-backend/internal/ticketpage"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -71,6 +73,9 @@ func eventsSampleApp(t *testing.T) (*fiber.App, *testauth.Bundle) {
 	deps.Events = event.NewService(events, az)
 	deps.Tickets = ticket.NewService(tickets, events, az, users)
 	deps.TicketImages = &ticketimage.Service{Store: &ticketimage.MemoryStore{}, Events: events, Authz: az}
+	page := ticketpage.New(tickets, events, users, nil, ticketsSampleRenderer{}, nil, ticketpage.Config{})
+	page.Authz = az
+	deps.TicketPage = page
 	deps.EventMail = eventmail.New(events, tickets, users, nil, az)
 	deps.FeedbackInvites = sampleFeedback{}
 	deps.FeedbackSender = sampleFeedback{}
@@ -150,6 +155,16 @@ func TestOpenAPISampleEvents(t *testing.T) {
 	eventsSampleStatus(t, fiber.MethodPut, "/events/{id}/ticket-image", eventsSampleCall(t, app, yk, fiber.MethodPut, ev+"/ticket-image", `{"source":"cover"}`), fiber.StatusBadRequest)
 	eventsSampleStatus(t, fiber.MethodGet, "/events/{id}/ticket-image",
 		eventsSampleCall(t, app, yk, fiber.MethodGet, "/v1/events/"+uuid.NewString()+"/ticket-image", ""), fiber.StatusNotFound)
+
+	// The sample PDF ticket: the Event's editors alone, ten a minute each.
+	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/ticket-preview", eventsSampleCall(t, app, yk, fiber.MethodPost, ev+"/ticket-preview", ""), fiber.StatusOK)
+	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/ticket-preview", eventsSampleCall(t, app, "", fiber.MethodPost, ev+"/ticket-preview", ""), fiber.StatusUnauthorized)
+	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/ticket-preview",
+		eventsSampleCall(t, app, yk, fiber.MethodPost, "/v1/events/"+uuid.NewString()+"/ticket-preview", ""), fiber.StatusNotFound)
+	for range handlers.TicketPreviewsPerMinute - 2 {
+		eventsSampleCall(t, app, yk, fiber.MethodPost, ev+"/ticket-preview", "")
+	}
+	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/ticket-preview", eventsSampleCall(t, app, yk, fiber.MethodPost, ev+"/ticket-preview", ""), fiber.StatusTooManyRequests)
 
 	// The status: publish, cancel, undo, unpublish.
 	eventsSampleStatus(t, fiber.MethodPost, "/events/{id}/publish", eventsSampleCall(t, app, yk, fiber.MethodPost, ev+"/publish", `{"notifyTicketHolders":false}`), fiber.StatusOK)

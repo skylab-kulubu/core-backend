@@ -160,6 +160,9 @@ func (s *Service) runJob(ctx context.Context, j job, lease time.Time, report *Pu
 			r.Events[i].VersionID, r.Events[i].VersionNumber = &r.Written.ID, &r.Written.Number
 		}
 	}
+	if changesReaders(r.Outcome) {
+		r.Revalidate = s.revalidateKeys()
+	}
 	held, err := s.store.finishJob(ctx, j, lease, now, r)
 	if err != nil || !held {
 		if err == nil {
@@ -230,13 +233,7 @@ func (s *Service) failed(ctx context.Context, j job, lease time.Time, class stri
 // version written (published) or the record taken off (anything else).
 // The job says only that n changed; the record's state decides.
 func (s *Service) publish(ctx context.Context, j job, n News) (jobResult, error) {
-	slug := ""
-	switch {
-	case n.Inscribed.PublishedSlug != nil:
-		slug = *n.Inscribed.PublishedSlug
-	case n.Slug != nil:
-		slug = *n.Slug
-	}
+	slug := n.recordSlug()
 	if slug == "" {
 		// Never approved: inscribed has nothing of it.
 		return jobResult{Outcome: OutcomeSkipped}, nil
@@ -265,7 +262,7 @@ func (s *Service) publishLive(ctx context.Context, j job, n News, slug string) (
 	if err != nil {
 		return jobResult{}, err
 	}
-	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live}
+	out := jobResult{Slug: slug, Data: rec.JSON, Digest: rec.Digest, State: InscribedLive, Written: &live, Shared: rec.Shared}
 	if rec.Waiting > 0 {
 		follow, err := s.mediaFollowUp(ctx, live.ID)
 		if err != nil {
@@ -439,8 +436,12 @@ func (s *Service) publishOff(ctx context.Context, n News, slug string, j job) (j
 	out.Expected = version
 	switch n.Inscribed.State {
 	case InscribedArchived:
-		out.Outcome, out.Version = OutcomeUnchanged, version
-		return out, nil
+		// A re-apply does not trust what core last left: the record may have
+		// been brought back in inscribed since.
+		if !j.Force {
+			out.Outcome, out.Version = OutcomeUnchanged, version
+			return out, nil
+		}
 	case InscribedNone:
 		cur, err := s.inscribed.Get(ctx, slug)
 		if c, _ := classOf(err); err != nil && c == FailNotFound {

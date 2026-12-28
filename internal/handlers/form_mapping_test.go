@@ -20,9 +20,12 @@ type stubMappings struct {
 	err     error
 	created bool
 	put     formsfeed.Mapping
+	// calls counts what the routes asked.
+	calls int
 }
 
 func (s *stubMappings) Questions(_ context.Context, _ authz.Principal, _, formID uuid.UUID) (formsfeed.FormQuestions, error) {
+	s.calls++
 	return formsfeed.FormQuestions{
 		Form:       formsfeed.Form{FormID: formID, Title: "Başvuru", Questions: []formsfeed.Question{{ID: "q1", Type: "short_text", Question: "E-posta", Identity: "email"}}},
 		Suggestion: formsfeed.Mapping{Email: "q1"},
@@ -30,22 +33,32 @@ func (s *stubMappings) Questions(_ context.Context, _ authz.Principal, _, formID
 }
 
 func (s *stubMappings) Get(_ context.Context, _ authz.Principal, eventID, formID uuid.UUID) (formsfeed.Mapping, error) {
+	s.calls++
 	return formsfeed.Mapping{EventID: eventID, FormID: formID, FullName: "q2", Email: "q1", UpdatedAt: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)}, s.err
 }
 
 func (s *stubMappings) Put(_ context.Context, _ authz.Principal, m formsfeed.Mapping) (formsfeed.Mapping, bool, error) {
+	s.calls++
 	s.put = m
 	return m, s.created, s.err
 }
 
 func (s *stubMappings) Delete(context.Context, authz.Principal, uuid.UUID, uuid.UUID) error {
+	s.calls++
 	return s.err
 }
 
 func mappingApp(stub *stubMappings) *fiber.App {
+	return mappingAppAs(stub, &authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/YK"}})
+}
+
+// mappingAppAs serves the routes to caller; nil is a request with no identity.
+func mappingAppAs(stub *stubMappings, caller *authn.Identity) *fiber.App {
 	app := fiber.New()
 	app.Use(func(c fiber.Ctx) error {
-		c.Locals(authn.LocalsIdentity, authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/YK"}})
+		if caller != nil {
+			c.Locals(authn.LocalsIdentity, *caller)
+		}
 		return c.Next()
 	})
 	h := NewFormMappingHandler(stub, nil)
@@ -68,6 +81,38 @@ func mappingCall(t *testing.T, app *fiber.App, method, path, body string) (int, 
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out
+}
+
+// A route that refused an id or the caller stops there: the answer is that
+// refusal alone, and nothing is asked of the mappings. The service here would
+// answer 404, as it does for an Event that is not there.
+func TestFormMappingRefusalsStop(t *testing.T) {
+	event, form := uuid.NewString(), uuid.NewString()
+	for _, route := range []struct{ method, suffix, body string }{
+		{"GET", "/questions", ""},
+		{"GET", "/mapping", ""},
+		{"PUT", "/mapping", `{"fullName":"q2","email":"q1"}`},
+		{"DELETE", "/mapping", ""},
+	} {
+		t.Run(route.method+route.suffix, func(t *testing.T) {
+			stub := &stubMappings{err: formsfeed.ErrMappingEventNotFound}
+			for _, bad := range []struct{ event, form, param string }{
+				{"x", form, "id"}, {event, "x", "formId"}, {event, uuid.Nil.String(), "formId"},
+			} {
+				status, body := mappingCall(t, mappingApp(stub), route.method, "/v1/events/"+bad.event+"/forms/"+bad.form+route.suffix, route.body)
+				if status != fiber.StatusBadRequest || body["status"] != float64(fiber.StatusBadRequest) || body["code"] != "invalid_id" || body["param"] != bad.param {
+					t.Errorf("%s/%s: %d %v", bad.event, bad.form, status, body)
+				}
+			}
+			status, body := mappingCall(t, mappingAppAs(stub, nil), route.method, "/v1/events/"+event+"/forms/"+form+route.suffix, route.body)
+			if status != fiber.StatusUnauthorized || body["status"] != float64(fiber.StatusUnauthorized) {
+				t.Errorf("no caller: %d %v", status, body)
+			}
+			if stub.calls != 0 {
+				t.Errorf("the mappings were asked %d times", stub.calls)
+			}
+		})
+	}
 }
 
 func TestFormMappingAnswers(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/organizer"
 	"github.com/skylab-kulubu/core-backend/internal/outbox"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // The certificate mail's states (docs/certificate-mail.md).
@@ -80,6 +81,14 @@ const ResendAllCooldown = 10 * time.Minute
 // ResendAllCooldown ago.
 var ErrResendTooSoon = errors.New("certificate: resend to all too soon")
 
+// One certificate's mail goes again as often as a Ticket's
+// (ticket.DefaultResendLimits: three an hour, six a day). ErrResendLimited is
+// a certificate over the hour's limit, ErrResendDailyLimited over the day's.
+var (
+	ErrResendLimited      = errors.New("certificate: resend limited")
+	ErrResendDailyLimited = errors.New("certificate: resend daily limited")
+)
+
 // MailIdempotencyKeyPrefix names a queued mail at SkyNotify: the prefix and
 // the row's id, the same on every try.
 const MailIdempotencyKeyPrefix = "core-certificate-mail:"
@@ -120,6 +129,18 @@ type MailState struct {
 type MailResend struct {
 	Queued        int `json:"queued"`
 	AlreadyQueued int `json:"alreadyQueued"`
+	// Replayed: a request with the same Idempotency-Key was answered
+	// before; nothing new was written. Only for one certificate.
+	Replayed bool `json:"replayed,omitempty"`
+}
+
+// MailWays is how the mails tried first now go.
+type MailWays struct {
+	// Notify sends an account's as a Notification
+	// (Options.MailNotification).
+	Notify bool
+	// Awards sends the Award certificates' (Options.AwardMail).
+	Awards bool
 }
 
 // MailQueue keeps the certificate mails (PostgresStore, MemoryStore).
@@ -127,14 +148,22 @@ type MailQueue interface {
 	// EnqueueMail writes m unless its certificate has a queued mail, or,
 	// for MailReasonIssued, any issued mail already: false then.
 	EnqueueMail(ctx context.Context, m Mail) (bool, error)
+	// ResendMail queues m, one certificate's mail asked for again, unless the
+	// certificate has a queued mail (AlreadyQueued). A request whose hash was
+	// seen for the certificate ("" for none) is answered as it was. A mail
+	// over limits is not queued: a ticket.ResendRefusedError of
+	// ErrResendLimited or ErrResendDailyLimited.
+	ResendMail(ctx context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error)
 	// ClaimMails takes up to limit due mails for lease, each with its
 	// certificate, counting the try. The first claim decides how the mail
 	// goes on every try (Mail.ViaNotification): as a Notification when
-	// notify is on and the certificate has an owner whose Ticket is not a
+	// ways.Notify is on and the certificate has an owner whose Ticket is not a
 	// guest's, unless it is an Event-wide resend of a certificate already in
 	// the inbox. A Notification SkyNotify refused for want of its type or
-	// text is decided again.
-	ClaimMails(ctx context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error)
+	// text is decided again. An Award certificate's mail is claimed only
+	// while ways.Awards is on, and then goes as a Notification to an
+	// account, whatever ways.Notify.
+	ClaimMails(ctx context.Context, limit int, lease time.Duration, ways MailWays) ([]Mail, error)
 	// RenewMailLease holds a claimed mail for lease from now. ErrLeaseLost
 	// unless it is claimed under token and its lease has not run out.
 	RenewMailLease(ctx context.Context, id, token uuid.UUID, lease time.Duration) error
@@ -234,7 +263,7 @@ func certificateMailVars(c Certificate) map[string]string {
 	if parts := strings.Fields(c.RecipientName); len(parts) > 0 {
 		first = parts[0]
 	}
-	return map[string]string{
+	vars := map[string]string{
 		"FirstName": first, "EventName": c.EventName, "VerifyURL": c.VerifyURL,
 		// The template's "Düzenleyen" row: the organizer as the club shows it.
 		"Serial": c.Serial, "OwnerTeam": organizer.Name(c.OwnerTeam),
@@ -242,6 +271,10 @@ func certificateMailVars(c Certificate) map[string]string {
 		// empty for none and for a certificate issued before it was kept.
 		"CoOrganizers": organizer.CoNames(c.CoOrganizerTeams),
 	}
+	if c.Award != nil {
+		vars["AwardName"], vars["CompetitionName"] = c.Award.Title, c.Award.CompetitionName
+	}
+	return vars
 }
 
 // ProcessMails sends up to limit due certificate mails. It returns how many
@@ -251,7 +284,7 @@ func (s *service) ProcessMails(ctx context.Context, limit int) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit), s.notifies(sender))
+	claimed, err := queue.ClaimMails(ctx, limit, mailLeaseFor(limit), MailWays{Notify: s.notifies(sender), Awards: s.awardMailsGo(sender)})
 	if err != nil {
 		return 0, err
 	}
@@ -341,8 +374,15 @@ func mailBackoff(attempts int) time.Duration {
 }
 
 // ResendMail queues one certificate's mail again ("yeniden gönder"): for
-// whoever may issue the Event's certificates, for an active certificate.
-func (s *service) ResendMail(ctx context.Context, p authz.Principal, serial string) (MailResend, error) {
+// whoever may issue the Event's certificates, for an active certificate, at
+// most ticket.DefaultResendLimits. A request repeated with its requestKey (the
+// caller's Idempotency-Key for this certificate, "" for none) queues nothing
+// and is answered as the first.
+func (s *service) ResendMail(ctx context.Context, p authz.Principal, serial, requestKey string) (MailResend, error) {
+	hash, err := ticket.RequestHash(requestKey)
+	if err != nil {
+		return MailResend{}, invalid(ticket.CodeRequestKeyTooLong)
+	}
 	queue, _, ok := s.mailQueue()
 	if !ok {
 		return MailResend{}, notSetUp(CodeMailUnavailable)
@@ -361,14 +401,17 @@ func (s *service) ResendMail(ctx context.Context, p authz.Principal, serial stri
 	if cert.RevokedAt != nil {
 		return MailResend{}, ErrConflict
 	}
-	written, err := queue.EnqueueMail(ctx, Mail{ID: uuid.New(), CertificateID: cert.ID, EventID: cert.EventID, Reason: MailReasonResend, RequestedBy: principalUUIDPtr(p)})
-	if err != nil {
-		return MailResend{}, err
+	return queue.ResendMail(ctx, Mail{
+		ID: uuid.New(), CertificateID: cert.ID, EventID: cert.EventID, Reason: MailReasonResend, RequestedBy: principalUUIDPtr(p),
+	}, hash, ticket.DefaultResendLimits)
+}
+
+// oneResend is the answer for one certificate.
+func oneResend(queued bool) MailResend {
+	if queued {
+		return MailResend{Queued: 1}
 	}
-	if !written {
-		return MailResend{AlreadyQueued: 1}, nil
-	}
-	return MailResend{Queued: 1}, nil
+	return MailResend{AlreadyQueued: 1}
 }
 
 // ResendEventMails queues the Event's certificate mails again: scope

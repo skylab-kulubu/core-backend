@@ -191,6 +191,32 @@ func TestCertificateMailBodies(t *testing.T) {
 	}
 }
 
+// An Award certificate's mail is the certificate's under its own type.
+func TestAwardCertificateMailBodies(t *testing.T) {
+	t.Parallel()
+	srv, calls := certificateMailServer(t, http.StatusCreated)
+	m := &SkyNotify{BaseURL: srv.URL, AwardCertificateTemplateKey: DefaultAwardCertificateTemplateKey, Tokens: StaticToken(testAccessToken), HTTP: srv.Client()}
+	to := CertificateRecipient{Sub: uuid.New(), Email: testRecipient, FullName: "Ada Lovelace"}
+	vars := map[string]string{"AwardName": "Birincilik"}
+	if err := m.AwardCertificateMail(t.Context(), "k", to.Email, to.FullName, vars, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.AwardCertificateNotification(t.Context(), "k", to, uuid.New(), vars, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	if len(got) != 2 || got[0].body["template_key"] != "core.award-certificate" || got[1].body["type"] != "core.award-certificate" {
+		t.Fatalf("requests %+v", got)
+	}
+	unset := &SkyNotify{BaseURL: srv.URL, Tokens: StaticToken(testAccessToken), HTTP: srv.Client()}
+	if err := unset.AwardCertificateMail(t.Context(), "k", to.Email, to.FullName, vars, nil); !errors.Is(err, ErrTemplateUnconfigured) || unset.AwardCertificateConfigured() {
+		t.Fatalf("without the template: %v", err)
+	}
+	if err := unset.AwardCertificateNotification(t.Context(), "k", to, uuid.New(), vars, nil); !errors.Is(err, ErrTemplateUnconfigured) {
+		t.Fatalf("without the template: %v", err)
+	}
+}
+
 // A template addressed by id alone has no type: it stays a mail by address.
 func TestCertificateNotifiableNeedsTheKey(t *testing.T) {
 	t.Parallel()

@@ -599,6 +599,21 @@ func TestNewsConsistencyCheck(t *testing.T) {
 		t.Errorf("re-applied over a hand's write: %+v %v", r, fake.record(e.slugOf(synced)).data["summary"])
 	}
 
+	// A record brought back by hand after core took it off: the re-apply
+	// takes it off again, though core last left it archived.
+	fake.set(func(f *fakeInscribed) {
+		r := f.items[e.slugOf(off)]
+		r.archived = false
+		r.version++
+	})
+	got = e.send("yk", fiber.MethodPost, "/v1/news/consistency-check", `{"reapply":true}`)
+	if err := json.Unmarshal(got.body, &report); err != nil || report.Reapplied != 1 || !strings.Contains(string(got.body), `"kind":"live_in_inscribed"`) {
+		t.Fatalf("third re-apply %d %s", got.status, got.body)
+	}
+	if r := e.publish(0); r.Archived != 1 || !fake.record(e.slugOf(off)).archived {
+		t.Errorf("brought back by hand, re-applied: %+v, archived %v", r, fake.record(e.slugOf(off)).archived)
+	}
+
 	// inscribed down: the check says so (503 with what it had).
 	fake.set(func(f *fakeInscribed) { f.down = true })
 	wantStatus(t, "inscribed down", e.send("yk", fiber.MethodPost, "/v1/news/consistency-check", "").rawResponse, 503,

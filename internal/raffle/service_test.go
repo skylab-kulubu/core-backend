@@ -3,7 +3,9 @@ package raffle_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -210,7 +212,7 @@ func TestDrawAndForfeit(t *testing.T) {
 	three := 3
 	r, err := f.svc.Draw(ctx, f.lead, f.ev.ID, raffle.Request{
 		Title: "Kapanış", Criteria: raffle.Criteria{MinCounted: &three, ExcludePastWinners: true}, Winners: 2, Alternates: 2,
-	})
+	}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,12 +299,12 @@ func TestDrawTooFewAndAlternatesCapped(t *testing.T) {
 	f := newFixture(t)
 	ctx := actor(f.lead)
 	guests := raffle.Criteria{TicketType: raffle.TypeGuest}
-	_, err := f.svc.Draw(ctx, f.lead, f.ev.ID, raffle.Request{Criteria: guests, Winners: 4})
+	_, err := f.svc.Draw(ctx, f.lead, f.ev.ID, raffle.Request{Criteria: guests, Winners: 4}, "")
 	var few *raffle.TooFewError
 	if !errors.As(err, &few) || few.Eligible != 3 {
 		t.Fatalf("too few: %v", err)
 	}
-	r, err := f.svc.Draw(ctx, f.lead, f.ev.ID, raffle.Request{Criteria: guests, Winners: 2, Alternates: 5})
+	r, err := f.svc.Draw(ctx, f.lead, f.ev.ID, raffle.Request{Criteria: guests, Winners: 2, Alternates: 5}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,9 +317,143 @@ func TestDrawTooFewAndAlternatesCapped(t *testing.T) {
 		{Winners: 1, Criteria: raffle.Criteria{EnteredOn: "27.11.2026"}},
 		{Winners: 1, Criteria: raffle.Criteria{TicketType: "VIP"}},
 	} {
-		if _, err := f.svc.Draw(ctx, f.lead, f.ev.ID, bad); !errors.Is(err, raffle.ErrInvalid) {
+		if _, err := f.svc.Draw(ctx, f.lead, f.ev.ID, bad, ""); !errors.Is(err, raffle.ErrInvalid) {
 			t.Errorf("%+v: %v", bad, err)
 		}
+	}
+}
+
+// together holds each EventAttendance until n callers wait in it: a draw
+// reads the attendance after it looked for its key and before the Event's
+// raffle lock, so n draws all pass the first look.
+type together struct {
+	raffle.Attendance
+	all sync.WaitGroup
+}
+
+func newTogether(a raffle.Attendance, n int) *together {
+	t := &together{Attendance: a}
+	t.all.Add(n)
+	return t
+}
+
+func (t *together) EventAttendance(ctx context.Context, eventID uuid.UUID) (certificate.Attendance, error) {
+	t.all.Done()
+	t.all.Wait()
+	return t.Attendance.EventAttendance(ctx, eventID)
+}
+
+// Two requests with one key at once: one draws, the other answers its
+// raffle, and its audit row says it was a repeat.
+func TestDrawRepeatedAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Attendance = newTogether(f.svc.Attendance, 2)
+	one := 1
+	req := raffle.Request{Criteria: raffle.Criteria{MinCounted: &one}, Winners: 1, Alternates: 1}
+	var wg sync.WaitGroup
+	drawn, errs := make([]raffle.Raffle, 2), make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() { drawn[i], errs[i] = f.svc.Draw(actor(f.lead), f.lead, f.ev.ID, req, "k-1") })
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil || !reflect.DeepEqual(drawn[0], drawn[1]) {
+		t.Fatalf("%v %v: %s and %s", errs[0], errs[1], drawn[0].ID, drawn[1].ID)
+	}
+	if list, err := f.svc.List(context.Background(), f.lead, f.ev.ID); err != nil || len(list) != 1 {
+		t.Fatalf("%d raffles, %v", len(list), err)
+	}
+	replayed := 0
+	rows := f.audit.Rows()
+	for _, row := range rows {
+		if row.Outcome != teamaudit.OutcomeOK || row.After == nil || row.After.Raffle == nil || row.After.Raffle.ID != drawn[0].ID.String() {
+			t.Fatalf("row %+v", row)
+		}
+		if row.After.Reason == "replayed" {
+			replayed++
+		}
+	}
+	if len(rows) != 2 || replayed != 1 {
+		t.Fatalf("%d audit rows, %d replayed", len(rows), replayed)
+	}
+}
+
+// Two draws with one key at once that ask for different things: one draws, the
+// other is refused, and its audit row is a failed one without a raffle.
+func TestDrawAnotherAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.svc.Attendance = newTogether(f.svc.Attendance, 2)
+	one := 1
+	var wg sync.WaitGroup
+	drawn, errs := make([]raffle.Raffle, 2), make([]error, 2)
+	for i, title := range []string{"Açılış", "Kapanış"} {
+		req := raffle.Request{Title: title, Criteria: raffle.Criteria{MinCounted: &one}, Winners: 1}
+		wg.Go(func() { drawn[i], errs[i] = f.svc.Draw(actor(f.lead), f.lead, f.ev.ID, req, "k-1") })
+	}
+	wg.Wait()
+	won := 0
+	if errs[0] != nil {
+		won = 1
+	}
+	if errs[won] != nil || !errors.Is(errs[1-won], raffle.ErrIdempotencyConflict) {
+		t.Fatalf("%v and %v", errs[0], errs[1])
+	}
+	if list, err := f.svc.List(context.Background(), f.lead, f.ev.ID); err != nil || len(list) != 1 {
+		t.Fatalf("%d raffles, %v", len(list), err)
+	}
+	rows := f.audit.Rows()
+	outcomes := map[teamaudit.Outcome]int{}
+	for _, row := range rows {
+		outcomes[row.Outcome]++
+		if row.After == nil || row.After.Reason != "" {
+			t.Fatalf("row %+v", row)
+		}
+		switch row.Outcome {
+		case teamaudit.OutcomeOK:
+			if row.After.Raffle == nil || row.After.Raffle.ID != drawn[won].ID.String() {
+				t.Fatalf("the draw's row %+v", row.After)
+			}
+		case teamaudit.OutcomeFailed:
+			if row.After.Raffle != nil {
+				t.Fatalf("the refused row %+v", row.After)
+			}
+		}
+	}
+	if len(rows) != 2 || outcomes[teamaudit.OutcomeOK] != 1 || outcomes[teamaudit.OutcomeFailed] != 1 {
+		t.Fatalf("audit rows %v", outcomes)
+	}
+}
+
+// A key is its drawer's and says one thing: a repeat answers the raffle as
+// it is now, the same key for another draw is refused, another person's
+// same key draws.
+func TestDrawRepeated(t *testing.T) {
+	f := newFixture(t)
+	ctx := actor(f.lead)
+	req := raffle.Request{Title: " Kapanış ", Criteria: raffle.Criteria{TicketType: raffle.TypeGuest}, Winners: 1, Alternates: 5}
+	first, err := f.svc.Draw(ctx, f.lead, f.ev.ID, req, "k-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.svc.Forfeit(ctx, f.lead, f.ev.ID, first.ID, 1, "Salonda değildi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := f.svc.Draw(ctx, f.lead, f.ev.ID, req, " k-1 "); err != nil || !reflect.DeepEqual(again, after) {
+		t.Fatalf("repeated: %v %+v", err, again)
+	}
+	title, winners, alternates, guests := req, req, req, req
+	title.Title, winners.Winners, alternates.Alternates, guests.Criteria.TicketType = "Açılış", 2, 1, ""
+	for name, other := range map[string]raffle.Request{"title": title, "winners": winners, "alternates": alternates, "criteria": guests} {
+		if _, err := f.svc.Draw(ctx, f.lead, f.ev.ID, other, "k-1"); !errors.Is(err, raffle.ErrIdempotencyConflict) {
+			t.Errorf("another %s: %v", name, err)
+		}
+	}
+	yk := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}}
+	if theirs, err := f.svc.Draw(actor(yk), yk, f.ev.ID, req, "k-1"); err != nil || theirs.ID == first.ID {
+		t.Fatalf("another person's key: %v %s", err, theirs.ID)
+	}
+	if list, err := f.svc.List(ctx, f.lead, f.ev.ID); err != nil || len(list) != 2 {
+		t.Fatalf("%d raffles, %v", len(list), err)
 	}
 }
 
@@ -337,7 +473,7 @@ func TestWhoMayDraw(t *testing.T) {
 		if _, err := f.svc.Preview(context.Background(), p, f.ev.ID, everyone()); !errors.Is(err, raffle.ErrForbidden) {
 			t.Errorf("%s preview: %v", name, err)
 		}
-		if _, err := f.svc.Draw(actor(f.lead), p, f.ev.ID, raffle.Request{Winners: 1}); !errors.Is(err, raffle.ErrForbidden) {
+		if _, err := f.svc.Draw(actor(f.lead), p, f.ev.ID, raffle.Request{Winners: 1}, ""); !errors.Is(err, raffle.ErrForbidden) {
 			t.Errorf("%s draw: %v", name, err)
 		}
 	}
@@ -350,12 +486,12 @@ func TestWhoMayDraw(t *testing.T) {
 // auditContext) the draw is refused before anything is drawn.
 func TestDrawWithoutTheAuditActorDrawsNothing(t *testing.T) {
 	f := newFixture(t)
-	_, err := f.svc.Draw(context.Background(), f.lead, f.ev.ID, raffle.Request{Winners: 1})
+	_, err := f.svc.Draw(context.Background(), f.lead, f.ev.ID, raffle.Request{Winners: 1}, "")
 	if !errors.Is(err, teamaudit.ErrUnavailable) {
 		t.Fatalf("draw: %v", err)
 	}
 	f.audit.SetUnavailable(true)
-	if _, err := f.svc.Draw(actor(f.lead), f.lead, f.ev.ID, raffle.Request{Winners: 1}); !errors.Is(err, teamaudit.ErrUnavailable) {
+	if _, err := f.svc.Draw(actor(f.lead), f.lead, f.ev.ID, raffle.Request{Winners: 1}, ""); !errors.Is(err, teamaudit.ErrUnavailable) {
 		t.Fatalf("audit down: %v", err)
 	}
 	list, err := f.svc.List(context.Background(), f.lead, f.ev.ID)

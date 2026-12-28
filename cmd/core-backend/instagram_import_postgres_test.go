@@ -23,7 +23,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/instagramimport"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -92,11 +91,8 @@ func testImage(t *testing.T, kind string, shade uint8) []byte {
 // memory, the Event and Media services as the server makes them.
 func newImportFixture(t *testing.T) *importFixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &importFixture{pool: pool, actor: uuid.New(), dir: t.TempDir(), clock: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	if _, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, 'yk-uyesi@example.com')`, f.actor); err != nil {
 		t.Fatal(err)
@@ -280,7 +276,7 @@ func TestInstagramImportCommand(t *testing.T) {
 	// by the actor, no form, capacity or mail.
 	rows, err := f.pool.Query(ctx, `
 		SELECT e.id, e.status, e.owner_team, e.published_by, e.feedback_auto_send, e.attendance_welcome_mail,
-		       e.attendance_recorded_mail, e.capacity, e.form_url, e.cover_image_id IS NOT NULL,
+		       e.attendance_recorded_mail OR e.attendance_summary_mail, e.capacity, e.form_url, e.cover_image_id IS NOT NULL,
 		       (SELECT count(*) FROM event_images i WHERE i.event_id = e.id), e.start_date < now()
 		FROM events e ORDER BY e.start_date`)
 	if err != nil {

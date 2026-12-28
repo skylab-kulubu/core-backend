@@ -13,12 +13,14 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/season"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 )
 
 // Seasons reads the Seasons (season.Store): a meeting's Season is the one
 // its start falls in, else the active one (spec "Varlıklar ve şema").
 type Seasons interface {
 	List(ctx context.Context, activeOnly bool) ([]season.Season, error)
+	GetIncludingArchived(ctx context.Context, id uuid.UUID) (season.Season, error)
 }
 
 // The Team settings the workspace reads from the Team's Group attributes
@@ -27,17 +29,22 @@ type Seasons interface {
 const (
 	AttrLateMinutes          = identity.TeamAttrMeetingLateMinutes
 	AttrAbsenceNoticeExcused = identity.TeamAttrAbsenceNoticeExcused
+	AttrMemberResources      = identity.TeamAttrMemberResources
 )
 
 // Settings are a Team's workspace settings.
 type Settings struct {
 	LateAfterMinutes     int  `json:"lateAfterMinutes"`
 	AbsenceNoticeExcused bool `json:"absenceNoticeExcused"`
+	// MemberResources: the members add to the resource library too, not its
+	// managers alone.
+	MemberResources bool `json:"memberResources"`
 }
 
 // SettingsOf reads the settings from a Team's attributes.
 func SettingsOf(attrs map[string]string) Settings {
-	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs)}
+	return Settings{LateAfterMinutes: identity.MeetingLateMinutesOf(attrs), AbsenceNoticeExcused: identity.AbsenceNoticeExcusedOf(attrs),
+		MemberResources: identity.MemberResourcesOf(attrs)}
 }
 
 // Options wire a Service.
@@ -50,6 +57,9 @@ type Options struct {
 	// Files are the tasks' submission files; nil refuses every file
 	// (file_invalid) and every read link.
 	Files *SubmissionFiles
+	// Audit records each report download (ActionWorkspaceExport) in the
+	// Team audit record; nil records none.
+	Audit teamaudit.Writer
 	Now   func() time.Time
 	Logf  func(string, ...any)
 }
@@ -62,6 +72,7 @@ type Service struct {
 	az      authz.Authorizer
 	seasons Seasons
 	files   *SubmissionFiles
+	audit   teamaudit.Writer
 	now     func() time.Time
 	logf    func(string, ...any)
 }
@@ -78,7 +89,7 @@ func NewService(o Options) (*Service, error) {
 	if o.Logf == nil {
 		o.Logf = func(string, ...any) {}
 	}
-	return &Service{config: o.Config, store: o.Store, dir: o.Dir, az: o.Authz, seasons: o.Seasons, files: o.Files, now: o.Now, logf: o.Logf}, nil
+	return &Service{config: o.Config, store: o.Store, dir: o.Dir, az: o.Authz, seasons: o.Seasons, files: o.Files, audit: o.Audit, now: o.Now, logf: o.Logf}, nil
 }
 
 // Config is the switch the service runs with.
@@ -375,15 +386,25 @@ func (in SeriesInput) applyTo(base Series) (Series, error) {
 	start, okStart := parseDay(out.StartsOn)
 	_, okClock := parseClock(out.StartTime)
 	switch {
-	case !validTitle(out.Title), out.Weekday < 1 || out.Weekday > 7, !okClock, !okStart,
-		out.DurationMinutes < MinDuration || out.DurationMinutes > MaxDuration,
-		utf8.RuneCountInString(out.Location) > MaxLocation, !validOnlineURL(out.OnlineURL):
-		return Series{}, ErrInvalid
+	case !validTitle(out.Title):
+		return Series{}, invalid("title")
+	case out.Weekday < 1 || out.Weekday > 7:
+		return Series{}, invalid("weekday")
+	case !okClock:
+		return Series{}, invalid("startTime")
+	case !okStart:
+		return Series{}, invalid("startsOn")
+	case out.DurationMinutes < MinDuration || out.DurationMinutes > MaxDuration:
+		return Series{}, invalid("durationMinutes")
+	case utf8.RuneCountInString(out.Location) > MaxLocation:
+		return Series{}, invalid("location")
+	case !validOnlineURL(out.OnlineURL):
+		return Series{}, invalid("onlineUrl")
 	}
 	if out.EndsOn != nil {
 		end, ok := parseDay(*out.EndsOn)
 		if !ok || end.Before(start) || end.Sub(start) > MaxSeriesDays*24*time.Hour {
-			return Series{}, ErrInvalid
+			return Series{}, invalid("endsOn")
 		}
 	}
 	return out, nil

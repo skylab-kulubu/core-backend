@@ -16,8 +16,8 @@ import (
 
 // AdminEvent is one of Keycloak's admin events (GET …/admin-events), as the
 // console audit reads it (docs/console-audit.md): ids, Keycloak's names and
-// the representation of the change. Keycloak's details (a user name) and the
-// author's IP address are not read.
+// the representation of the change. The author's IP address and Keycloak's
+// details (a user name, a key's name) are not read, but for CredentialType.
 type AdminEvent struct {
 	ID          string
 	Time        int64
@@ -32,8 +32,12 @@ type AdminEvent struct {
 	ResourceType  string
 	ResourcePath  string
 	// Representation is the change's JSON, when the realm keeps it
-	// (adminEventsDetailsEnabled); empty otherwise.
+	// (adminEventsDetailsEnabled); empty otherwise, and always on an event of
+	// a person's account (USER), whose names and addresses it is.
 	Representation string
+	// CredentialType is Keycloak's type of the credential an event removed
+	// (webauthn-passwordless); empty before Keycloak 26.7, which did not say.
+	CredentialType string
 	// Error is set on an event of a write that failed.
 	Error string
 }
@@ -63,6 +67,9 @@ func (k *Keycloak) AdminEvents(ctx context.Context, fromMillis int64, max int, r
 			ClientID string `json:"clientId"`
 			UserID   string `json:"userId"`
 		} `json:"authDetails"`
+		Details *struct {
+			CredentialType string `json:"credential_type"`
+		} `json:"details"`
 		OperationType  string `json:"operationType"`
 		ResourceType   string `json:"resourceType"`
 		ResourcePath   string `json:"resourcePath"`
@@ -88,6 +95,12 @@ func (k *Keycloak) AdminEvents(ctx context.Context, fromMillis int64, max int, r
 		}
 		if row.AuthDetails != nil {
 			e.AuthRealmID, e.AuthClientID, e.AuthUserID = row.AuthDetails.RealmID, row.AuthDetails.ClientID, row.AuthDetails.UserID
+		}
+		if row.Details != nil {
+			e.CredentialType = row.Details.CredentialType
+		}
+		if row.ResourceType == "USER" {
+			e.Representation = ""
 		}
 		out = append(out, e)
 	}

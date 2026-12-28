@@ -20,7 +20,7 @@ func securityNotificationOn(getenv func(string) string) (bool, error) {
 // already queued are still sent (registerSecurityNotices): only new ones
 // stop.
 func prepareSecurityNotices(on bool, pool *pgxpool.Pool, directory securitynotice.Directory, sky *mail.SkyNotify, logf func(string, ...any)) (*securitynotice.Notices, bool) {
-	notices, err := securitynotice.New(pool, directory, sky, logf)
+	notices, err := securitynotice.New(pool, directory, sky, on, logf)
 	switch {
 	case err != nil && on:
 		logf("account security notices: OFF, %v", err)

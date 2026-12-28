@@ -178,7 +178,7 @@ func TestEventUpdateProblemCodes(t *testing.T) {
 		}
 		for _, field := range []string{
 			"ranked", "registrationClosed", "feedbackMode", "feedbackAutoSend", "attendanceAutoFinalize",
-			"waitlistEnabled", "attendanceWelcomeMail", "attendanceRecordedMail", "notifyTicketHolders", "formResponsesAutoTicket",
+			"waitlistEnabled", "attendanceWelcomeMail", "attendanceRecordedMail", "attendanceSummaryMail", "notifyTicketHolders", "formResponsesAutoTicket",
 		} {
 			got := callCoded(t, app, method, path, `{"`+field+`":null}`)
 			wantCode(t, method+" "+field, got, fiber.StatusBadRequest, "field_not_nullable")
@@ -317,6 +317,13 @@ func TestEventPlacesRoute(t *testing.T) {
 		resp, err := tc.app.Test(httptest.NewRequest(fiber.MethodGet, tc.path, nil))
 		if err != nil || resp.StatusCode != tc.status {
 			t.Errorf("%s: %v %v", tc.path, resp.StatusCode, err)
+		}
+	}
+	for _, limit := range []string{"0", "x", "51"} {
+		got := callCoded(t, leader, fiber.MethodGet, "/v1/events/places?ownerTeam=WEBLAB&limit="+limit, "")
+		wantCode(t, "limit "+limit, got, fiber.StatusBadRequest, "invalid_query")
+		if got.body["param"] != "limit" {
+			t.Errorf("limit %s: %s", limit, got.raw)
 		}
 	}
 }

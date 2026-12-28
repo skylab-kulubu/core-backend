@@ -10,7 +10,7 @@ func competitionAllowCases() []allowCase {
 	noOwner := Resource{Type: TypeCompetition}
 	agcLeader := Principal{ID: "u1", Groups: []string{"/UYELER/ARGE/ALGOLAB/AGC/LIDERLER"}}
 	var out []allowCase
-	for _, a := range []Action{Read, Create, Update, Delete} {
+	for _, a := range []Action{Read, Create, Update, Delete, Assign} {
 		out = append(out,
 			allowCase{name: "the Owner team's Leader manages its competition " + string(a), p: agcLeader, r: agc, a: a, want: true},
 			allowCase{name: "the Owner team's coordinator manages its competition " + string(a),
@@ -33,7 +33,7 @@ func competitionAllowCases() []allowCase {
 			allowCase{name: "anonymous does not manage " + string(a), r: agc, a: a, want: false},
 		)
 	}
-	for _, a := range []Action{ReadMe, Assign, Issue, Validate} {
+	for _, a := range []Action{ReadMe, Issue, Validate} {
 		out = append(out, allowCase{name: "no other competition action " + string(a),
 			p: Principal{ID: "u1", Groups: []string{"/UYELER/YK"}}, r: agc, a: a, want: false})
 	}
@@ -176,6 +176,9 @@ func TestAuthorizer_CompetitionMemberSetting(t *testing.T) {
 		if create := auth.Allow(tt.p, tt.r, Create); create != got.write {
 			t.Errorf("%s: Create %v, Update %v", tt.name, create, got.write)
 		}
+		if publish := auth.Allow(tt.p, tt.r, Publish); publish != got.write {
+			t.Errorf("%s: Publish %v, Update %v", tt.name, publish, got.write)
+		}
 		if got != tt.want {
 			t.Errorf("%s: got %+v, want %+v", tt.name, got, tt.want)
 		}
@@ -187,13 +190,13 @@ func TestAuthorizer_CompetitionMemberSetting(t *testing.T) {
 	// The capabilities follow the decisions: the member gets the
 	// Competition tab but not the archive.
 	caps := auth.Capabilities(member)
-	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || can["competition.archive"] {
+	if can := scopeFor(caps, "WEBLAB"); !can["competition.manage"] || !can["competition.publish"] || can["competition.archive"] || can["competition.assignStaff"] || can["series.manage"] {
 		t.Errorf("member, setting on: %v", can)
 	}
-	if can := scopeFor(auth.Capabilities(leader), "WEBLAB"); !can["competition.manage"] || !can["competition.archive"] {
+	if can := scopeFor(auth.Capabilities(leader), "WEBLAB"); !can["competition.manage"] || !can["competition.archive"] || !can["series.manage"] {
 		t.Errorf("Leader: %v", can)
 	}
-	if can := scopeFor(auth.Capabilities(gamelabMember), "GAMELAB"); can["competition.manage"] || can["competition.archive"] {
+	if can := scopeFor(auth.Capabilities(gamelabMember), "GAMELAB"); can["competition.manage"] || can["competition.publish"] || can["competition.archive"] {
 		t.Errorf("member, setting off: %v", can)
 	}
 }

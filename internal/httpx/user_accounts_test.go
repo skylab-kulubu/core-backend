@@ -106,3 +106,36 @@ func TestUserAccountRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A refused account write says which part of the request to fix.
+func TestUserAccountRequestCodes(t *testing.T) {
+	t.Parallel()
+	keys := testauth.New(t)
+	dir := identity.NewMemory()
+	deps := memoryDepsOver(dir, identity.Options{})
+	deps.ParseToken = keys.Parse()
+	accounts := identity.NewMemoryAccounts()
+	deps.UserAccounts = identity.NewUserAccounts(identity.UserAccountOptions{
+		Accounts: accounts, People: dir, Users: user.NewMemoryStore(), Authz: authz.NewAuthorizer(authz.DefaultPolicy()), Audit: teamaudit.NewMemory(),
+	})
+	app := httpx.New(deps)
+	target := uuid.New()
+	dir.PutUser(identity.Person{ID: target, Email: "ada@example.com", FirstName: "Ada", LastName: "Lovelace"})
+	accounts.PutAccount(identity.AccountUser{ID: target, Username: "ada", Email: "ada@example.com", Enabled: true})
+	admin := groupToken(t, keys, uuid.NewString(), "/ADMIN")
+	person := "/v1/users/" + target.String()
+
+	for _, tc := range []struct{ method, path, body, code, key, value string }{
+		{fiber.MethodGet, "/v1/users/ada/account", ``, "invalid_id", "param", "id"},
+		{fiber.MethodPut, person + "/enabled", `{`, "invalid_body", "", ""},
+		{fiber.MethodPut, person + "/enabled", `{}`, "field_required", "field", "enabled"},
+		{fiber.MethodPut, person + "/required-actions", `{}`, "field_required", "field", "actions"},
+		{fiber.MethodPut, person + "/email/primary", `{"kind":"other"}`, "email_kind_invalid", "", ""},
+		{fiber.MethodPost, person + "/email/verify", `{"kind":"other"}`, "email_kind_invalid", "", ""},
+	} {
+		got := sendJSON(t, app, admin, tc.method, tc.path, tc.body)
+		if got.status != fiber.StatusBadRequest || got.body["code"] != tc.code || tc.key != "" && got.body[tc.key] != tc.value {
+			t.Errorf("%s %s %s: status %d body %v, want %s", tc.method, tc.path, tc.body, got.status, got.body, tc.code)
+		}
+	}
+}

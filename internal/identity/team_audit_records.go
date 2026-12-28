@@ -41,7 +41,7 @@ type AuditQuery struct {
 	Limit int
 	// Malformed is a filter the route could not read: 400 once the
 	// caller may read the record.
-	Malformed bool
+	Malformed string
 }
 
 // AuditPerson is a person of a row: their subject and the name core holds
@@ -193,21 +193,21 @@ func successorOf(r teamaudit.Row) (uuid.UUID, bool) {
 // ErrInvalid (400).
 func auditQuery(in AuditQuery) (teamaudit.Query, error) {
 	q := teamaudit.Query{ActorID: in.ActorID, TargetUserID: in.UserID, From: in.From, To: in.To, Limit: in.Limit}
-	if in.Malformed {
-		return q, ErrInvalid
+	if in.Malformed != "" {
+		return q, queryInvalid(in.Malformed)
 	}
 	if in.GroupID != "" {
 		if _, err := uuid.Parse(in.GroupID); err != nil {
-			return q, ErrInvalid
+			return q, queryInvalid("groupId")
 		}
 		q.GroupIDs = []string{in.GroupID}
 	} else if in.Subtree {
-		return q, ErrInvalid
+		return q, queryInvalid("subtree")
 	}
 	for _, raw := range in.Actions {
 		a := teamaudit.Action(raw)
 		if !slices.Contains(teamaudit.Actions, a) {
-			return q, ErrInvalid
+			return q, queryInvalid("action")
 		}
 		if !slices.Contains(q.Actions, a) {
 			q.Actions = append(q.Actions, a)
@@ -217,21 +217,21 @@ func auditQuery(in AuditQuery) (teamaudit.Query, error) {
 	case "", teamaudit.OutcomePending, teamaudit.OutcomeOK, teamaudit.OutcomeFailed, teamaudit.OutcomeDenied:
 		q.Outcome = o
 	default:
-		return q, ErrInvalid
+		return q, queryInvalid("outcome")
 	}
 	if !in.From.IsZero() && !in.To.IsZero() && !in.From.Before(in.To) {
-		return q, ErrInvalid
+		return q, queryInvalid("to")
 	}
 	if q.Limit == 0 {
 		q.Limit = teamaudit.MaxPage
 	}
 	if q.Limit < 1 || q.Limit > teamaudit.MaxPage {
-		return q, ErrInvalid
+		return q, queryInvalid("limit")
 	}
 	if in.Cursor != "" {
 		after, err := teamaudit.ParseCursor(in.Cursor)
 		if err != nil {
-			return q, ErrInvalid
+			return q, queryInvalid("cursor")
 		}
 		q.After = after
 	}

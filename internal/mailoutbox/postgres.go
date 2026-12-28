@@ -94,7 +94,7 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 			claim_token = NULL
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NULL
 		  AND (kind <> 'problem_answered' OR claimed_until > clock_timestamp())`,
-		id, token, string(outcome), code, retryIn.Seconds(), noAnswer)
+		id, token, string(outcome), code, retryIn.Seconds(), NoAnswer)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,7 @@ func (s *PostgresStore) Finish(ctx context.Context, id, token uuid.UUID, outcome
 			outcome = CASE WHEN $3 = 'sent' THEN $3 ELSE outcome END,
 			error_code = CASE WHEN $3 = 'sent' THEN NULLIF($4, '') ELSE error_code END
 		WHERE id = $1 AND claim_token = $2 AND done_at IS NOT NULL AND claimed_until > clock_timestamp()`,
-		id, token, string(outcome), code, noAnswer)
+		id, token, string(outcome), code, NoAnswer)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,9 @@ func (s *PostgresStore) purgeTeamNotices(ctx context.Context) (expired int64, er
 // purgeSecurityNotices also runs when security notices are off. A row waits
 // at most MailKeyLimit; one whose notice is gone (its person erased) has
 // nothing to send. A notice goes, with the address it may hold, once its row
-// has settled. expired is how many waited too long.
+// has settled. So do the addresses of a person no longer active: an erasure
+// deletes them itself, but not one made by a core older than the table.
+// expired is how many waited too long.
 func (s *PostgresStore) purgeSecurityNotices(ctx context.Context) (expired int64, err error) {
 	if err := s.pool.QueryRow(ctx, `
 		WITH settled AS (
@@ -202,11 +204,16 @@ func (s *PostgresStore) purgeSecurityNotices(ctx context.Context) (expired int64
 		SELECT count(*) FROM settled WHERE outcome='expired'`, MailKeyLimit.Seconds()).Scan(&expired); err != nil {
 		return 0, err
 	}
-	_, err = s.pool.Exec(ctx, `
+	if _, err := s.pool.Exec(ctx, `
 		DELETE FROM account_security_notices n
 		WHERE NOT EXISTS (
 			SELECT 1 FROM mail_outbox m
 			WHERE m.kind='security_notice' AND m.ref_id=n.id AND m.done_at IS NULL
-		)`)
+		)`); err != nil {
+		return expired, err
+	}
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM account_security_addresses a USING users u
+		WHERE u.id=a.user_id AND u.account_state <> 'active'`)
 	return expired, err
 }

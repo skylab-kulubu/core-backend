@@ -25,8 +25,8 @@ func TestTheMailsNameALeaderGroupByItsTeam(t *testing.T) {
 	ctx := context.Background()
 	for ref, want := range map[string]string{
 		"yk":       "YK · Yönetim Kurulu",
-		"weblab-l": "WEBLAB/LIDERLER · Web Geliştirme",
-		"ai-k":     "AI/KOORDINATORLER",
+		"weblab-l": "WEBLAB · Web Geliştirme (lider)",
+		"ai-k":     "AI (koordinatör)",
 	} {
 		if got := s.groupName(ctx, s.group(ctx, ref, "")); got != want {
 			t.Errorf("%s named %q, want %q", ref, got, want)
@@ -34,7 +34,7 @@ func TestTheMailsNameALeaderGroupByItsTeam(t *testing.T) {
 	}
 	// A Leader group gone since, and its Team too: named by the paths.
 	gone := s.group(ctx, "missing", "/UYELER/ARGE/OYUN/LIDERLER")
-	if got := s.groupName(ctx, gone); got != "OYUN/LIDERLER" {
+	if got := s.groupName(ctx, gone); got != "OYUN (lider)" {
 		t.Errorf("a gone Leader group named %q", got)
 	}
 }

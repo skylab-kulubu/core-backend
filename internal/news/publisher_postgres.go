@@ -146,12 +146,18 @@ type jobResult struct {
 	Digest  string
 	Written *Version
 	Found   []byte
+	// Shared is where the News's shared short link goes now; empty when no
+	// page of it was written.
+	Shared string
 	// Expected is the version core expected.
 	Expected *int64
 	// Events are the audit rows it writes (sync results, alarms).
 	Events []Event
 	// FollowUp: a file was still being scanned: look again at this time.
 	FollowUp *time.Time
+	// Revalidate are the surfaces with a hook, when the outcome changed
+	// what readers get: their sites are owed a message.
+	Revalidate []string
 }
 
 // The outcomes of a job (news_publications.outcome).
@@ -212,6 +218,11 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 		} else if _, err := tx.Exec(ctx, `UPDATE news SET sync_failing_since = NULL WHERE id = $1`, j.NewsID); err != nil {
 			return err
 		}
+		if r.Shared != "" {
+			if err := followPage(ctx, tx, j.NewsID, r.Shared); err != nil {
+				return err
+			}
+		}
 		for _, e := range r.Events {
 			if err := insertEvent(ctx, tx, e); err != nil {
 				return err
@@ -221,6 +232,20 @@ func (s *PostgresStore) finishJob(ctx context.Context, j job, lease, now time.Ti
 			// Someone else had written the record: YK is told.
 			if err := insertNotice(ctx, tx, Notice{ID: uuid.New(), Kind: NoticeSyncDrift, NewsID: j.NewsID, VersionID: j.VersionID,
 				VersionNumber: j.VersionNumber, Audience: AudienceApprovers, Decision: OutcomeDrift, CreatedAt: now, DueAt: now}); err != nil {
+				return err
+			}
+		}
+		if r.State == InscribedLive && r.Version != nil && r.Written != nil {
+			if err := oweMails(ctx, tx, j.NewsID, r.Written.Number, r.Slug, *r.Version, now); err != nil {
+				return err
+			}
+		}
+		if len(r.Revalidate) > 0 {
+			var live *uuid.UUID
+			if r.Written != nil {
+				live = &r.Written.ID
+			}
+			if err := oweRevalidations(ctx, tx, j.NewsID, r.Slug, live, r.Revalidate, now); err != nil {
 				return err
 			}
 		}

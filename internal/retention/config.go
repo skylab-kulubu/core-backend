@@ -55,6 +55,36 @@ func ParseMode(raw string) (Mode, error) {
 	}
 }
 
+// NewsEnv holds the News rules' own switch: dry-run (or unset, or off) or
+// apply.
+const NewsEnv = "NEWS_RETENTION"
+
+// ClubMembershipEnv holds the club membership rule's own switch: dry-run (or
+// unset, or off) or apply.
+const ClubMembershipEnv = "CLUB_MEMBERSHIP_RETENTION"
+
+// ReadSwitches reads the switches of the rules that have their own: whether
+// an apply run changes what they find. Unset, they only count, whatever the
+// sweep's mode.
+func (c *Config) ReadSwitches(getenv func(string) string) (err error) {
+	if c.NewsApply, err = applySwitch(getenv, NewsEnv); err != nil {
+		return err
+	}
+	c.ClubMembershipApply, err = applySwitch(getenv, ClubMembershipEnv)
+	return err
+}
+
+func applySwitch(getenv func(string) string, name string) (bool, error) {
+	switch strings.TrimSpace(getenv(name)) {
+	case "", string(ModeOff), string(ModeDryRun):
+		return false, nil
+	case string(ModeApply):
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s must be off, dry-run or apply", name)
+	}
+}
+
 // Config is what the rules and the periods depend on.
 type Config struct {
 	// Mode is the configured mode. It also decides the windows of the hourly
@@ -65,9 +95,15 @@ type Config struct {
 	// MediaRecoveryWindow is how long an archived Media keeps its object
 	// (MEDIA_BLOB_RECOVERY_DAYS), for the media audit.
 	MediaRecoveryWindow time.Duration
+	// NewsApply lets an apply run change what the News rules find (NewsEnv).
+	NewsApply bool
+	// ClubMembershipApply lets it change what the club membership rule finds
+	// (ClubMembershipEnv).
+	ClubMembershipApply bool
 }
 
-// ConfigFromEnv reads the mode and, unless it is off, the period. The media
+// ConfigFromEnv reads the mode and, unless it is off, the period and the
+// rules' own switches. The media
 // recovery window is the one core already parsed. Errors name variables,
 // never values; with the mode off nothing else is read, so a release with
 // the sweep off cannot fail to start because of it.
@@ -84,6 +120,9 @@ func ConfigFromEnv(getenv func(string) string, mediaRecoveryWindow time.Duration
 		return config, nil
 	}
 	if config.Period, err = erasure.PeriodicDestructionIntervalFromEnv(getenv); err != nil {
+		return Config{}, err
+	}
+	if err := config.ReadSwitches(getenv); err != nil {
 		return Config{}, err
 	}
 	return config, nil

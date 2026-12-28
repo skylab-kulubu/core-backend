@@ -67,5 +67,24 @@
       "roles": ["content:read"],
       "suggestedRoles": ["content:read"]
     }
-  ]
+  ],
+  "_roleLabelsComment": "Each role's name in a notice to the person (docs/record-notices.md), the panel's name for it (core-frontend src/lib/role-labels.ts). The text reads \"<label> rolü verildi\".",
+  "roleLabels": {
+    "skyforms:access": "Forms erişimi",
+    "skyforms:form:manage": "Form yönetimi",
+    "skyforms:response:manage": "Yanıt yönetimi",
+    "skyforms:feedback:manage": "Geri bildirim formları",
+    "skynotify:access": "Notify erişimi",
+    "skynotify:templates:read": "Şablonları okuma",
+    "url:access": "Kısa link",
+    "url:create": "Kısa link açma",
+    "url:get": "Kısa linkleri görme",
+    "url:update": "Kısa link düzenleme",
+    "url:delete": "Kısa link silme",
+    "certificate:issue": "Sertifika verme",
+    "certificate:revoke": "Sertifika iptali",
+    "certificate:template:manage": "Sertifika şablonları",
+    "certificate:binding:manage": "Sertifika varsayılanları",
+    "content:read": "İçerik okuma"
+  }
 }

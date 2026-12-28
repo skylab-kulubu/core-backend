@@ -43,7 +43,7 @@ func TestReissueMailCarriesTheNewPDF(t *testing.T) {
 				t.Fatal(err)
 			}
 			render.pdf = tc.reissued
-			if _, err := f.svc.Reissue(ctx, f.leader, old.Serial); err != nil {
+			if _, err := f.svc.Reissue(ctx, f.leader, old.Serial, certificate.ReissueInput{}); err != nil {
 				t.Fatal(err)
 			}
 			if n, err := f.svc.ProcessNext(ctx, 10); err != nil || n != 1 {

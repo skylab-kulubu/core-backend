@@ -30,9 +30,14 @@ const (
 
 // The outboxes, by table name.
 const (
-	TeamMembershipMails      = "team_membership_mails"
-	PrivilegeNoticeMails     = "privilege_notice_mails"
-	ManagementTermMails      = "management_term_mails"
+	TeamMembershipMails  = "team_membership_mails"
+	PrivilegeNoticeMails = "privilege_notice_mails"
+	ManagementTermMails  = "management_term_mails"
+	// TeamInvitations is the invitation mail (docs/team-invitations.md): its
+	// queue is columns of the invitation's row.
+	TeamInvitations          = "team_invitations"
+	AccessRequestMails       = "access_request_mails"
+	AccessReviewMails        = "access_review_mails"
 	EventStatusMails         = "event_status_mails"
 	TicketNotifications      = "ticket_notifications"
 	EventUpdateNotifications = "event_update_notifications"
@@ -45,7 +50,10 @@ const (
 	CoOrganizerNotifications = "co_organizer_notifications"
 	NewsPublications         = "news_publications"
 	NewsNotices              = "news_notices"
-	MediaCDNPurges           = "media_cdn_purges"
+	NewsMailOutbox           = "news_mail_outbox"
+	// NewsRevalidations are the messages to the sites that show a News.
+	NewsRevalidations = "news_revalidations"
+	MediaCDNPurges    = "media_cdn_purges"
 	// MailOutbox is the mails core used to post inline (docs/mail-outbox.md):
 	// the contact consent's confirm link and the auto-finalized mail.
 	MailOutbox = "mail_outbox"
@@ -73,6 +81,9 @@ var (
 		{TeamMembershipMails, expiredOrRefused},
 		{PrivilegeNoticeMails, expiredOrRefused},
 		{ManagementTermMails, expiredOrRefused},
+		{TeamInvitations, expiredOrRefused},
+		{AccessRequestMails, expiredOrRefused},
+		{AccessReviewMails, expiredOrRefused},
 		{EventStatusMails, expiredOrRefused},
 		{TicketNotifications, expiredOrRefused},
 		{EventUpdateNotifications, expiredOrRefused},
@@ -87,7 +98,9 @@ var (
 		// refusal a person has to look at.
 		{NewsPublications, []Reason{Refused}},
 		// A notice Notify does not take is tried for a day.
-		{NewsNotices, []Reason{Expired}},
+		{NewsNotices, expiredOrRefused},
+		{NewsMailOutbox, expiredOrRefused},
+		{NewsRevalidations, []Reason{Expired}},
 		{MediaCDNPurges, expiredOrRefused},
 		{MailOutbox, expiredOrRefused},
 		{UserWelcomes, expiredOrRefused},

@@ -22,9 +22,11 @@ type Events interface {
 	Get(ctx context.Context, id uuid.UUID) (event.Event, error)
 }
 
-// Seasons reads the Seasons a News links (season.Store).
+// Seasons reads the Seasons a News links, and those its measures are summed
+// up by (season.Store).
 type Seasons interface {
 	Get(ctx context.Context, id uuid.UUID) (season.Season, error)
+	List(ctx context.Context, activeOnly bool) ([]season.Season, error)
 }
 
 // MediaRef is a Media a version names, as the check answers it for the
@@ -69,9 +71,11 @@ type MediaCheck interface {
 // check is one write's validation: what the caller may set and what was
 // there before.
 type check struct {
-	s     *Service
-	c     *caller
-	kind  string
+	s    *Service
+	c    *caller
+	kind string
+	// basis is what the caller writes on (Access.Basis).
+	basis string
 	owner *identity.WorkspaceGroup
 	// news is the News being written; nil for a new one (the Media of
 	// its other versions may be named again).
@@ -122,7 +126,7 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 	if next.Tags, err = tags(next.Tags); err != nil {
 		return Content{}, nil, err
 	}
-	if err := k.surfaces(next.Surfaces); err != nil {
+	if err := k.surfaces(ctx, next.Surfaces); err != nil {
 		return Content{}, nil, err
 	}
 	if err := k.linked(ctx, &next); err != nil {
@@ -134,7 +138,7 @@ func (k check) validate(ctx context.Context, next Content) (Content, []Warning, 
 	if err := k.seo(&next); err != nil {
 		return Content{}, nil, err
 	}
-	if err := email(next.Email); err != nil {
+	if err := k.email(ctx, &next); err != nil {
 		return Content{}, nil, err
 	}
 	refs, warnings, err := k.media(ctx, &next)
@@ -287,7 +291,7 @@ func tags(in []string) ([]string, error) {
 	return out, nil
 }
 
-// targetable are the surfaces the caller may add: every one with
+// targetable are the surfaces the caller may add without asking: every one with
 // news:manage, else the owner Team's own and those open to everyone.
 func (k check) targetable() []string {
 	if k.c.manage {
@@ -300,7 +304,7 @@ func (k check) targetable() []string {
 	return k.s.surfaces.TeamSurfaces(path)
 }
 
-func (k check) surfaces(keys []string) error {
+func (k check) surfaces(ctx context.Context, keys []string) error {
 	if len(keys) > MaxSurfaces {
 		return fieldProblem(422, CodeFieldInvalid, "surfaces", "too many surfaces")
 	}
@@ -311,11 +315,22 @@ func (k check) surfaces(keys []string) error {
 			return fieldProblem(422, CodeFieldInvalid, "surfaces", "a surface named twice")
 		}
 		seen[key] = true
-		if _, ok := k.s.surfaces.Get(key); !ok {
+		x, ok := k.s.surfaces.Get(key)
+		if !ok {
 			return fieldProblem(422, CodeSurfaceNotAllowed, "surfaces", "no such surface: "+key)
 		}
-		if !slices.Contains(allowed, key) && !slices.Contains(k.before.Surfaces, key) {
+		if slices.Contains(allowed, key) || slices.Contains(k.before.Surfaces, key) {
+			continue
+		}
+		if !x.site() {
 			return fieldProblem(422, CodeSurfaceNotAllowed, "surfaces", "this News may not target "+key)
+		}
+		// Another Team's site: its Leaders are asked once the version waits
+		// for YK (siteAsks).
+		if _, found, err := k.s.siteTeam(ctx, k.c, key); err != nil {
+			return err
+		} else if !found {
+			return siteClosed(key)
 		}
 	}
 	return nil
@@ -426,6 +441,7 @@ func (k check) seo(c *Content) error {
 	return nil
 }
 
+// email checks a request's shape.
 func email(e *Email) error {
 	if e == nil {
 		return nil
@@ -440,11 +456,17 @@ func email(e *Email) error {
 	if e.Format != "" && e.Format != EmailFormatFull && e.Format != EmailFormatSummary {
 		return fieldProblem(422, CodeFieldInvalid, "email", "format is full or summary")
 	}
-	if len(e.Audience.TeamIDs) > MaxEmailTeams || e.Audience.All && len(e.Audience.TeamIDs) > 0 {
-		return fieldProblem(422, CodeFieldInvalid, "email", "every member, or at most 20 Teams")
+	chosen := 0
+	for _, named := range []bool{e.Audience.All, len(e.Audience.TeamIDs) > 0, e.Audience.YearMembers} {
+		if named {
+			chosen++
+		}
 	}
-	if e.Requested && (e.Format == "" || !e.Audience.All && len(e.Audience.TeamIDs) == 0) {
-		return fieldProblem(422, CodeFieldInvalid, "email", "a request names its audience and format")
+	if chosen > 1 || len(e.Audience.TeamIDs) > MaxEmailTeams {
+		return fieldProblem(422, CodeFieldInvalid, "email", "everyone registered, the year's members, or at most 20 Teams")
+	}
+	if e.Audience.SeasonID != nil && !e.Audience.YearMembers {
+		return fieldProblem(422, CodeFieldInvalid, "email", "only the year's members name a year")
 	}
 	return nil
 }

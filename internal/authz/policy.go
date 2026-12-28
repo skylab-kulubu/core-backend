@@ -23,6 +23,8 @@ const (
 	// Approve is approving a News version for publishing (TypeNews,
 	// news:approve).
 	Approve Action = "APPROVE"
+	// Publish is publishing a Competition's results (TypeCompetition).
+	Publish Action = "PUBLISH"
 	// ReadFull is reading a record whole, beyond what a limited reader
 	// sees: a User's full card (profile, Groups, roles) and every Team's
 	// members on the dashboard. Privileged readers (DK, global:read) and
@@ -85,6 +87,13 @@ const (
 	// Leaders and members are decided by the news package from what core
 	// reads from Keycloak, never here.
 	TypeNews Type = "NEWS"
+	// TypeMembership is the yearly club memberships (docs/club-membership.md):
+	// Read is the years, the records and their amounts, Create recording a
+	// payment and finding the person it is for, Update a year's settings and
+	// Delete cancelling a record. List is who is a Year member on any Group's
+	// roster; a Team's Leaders have it for the Teams they lead without this
+	// decision. A person's own membership needs none.
+	TypeMembership Type = "MEMBERSHIP"
 )
 
 type Level string
@@ -121,6 +130,10 @@ type Resource struct {
 	OwnerTeam    string
 	OwnerID      string
 	DoorStaffIDs []string
+	// CompetitionStaffIDs are the staff of the one Competition a decision of
+	// TypeCompetition is on (docs/competitions.md "Staff"); empty for a
+	// decision on the Event, or on another Competition of it.
+	CompetitionStaffIDs []string
 	// TeamDoorScan is the Owner team's Team door scan.
 	TeamDoorScan bool
 	// CoOwnerTeams and CoOrganizerIDs are the Event's Co-organizer teams
@@ -191,6 +204,10 @@ type Policy struct {
 	// (APP_ASSIGNMENTS, app_assignments.go). Off, TypeAppAssignment allows
 	// nothing.
 	AppAssignments bool
+	// ClubMembership is whether the club membership routes are on
+	// (CLUB_MEMBERSHIP, docs/club-membership.md). Off, TypeMembership allows
+	// nothing.
+	ClubMembership bool
 	// EventMessages is true only while the message routes and worker are on.
 	EventMessages bool
 	// ProblemReportImages is whether problem reports take private screenshots
@@ -201,8 +218,12 @@ type Policy struct {
 	// TeamWorkspace is whether a team workspace is open (TEAM_WORKSPACE
 	// pilot or on, docs/team-workspace.md). Off, nobody uploads for it
 	// (MediaUploaderTeamWorkspace).
-	TeamWorkspace    bool
-	EventPermissions map[string]map[Action][]Level
+	TeamWorkspace bool
+	// CompetitionSubmissions is whether Entrants hand in links and files for
+	// a Stage (COMPETITION_SUBMISSIONS, docs/competition-submissions.md).
+	// Off, nobody uploads for it (MediaUploaderCompetitionSubmitter).
+	CompetitionSubmissions bool
+	EventPermissions       map[string]map[Action][]Level
 }
 
 // DefaultLeaderSubgroups are the names of a Team's Leader groups (S3):
@@ -284,6 +305,12 @@ const (
 	// assignment it belongs to, and that the uploader is its person, is
 	// checked when the submission links it.
 	MediaUploaderTeamWorkspace MediaUploader = "team_workspace"
+	// MediaUploaderCompetitionSubmitter is any signed-in person, no service
+	// account, while Entrants hand in files (Policy.CompetitionSubmissions):
+	// a file of a Competition submission. Whose submission it belongs to, and
+	// that the uploader may hand it in there, is checked when the submission
+	// links it.
+	MediaUploaderCompetitionSubmitter MediaUploader = "competition_submitter"
 	// MediaUploaderProblemReporter is the person submitting a problem report.
 	MediaUploaderProblemReporter MediaUploader = "problem_reporter"
 	// MediaUploaderNewsAuthor is a person (no service account) who writes

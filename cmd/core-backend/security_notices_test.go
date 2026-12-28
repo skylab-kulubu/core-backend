@@ -17,7 +17,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/mail"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/skykit-go/events"
 )
@@ -56,10 +55,7 @@ func (accountsOf) AddressHoldersPage(context.Context, int, int) (identity.Addres
 // of a credential, and none with SECURITY_NOTIFICATION off, though what was
 // queued before still goes.
 func TestCredentialEventReachesSkyNotify(t *testing.T) {
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(t.Context(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	type notification struct {
 		Type       string            `json:"type"`
 		Variables  map[string]string `json:"variables"`
@@ -82,7 +78,8 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	sky := &mail.SkyNotify{BaseURL: srv.URL, Tokens: mail.StaticToken("test"), HTTP: srv.Client()}
 	var logs []string
 	notices, on := prepareSecurityNotices(true, pool, accountsOf{now}, sky, func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) })
-	if notices == nil || !on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: on ") {
+	if notices == nil || !on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: on ") ||
+		!strings.Contains(notices.Prometheus(), "\nskylab_security_notices_enabled 1\n") {
 		t.Fatalf("on %v, logs %q", on, logs)
 	}
 	deliverers := map[mailoutbox.Kind]mailoutbox.Deliverer{}
@@ -131,9 +128,32 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 		t.Fatalf("told %+v", got)
 	}
 
+	// A sign-in account linked and removed, each told once; a sign-up is a
+	// REGISTER alone, and says nothing.
+	for i, typ := range []string{"FEDERATED_IDENTITY_LINK", "FEDERATED_IDENTITY_LINK", "REMOVE_FEDERATED_IDENTITY"} {
+		if duplicate, err := handle("link-"+typ, "e-skylab", typ, ""); err != nil || duplicate != (i == 1) {
+			t.Fatalf("%s: duplicate %v, %v", typ, duplicate, err)
+		}
+	}
+	if _, err := handle("sign-up", "e-skylab", "REGISTER", ""); err != nil || wakes != 1 {
+		t.Fatalf("a sign-up: %v, %d wakes", err, wakes)
+	}
+	pass()
+	if len(got) != 4 {
+		t.Fatalf("told %+v", got[2:])
+	}
+	titles = map[string]bool{got[2].Variables["EventTitle"]: true, got[3].Variables["EventTitle"]: true}
+	if !titles["Giriş hesabı bağlandı"] || !titles["Giriş hesabı kaldırıldı"] {
+		t.Fatalf("told %+v", got[2:])
+	}
+	got, wakes = got[:2], 0
+
 	// Another realm's, and a change of e-mail: that one the user sync finds.
 	if _, err := handle("e-3", "e-skylab-sandbox", "UPDATE_CREDENTIAL", "password"); !errors.Is(err, events.ErrUnrelated) {
 		t.Fatalf("another realm's: %v", err)
+	}
+	if _, err := handle("e-3l", "e-skylab-sandbox", "FEDERATED_IDENTITY_LINK", ""); !errors.Is(err, events.ErrUnrelated) {
+		t.Fatalf("another realm's link: %v", err)
 	}
 	if _, err := handle("e-4", "e-skylab", "UPDATE_EMAIL", ""); err != nil || wakes != 1 {
 		t.Fatalf("a change of e-mail: %v, %d wakes", err, wakes)
@@ -148,7 +168,8 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	}
 	logs = nil
 	notices, on = prepareSecurityNotices(false, pool, accountsOf{now}, sky, func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) })
-	if on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: off ") {
+	if on || len(logs) != 1 || !strings.HasPrefix(logs[0], "account security notices: off ") ||
+		!strings.Contains(notices.Prometheus(), "\nskylab_security_notices_enabled 0\n") {
 		t.Fatalf("on %v, logs %q", on, logs)
 	}
 	registerSecurityNotices(notices, deliverers)
@@ -156,6 +177,9 @@ func TestCredentialEventReachesSkyNotify(t *testing.T) {
 	handling.credentials = nil
 	if _, err := handle("e-6", "e-skylab", "UPDATE_CREDENTIAL", "password"); !errors.Is(err, events.ErrUnrelated) {
 		t.Fatalf("off: %v", err)
+	}
+	if _, err := handle("e-7", "e-skylab", "FEDERATED_IDENTITY_LINK", ""); !errors.Is(err, events.ErrUnrelated) {
+		t.Fatalf("a link while off: %v", err)
 	}
 	pass()
 	if len(got) != 3 || got[2].Variables["EventTitle"] != "Doğrulama uygulaması eklendi" {

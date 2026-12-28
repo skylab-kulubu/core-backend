@@ -16,7 +16,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/transit"
 	"github.com/skylab-kulubu/core-backend/internal/transit/transittest"
@@ -37,17 +36,12 @@ type recordsFixture struct {
 	subject         uuid.UUID
 	request         user.DeletionRequest
 	now             time.Time
-	// stepTimeout is the worker's StepTimeout; zero keeps its default.
-	stepTimeout time.Duration
 }
 
 func newRecordsFixture(t *testing.T) *recordsFixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := &recordsFixture{
 		pool: pool, users: user.NewPostgresStore(pool), media: media.NewPostgresStore(pool),
 		public: media.NewMemoryBlob(), private: media.NewMemoryBlob(), subject: uuid.New(),
@@ -96,7 +90,6 @@ func (f *recordsFixture) requestDeletion(t *testing.T, eraser account.MediaErase
 		AppPreferences:           appPreferencesErased{},
 		Services:                 erasedServices(),
 		Now:                      func() time.Time { return f.now }, Lease: time.Minute, AccessBlocker: &accountBlockWriter{},
-		StepTimeout: f.stepTimeout,
 	}, eraser)
 }
 
@@ -419,11 +412,52 @@ func TestEraseProfileMediaCallsNoEraserWithNothingToErase(t *testing.T) {
 	}
 }
 
+// stepClock is an eraser whose step ends when the test says so, not after a
+// real StepTimeout: that one bounds every step of a pass, so one short enough
+// to cut this step also cuts the others on a slow machine. Once ended, the
+// context of every Media left in the pass is past its deadline, as the
+// worker's own is.
+type stepClock struct {
+	account.MediaEraser
+	up chan struct{}
+}
+
+func newStepClock() *stepClock { return &stepClock{up: make(chan struct{})} }
+
+// restart gives the next pass its own time.
+func (c *stepClock) restart() { c.up = make(chan struct{}) }
+
+func (c *stepClock) end() { close(c.up) }
+
+func (c *stepClock) EnsureErased(ctx context.Context, id uuid.UUID, at time.Time) error {
+	if _, ok := ctx.Deadline(); !ok {
+		return errors.New("the worker gave the step no deadline")
+	}
+	return c.MediaEraser.EnsureErased(stepContext{Context: ctx, up: c.up}, id, at)
+}
+
+type stepContext struct {
+	context.Context
+	up chan struct{}
+}
+
+func (c stepContext) Done() <-chan struct{} { return c.up }
+
+func (c stepContext) Err() error {
+	select {
+	case <-c.up:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
 // stalledDelete is the buckets with one object's deletion hanging, once,
 // until the step's time is up.
 type stalledDelete struct {
 	media.Buckets
-	key string
+	key   string
+	clock *stepClock
 
 	mu      sync.Mutex
 	stalled bool
@@ -435,6 +469,7 @@ func (b *stalledDelete) Delete(ctx context.Context, key string) error {
 	b.stalled = b.stalled || stall
 	b.mu.Unlock()
 	if stall {
+		b.clock.end()
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -446,11 +481,11 @@ func (b *stalledDelete) Delete(ctx context.Context, key string) error {
 // comes again in 30 seconds; that pass erases the other two.
 func TestEraseProfileMediaGivesTheAttemptBackWhenItErasedSome(t *testing.T) {
 	f := newRecordsFixture(t)
-	f.stepTimeout = 2 * time.Second
 	answers := []media.Media{f.answerFile(t), f.answerFile(t), f.answerFile(t)}
 	slices.SortFunc(answers, func(a, b media.Media) int { return slices.Compare(a.ID[:], b.ID[:]) })
-	blobs := &stalledDelete{Buckets: f.buckets, key: answers[1].Key}
-	worker := f.requestDeletion(t, media.NewImmediateBlobEraser(f.media, blobs))
+	clock := newStepClock()
+	clock.MediaEraser = media.NewImmediateBlobEraser(f.media, &stalledDelete{Buckets: f.buckets, key: answers[1].Key, clock: clock})
+	worker := f.requestDeletion(t, clock)
 
 	worked, err := worker.RunOnce(context.Background())
 	if !worked || err == nil {
@@ -474,6 +509,7 @@ func TestEraseProfileMediaGivesTheAttemptBackWhenItErasedSome(t *testing.T) {
 	}
 
 	f.now = f.now.Add(30 * time.Second)
+	clock.restart()
 	if worked, err := worker.RunOnce(context.Background()); !worked || err != nil {
 		t.Fatalf("next pass worked=%v err=%v", worked, err)
 	}
@@ -732,18 +768,20 @@ func TestEraseProfileMediaPurgesALegacyUploadOnlyAnAnswerUses(t *testing.T) {
 }
 
 // slowMetadata is the buckets taking a while to rewrite an object's
-// metadata, as R2 does for a copy.
+// metadata, as R2 does for a copy: the step's time is up after left of them.
 type slowMetadata struct {
 	media.Buckets
-	delay time.Duration
+	left  int
+	clock *stepClock
 }
 
-func (b slowMetadata) SetMetadata(ctx context.Context, key string, meta media.BlobMetadata) error {
-	select {
-	case <-time.After(b.delay):
-	case <-ctx.Done():
+func (b *slowMetadata) SetMetadata(ctx context.Context, key string, meta media.BlobMetadata) error {
+	if b.left == 0 {
+		b.clock.end()
+		<-ctx.Done()
 		return ctx.Err()
 	}
+	b.left--
 	return b.Buckets.SetMetadata(ctx, key, meta)
 }
 
@@ -754,7 +792,6 @@ func (b slowMetadata) SetMetadata(ctx context.Context, key string, meta media.Bl
 // completion guard.
 func TestEraseProfileMediaFinishesFiftyUploadsOverSeveralPasses(t *testing.T) {
 	f := newRecordsFixture(t)
-	f.stepTimeout = time.Second
 	ctx := context.Background()
 	var posters, answers []media.Media
 	for range 45 {
@@ -773,13 +810,18 @@ func TestEraseProfileMediaFinishesFiftyUploadsOverSeveralPasses(t *testing.T) {
 	for range 5 {
 		answers = append(answers, f.answerFile(t))
 	}
-	worker := f.requestDeletion(t, media.NewImmediateBlobEraser(f.media, slowMetadata{Buckets: f.buckets, delay: 60 * time.Millisecond}))
+	clock := newStepClock()
+	blobs := &slowMetadata{Buckets: f.buckets, clock: clock}
+	clock.MediaEraser = media.NewImmediateBlobEraser(f.media, blobs)
+	worker := f.requestDeletion(t, clock)
 
 	passes := 0
 	for !f.completed(t) {
 		if passes++; passes > 20 {
 			t.Fatal("no pass finished the step")
 		}
+		clock.restart()
+		blobs.left = 15
 		worked, err := worker.RunOnce(ctx)
 		if !worked {
 			t.Fatalf("pass %d was not claimed", passes)
@@ -792,8 +834,9 @@ func TestEraseProfileMediaFinishesFiftyUploadsOverSeveralPasses(t *testing.T) {
 		}
 		f.now = f.now.Add(30 * time.Second)
 	}
-	if passes < 2 {
-		t.Fatalf("one pass erased all fifty uploads; the step timeout did not cut it")
+	// 45 posters, 15 a pass.
+	if passes != 3 {
+		t.Fatalf("the fifty uploads took %d passes, want 3", passes)
 	}
 	if got := f.recorded(t); len(got) != 0 {
 		t.Fatalf("%d records left", len(got))

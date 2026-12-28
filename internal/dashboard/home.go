@@ -36,8 +36,8 @@ const (
 // against the period before.
 type Home struct {
 	// Todo is nil for a caller who can act on none of its items: who may
-	// edit no Event, issue no certificate and handle no data subject
-	// request.
+	// edit no Event, issue no certificate, handle no data subject request and
+	// set no membership year.
 	Todo *Todo `json:"todo"`
 	Week Week  `json:"week"`
 	// Compare is nil for a caller the summary covers no Event of and who
@@ -73,6 +73,9 @@ type Todo struct {
 	// SubjectRequests is nil for a caller who may not handle data subject
 	// requests.
 	SubjectRequests *SubjectRequestCounts `json:"subjectRequests"`
+	// MembershipYear is nil when no membership year waits to be set, and for
+	// a caller who does not set them.
+	MembershipYear *MembershipYear `json:"membershipYear"`
 }
 
 type TodoEvent struct {
@@ -197,14 +200,14 @@ type HomeStore interface {
 // home builds Home. all are every current Event, covered the ones whose
 // applications p may read; daily their applications per day since
 // seriesStart.
-func (s *service) home(ctx context.Context, p authz.Principal, now time.Time, all, covered []event.Event, daily map[uuid.UUID]map[string]int, members *Members, registered []time.Time) (*Home, error) {
+func (s *service) home(ctx context.Context, p authz.Principal, now time.Time, all, covered []event.Event, daily map[uuid.UUID]map[string]int, members *Members, registered []time.Time, years clubYears) (*Home, error) {
 	today := startOfDay(now, s.loc)
 	out := &Home{
 		Week:  Week{From: today.UTC(), To: today.AddDate(0, 0, WeekDays).UTC(), Events: []WeekEvent{}, Sessions: []WeekSession{}},
 		Daily: []DailyActivity{}, Monthly: []MonthlyActivity{}, Teams: []TeamActivity{},
 	}
 
-	todo, err := s.todo(ctx, p, now, today, covered)
+	todo, err := s.todo(ctx, p, now, today, covered, years)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +247,7 @@ func (s *service) home(ctx context.Context, p authz.Principal, now time.Time, al
 	return out, nil
 }
 
-func (s *service) todo(ctx context.Context, p authz.Principal, now, today time.Time, covered []event.Event) (*Todo, error) {
+func (s *service) todo(ctx context.Context, p authz.Principal, now, today time.Time, covered []event.Event, years clubYears) (*Todo, error) {
 	// Decided per Event: its Co-organizers are its own
 	// (docs/co-organizers.md).
 	canEdit := func(e event.Event) bool {
@@ -255,8 +258,8 @@ func (s *service) todo(ctx context.Context, p authz.Principal, now, today time.T
 	}
 	handlesRequests := p.Product == "" && s.authz.Allow(p, authz.Resource{Type: authz.TypeSubjectRequest}, authz.Update)
 
-	acts := handlesRequests
-	out := &Todo{Drafts: []TodoEvent{}, Incomplete: []IncompleteEvent{}, FailedCertificates: []FailedCertificates{}}
+	acts := handlesRequests || years.sets
+	out := &Todo{MembershipYear: years.yearToSet(now), Drafts: []TodoEvent{}, Incomplete: []IncompleteEvent{}, FailedCertificates: []FailedCertificates{}}
 	soonEnd := today.AddDate(0, 0, SoonDays)
 	soon := make([]event.Event, 0)
 	issued := make([]uuid.UUID, 0)

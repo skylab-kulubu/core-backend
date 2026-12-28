@@ -16,7 +16,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -36,10 +35,7 @@ type pgAuto struct {
 func newPGAuto(t *testing.T) pgAuto {
 	t.Helper()
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	users := user.NewPostgresStore(pool)
 	f := pgAuto{pool: pool, events: event.NewPostgresStore(pool), mail: &autoMail{}, leaderID: uuid.New()}
 	if _, _, err := users.Upsert(ctx, user.User{ID: f.leaderID, Email: "lider@example.com", FirstName: "Lider", LastName: "ARTLAB"}); err != nil {

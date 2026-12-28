@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/workspace"
 )
 
@@ -33,6 +34,8 @@ func NewWorkspaceHandler(svc *workspace.Service) *WorkspaceHandler {
 // (workspace.Service).
 type WorkspaceCapabilitiesSource interface {
 	CapabilitiesFor(ctx context.Context, p authz.Principal) (workspace.Capabilities, error)
+	// NoticesOn reports whether the workspaces have notices (TEAM_NOTICES).
+	NoticesOn() bool
 }
 
 // decodeStrict reads a JSON body into out: an unknown field, a second
@@ -54,6 +57,7 @@ func workspaceError(c fiber.Ctx, err error) error {
 	var refused *workspace.ProblemError
 	var limited *workspace.RateLimitError
 	var ambiguous *workspace.AmbiguousError
+	var invalid *workspace.InvalidError
 	switch {
 	case errors.As(err, &limited):
 		seconds := int(math.Ceil(limited.RetryAfter.Seconds()))
@@ -66,13 +70,17 @@ func workspaceError(c fiber.Ctx, err error) error {
 			fiber.Map{"options": ambiguous.Options})
 	case errors.As(err, &refused):
 		title := http.StatusText(refused.Status)
-		return problemDetailCode(c, refused.Status, title, refused.Detail, refused.Code)
+		return problemWithFields(c, refused.Status, title, refused.Detail, refused.Code, refused.Fields)
 	case errors.Is(err, workspace.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, workspace.ErrForbidden):
 		return problem(c, fiber.StatusForbidden, "Forbidden")
+	case errors.As(err, &invalid) && invalid.Field != "":
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "workspace_invalid", fiber.Map{"field": invalid.Field})
 	case errors.Is(err, workspace.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "workspace_invalid")
+	case errors.Is(err, teamaudit.ErrUnavailable):
+		return problemDetailCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "the audit record cannot be written now", auditUnavailableCode)
 	case errors.Is(err, workspace.ErrUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "30")
@@ -104,7 +112,7 @@ func workspaceAnswer(c fiber.Ctx, status int, v any) error {
 // MyWork answers GET /v1/users/me/work.
 //
 //	@Summary		İşlerim'i getir
-//	@Description	Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Girişli kişinin İşlerim sayfası: çalışma alanı açık olan ve üyesi ya da Lideri olduğu üst ekipler (teams, oradaki rolüyle: leader, subteam_leader, member; Keycloak'tan şimdi okunur), bu ekiplerin bugün (İstanbul) ve sonraki 14 gündeki planlı ve açık toplantılarından kapsamını okuduğu toplantılar (meetings, başlangıca göre; her birinde kendi yoklaması mine ve ekibi team), kendi yoklama oranları (attendanceRates: ekip ve döneme göre Var, Geç, Mazeretli, Yok sayıları; rate = (Var + Geç) / (Var + Geç + Yok), bölünecek yoksa null; current bugünün dönemi; yalnız kapanmış ve arşivde olmayan toplantılar) ve yayımlanmış görevlerdeki açık atamaları (tasks: assigned, submitted, returned; teslim tarihi 30 gün öncesinden sonra olanlar, kişinin kendi teslim tarihine göre; assignment'ta canSubmit ve gerekirse submitRefusal) ve oy verebileceği açık oylamalar (polls: kapanışı en yakın önce; voted kişinin oyu olup olmadığı, ekibi team) ve okuduğu ekip notları (notices: şimdi sabitli ya da son 14 günde yazılmış, en çok 10, sabitlenenler önce, sonra yeniden eskiye, ekibi team; TEAM_NOTICES off iken boş). Ekibi yoksa listeler boş. Başkasının oranını kimse görmez. Yetki: her kişi; servis hesabı 403. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				getMyWork
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -130,7 +138,7 @@ func (h *WorkspaceHandler) MyWork(c fiber.Ctx) error {
 // Get answers GET /v1/workspaces/{groupId}.
 //
 //	@Summary		Çalışma alanı özetini getir
-//	@Description	Ekibin çalışma alanı özeti: ekip (team), çağıranın rolü (role: leader bütün ekibi yönetir; privileged ADMIN, YK; subteam_leader bir alt ekibi yönetir; member; reader DK ya da global:read, üye değilse), can (read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler (subTeams, kapsam seçicisi için; canManage her birinin) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused; PUT /v1/groups/{id}/settings yazar). Yetki: çalışma alanını okuyan kişi: ekipte ya da altındaki bir grupta üye, ekibi ya da bir alt ekibini yöneten Lider, Privileged (ADMIN, YK: workspace:manage), Privileged okuyucu (DK, global:read); öteki kişiler ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
+//	@Description	Ekibin çalışma alanı özeti: ekip (team), çağıranın rolü (role: leader bütün ekibi yönetir; privileged ADMIN, YK; subteam_leader bir alt ekibi yönetir; member; reader DK ya da global:read, üye değilse), can (read; manage bütün ekip için; manageSome en az bir alt ekip için), alt ekipler (subTeams, kapsam seçicisi için; canManage her birinin) ve ekip ayarları (settings: lateAfterMinutes, absenceNoticeExcused, memberResources; PUT /v1/groups/{id}/settings yazar). Yetki: çalışma alanını okuyan kişi: ekipte ya da altındaki bir grupta üye, ekibi ya da bir alt ekibini yöneten Lider, Privileged (ADMIN, YK: workspace:manage), Privileged okuyucu (DK, global:read); öteki kişiler ve servis hesabı 403. groupId üst ekibin (/UYELER/<alan>/<ekip>) Keycloak grup kimliğidir, kodu değil; alt ekip ya da çalışma alanı açık olmayan ekip 404. Rota yalnız TEAM_WORKSPACE pilot ya da on iken var (off iken 404); pilotta yalnız TEAM_WORKSPACE_PILOT_TEAMS'te adı geçen ekiplerin çalışma alanı açık. Keycloak okunamazsa 503 directory_unavailable (Retry-After: 30). Yanıt önbelleğe alınmaz.
 //	@ID				getWorkspace
 //	@Tags			Çalışma alanı
 //	@Security		keycloak
@@ -208,7 +216,7 @@ func (h *WorkspaceHandler) CreateSeries(c fiber.Ctx) error {
 	}
 	var in workspace.SeriesInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	series, err := h.svc.CreateSeries(c.Context(), p, c.Params("groupId"), in)
 	if err != nil {
@@ -248,7 +256,7 @@ func (h *WorkspaceHandler) UpdateSeries(c fiber.Ctx) error {
 	}
 	var in workspace.SeriesInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	series, err := h.svc.UpdateSeries(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -323,7 +331,7 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 		if raw := strings.TrimSpace(c.Query(name)); raw != "" {
 			t, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, name)
 			}
 			*target = &t
 		}
@@ -332,7 +340,7 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 		if raw := strings.TrimSpace(c.Query(name)); raw != "" {
 			id, err := uuid.Parse(raw)
 			if err != nil {
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, name)
 			}
 			*target = &id
 		}
@@ -344,13 +352,13 @@ func (h *WorkspaceHandler) ListMeetings(c fiber.Ctx) error {
 			case workspace.StatusScheduled, workspace.StatusOpen, workspace.StatusClosed, workspace.StatusCancelled:
 				q.Statuses = append(q.Statuses, st)
 			default:
-				return problem(c, fiber.StatusBadRequest, "Bad Request")
+				return badQuery(c, "status")
 			}
 		}
 	}
 	if raw := strings.TrimSpace(c.Query("scope")); raw != "" {
 		if _, err := uuid.Parse(raw); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "scope")
 		}
 		q.Scope = raw
 	}
@@ -388,7 +396,7 @@ func (h *WorkspaceHandler) CreateMeeting(c fiber.Ctx) error {
 	}
 	var in workspace.MeetingInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	m, err := h.svc.CreateMeeting(c.Context(), p, c.Params("groupId"), in)
 	if err != nil {
@@ -467,7 +475,7 @@ func (h *WorkspaceHandler) UpdateMeeting(c fiber.Ctx) error {
 	}
 	var in workspace.MeetingInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	m, err := h.svc.UpdateMeeting(c.Context(), p, c.Params("groupId"), id, in)
 	if err != nil {
@@ -565,7 +573,7 @@ func (h *WorkspaceHandler) CheckIn(c fiber.Ctx) error {
 	}
 	var in workspace.CheckInInput
 	if err := decodeStrict(c.Body(), &in); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	result, err := h.svc.CheckIn(c.Context(), p, in)
 	if err != nil {
@@ -756,7 +764,7 @@ func (h *WorkspaceHandler) Mark(c fiber.Ctx) error {
 	}
 	var body markBody
 	if err := decodeStrict(c.Body(), &body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	row, err := h.svc.Mark(c.Context(), p, c.Params("groupId"), id, userID, body.Status)
 	if err != nil {
@@ -798,7 +806,7 @@ func (h *WorkspaceHandler) PutNotice(c fiber.Ctx) error {
 	var body noticeBody
 	if len(bytes.TrimSpace(requestBody(c))) > 0 {
 		if err := decodeStrict(c.Body(), &body); err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badBody(c)
 		}
 	}
 	notice, err := h.svc.PutNotice(c.Context(), p, c.Params("groupId"), id, body.Note)

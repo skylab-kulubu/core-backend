@@ -83,6 +83,8 @@ type record struct {
 	// what inscribed stores (it drops a null field) and hands back.
 	JSON   []byte
 	Digest string
+	// Shared is where the News's shared short link goes; empty without a page.
+	Shared string
 	// Waiting are the attachments left out while their malware scan runs.
 	Waiting int
 }
@@ -106,7 +108,11 @@ func (s *Service) record(ctx context.Context, n News, v Version) (record, error)
 			return record{}, err
 		}
 	}
-	out := record{Slug: p.Slug}
+	owner, err := s.ownerOf(ctx, c, n)
+	if err != nil {
+		return record{}, err
+	}
+	out := record{Slug: p.Slug, Shared: s.sharedTarget(owner, n, v)}
 	data := map[string]any{
 		"title": p.Title, "body": p.Body, "kind": p.Kind, "author": p.Author, "audience": AudienceEveryone,
 		"featured": p.FeaturedUntil != nil, "coreId": p.NewsID.String(), "coreVersion": p.VersionNumber,

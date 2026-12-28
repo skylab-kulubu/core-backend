@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strconv"
 	"strings"
@@ -109,6 +110,16 @@ type WatchdogConfig struct {
 	Now        func() time.Time
 	// Attention receives each event once while its state lasts in this process.
 	Attention func(Attention)
+	// AttentionLock picks the replica that announces; nil announces in every
+	// process.
+	AttentionLock AttentionLock
+}
+
+// AttentionLock is held by one replica at a time (sessionlock.Lock).
+type AttentionLock interface {
+	// Hold takes the lock if it is free, without waiting for its holder.
+	Hold(context.Context) (bool, error)
+	Release()
 }
 
 // Watchdog counts open, overdue and manual-intervention requests for the
@@ -138,7 +149,8 @@ func NewWatchdog(store WatchdogStore, gauges *ErasureGauges, config WatchdogConf
 	return &Watchdog{store: store, gauges: gauges, config: config, announced: map[attentionKey]bool{}}
 }
 
-// RunOnce counts once. A failed count leaves the last published values.
+// RunOnce counts once. A failed count leaves the last published values. The
+// gauges are published whichever replica announces.
 func (w *Watchdog) RunOnce(ctx context.Context) error {
 	requests, err := w.store.OpenDeletionRequests(ctx)
 	if err != nil {
@@ -147,7 +159,7 @@ func (w *Watchdog) RunOnce(ctx context.Context) error {
 	now := w.config.Now()
 	var open, overdue, manual int
 	var oldest time.Time
-	current := make(map[attentionKey]bool)
+	var attention []Attention
 	for _, request := range requests {
 		if request.Status == user.DeletionRequestCompleted {
 			continue
@@ -158,29 +170,60 @@ func (w *Watchdog) RunOnce(ctx context.Context) error {
 		}
 		if request.Status == user.DeletionRequestManualIntervention {
 			manual++
-			w.announce(current, request, AttentionManualIntervention)
+			attention = append(attention, attentionFor(request, AttentionManualIntervention))
 		}
 		if !now.Before(request.CreatedAt.Add(w.config.AlertAfter)) {
 			overdue++
-			w.announce(current, request, AttentionOverdue)
+			attention = append(attention, attentionFor(request, AttentionOverdue))
 		}
 	}
-	w.announced = current
+	announceErr := w.announce(ctx, attention)
 	var oldestAge time.Duration
 	if !oldest.IsZero() && now.After(oldest) {
 		oldestAge = now.Sub(oldest)
 	}
 	w.gauges.set(open, overdue, manual, oldestAge)
-	return nil
+	return announceErr
 }
 
-func (w *Watchdog) announce(current map[attentionKey]bool, request user.DeletionRequest, reason string) {
-	key := attentionKey{request: request.ID, reason: reason}
-	current[key] = true
-	if w.announced[key] {
-		return
+// announce passes on what this process has not announced yet, if it is the
+// replica that announces: the one that holds the lock, kept from count to
+// count while any request needs attention. The others remember nothing as
+// announced, so the one that takes over from a holder that stopped announces
+// what still lasts, as a restarted core does. A lock that cannot be asked
+// for never costs an event: it is announced and the error returned.
+func (w *Watchdog) announce(ctx context.Context, attention []Attention) error {
+	var lockErr error
+	if lock := w.config.AttentionLock; lock != nil {
+		if len(attention) == 0 {
+			lock.Release()
+		} else {
+			held, err := lock.Hold(ctx)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				lockErr = fmt.Errorf("attention lock: %w", err)
+			} else if !held {
+				w.announced = nil
+				return nil
+			}
+		}
 	}
-	w.config.Attention(Attention{RequestID: request.ID, Reason: reason, Step: stepOf(request.LastErrorCode), Code: request.LastErrorCode})
+	current := make(map[attentionKey]bool, len(attention))
+	for _, event := range attention {
+		key := attentionKey{request: event.RequestID, reason: event.Reason}
+		current[key] = true
+		if !w.announced[key] {
+			w.config.Attention(event)
+		}
+	}
+	w.announced = current
+	return lockErr
+}
+
+func attentionFor(request user.DeletionRequest, reason string) Attention {
+	return Attention{RequestID: request.ID, Reason: reason, Step: stepOf(request.LastErrorCode), Code: request.LastErrorCode}
 }
 
 // stepOf names the step a stored error code belongs to, or "" when the code
@@ -203,6 +246,9 @@ func MaintainWatchdog(ctx context.Context, watchdog *Watchdog, interval time.Dur
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		if lock := watchdog.config.AttentionLock; lock != nil {
+			defer lock.Release()
+		}
 		for {
 			if err := watchdog.RunOnce(ctx); err != nil && onError != nil {
 				onError(err)

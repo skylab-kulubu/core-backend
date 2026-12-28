@@ -57,7 +57,7 @@ type Person struct {
 	// memory directory reports a person enabled until its DisableUser).
 	// Read-link issuance uses it to decide whether to ensure a core row for
 	// a person core has none for, and the group count report to leave out
-	// users who get no token. Nothing else branches on it, and it is never
+	// users who get no token, and a Team's Leaders to tell who still serves. Nothing else branches on it, and it is never
 	// part of an answer.
 	Enabled bool `json:"-"`
 	// ServiceAccount is whether the account is a client's service account
@@ -84,6 +84,10 @@ type GroupMember struct {
 	Person
 	SourceGroupID   string `json:"sourceGroupId,omitempty"`
 	SourceGroupPath string `json:"sourceGroupPath,omitempty"`
+	// YearMember is whether the person is a member of the club's year today is
+	// in (docs/club-membership.md). It is left out, not null, for a caller who
+	// may not see it, and for everyone when today is in no year.
+	YearMember *bool `json:"yearMember,omitempty"`
 }
 
 type ClientRole struct {

@@ -75,6 +75,11 @@ gets to see or use another person's Ticket.
 | An account is opened or an address verified | Keycloak's `REGISTER`, `UPDATE_EMAIL`, `UPDATE_PROFILE` (sky-account's Personal e-mail confirmation) and admin `USER` events wake the user sync ([user-sync.md](user-sync.md)); its pass ends by reading the directory anew and linking (`sync`). A verification without such an event waits for the 5-minute pass. |
 | Once | `core-backend guest-account-link -apply` turns linking on and links what there is (`bulk`). |
 
+The same pass links the club memberships recorded for an address, by the rule
+above ([club-membership.md](club-membership.md#linking)). They follow
+`CLUB_MEMBERSHIP`, not the switch below, and no form of the command touches
+them.
+
 **The switch.** `guest_account_link_settings.enabled_at`: NULL links nothing
 anywhere, not even a new Ticket. The migration leaves it off. `-apply` turns it
 on, then links; `-off` and `-undo` turn it off. Every link's own write reads
@@ -154,6 +159,13 @@ runs it on the production server.
 Log line of a pass that linked something:
 `{"event":"guest_account_link","source":"sync","tickets_linked":1,…}`.
 A failure: `{"event":"guest_account_link_failed","level":"warn","stage":"switch|directory|database",…}`.
+
+## Telling the person
+
+With `RECORD_NOTIFICATION=on` a person whose guest Tickets or certificates the
+user sync's pass linked gets one inbox item with their number
+([record-notices.md](record-notices.md)). A Ticket written linked has its own
+mail, and the one-time command tells nobody.
 
 ## Rolling back
 

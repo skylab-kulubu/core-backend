@@ -184,6 +184,16 @@ func TestServiceMemberSettingOff(t *testing.T) {
 	if _, err := f.svc.Create(t.Context(), agcMember, f.event.ID, competition.CreateInput{Name: "x"}); !errors.Is(err, competition.ErrForbidden) {
 		t.Errorf("create: %v", err)
 	}
+	outsider := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/ARGE/WEBLAB/LIDERLER"}}
+	for _, p := range []authz.Principal{agcMember, outsider} {
+		if _, err := f.svc.AddEntrantsFromAttendance(t.Context(), p, c.ID, competition.AttendanceAll); !errors.Is(err, competition.ErrForbidden) {
+			t.Errorf("%v adds who came: %v", p.Groups, err)
+		}
+		// Before the list is looked at.
+		if _, err := f.svc.SetScores(t.Context(), p, c.ID, competition.ScoresInput{}); !errors.Is(err, competition.ErrForbidden) {
+			t.Errorf("%v writes scores: %v", p.Groups, err)
+		}
+	}
 	if _, err := f.svc.EntrantCandidates(t.Context(), agcLeader, c.ID, competition.CandidateFilter{Query: string(make([]rune, 101))}); !errors.Is(err, competition.ErrInvalid) {
 		t.Errorf("a long q: %v", err)
 	}

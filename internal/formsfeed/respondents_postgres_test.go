@@ -233,6 +233,35 @@ func TestSendingUnticketedRespondents(t *testing.T) {
 	if _, _, err := w.rs.Send(ctx, authz.Principal{ID: uuid.NewString()}, w.ev.ID, formsfeed.Selection{IDs: ids}); !errors.Is(err, formsfeed.ErrMappingForbidden) {
 		t.Fatalf("a stranger: %v", err)
 	}
+	// The service decides on its own, whatever a route lets through: the
+	// zero id names no Event even for an editor, and a Principal with no
+	// person reads and sends nothing.
+	for _, tc := range []struct {
+		name string
+		p    authz.Principal
+		ev   uuid.UUID
+		want error
+	}{
+		{"an editor, the zero id", w.editor, uuid.Nil, formsfeed.ErrMappingEventNotFound},
+		{"nobody, the zero id", authz.Principal{}, uuid.Nil, formsfeed.ErrMappingEventNotFound},
+		{"nobody", authz.Principal{}, w.ev.ID, formsfeed.ErrMappingForbidden},
+	} {
+		if page, _, err := w.rs.List(ctx, tc.p, tc.ev, formsfeed.RespondentQuery{}); !errors.Is(err, tc.want) || len(page.Items) != 0 {
+			t.Errorf("%s lists %d: %v", tc.name, len(page.Items), err)
+		}
+		if _, err := w.rs.Preview(ctx, tc.p, tc.ev, formsfeed.Selection{All: true}); !errors.Is(err, tc.want) {
+			t.Errorf("%s previews: %v", tc.name, err)
+		}
+		if _, job, err := w.rs.Send(ctx, tc.p, tc.ev, formsfeed.Selection{All: true}); !errors.Is(err, tc.want) || job != nil {
+			t.Errorf("%s sends: %v %v", tc.name, job, err)
+		}
+		if _, err := w.rs.Job(ctx, tc.p, tc.ev, uuid.New()); !errors.Is(err, tc.want) {
+			t.Errorf("%s reads a job: %v", tc.name, err)
+		}
+	}
+	if n := w.count(t, `SELECT count(*) FROM tickets WHERE event_id = $1`, w.ev.ID); n != 0 {
+		t.Fatalf("%d Tickets before the first send", n)
+	}
 
 	res, job, err := w.rs.Send(ctx, w.editor, w.ev.ID, formsfeed.Selection{IDs: []uuid.UUID{ids[0], pending}})
 	if err != nil || job != nil || res != (formsfeed.SendResult{Recorded: 1, Skipped: 1}) {

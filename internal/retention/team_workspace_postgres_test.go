@@ -2,6 +2,7 @@ package retention_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,12 @@ func TestTeamWorkspaceRules(t *testing.T) {
 	// rule deletes whatever TEAM_WORKSPACE says (no workspace runs here).
 	exec(t, pool, `INSERT INTO team_checkin_failures (user_id, failed_at) VALUES ($1, $2), ($1, $3)`, person, at(2*day), at(time.Hour))
 
+	// A repeated request is told from a new one for 30 days.
+	for ago, hash := range map[time.Duration]string{31 * day: strings.Repeat("a", 64), 29 * day: strings.Repeat("b", 64)} {
+		exec(t, pool, `INSERT INTO team_action_item_requests (meeting_id, user_id, request_hash, body_hash, task_id, created_at)
+			VALUES ($1, $2, $3, $3, $4, $5)`, recent, person, hash, uuid.New(), at(ago))
+	}
+
 	now := testNow
 	s := sweeper(pool, dryRunConfig(), &now, nil)
 	only := func(mode retention.Mode, rule string) retention.RuleResult {
@@ -74,7 +81,7 @@ func TestTeamWorkspaceRules(t *testing.T) {
 		}
 		return results(report)[rule]
 	}
-	for rule, n := range map[string]int64{"team_absence_notes": 1, "team_attendance_changes_age": 1, "team_attendance_people": 1, "team_checkin_failures_age": 1} {
+	for rule, n := range map[string]int64{"team_absence_notes": 1, "team_attendance_changes_age": 1, "team_attendance_people": 1, "team_checkin_failures_age": 1, "team_action_item_requests_age": 1} {
 		if r := only(retention.ModeDryRun, rule); r.Matched != n || r.Changed != 0 {
 			t.Fatalf("%s dry run %+v", rule, r)
 		}
@@ -86,7 +93,7 @@ func TestTeamWorkspaceRules(t *testing.T) {
 		}
 	}
 	for id, want := range map[uuid.UUID]bool{oldRow: false, noSeasonRow: true, recentRow: true} {
-		if named := scalar[bool](t, pool, `SELECT user_id IS NOT NULL FROM team_meeting_attendance WHERE id = $1`, id); named != want {
+		if named := scalar[bool](t, pool, `SELECT user_id IS NOT NULL AND person_removed_at IS NULL FROM team_meeting_attendance WHERE id = $1 AND (user_id IS NULL) = (person_removed_at IS NOT NULL)`, id); named != want {
 			t.Errorf("row %s named %v, want %v", id, named, want)
 		}
 	}
@@ -104,5 +111,8 @@ func TestTeamWorkspaceRules(t *testing.T) {
 	}
 	if got := scalar[int](t, pool, `SELECT count(*) FROM team_checkin_failures`); got != 1 {
 		t.Fatalf("%d wrong code rows left", got)
+	}
+	if got := scalar[string](t, pool, `SELECT string_agg(left(request_hash, 1), ',') FROM team_action_item_requests`); got != "b" {
+		t.Fatalf("requests left %q", got)
 	}
 }

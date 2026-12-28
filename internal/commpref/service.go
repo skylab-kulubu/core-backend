@@ -61,6 +61,8 @@ type Service struct {
 	// otherPeople are other records of people that go with the
 	// preferences of a person Keycloak no longer has (App preferences).
 	otherPeople []PeopleRecords
+	// closures is the sender's record of closed addresses; nil: not asked.
+	closures *addressClosures
 
 	treeMu   sync.Mutex
 	cached   *Tree
@@ -125,12 +127,14 @@ func (s *Service) tree(ctx context.Context) (*Tree, error) {
 type Cell struct {
 	// Explicit is the person's own choice on this switch, null when none.
 	Explicit *bool `json:"explicit"`
-	// Enabled is the switch's value, the master switch not applied.
+	// Enabled is the switch's value, the master switch not applied. A News
+	// switch is off while the person's address is closed at the sender and they
+	// did not turn the category on since, whatever Explicit and Origin say.
 	Enabled bool   `json:"enabled"`
 	Origin  Origin `json:"origin"`
 	// From is the team the value comes from when it is not the switch's
-	// own: an explicit choice above it (Karar D5) or, for a default, the
-	// team above the person is in (Y1).
+	// own: an explicit choice above it or, for a default, the team
+	// above the person is in.
 	From string `json:"from,omitempty"`
 	// Effective is whether the message goes: enabled and the channel's
 	// master switch on.
@@ -191,14 +195,14 @@ type Screen struct {
 	// Teams are the person's teams, as trees from their top teams, every
 	// sub-team included.
 	Teams []TeamRow `json:"teams"`
-	// Following are the other teams the person made a choice on (Karar
-	// D7: following is off by default), as trees.
+	// Following are the other teams the person made a choice on
+	// (following is off by default), as trees.
 	Following []TeamRow `json:"following"`
 	// Followable are the publicly listed teams outside both lists.
 	Followable []TeamRef `json:"followable"`
 	// Tracking is whether the person is tracked (TrackingState): no
-	// channel, no category of the lists above. Kept for one release after
-	// B9 for an older Account center.
+	// channel, no category of the lists above. Kept only for an older
+	// Account center.
 	Tracking TrackingState `json:"tracking"`
 	// Partial marks the answer to a PUT that needed no team tree (tracking,
 	// Event notifications) while Keycloak did not answer: push's master
@@ -220,6 +224,7 @@ func (s *Service) Mine(ctx context.Context, person uuid.UUID) (Screen, error) {
 	if !s.Enabled() {
 		return Screen{}, ErrDisabled
 	}
+	closed := s.addressClosed(ctx, person)
 	tree, err := s.tree(ctx)
 	if err != nil {
 		return Screen{}, err
@@ -232,12 +237,14 @@ func (s *Service) Mine(ctx context.Context, person uuid.UUID) (Screen, error) {
 	if err != nil {
 		return Screen{}, err
 	}
-	return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings), nil
+	return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings, closed()), nil
 }
 
-// screen is the screen with its tracking switch.
-func (s *Service) screen(tree *Tree, m Membership, settings []Setting) Screen {
+// screen is the screen as the next News send applies it (closedAt:
+// addressClosed), with its tracking switch.
+func (s *Service) screen(tree *Tree, m Membership, settings []Setting, closedAt time.Time) Screen {
 	out := screen(tree, m, settings)
+	closeNews(&out, settings, closedAt)
 	out.Tracking = trackingState(s.TrackingMode())
 	return out
 }
@@ -439,11 +446,12 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	if err := s.store.Apply(ctx, person, changes, SourceAccountCenter, s.now().UTC()); err != nil {
 		return Screen{}, err
 	}
+	closed := s.addressClosed(ctx, person)
 	settings, err := s.store.List(ctx, person)
 	if err != nil {
 		return Screen{}, err
 	}
-	return s.screen(tree, m, settings), nil
+	return s.screen(tree, m, settings, closed()), nil
 }
 
 // partialScreen is the answer to a PUT that needed no team tree while
@@ -614,6 +622,17 @@ type groupListerComplete interface {
 	ListGroupsComplete(ctx context.Context) ([]identity.Group, error)
 }
 
+// listAllGroups reads dir's whole Group list. A list Keycloak read with a
+// branch missing is identity.ErrIncompleteGroups.
+func listAllGroups(ctx context.Context, dir interface {
+	ListGroups(ctx context.Context) ([]identity.Group, error)
+}) ([]identity.Group, error) {
+	if complete, ok := dir.(groupListerComplete); ok {
+		return complete.ListGroupsComplete(ctx)
+	}
+	return dir.ListGroups(ctx)
+}
+
 // RemoveDeletedTeams deletes the rows of teams whose Group is gone from
 // Keycloak. It deletes nothing, and says why, on a list it cannot trust: a
 // list without /UYELER, a list Keycloak read with a branch missing, more
@@ -626,12 +645,7 @@ func (s *Service) RemoveDeletedTeams(ctx context.Context) (int64, error) {
 	if err != nil || len(ids) == 0 {
 		return 0, err
 	}
-	var groups []identity.Group
-	if complete, ok := s.dir.(groupListerComplete); ok {
-		groups, err = complete.ListGroupsComplete(ctx)
-	} else {
-		groups, err = s.dir.ListGroups(ctx)
-	}
+	groups, err := listAllGroups(ctx, s.dir)
 	if errors.Is(err, identity.ErrIncompleteGroups) {
 		return 0, s.refuseTeamCleanup("incomplete_list", errIncompleteGroupList)
 	}

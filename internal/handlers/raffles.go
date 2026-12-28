@@ -10,12 +10,13 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/raffle"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // Raffles is an Event's raffles (raffle.Service).
 type Raffles interface {
 	Preview(ctx context.Context, p authz.Principal, eventID uuid.UUID, c raffle.Criteria) (raffle.Preview, error)
-	Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID, req raffle.Request) (raffle.Raffle, error)
+	Draw(ctx context.Context, p authz.Principal, eventID uuid.UUID, req raffle.Request, requestKey string) (raffle.Raffle, error)
 	List(ctx context.Context, p authz.Principal, eventID uuid.UUID) ([]raffle.Summary, error)
 	Get(ctx context.Context, p authz.Principal, eventID, raffleID uuid.UUID) (raffle.Raffle, error)
 	Verification(ctx context.Context, p authz.Principal, eventID, raffleID uuid.UUID) (raffle.Verification, error)
@@ -123,20 +124,21 @@ func (h *RaffleHandler) Preview(c fiber.Ctx) error {
 // (auditContext): without them it is refused 503 and nothing is drawn.
 //
 //	@Summary		Çekiliş yap
-//	@Description	Ölçütlere uyan biletler arasından winners (1–100) kazanan ve alternates (0–100) yedek çeker; yedekler kazananlardan arta kalanla sınırlanır. title en çok 120 karakter, boşsa "Çekiliş". Kazanandan az aday varsa 409 raffle_too_few_candidates (eligible: aday sayısı). Çekiliş crypto/rand ile ve doğrulanabilir (sky-raffle-v1): kayıt uygun biletleri, listenin özetini, tohumu ve algoritmayı tutar. Önce Ekip denetim kaydı açılır; açılamazsa çekilmez (503 audit_unavailable). Kimse e-postalanmaz. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) okuyamaz da (403); servis hesabı reddedilir. Kapı görevlisi bu yetkiyi taşımaz. Taslağı göremeyene 404, görüp yetkisi olmayana 403. Arşivdeki etkinlik 404. Yanıt saklanmaz (no-store).
+//	@Description	Ölçütlere uyan biletler arasından winners (1–100) kazanan ve alternates (0–100) yedek çeker; yedekler kazananlardan arta kalanla sınırlanır. title en çok 120 karakter, boşsa "Çekiliş". Kazanandan az aday varsa 409 raffle_too_few_candidates (eligible: aday sayısı). Çekiliş crypto/rand ile ve doğrulanabilir (sky-raffle-v1): kayıt uygun biletleri, listenin özetini, tohumu ve algoritmayı tutar. Önce Ekip denetim kaydı açılır; açılamazsa çekilmez (503 audit_unavailable). Aynı kişinin aynı Idempotency-Key ve içerikle ikinci isteği yeniden çekmez, ilk çekilişi şimdiki hâliyle döner; içerik farklıysa 409 idempotency_conflict. Yeni anahtar, ya da anahtarsız istek, yeni bir çekiliştir. Kimse e-postalanmaz. Yetki: etkinliği düzenleyebilen ya da biletlerini atayabilen kişi: event:manage ya da ticket:manage (ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri, Etkinlik izin tablosu üyelere açık ekipte (GECEKODU) ya da yönetimi üyelere açık Ortak düzenleyici ekipte üye, ya da Ortak düzenleyici kişi. Privileged okuyucu (DK, global:read) okuyamaz da (403); servis hesabı reddedilir. Kapı görevlisi bu yetkiyi taşımaz. Taslağı göremeyene 404, görüp yetkisi olmayana 403. Arşivdeki etkinlik 404. Yanıt saklanmaz (no-store).
 //	@ID				drawRaffle
 //	@Tags			Çekilişler
 //	@Security		keycloak
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		string			true	"Etkinlik kimliği"	format(uuid)
-//	@Param			body	body		raffle.Request	true	"Çekiliş"
+//	@Param			id				path		string			true	"Etkinlik kimliği"	format(uuid)
+//	@Param			Idempotency-Key	header		string			false	"İsteğin tekrar anahtarı: çeken kişiye ve etkinliğe özel, en çok 128 karakter"
+//	@Param			body			body		raffle.Request	true	"Çekiliş"
 //	@Success		201		{object}	raffle.Raffle
-//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param), gövde JSON değil (invalid_body) ya da istek geçersiz (raffle_invalid)"
+//	@Failure		400		{object}	openapi.Problem	"Kimlik geçersiz (invalid_id, param), gövde JSON değil (invalid_body), istek geçersiz (raffle_invalid) ya da Idempotency-Key 128 karakterden uzun (request_key_too_long)"
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Çekiliş yetkisi yok"
 //	@Failure		404		{object}	openapi.Problem	"Etkinlik yok, arşivde ya da görülemeyen taslak"
-//	@Failure		409		{object}	openapi.Problem	"Kazanan sayısından az aday (raffle_too_few_candidates, eligible)"
+//	@Failure		409		{object}	openapi.Problem	"Kazanan sayısından az aday (raffle_too_few_candidates, eligible) ya da anahtar başka bir çekilişte kullanılmış (idempotency_conflict)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 256 KiB'den büyük (body_too_large, max)"
 //	@Failure		503		{object}	openapi.Problem	"Ekip dizini cevap vermiyor (raffle_directory_unavailable) ya da denetim kaydı açılamadı (audit_unavailable)"
 //	@Header			503		{string}	Retry-After	"raffle_directory_unavailable'da 5"
@@ -150,7 +152,7 @@ func (h *RaffleHandler) Draw(c fiber.Ctx) error {
 	if err := json.Unmarshal(c.Body(), &req); err != nil {
 		return badBody(c)
 	}
-	drawn, err := h.raffles.Draw(auditContext(c, p), p, eventID, req)
+	drawn, err := h.raffles.Draw(auditContext(c, p), p, eventID, req, c.Get("Idempotency-Key"))
 	if err != nil {
 		return raffleError(c, err)
 	}
@@ -289,10 +291,15 @@ func (h *RaffleHandler) Forfeit(c fiber.Ctx) error {
 
 func raffleError(c fiber.Ctx, err error) error {
 	var tooFew *raffle.TooFewError
+	var key *ticket.InvalidError
 	switch {
+	case errors.As(err, &key) && key.Code == ticket.CodeRequestKeyTooLong:
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", key.Code)
 	case errors.As(err, &tooFew):
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "Conflict", "raffle_too_few_candidates",
 			fiber.Map{"eligible": tooFew.Eligible})
+	case errors.Is(err, raffle.ErrIdempotencyConflict):
+		return problemCode(c, fiber.StatusConflict, "Conflict", "idempotency_conflict")
 	case errors.Is(err, raffle.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "raffle_invalid")
 	case errors.Is(err, raffle.ErrEventNotFound):

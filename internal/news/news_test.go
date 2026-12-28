@@ -164,20 +164,23 @@ func TestSurfaces(t *testing.T) {
 		t.Errorf("own, case aside: %s", got)
 	}
 	for name, body := range map[string]string{
-		"empty":         `{"surfaces":[]}`,
-		"twice":         `{"surfaces":[{"key":"a","name":"A","everyone":true},{"key":"a","name":"B","everyone":true}]}`,
-		"bad key":       `{"surfaces":[{"key":"Ana Site","name":"A","everyone":true}]}`,
-		"no name":       `{"surfaces":[{"key":"a","everyone":true}]}`,
-		"http root":     `{"surfaces":[{"key":"a","name":"A","url":"http://x.test","paths":{"haber":"/h/{slug}","duyuru":"/d/{slug}"},"everyone":true}]}`,
-		"no slug":       `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h","duyuru":"/d/{slug}"},"everyone":true}]}`,
-		"one kind":      `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}"},"everyone":true}]}`,
-		"another kind":  `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}","blog":"/b/{slug}"},"everyone":true}]}`,
-		"url alone":     `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","everyone":true}]}`,
-		"nobody":        `{"surfaces":[{"key":"a","name":"A"}]}`,
-		"path code":     `{"surfaces":[{"key":"a","name":"A","ownerTeams":["/UYELER/X"]}]}`,
-		"unknown field": `{"surfaces":[{"key":"a","name":"A","everyone":true,"x":1}]}`,
-		"two documents": `{"surfaces":[{"key":"a","name":"A","everyone":true}]}{}`,
-		"default alone": `{"surfaces":[{"key":"a","name":"A","ownerTeams":["X"],"defaultTeams":["Y"]}]}`,
+		"empty":          `{"surfaces":[]}`,
+		"twice":          `{"surfaces":[{"key":"a","name":"A","everyone":true},{"key":"a","name":"B","everyone":true}]}`,
+		"bad key":        `{"surfaces":[{"key":"Ana Site","name":"A","everyone":true}]}`,
+		"no name":        `{"surfaces":[{"key":"a","everyone":true}]}`,
+		"http root":      `{"surfaces":[{"key":"a","name":"A","url":"http://x.test","paths":{"haber":"/h/{slug}","duyuru":"/d/{slug}"},"everyone":true}]}`,
+		"no slug":        `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h","duyuru":"/d/{slug}"},"everyone":true}]}`,
+		"one kind":       `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}"},"everyone":true}]}`,
+		"another kind":   `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}","blog":"/b/{slug}"},"everyone":true}]}`,
+		"url alone":      `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","everyone":true}]}`,
+		"nobody":         `{"surfaces":[{"key":"a","name":"A"}]}`,
+		"path code":      `{"surfaces":[{"key":"a","name":"A","ownerTeams":["/UYELER/X"]}]}`,
+		"unknown field":  `{"surfaces":[{"key":"a","name":"A","everyone":true,"x":1}]}`,
+		"two documents":  `{"surfaces":[{"key":"a","name":"A","everyone":true}]}{}`,
+		"hook, no site":  `{"surfaces":[{"key":"a","name":"A","everyone":true,"revalidateUrl":"https://x.test/r"}]}`,
+		"hook elsewhere": `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}","duyuru":"/d/{slug}"},"everyone":true,"revalidateUrl":"https://x.test.evil.test/r"}]}`,
+		"hook query":     `{"surfaces":[{"key":"a","name":"A","url":"https://x.test","paths":{"haber":"/h/{slug}","duyuru":"/d/{slug}"},"everyone":true,"revalidateUrl":"https://x.test/r?secret=1"}]}`,
+		"default alone":  `{"surfaces":[{"key":"a","name":"A","ownerTeams":["X"],"defaultTeams":["Y"]}]}`,
 	} {
 		if _, err := ParseSurfaces([]byte(body)); err == nil {
 			t.Errorf("%s: read", name)

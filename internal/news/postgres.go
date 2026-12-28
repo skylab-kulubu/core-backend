@@ -1,6 +1,7 @@
 package news
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -83,11 +84,11 @@ const versionColumns = `v.id, v.news_id, v.number, v.state, v.title, v.summary, 
 	v.featured_until, v.seo, v.credits, v.email, v.change_note, v.submitted_by, v.submitted_at, v.leader_reviewed_by,
 	v.leader_reviewed_at, v.decided_by, v.decided_at, v.decision_note, v.self_approved, v.approved_surfaces, v.approved_email,
 	v.created_by, v.created_at, v.updated_by, v.updated_at, v.body_images::text[], v.approval, v.restricted_from_version_id,
-	v.approved_publish_at, v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at`
+	v.approved_publish_at, v.approved_featured_until, v.published_at, v.reminded_at, v.featured_ended_at, v.leader_email`
 
 func scanVersion(row pgx.Row) (Version, error) {
 	var v Version
-	var cover, gallery, attachments, links, cta, seo, email, approvedEmail []byte
+	var cover, gallery, attachments, links, cta, seo, email, approvedEmail, leaderEmail []byte
 	var related, bodyImages []string
 	var approval *string
 	err := row.Scan(&v.ID, &v.NewsID, &v.Number, &v.State, &v.Title, &v.Summary, &v.Body, &cover, &gallery, &attachments, &links,
@@ -95,7 +96,7 @@ func scanVersion(row pgx.Row) (Version, error) {
 		&v.FeaturedUntil, &seo, &v.Credits, &email, &v.ChangeNote, &v.SubmittedBy, &v.SubmittedAt, &v.LeaderReviewedBy,
 		&v.LeaderReviewedAt, &v.DecidedBy, &v.DecidedAt, &v.DecisionNote, &v.SelfApproved, &v.ApprovedSurfaces, &approvedEmail,
 		&v.CreatedBy, &v.CreatedAt, &v.UpdatedBy, &v.UpdatedAt, &bodyImages, &approval, &v.RestrictedFrom, &v.ApprovedPublishAt,
-		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt)
+		&v.ApprovedFeaturedUntil, &v.PublishedAt, &v.RemindedAt, &v.FeaturedEndedAt, &leaderEmail)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Version{}, ErrNotFound
 	}
@@ -111,6 +112,7 @@ func scanVersion(row pgx.Row) (Version, error) {
 	}{
 		{cover, &v.Cover}, {gallery, &v.Gallery}, {attachments, &v.Attachments}, {links, &v.Links}, {cta, &v.CTA},
 		{seo, &v.SEO}, {email, &v.Email}, {approvedEmail, &v.ApprovedEmail},
+		{leaderEmail, &v.LeaderEmail},
 	} {
 		if len(field.raw) == 0 {
 			continue
@@ -259,6 +261,15 @@ func contentPlaceholders(first int) string {
 	return strings.Join(out, ", ")
 }
 
+// othersWrote is whether a draft that by makes from the content of the
+// version from (NULL: of none) holds anybody else's text. NULL: not known, as
+// the version says it of itself. The database notes who writes on it later
+// (migration 20261224900000).
+func othersWrote(by, from string) string {
+	return `CASE WHEN ` + from + `::uuid IS NULL THEN false ELSE (SELECT CASE WHEN f.created_by = ` + by + ` THEN f.others_wrote ELSE true END
+		FROM news_versions f WHERE f.id = ` + from + `) END`
+}
+
 // Create writes a new News with its first draft and its audit row, in one
 // transaction.
 func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Event) error {
@@ -271,8 +282,8 @@ func (s *PostgresStore) Create(ctx context.Context, n News, draft Version, ev Ev
 			VALUES ($1, $2, $3, $4, $5, $6, $6)`, n.ID, n.Kind, n.OwnerTeamID, n.Source, n.CreatedBy, n.CreatedAt); err != nil {
 			return err
 		}
-		insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-			contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `)`
+		insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, others_wrote, ` +
+			contentColumnNames + `) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, false, ` + contentPlaceholders(6) + `)`
 		if _, err := tx.Exec(ctx, insert, append([]any{draft.ID, n.ID, draft.Number, draft.CreatedBy, draft.CreatedAt}, args...)...); err != nil {
 			return err
 		}
@@ -336,7 +347,7 @@ func (s *PostgresStore) withVersions(ctx context.Context, q querier, list []News
 	if err := withRemovals(ctx, q, list); err != nil {
 		return nil, err
 	}
-	return list, nil
+	return list, withRequests(ctx, q, list)
 }
 
 func collect[T any](rows pgx.Rows, scan func(pgx.Row) (T, error)) ([]T, error) {
@@ -484,11 +495,17 @@ func (s *PostgresStore) SaveDraft(ctx context.Context, id uuid.UUID, revision in
 				return errors.New("news: the draft pointer names no draft")
 			}
 		} else {
-			draft := uuid.New()
+			draft, number := uuid.New(), 0
+			if err := tx.QueryRow(ctx, nextNumberSQL, n.ID).Scan(&number); err != nil {
+				return err
+			}
+			// The content was patched over the version waiting, else the live
+			// one (News.Latest), else nothing.
+			from := cmp.Or(n.PendingVersionID, n.LiveVersionID)
 			insert := `INSERT INTO news_versions (id, news_id, number, state, created_by, created_at, updated_by, updated_at, ` +
-				contentColumnNames + `) VALUES ($1, $2, (SELECT COALESCE(max(number), 0) + 1 FROM news_versions WHERE news_id = $2),
-				'draft', $3, $4, $3, $4, ` + contentPlaceholders(5) + `)`
-			if _, err := tx.Exec(ctx, insert, append([]any{draft, n.ID, by, now}, args...)...); err != nil {
+				contentColumnNames + `, others_wrote) VALUES ($1, $2, $3, 'draft', $4, $5, $4, $5, ` + contentPlaceholders(6) + `, ` +
+				othersWrote("$4", "$28") + `)`
+			if _, err := tx.Exec(ctx, insert, append(append([]any{draft, n.ID, number, by, now}, args...), from)...); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE news SET draft_version_id = $2 WHERE id = $1`, n.ID, draft); err != nil {

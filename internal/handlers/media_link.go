@@ -22,6 +22,9 @@ func linkProblem(c fiber.Ctx, err error) (handled bool, _ error) {
 		fields["purpose"] = refusal.Purpose
 		return true, problemWithFields(c, fiber.StatusUnprocessableEntity, "Unprocessable Content",
 			"The Media was uploaded for a purpose that does not fit this role.", "media_purpose_mismatch", fields)
+	case errors.Is(err, media.ErrNotSquare):
+		return true, problemWithFields(c, fiber.StatusUnprocessableEntity, "Unprocessable Content",
+			"The image is not square.", "media_not_square", fields)
 	case errors.Is(err, media.ErrNotLinkable):
 		return true, problemWithFields(c, fiber.StatusUnprocessableEntity, "Unprocessable Content",
 			"The Media does not exist, is archived or purged, expired before anything used it, or is not the caller's to link.", "media_not_linkable", fields)

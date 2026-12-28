@@ -63,7 +63,7 @@ the News ones, with their own channels.
 
 | Category | Which notifications | `email` | `push` |
 |---|---|---|---|
-| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers | no switch: the mail always goes | yes |
+| `event:updates` | the Ticket, its cancellation, a place off the waiting list, a changed, cancelled or reinstated Event, door duty, Co-organizers, a published competition result | no switch: the mail always goes | yes |
 | `event:reminders` | the Event's reminder, the feedback request and its reminder | no switch: the mail always goes | yes |
 | `event:messages` | what the Event's organizers write to its Ticket holders | yes | yes |
 
@@ -82,12 +82,15 @@ the News ones, with their own channels.
 - A combination the table does not have (`event:updates` on `email`, a News
   category on `push`) is `400 communication_preference_invalid`; the database's
   checks refuse it too.
-- No unsubscribe link, News audience or recipient question takes these
-  categories or `push`.
+- No unsubscribe link or News audience takes these categories or `push`. The
+  recipient question takes the three categories for `push` alone.
 
 **On each send attempt** core reads the preferences for up to 1000 people in
 one query (`commpref.Service.EventChannels`). This works without
 `COMMUNICATION_PREFERENCE_KEY`. If the read fails, the queue tries again later.
+SkyNotify asks again before it sends a push that waited in its own queue
+([recipient question](news-audience.md#recipients), `channel: "push"`): the same
+switches decide, so the answer is the same.
 
 For the categories above, each recipient of `POST /v1/notifications` gets
 `allowed_channels`. The default is `["email", "push"]`. Required e-mail stays
@@ -107,8 +110,8 @@ needs nothing. The down migration refuses while a person has such a choice.
 ## Team work
 
 `team:<groupId>:calisma` on `email`: what the Team's workspace tells its own
-people, today its tasks
-([team-workspace.md](team-workspace.md#task-notifications)). It is no News
+people: its [tasks](team-workspace.md#task-notifications) and
+[the rest of its work](team-workspace.md#work-notifications). It is no News
 kind, though it stands beside them on the Team's row.
 
 - **On until turned off**, on the top teams the person is in (a sub-team's
@@ -139,14 +142,14 @@ channel's choices only:
    again, every earlier choice is back);
 2. else, for a team, the most specific explicit choice of that kind, from
    the team up through the teams above it: a choice on a team covers its
-   sub-teams, and a sub-team may be turned off on its own (Karar D5);
+   sub-teams, and a sub-team may be turned off on its own;
 3. else the default:
 
 | Source | Default |
 |---|---|
 | club-wide | on for a Member (anyone in `/UYELER`), off otherwise |
 | a team the person is in, a team above one they are in (`TeamOf`'s subtree rule), and every team below those | on |
-| any other team | off: following it is the person's own choice (Karar D7) |
+| any other team | off: following it is the person's own choice |
 
 The default inherits like a choice (Y1: a team's subscriber gets its
 sub-teams' News). A WEBLAB member, also one who is in WEBLAB only through
@@ -155,7 +158,7 @@ its sub-team FRONT, gets the News of WEBLAB's sub-team BACK by default
 own. An explicit choice on a team above beats a default below it: turning
 WEBLAB off turns FRONT off too, unless FRONT has its own choice.
 
-**Hidden teams (O2).** A team is *listed* when its own `public_listing` is
+**Hidden teams.** A team is *listed* when its own `public_listing` is
 `true`, or, when it has none, when the nearest team above with one says
 `true`; a team with `public_listing=false`, or with none anywhere above it,
 is *hidden*. A hidden team is off for everyone who is not in it (or in a
@@ -170,7 +173,7 @@ parent's choices and defaults and keeps its own choices.
 
 **The tree** is read from Keycloak (one admin call per Group) at most once
 a minute and shared by the screen, its changes and the unsubscribe page
-(O1; concurrent reads share one). A renamed, moved, re-listed or deleted
+(concurrent reads share one). A renamed, moved, re-listed or deleted
 team shows within that minute. The daily cleanups read Keycloak afresh.
 
 ## Rows
@@ -214,7 +217,7 @@ The first event runs it at once; events that come before the next run make
 one run, and two runs are at least 30 seconds apart. The
 daily run stays.
 
-**Deleted people (D2).** In the same daily run, core asks Keycloak for
+**Deleted people.** In the same daily run, core asks Keycloak for
 every person who has rows, here or in App preferences
 ([app-preferences.md](app-preferences.md)), and deletes the rows of those
 Keycloak answers "not found", in both tables: an account deleted straight
@@ -274,17 +277,18 @@ No sudo mode. A service account's token is refused (`403`).
     of `explicit`, `inherited` (an explicit choice on the team `from`),
     `default` (with `from` when the default comes from the team above the
     person is in: "üst ekipten"), and `effective` whether the message goes.
+    A News switch whose mail [a closed address](#a-closed-address) keeps back
+    has `enabled` and `effective` `false`, whatever `explicit` and `origin` say.
   - `TeamRow` is `{"groupId", "code", "displayName", "path", "member", "kinds": {"duyuru": {"email": Cell}, "haber": {"email": Cell}}, "children": [TeamRow]}`.
     On the top teams the person is in, `kinds` also has
     `"calisma": {"email": Cell}` ([Team work](#team-work)), which the master
     switch does not turn off; it is absent everywhere else.
   - `teams` are the trees of the top teams the person is in, with every
-    sub-team they may see: a hidden sub-team they are not in is left out
-    (O2).
+    sub-team they may see: a hidden sub-team they are not in is left out.
   - `following` are the trees of the other teams the person made a choice
     on (on any channel), from the topmost one, hidden sub-teams left out.
     A hidden team the person is not in but has a choice on (left by an old
-    link or a former membership) is shown **masked** (D1):
+    link or a former membership) is shown **masked**:
     `{"groupId", "hidden": true, "displayName": "Gizli ekip", "code": "", "path": ""}`,
     its switches off and no children, so the choice can be forgotten
     (`enabled: null`) and the screen names nothing.
@@ -303,11 +307,11 @@ No sudo mode. A service account's token is refused (`403`).
   `null` forgets the choice (back to what it inherits or its
   default; "unfollow", "reset"). `channel` and `enabled` must be present; a
   channel core does not keep yet is `400`. Turning a team on **or off**
-  needs the person to see it: they are in it, or it is listed (Karar D7,
-  O2). A hidden team they are not in, a Privileged Group, an area and an id
+  needs the person to see it: they are in it, or it is listed. A
+  hidden team they are not in, a Privileged Group, an area and an id
   that does not exist all answer the same `400
   communication_preference_team_unknown`, so the answer tells nothing of a
-  hidden team (D1). **Only a Member follows** (Karar D7): someone in no
+  hidden team. **Only a Member follows**: someone in no
   `/UYELER` Group (a guest, a Place user, a former Member) who turns a
   team **on** gets `403 communication_preference_follow_members_only`
   (after the unknown-team check, so it tells nothing of a hidden team); a
@@ -317,6 +321,35 @@ No sudo mode. A service account's token is refused (`403`).
   is no Member out ([news-audience.md](news-audience.md#candidates)).
   Forgetting is always allowed (a hidden or deleted team's row). All items
   are written in one transaction or none.
+
+### A closed address
+
+Someone without an account gets News too (the year's members), and closes
+their address from the mail's link: that record is SkyNotify's, by address, and
+it still holds after they open an account with that address. So the screen asks
+SkyNotify (`POST /v1/news_sends/address-closure`, core's service account) when
+the caller's own addresses were last closed, and shows every News switch that
+would send nothing as off. The rule is the News send's own:
+
+- a News category (`duyuru`, `haber`; club-wide or a team's) is off when the
+  address was closed after the person last turned **that category** on
+  themselves in the Account Center (`turnedOnAt`, [news-audience.md](news-audience.md#answer)),
+  or they never did. Turning the switch on ends it for that category: the
+  answer to the `PUT` shows it on, and the next News goes. Closed again from a
+  mail, it is off again.
+- The master switch, the Event notifications and Team work are not the
+  record's and stay as they are.
+- Only the caller's own addresses are asked about, read from Keycloak for the
+  request: the Primary e-mail and their other proven ones. Without a proven
+  Primary e-mail nothing is asked; no News goes to them.
+- A bounced address is no choice of the person, so it does not turn a switch
+  off, and turning a switch on does not lift it. The Account center warns of it
+  on its own.
+- Nothing is copied: core keeps no closure. It is asked beside the screen's
+  other reads; if it is not known within a second (SkyNotify or Keycloak does not
+  answer, or SkyNotify is older than the route), the screen is the person's
+  choices alone and core logs one `news_address_closure_unknown` line, which
+  names nobody.
 
 ### The unsubscribe link
 
@@ -401,7 +434,7 @@ that signed it, so a new key does not break the links already mailed:
 - A version number is never given to another key, and two versions never
   hold the same key.
 - The nightly secret rotator never turns these keys: a new version is
-  written only by the hub's key wizard, the old ones kept.
+  written only by an operator script, the old ones kept.
 
 ## Tracking
 

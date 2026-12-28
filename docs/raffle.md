@@ -48,6 +48,7 @@ All under `/v1/events/{id}/raffles`, JSON.
 - `POST` `{title, criteria, winners (1–100), alternates (0–100)}` → 201 the
   raffle. Alternates are capped at what is left after the winners; fewer
   eligible than winners is 409 `raffle_too_few_candidates` (`eligible`).
+  Takes an `Idempotency-Key` (at most 128 characters; [below](#the-same-draw-twice)).
 - `GET` → 200 `{items}`, newest first.
 - `GET /{raffleId}` → 200 the raffle: its criteria, counts, who drew it and
   when, `listHash`, `seed`, `algorithm`, and its `entries` in the draw's order
@@ -64,6 +65,25 @@ All under `/v1/events/{id}/raffles`, JSON.
 
 Other codes: 400 `raffle_invalid`, 404 `raffle_not_found`, 503
 `audit_unavailable`.
+
+### The same draw twice
+
+A draw is kept for good, so a request sent twice (a double click, a retry
+after a lost answer) must not draw twice. The client gives each draw it means
+an `Idempotency-Key`; it is the caller's, on that Event:
+
+- the same key and content again draws nothing: 201 with the first raffle as
+  it is now (its forfeits among it). Of two at once, one draws and the other
+  answers its raffle;
+- the same key with another title, criteria or number of places is 409
+  `idempotency_conflict`; one over 128 characters is 400
+  `request_key_too_long`;
+- a new key, or no key, is a new draw. Drawing again on purpose, under the
+  same criteria too, takes a new key; a client that sends none draws on every
+  request, as before the key was taken.
+
+A draw that was refused (too few candidates, Keycloak or the audit record
+unavailable) keeps no key: the same request may be sent again.
 
 ## The draw (`sky-raffle-v1`)
 
@@ -93,8 +113,16 @@ name nor address. Each draw and each forfeit opens a Team audit row first
 (`raffle.draw`, `raffle.forfeit`; docs/team-audit.md) on a Ticket operator's
 basis, with the Event, the raffle's id and counts and, for a forfeit, the
 two positions, never a name nor the reason; without the row nothing is
-written (503 `audit_unavailable`).
+written (503 `audit_unavailable`). A repeated request opens no row; one that
+lost the race to its twin has a row of its own with `reason` `replayed` and the
+twin's raffle, and another draw sent at once with the same key has a `failed`
+row without a raffle.
 
-Account erasure forgets who drew or forfeited, and a forfeit's reason on the
-erased person's Ticket; the Ticket stays anonymous, so the raffle stays
-verifiable. The raffles go with their Event.
+Migration `20261226320000_event_raffle_requests` adds
+`event_raffles.request_hash`, the SHA-256 of the `Idempotency-Key` (`NULL`
+without one), unique per Event and drawer. The down migration refuses while a
+raffle has one.
+
+Account erasure forgets who drew (with the key's digest) or forfeited, and a
+forfeit's reason on the erased person's Ticket; the Ticket stays anonymous, so
+the raffle stays verifiable. The raffles go with their Event.

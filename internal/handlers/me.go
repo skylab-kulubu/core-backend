@@ -6,6 +6,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
 	"github.com/skylab-kulubu/core-backend/internal/media"
+	"github.com/skylab-kulubu/core-backend/internal/middlewares"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -47,13 +48,18 @@ func meError(c fiber.Ctx, err error) error {
 	if handled, problemErr := purposeProblem(c, err); handled {
 		return problemErr
 	}
+	var invalid *user.InvalidError
 	switch {
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
 	case errors.Is(err, user.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
-	case errors.Is(err, user.ErrInvalid), errors.Is(err, media.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "profile_invalid", fiber.Map{"field": invalid.Field})
+	case errors.Is(err, user.ErrInvalid):
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "profile_invalid")
+	case errors.Is(err, media.ErrInvalid):
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "media_invalid")
 	case errors.Is(err, user.ErrYTUManaged):
 		return problemCode(c, fiber.StatusConflict, "Conflict", ytuManagedCode)
 	case errors.Is(err, media.ErrForbidden):
@@ -63,7 +69,7 @@ func meError(c fiber.Ctx, err error) error {
 		// same way the JIT guard and short-link attribution refuse its token.
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", middlewares.CodeAccountBlocked)
 	default:
 		return err
 	}
@@ -142,7 +148,7 @@ func (h *MeHandler) PutMe(c fiber.Ctx) error {
 	}
 	var body meBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.users.Replace(c.Context(), u.ID, user.ProfileUpdate{
 		FirstName:  body.FirstName,
@@ -182,7 +188,7 @@ func (h *MeHandler) PatchMe(c fiber.Ctx) error {
 	}
 	var body mePatchBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.users.Patch(c.Context(), u.ID, user.ProfilePatch{
 		FirstName:  body.FirstName,
@@ -231,11 +237,11 @@ func (h *MeHandler) ProfilePicture(c fiber.Ctx) error {
 		header, err = c.FormFile("file")
 	}
 	if err != nil || header == nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "file_required")
 	}
 	f, err := header.Open()
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "file_unreadable")
 	}
 	defer f.Close()
 	data, err := readUploadedFile(f, header.Size)

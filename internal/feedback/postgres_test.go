@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/feedback"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
@@ -23,11 +22,8 @@ type inviteDB struct {
 
 func newInviteDB(t *testing.T) inviteDB {
 	t.Helper()
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	d := inviteDB{pool: pool, store: feedback.NewPostgresStore(pool), event: uuid.New(), session: uuid.New(), form: uuid.New(),
 		member: uuid.New(), memberTicket: uuid.New(), guest: uuid.New()}
 	if _, _, err := user.NewService(user.NewPostgresStore(pool)).Ensure(ctx, d.member, user.Profile{Email: "uye@example.test"}); err != nil {

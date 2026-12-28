@@ -7,18 +7,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 // The database stores the point and the address, moves and clears them,
 // copies them, and its check refuses half a point whoever writes it.
 func TestPostgresStoresTheLocation(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	store := event.NewPostgresStore(pool)
 	svc := event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy()))
 	yk := authz.Principal{ID: uuid.NewString(), Groups: []string{"/UYELER/YK"}}

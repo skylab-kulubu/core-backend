@@ -139,7 +139,7 @@ func TestStaleReplicaReissuesNothingAfterItsLeaseRanOut(t *testing.T) {
 		t.Fatalf("issued %v %+v", err, issued)
 	}
 	for range 2 {
-		if _, err := fresh.Reissue(ctx, f.leader, issued[0].Serial); err != nil {
+		if _, err := fresh.Reissue(ctx, f.leader, issued[0].Serial, certificate.ReissueInput{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -207,7 +207,7 @@ func TestJobCompletedByTheNextClaimWhenItsCertificateWasWrittenLate(t *testing.T
 				if err != nil || len(issued) != 1 {
 					t.Fatalf("issued %v %+v", err, issued)
 				}
-				if _, err := fresh.Reissue(ctx, f.leader, issued[0].Serial); err != nil {
+				if _, err := fresh.Reissue(ctx, f.leader, issued[0].Serial, certificate.ReissueInput{}); err != nil {
 					t.Fatal(err)
 				}
 				freshMail.n = 0

@@ -87,6 +87,11 @@ func TestOpenAPISampleNewsLifecycle(t *testing.T) {
 	}
 	newsSampleCheck(t, get, "/news/{id}/preview", newsSampleCall(t, e, "leader", get, base+"/preview?version=draft", ""), 200)
 
+	// The e-mail: how many it reaches, and a test to oneself.
+	newsSampleCheck(t, get, "/news/{id}/email/count", newsSampleCall(t, e, "leader", get, base+"/email/count?teams="+e.ids[newsAirlab], ""), 200)
+	newsSampleCheck(t, get, "/news/{id}/email/count", newsSampleCall(t, e, "leader", get, base+"/email/count?all=true", ""), 422)
+	newsSampleCheck(t, post, "/news/{id}/email/test", newsSampleCall(t, e, "leader", post, base+"/email/test", ""), 202)
+
 	// The Leader submits to YK, YK approves: live at once.
 	submitted, _ := newsSampleCheck(t, post, "/news/{id}/submit", newsSampleCall(t, e, "leader", post, base+"/submit",
 		`{"note":"hazır"}`, fiber.HeaderIfMatch, etag), 200)

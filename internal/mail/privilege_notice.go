@@ -3,6 +3,8 @@ package mail
 import (
 	"context"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // DefaultPrivilegeNoticeTemplateKey is the SkyNotify template of the privilege
@@ -37,4 +39,14 @@ func (s *SkyNotify) PrivilegeNotice(ctx context.Context, recipient, fullName str
 		return nil
 	}
 	return &SendError{Status: status}
+}
+
+// PrivilegeNoticeNotification posts a privilege notice as a Notification of its
+// template's type (MEMBERSHIP_NOTIFICATION), so it lands in the inbox too, as
+// MembershipNotification does. id is the queued row's.
+func (s *SkyNotify) PrivilegeNoticeNotification(ctx context.Context, id uuid.UUID, to MembershipRecipient, vars map[string]string) error {
+	if !s.PrivilegeNoticeConfigured() {
+		return ErrTemplateUnconfigured
+	}
+	return s.notifyMember(ctx, kindPrivilegeNotice, strings.TrimSpace(s.PrivilegeNoticeTemplateKey), kindPrivilegeNotice, id, to, vars)
 }

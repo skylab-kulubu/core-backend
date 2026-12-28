@@ -98,6 +98,11 @@ const (
 	// report, the format and the row count), never a row's content. It is
 	// written whole (ok or failed) when the file is made.
 	ActionTicketExport Action = "ticket.export"
+	// ActionWorkspaceExport is a download of a Team's attendance matrix or
+	// task table (docs/team-workspace.md "Report"): the Group is the
+	// report's scope, the Team or a Sub-team, and State.Export says what
+	// was downloaded, never a row's content.
+	ActionWorkspaceExport Action = "workspace.export"
 	// ActionRaffleDraw and ActionRaffleForfeit are an Event's raffle drawn,
 	// and a winner who did not come replaced by the next alternate
 	// (docs/raffle.md), recorded as ActionTicketImport: the Event's team,
@@ -119,6 +124,16 @@ const (
 	ActionCoOrganizerAdd    Action = "co_organizer.add"
 	ActionCoOrganizerRemove Action = "co_organizer.remove"
 	ActionCoOrganizerChange Action = "co_organizer.change"
+	// ActionMembershipYear is a year's club membership settings changed
+	// (docs/club-membership.md): no Group and no person. before (absent for
+	// a first setting) and after carry State.MembershipYear, never the
+	// payment note's text. A record and its cancellation write no row here:
+	// the record names who made them.
+	ActionMembershipYear Action = "club_membership.year"
+	// ActionMembershipRenewalMail is the mail that asks last year's members to
+	// renew, sent (docs/club-membership.md "The renewal mail"): no Group and
+	// no person. after carries State.RenewalMail, nobody it goes to.
+	ActionMembershipRenewalMail Action = "club_membership.renewal_mail"
 	// The user.* actions are a person's account changed from the panel's
 	// person card (docs/user-accounts.md): the target is the person
 	// (TargetUserID), with no Group (GroupID and GroupPath empty). before
@@ -138,9 +153,11 @@ const (
 	ActionUserLockoutClear     Action = "user.lockout.clear"
 	ActionUserProfile          Action = "user.profile"
 	// ActionUserRoles is a role mapped to, or unmapped from, a person
-	// directly (not through a Group) in Keycloak's console
-	// (docs/console-audit.md): the groups-only model has none, so each
-	// one is worth a row.
+	// directly (not through a Group), through core
+	// (POST and DELETE /v1/users/{id}/client-roles) or in Keycloak's
+	// console (docs/console-audit.md): the groups-only model has none, so
+	// each one is worth a row. After carries the roles given, before the
+	// roles taken (State.Roles).
 	ActionUserRoles Action = "user.roles"
 )
 
@@ -168,10 +185,11 @@ var Actions = []Action{
 	ActionGroupRoles, ActionGroupAttributes, ActionAppAssign, ActionAppUnassign,
 	ActionTermExtend, ActionTermHandover, ActionTermExpired,
 	ActionTicketResend, ActionTicketLinkRenew, ActionTicketCancel, ActionTicketRestore, ActionTicketPromote,
-	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport,
+	ActionTicketImport, ActionTicketImportPreview, ActionTicketWalkIn, ActionTicketExport, ActionWorkspaceExport,
 	ActionRaffleDraw, ActionRaffleForfeit,
 	ActionEventMessageSend, ActionEventMessageCancel,
 	ActionCoOrganizerAdd, ActionCoOrganizerRemove, ActionCoOrganizerChange,
+	ActionMembershipYear, ActionMembershipRenewalMail,
 	ActionUserEnable, ActionUserDisable, ActionUserPasswordSet, ActionUserPasswordMail,
 	ActionUserEmailChange, ActionUserEmailVerify, ActionUserEmailMail, ActionUserEmailPrimary,
 	ActionUserRequiredActions, ActionUserCredentialRemove, ActionUserIdentityUnlink,
@@ -218,6 +236,12 @@ func (a Action) IsEventMessage() bool {
 // change's (keycloak.*): no Group and no target person.
 func (a Action) IsKeycloak() bool {
 	return a == ActionKeycloakClient || a == ActionKeycloakRole
+}
+
+// targetless reports whether the action's target is neither a Group nor a
+// person: Keycloak's configuration or a club membership year.
+func (a Action) targetless() bool {
+	return a.IsKeycloak() || a == ActionMembershipYear || a == ActionMembershipRenewalMail
 }
 
 // Outcome is how the write ended.
@@ -283,6 +307,12 @@ const SystemTermExpiry = "system:term-expiry"
 // term job writes when it takes an expired term's holder out of the Group,
 // 30 days after the term's end (ADR-0078 karar 3, 2026-11-24).
 const SystemTermRemoval = "system:term-removal"
+
+// SystemAccessReview is the Client of the member.remove and app.unassign
+// rows an access review writes when it closes (docs/access-reviews.md): no
+// token was used, but the actor is the person who gave the answer, on their
+// own basis.
+const SystemAccessReview = "system:access-review"
 
 // Actor is who makes the change, as the request carries them.
 type Actor struct {
@@ -353,6 +383,17 @@ func (r Record) withVia(ctx context.Context) Record {
 	return r
 }
 
+type noNoticeKey struct{}
+
+// WithoutNotice returns ctx whose changes tell nobody (NotifyAppRoles):
+// a service account's roles, or a role the person holds another way too.
+func WithoutNotice(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noNoticeKey{}, true)
+}
+
+// NoticeFrom reports whether a change made with ctx may tell its person.
+func NoticeFrom(ctx context.Context) bool { return ctx.Value(noNoticeKey{}) == nil }
+
 // RecordedAttributes are the Group attributes whose values a row keeps: a
 // Team's names, descriptions and logo, its public and door flags and its
 // settings (team_competition_manage, team_news_member_authoring;
@@ -381,7 +422,7 @@ type State struct {
 	// Roles are client roles as "client:role".
 	Roles []string `json:"roles,omitempty"`
 	// UnverifiedAck is set on a member.add to a Privileged Group of a
-	// person who is not YTÜ-linked (grup-yonetimi 07): whether the caller
+	// person who is not YTÜ-linked: whether the caller
 	// confirmed the panel's warning. Absent on every other row.
 	UnverifiedAck *bool `json:"unverifiedAck,omitempty"`
 	// Client and Role are the app role of an app.assign or app.unassign
@@ -433,7 +474,8 @@ type State struct {
 	// Changes is how many changes a refused write of the list asked for
 	// (its one denied row); Reason is why a row was written without a
 	// write of the list ("copy": an Event's copy carried it). It can also
-	// be "replayed" on event.message.send when another submit won the race.
+	// be "replayed" on event.message.send and raffle.draw when another
+	// submit won the race.
 	Changes int    `json:"changes,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	// Import is a ticket.import row's counts; absent on every other row.
@@ -442,6 +484,12 @@ type State struct {
 	Export *ExportInfo `json:"export,omitempty"`
 	// Raffle is a raffle.* row's raffle; absent on every other row.
 	Raffle *RaffleInfo `json:"raffle,omitempty"`
+	// MembershipYear is a club_membership.year row's year; absent on every
+	// other row.
+	MembershipYear *MembershipYearInfo `json:"membershipYear,omitempty"`
+	// RenewalMail is a club_membership.renewal_mail row's; absent on every
+	// other row.
+	RenewalMail *RenewalMailInfo `json:"renewalMail,omitempty"`
 	// Operation and ResourceType are Keycloak's names of a console change
 	// (CREATE, UPDATE, DELETE, ACTION; GROUP, CLIENT, CLIENT_ROLE …), on a
 	// via console row; Composites the roles a role's composites gained or
@@ -484,8 +532,8 @@ type ImportCounts struct {
 	Skipped int    `json:"skipped,omitempty"`
 }
 
-// ExportInfo is what an attendee export downloaded
-// (docs/attendee-export.md): the report, the file format, whether it was
+// ExportInfo is what an attendee export (docs/attendee-export.md) or a
+// workspace export downloaded: the report, the file format, whether it was
 // the rows the panel showed (Selected) and how many rows the file has.
 // Never a row's content.
 type ExportInfo struct {
@@ -507,6 +555,25 @@ type RaffleInfo struct {
 	// Forfeited and Promoted are a raffle.forfeit's positions.
 	Forfeited int `json:"forfeited,omitempty"`
 	Promoted  int `json:"promoted,omitempty"`
+}
+
+// MembershipYearInfo is a club_membership.year row's year
+// (docs/club-membership.md): the Season it is on, its first and last day
+// (YYYY-MM-DD) and the fee. The payment note may name a person and an
+// account number, so the row says only that it changed.
+type MembershipYearInfo struct {
+	SeasonID    string `json:"seasonId"`
+	StartsOn    string `json:"startsOn"`
+	EndsOn      string `json:"endsOn"`
+	FeeKurus    int    `json:"feeKurus"`
+	NoteChanged bool   `json:"noteChanged,omitempty"`
+}
+
+// RenewalMailInfo is the renewal mail as it was sent: the Season of the year
+// to renew for and how many people it was sent to.
+type RenewalMailInfo struct {
+	SeasonID string `json:"seasonId"`
+	People   int    `json:"people"`
 }
 
 // SourceFormRespondents is ImportCounts.Source of a form respondents'
@@ -584,7 +651,8 @@ type AppReader interface {
 	// outcome, newest first, at most limit.
 	AppRows(ctx context.Context, client string, limit int) ([]Row, error)
 	// LatestAppRows are, for each target and role of the client, the
-	// newest app.assign or app.unassign row that ended ok.
+	// newest app.assign or app.unassign row that ended ok; of two at the
+	// same moment the app.assign.
 	LatestAppRows(ctx context.Context, client string) ([]Row, error)
 }
 
@@ -691,8 +759,8 @@ func (r Record) normalize() (Record, string) {
 		if r.GroupID != "" || r.GroupPath != "" {
 			return r, "invalid_path"
 		}
-	} else if r.Action.IsKeycloak() {
-		// Keycloak's configuration: no Group, no path, no person.
+	} else if r.Action.targetless() {
+		// No Group, no path, no person.
 		if r.TargetUserID != uuid.Nil {
 			return r, "invalid_target"
 		}
@@ -712,12 +780,12 @@ func (r Record) normalize() (Record, string) {
 			return r, "invalid_group"
 		}
 	}
-	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && !r.Action.IsCoOrganizer() && !r.Action.IsEventMessage()) {
+	if r.GroupID != "" || (!r.Action.IsApp() && !r.Action.IsUser() && !r.Action.targetless() && !r.Action.IsCoOrganizer() && !r.Action.IsEventMessage()) {
 		if !strings.HasPrefix(r.GroupPath, "/") || utf8.RuneCountInString(r.GroupPath) > MaxPath || !utf8.ValidString(r.GroupPath) {
 			return r, "invalid_path"
 		}
 	}
-	if !r.Action.IsApp() && !r.Action.IsUser() && !r.Action.IsKeycloak() && r.Action.targetsPerson() != (r.TargetUserID != uuid.Nil) {
+	if !r.Action.IsApp() && !r.Action.IsUser() && !r.Action.targetless() && r.Action.targetsPerson() != (r.TargetUserID != uuid.Nil) {
 		return r, "invalid_target"
 	}
 	r.Actor.Client = cut(r.Actor.Client, MaxIdentifier)
@@ -808,6 +876,19 @@ func (s *State) normalize() *State {
 		if _, err := uuid.Parse(s.Raffle.ID); err == nil {
 			info := *s.Raffle
 			out.Raffle = &info
+		}
+	}
+	if s.MembershipYear != nil {
+		if _, err := uuid.Parse(s.MembershipYear.SeasonID); err == nil {
+			year := *s.MembershipYear
+			year.StartsOn, year.EndsOn = cut(year.StartsOn, MaxIdentifier), cut(year.EndsOn, MaxIdentifier)
+			out.MembershipYear = &year
+		}
+	}
+	if s.RenewalMail != nil {
+		if _, err := uuid.Parse(s.RenewalMail.SeasonID); err == nil {
+			info := *s.RenewalMail
+			out.RenewalMail = &info
 		}
 	}
 	for _, name := range RecordedAttributes {

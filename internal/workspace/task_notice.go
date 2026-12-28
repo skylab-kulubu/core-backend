@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -101,27 +102,75 @@ func (n *TaskNotices) Assigned() mailoutbox.Deliverer { return assignedNotices{n
 // Reviewed sends mailoutbox.KindTaskReviewed.
 func (n *TaskNotices) Reviewed() mailoutbox.Deliverer { return reviewedNotices{n} }
 
+// errNotInTeam is a notice whose Team, or whose person's place in it, is gone
+// by what the directory answered.
+var errNotInTeam = errors.New("workspace: the notice's person is not in the Team or the task's scope")
+
+// deliver runs one notice. The directory keeps its answers a minute, and a
+// Team moved or renamed meanwhile can look like a person who left; the row
+// would be closed for good. So a "not there" is read once more, afresh, before
+// it is settled as nothing to send, and a tree changing under that read is
+// ErrUnavailable: the row is tried again.
+func (n *TaskNotices) deliver(ctx context.Context, once func(fresh bool) (identity.WorkspaceGroup, error)) error {
+	_, err := once(false)
+	if !errors.Is(err, errNotInTeam) {
+		return err
+	}
+	n.svc.dir.ForgetAll()
+	team, err := once(true)
+	if !errors.Is(err, errNotInTeam) {
+		return err
+	}
+	if team.ID != "" {
+		if err := n.unmoved(ctx, team); err != nil {
+			return err
+		}
+	}
+	return mailoutbox.ErrNothingToSend
+}
+
+// unmoved is ErrUnavailable when team is not where it was read: what was
+// compared with its path since is no answer.
+func (n *TaskNotices) unmoved(ctx context.Context, team identity.WorkspaceGroup) error {
+	n.svc.dir.ForgetAll()
+	now, err := n.svc.dir.WorkspaceGroup(ctx, team.ID)
+	switch {
+	case errors.Is(err, identity.ErrNotFound):
+		return n.svc.gone(ctx, team.ID)
+	case err != nil:
+		return unavailable(err)
+	case now.Path != team.Path:
+		return unavailable(errors.New("the Team moved while its people were read"))
+	}
+	return nil
+}
+
 type assignedNotices struct{ *TaskNotices }
 
 // DeliverMail tells a person of the task assigned to them, while they may
 // still hand it in and have not: a task archived, a person excused or out of
 // its scope, or a workspace closed meanwhile is told to nobody.
 func (n assignedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
-	t, a, team, err := n.read(ctx, ref)
-	if err != nil {
-		return err
-	}
-	if a.Status != AssignmentAssigned {
-		return mailoutbox.ErrNothingToSend
-	}
-	refused, err := n.svc.submitRefusal(ctx, team, t, a, *a.UserID, n.svc.now().UTC())
-	if err != nil {
-		return err
-	}
-	if refused != nil {
-		return mailoutbox.ErrNothingToSend
-	}
-	return n.send(ctx, mail.TeamTaskAssignedType, key, team, t, a)
+	return n.deliver(ctx, func(fresh bool) (identity.WorkspaceGroup, error) {
+		t, a, team, err := n.read(ctx, ref, fresh)
+		if err != nil {
+			return team, err
+		}
+		if a.Status != AssignmentAssigned {
+			return team, mailoutbox.ErrNothingToSend
+		}
+		refused, err := n.svc.submitRefusal(ctx, team, t, a, *a.UserID, n.svc.now().UTC(), fresh)
+		if err != nil {
+			return team, err
+		}
+		if refused != nil {
+			if refused.Code == CodeNotInScope {
+				return team, errNotInTeam
+			}
+			return team, mailoutbox.ErrNothingToSend
+		}
+		return team, n.send(ctx, mail.TeamTaskAssignedType, key, team, t, a)
+	})
 }
 
 type reviewedNotices struct{ *TaskNotices }
@@ -130,47 +179,81 @@ type reviewedNotices struct{ *TaskNotices }
 // as it stands now. Nothing goes once they sent a newer version, left the
 // Team, or, returned, can no longer answer it: the task is archived.
 func (n reviewedNotices) DeliverMail(ctx context.Context, ref uuid.UUID, key string) error {
-	t, a, team, err := n.read(ctx, ref)
-	if err != nil {
-		return err
-	}
-	typ := mail.TeamTaskReviewedType
-	switch {
-	case a.Status == AssignmentReturned && t.open():
-		typ = mail.TeamTaskReturnedType
-	case a.Status != AssignmentAccepted:
-		return mailoutbox.ErrNothingToSend
-	}
-	groups, err := n.svc.dir.WorkspaceMemberships(ctx, *a.UserID)
-	if err != nil {
-		return unavailable(err)
-	}
-	if !slices.ContainsFunc(groups, func(g identity.Group) bool { return team.Contains(g.Path) }) {
-		return mailoutbox.ErrNothingToSend
-	}
-	// Read after the state: a review made since has a notice of its own.
-	waits, err := n.svc.store.noticeWaits(ctx, mailoutbox.KindTaskReviewed, ref, key)
-	if err != nil {
-		return err
-	}
-	if !waits {
-		return mailoutbox.ErrNothingToSend
-	}
-	return n.send(ctx, typ, key, team, t, a)
+	return n.deliver(ctx, func(fresh bool) (identity.WorkspaceGroup, error) {
+		t, a, team, err := n.read(ctx, ref, fresh)
+		if err != nil {
+			return team, err
+		}
+		typ := mail.TeamTaskReviewedType
+		switch {
+		case a.Status == AssignmentReturned && t.open():
+			typ = mail.TeamTaskReturnedType
+		case a.Status != AssignmentAccepted:
+			return team, mailoutbox.ErrNothingToSend
+		}
+		groups, err := n.svc.dir.WorkspaceMemberships(ctx, *a.UserID)
+		if err != nil {
+			return team, unavailable(err)
+		}
+		if !slices.ContainsFunc(groups, func(g identity.Group) bool { return team.Contains(g.Path) }) {
+			return team, errNotInTeam
+		}
+		// Read after the state: a review made since has a notice of its own.
+		waits, err := n.svc.store.noticeWaits(ctx, mailoutbox.KindTaskReviewed, ref, key)
+		if err != nil {
+			return team, err
+		}
+		if !waits {
+			return team, mailoutbox.ErrNothingToSend
+		}
+		return team, n.send(ctx, typ, key, team, t, a)
+	})
 }
 
-// read is the notice's task, assignment and Team, ErrNothingToSend when one
-// is gone or the Team's workspace is closed.
-func (n *TaskNotices) read(ctx context.Context, ref uuid.UUID) (Task, Assignment, identity.WorkspaceGroup, error) {
-	t, a, err := n.svc.store.noticeAssignment(ctx, ref)
-	var team identity.WorkspaceGroup
-	if err == nil {
-		team, err = n.svc.team(ctx, t.TeamGroupID.String())
+// read is the notice's task, assignment and Team: ErrNothingToSend when the
+// assignment is gone or the Team's workspace is closed, errNotInTeam when the
+// directory finds no such top Team. fresh tells a Team that is gone from a
+// tree changing under the read, which is ErrUnavailable.
+func (n *TaskNotices) read(ctx context.Context, ref uuid.UUID, fresh bool) (t Task, a Assignment, team identity.WorkspaceGroup, err error) {
+	if t, a, err = n.svc.store.noticeAssignment(ctx, ref); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			err = mailoutbox.ErrNothingToSend
+		}
+		return t, a, team, err
 	}
-	if errors.Is(err, ErrNotFound) {
-		err = mailoutbox.ErrNothingToSend
-	}
+	team, err = n.topTeam(ctx, t.TeamGroupID, fresh)
 	return t, a, team, err
+}
+
+// errWorkspaceClosed is a notice of a Team whose workspace this core has not
+// open: nothing to send.
+var errWorkspaceClosed = fmt.Errorf("%w: the workspace is closed", mailoutbox.ErrNothingToSend)
+
+// topTeam is the notice's Team where it is now: errWorkspaceClosed while its
+// workspace is closed, errNotInTeam when the directory finds no such top
+// Team. fresh as read's.
+func (n *TaskNotices) topTeam(ctx context.Context, teamID uuid.UUID, fresh bool) (identity.WorkspaceGroup, error) {
+	if !n.svc.config.Enabled() {
+		return identity.WorkspaceGroup{}, errWorkspaceClosed
+	}
+	id := teamID.String()
+	g, err := n.svc.dir.WorkspaceGroup(ctx, id)
+	switch {
+	case errors.Is(err, identity.ErrNotFound):
+		if fresh {
+			if err := n.svc.gone(ctx, id); err != nil {
+				return identity.WorkspaceGroup{}, err
+			}
+		}
+		return identity.WorkspaceGroup{}, errNotInTeam
+	case err != nil:
+		return identity.WorkspaceGroup{}, unavailable(err)
+	case !g.TopTeam():
+		return identity.WorkspaceGroup{}, errNotInTeam
+	case !n.svc.config.Opens(g.Code):
+		return identity.WorkspaceGroup{}, errWorkspaceClosed
+	}
+	return g, nil
 }
 
 // send posts the notice: ids, names and the person's due, never the score,
@@ -184,12 +267,25 @@ func (n *TaskNotices) send(ctx context.Context, typ, key string, team identity.W
 	if !ok {
 		return errors.New("workspace: the person's preference is unknown")
 	}
-	name := strings.TrimSpace(team.DisplayName.TR)
-	if name == "" {
-		name = team.Code
+	due := dueOf(t, a.extendedTo)
+	var expires *time.Time
+	if typ == mail.TeamTaskDueSoonType {
+		expires = &due
 	}
 	return n.mail.TeamTask(ctx, typ, key, mail.TeamTask{
-		Person: *a.UserID, Channels: channels, TeamID: team.ID, TeamName: name, TaskID: t.ID, TaskTitle: t.Title,
-		DueAt: dueOf(t, a.extendedTo).In(Istanbul).Format("02.01.2006 15:04"),
+		Person: *a.UserID, Channels: channels, TeamID: team.ID, TeamName: noticeTeamName(team), TaskID: t.ID, TaskTitle: t.Title,
+		DueAt: noticeTime(due), ExpiresAt: expires,
 	})
 }
+
+// noticeTeamName names a Team in a notice: its Turkish name, else its code.
+func noticeTeamName(team identity.WorkspaceGroup) string {
+	if name := strings.TrimSpace(team.DisplayName.TR); name != "" {
+		return name
+	}
+	return team.Code
+}
+
+// noticeTime and noticeDay are a time in a notice's text.
+func noticeTime(at time.Time) string { return at.In(Istanbul).Format("02.01.2006 15:04") }
+func noticeDay(at time.Time) string  { return at.In(Istanbul).Format("02.01.2006") }

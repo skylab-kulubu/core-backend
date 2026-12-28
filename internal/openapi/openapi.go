@@ -11,7 +11,7 @@ package openapi
 
 //	@title			SKY LAB core
 //	@version		1.0
-//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni; ADR-0101) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage, ADR-0059) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir (ADR-0059); core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla (ADR-0058) çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.
+//	@description	SKY LAB'ın üyelik, etkinlik, bilet, sertifika, içerik ve ekip API'si. Kişi uçları kişinin kendi token'ıyla (keycloak), servisler arası uçlar servis hesabının token'ıyla (keycloakApp, Uygulama izni) çağrılır. Hatalar RFC 9457 problem+json gövdesiyle döner. Girişli her uç, hesap erişim kapısı ya da kişinin grupları (Group overage) okunamazsa 503 dönebilir; bu, işlemlerde ayrıca yazılmaz. Yetki kararı kişinin kendi core client rolleri ve gruplarıyla verilir; core, uygulama tercihleri dışında token'ın hangi istemciye kesildiğine bakmaz. Yönetim paneli aynı uçları kendi yönetici token'ıyla çağırır; belge sayfasından deneyen kişi yalnız kendi haklarıyla dener, sayfa yeni hak açmaz.
 
 //	@securityDefinitions.oauth2.accessCode	keycloak
 //	@authorizationUrl						https://e.yildizskylab.com/realms/e-skylab/protocol/openid-connect/auth
@@ -26,13 +26,13 @@ package openapi
 //	@name
 //	@scope.communication-preferences:read	Takip uygunluğu
 //	@scope.audience:read					Seçilen alıcıların çözümü, kişinin ekipleri
-//	@scope.members:read						Üye çözümü, YK listesi
+//	@scope.members:read						Kayıtlı kişi araması ve çözümü, YK listesi
 //	@scope.users:read						Kişinin ekipleri (Forms)
 //	@scope.consent:record					İletişim izni kaydı, geri çekme ve sorgu (ürünler)
 //	@scope.consent:audience:read			İzinli alıcı listesi ve yenileme isteği (SkyNotify)
 //	@scope.media:attach						Medyayı ürünün kaydına bağlama, adres sorgusu, okuma bağlantısı
 //	@scope.ticket:forms						Forms yanıtı bildirimi (eski)
-//	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds (ADR-0101).
+//	@description							Uygulama izni (yalnız servis hesabı): Keycloak client credentials. The scopes are core client roles (resource_access.core.roles), not OAuth scopes. Only a service account's token (client_id = azp) is accepted; a person's token is refused whatever roles it holds.
 
 //	@tag.name			Durum
 //	@tag.description	Servisin canlılığı, hazırlığı ve bu belge; kimliksiz.
@@ -40,14 +40,11 @@ package openapi
 //	@tag.name			Mobil uygulama
 //	@tag.description	SkyApp'in açılışta okuduğu yapılandırma: en düşük ve en yeni sürüm, mağaza adresleri, bayraklar; kimliksiz.
 
-//	@tag.name			Üyeler
-//	@tag.description	Kulüp üyeliği: üye arama, üye çözümü, YK listesi (servisler arası, Uygulama izni).
-
 //	@tag.name			Hesabım
 //	@tag.description	Girişli kişinin kendi kaydı ve profil fotoğrafı, panelde ne yapabileceği (yetenekler), yönettiği gruplar, kendi iletişim izinleri, duyuru tercihi ve uygulama tercihleri.
 
 //	@tag.name			Kişiler
-//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli).
+//	@tag.description	Kişilerin core kaydı ve Keycloak hesabı: liste, kişi kartı, hesap işlemleri, ek client rolleri (yönetim paneli); kayıtlı kişi araması ve çözümü, YK listesi (servisler arası, Uygulama izni).
 
 //	@tag.name			İletişim izinleri
 //	@tag.description	İletişim izinleri (açık rıza): e-postadaki onay ve geri çekme bağlantıları, ürünlerin servis hesabıyla kayıt ve sorgu, yenileme isteği.
@@ -70,11 +67,14 @@ package openapi
 //	@tag.name			Yönetim üyelikleri
 //	@tag.description	Yönetim gruplarındaki üyeliklerin dönemleri: uzatma, devir, kaldırma.
 
+//	@tag.name			Erişim gözden geçirme
+//	@tag.description	Ekip üyeliklerinin ve kişiye verilen yetkilerin yıllık gözden geçirilmesi: dönemler, kalemler, kararlar.
+
 //	@tag.name			Genel bakış
 //	@tag.description	Yönetim panelinin özet sayıları ve kulübün GitHub etkinliği.
 
 //	@tag.name			SkyPass
-//	@tag.description	Kişinin dijital üye kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
+//	@tag.description	Kişinin dijital SKY LAB kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.
 
 //	@tag.name			Oturumlar
 //	@tag.description	Etkinlik günlerinin oturumları, oturumda yoklama ve kapı QR'ı.
@@ -86,7 +86,7 @@ package openapi
 //	@tag.description	Etkinliğin günleri ve günün oturum listesi.
 
 //	@tag.name			Başvurular ve biletler
-//	@tag.description	Etkinliğe başvuru (üye, başkası adına, misafir), biletler ve bilet işlemleri: iptal, geri alma, öne alma, yeniden gönderim, içe aktarma, oturum yoklaması.
+//	@tag.description	Etkinliğe başvuru (kendi hesabıyla, başkası adına, misafir), biletler ve bilet işlemleri: iptal, geri alma, öne alma, yeniden gönderim, içe aktarma, oturum yoklaması.
 
 //	@tag.name			Bilet sayfası
 //	@tag.description	Biletin herkese açık sayfası; bağlantıdaki erişim anahtarı yetkidir: bilet, QR, PDF, yoklamalar, iptal.
@@ -97,8 +97,11 @@ package openapi
 //	@tag.name			Dönemler
 //	@tag.description	Dönemler ve etkinliklerin döneme bağlanması.
 
+//	@tag.name			Kulüp üyeliği
+//	@tag.description	Yıllık kulüp üyeliği: yılın ayarı, ödeme işleme, liste, iptal, üyelik postası ve kişinin üyelikleri. CLUB_MEMBERSHIP kapalıyken 404.
+
 //	@tag.name			Yarışmalar
-//	@tag.description	Yarışma modülü (ADR-0068): yarışma, katılımcılar, puanlar, sıralama.
+//	@tag.description	Yarışma modülü: yarışma, katılımcılar, puanlar, sıralama.
 
 //	@tag.name			Yarışmacılar
 //	@tag.description	Eski yarışmacı kayıtları ve ekip/dönem sıralamaları.
@@ -113,7 +116,7 @@ package openapi
 //	@tag.description	Kulübün etkinlik haritasındaki bölgeler.
 
 //	@tag.name			Haberler
-//	@tag.description	Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi (ADR-0099).
+//	@tag.description	Haber ve duyuruların yazımı, inceleme ve onay akışı, sürümleri, yayımı ve arşivi.
 
 //	@tag.name			Gruplar
 //	@tag.description	Keycloak grupları ve ekipler: oluşturma, ayarlar, alt ekip, ekip kodu, liderler, üyeler, taşıma, client rolleri ve ekip denetim kaydı (yönetim paneli).
@@ -180,12 +183,14 @@ type Problem struct {
 	Detail   string `json:"detail" example:"Not Found"`
 	Instance string `json:"instance" example:"/v1/events/0b6f…"`
 	Code     string `json:"code,omitempty" example:"event_not_published"`
+	// The request's X-Request-Id, on a 5xx only.
+	CorrelationID string `json:"correlationId,omitempty" example:"5f7c2a8e-0000-4000-8000-000000000001"`
 } //	@name	Problem
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 // nullableProperties are the schema properties an answer always carries
-// that may be null, by schema name. swag drops x-nullable beside a $ref, so
+// that may be null, and a body's that null clears, by schema name. swag drops x-nullable beside a $ref, so
 // Build writes them the way OpenAPI 3.1 does: anyOf the schema and null.
 var nullableProperties = map[string][]string{
 	// GET /v1/users/me/shell: no picture is null (docs/shell.md).
@@ -196,8 +201,53 @@ var nullableProperties = map[string][]string{
 	"ProblemReportReceipt":     {"answer"},
 	"problemreport.TeamDetail": {"answer"},
 	"problemreport.Report":     {"answer"},
+	// A public Series none of whose periods has begun, a table of all its
+	// results, and an Event without a date (docs/public-competitions.md
+	// "Series").
+	"competition.PublicSeries":             {"currentPeriod"},
+	"competition.PublicSeriesLeaderboard":  {"period", "seasonId"},
+	"competition.PublicSeriesCompetitions": {"period"},
+	"competition.PublicSeriesEvent":        {"startsAt"},
 	// An erased Event message author has no subject id.
 	"eventmessage.Creator": {"id"},
+	// null clears a field of a Team's profile (docs/team-delegation.md).
+	"TeamProfileChange": {"displayNameTr", "displayNameEn", "descriptionTr", "descriptionEn", "logoMediaId"},
+	// A Series without best_n, a table of all its rounds, an Event without a
+	// date or Season, and a Competition taken out of its Series
+	// (docs/competitions.md "Series").
+	"competition.Series": {"bestN"},
+	// Why the public pages do not show it, null when they do.
+	"competition.SeriesPage": {"reason"},
+	// A Competition without a limit on its teams (docs/competitions.md
+	// "Teams").
+	"Competition":                   {"teamMin", "teamMax"},
+	"competition.SeriesLeaderboard": {"period", "seasonId"},
+	"competition.Round":             {"startsAt", "seasonId"},
+	"CompetitionSeriesRequest":      {"seriesId"},
+	// A manual Award has no places.
+	"competition.Award": {"rankFrom", "rankTo"},
+	// No membership year today, or none to set (docs/dashboard-summary.md).
+	"dashboard.Members":        {"yearMembers"},
+	"dashboard.YearMembers":    {"teamNotMembers"},
+	"dashboard.Todo":           {"membershipYear"},
+	"dashboard.MembershipYear": {"endsOn"},
+	// A Stage's date is taken off with null.
+	"CompetitionStageRequest": {"startsAt", "endsAt"},
+	// No membership year whose members the caller may e-mail
+	// (docs/news-workflow.md "E-mail").
+	"news.MailCapabilities": {"yearMembers"},
+	// Not known, not given or not read yet (docs/news-workflow.md "Measures").
+	"news.Measures":        {"email", "links", "views", "conversion"},
+	"news.EmailMeasure":    {"undelivered", "tracked", "openers", "clickers"},
+	"news.ListedMeasures":  {"email", "links", "views", "conversion"},
+	"news.LinkMeasure":     {"scans", "daily", "sources"},
+	"news.MeasuresSummary": {"season", "previous"},
+	"news.MeasureRow":      {"sent", "tracked", "clickers", "views", "applications"},
+	"news.TeamMeasures":    {"ownerTeamId", "ownerTeam", "sent", "tracked", "clickers", "views", "applications"},
+	"news.MonthMeasures":   {"sent", "tracked", "clickers", "views", "applications"},
+	"news.TopNews":         {"ownerTeamId", "ownerTeam", "sent", "tracked", "clickers"},
+	"news.LinkTotals":      {"scans"},
+	"news.DayClicks":       {"count"},
 }
 
 // nullable writes each of nullableProperties as anyOf its schema and null,
@@ -286,6 +336,11 @@ func Build(swag []byte) ([]byte, error) {
 		if patch, ok := schemas["ProblemReportPatch"].(map[string]any); ok {
 			patch["minProperties"] = 2
 			patch["additionalProperties"] = false
+		}
+		// Points are thousandths in Go and a number in JSON; a field of its
+		// own says so with swaggertype, a list of them cannot.
+		if _, ok := schemas["scoring.Points"]; ok {
+			schemas["scoring.Points"] = map[string]any{"type": "number", "description": "At most three decimals.", "example": 50.5}
 		}
 		nullable(schemas)
 	}

@@ -62,6 +62,7 @@ type formAliasBody struct {
 } //	@name	FormShortLinkRenameRequest
 
 func urlError(c fiber.Ctx, err error) error {
+	var invalid *shorturl.InvalidError
 	switch {
 	case errors.Is(err, fiber.ErrUnauthorized):
 		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
@@ -74,17 +75,19 @@ func urlError(c fiber.Ctx, err error) error {
 	case errors.Is(err, shorturl.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, shorturl.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "slug_taken")
+	case errors.As(err, &invalid):
+		return problemWithFields(c, fiber.StatusBadRequest, "Bad Request", "Bad Request", "short_url_invalid", fiber.Map{"reason": invalid.Reason})
 	case errors.Is(err, shorturl.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "short_url_invalid")
 	case errors.Is(err, user.ErrAccountBlocked):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderWWWAuthenticate, `Bearer error="invalid_token"`)
-		return problem(c, fiber.StatusUnauthorized, "Unauthorized")
+		return problemCode(c, fiber.StatusUnauthorized, "Unauthorized", "account_blocked")
 	case errors.Is(err, errURLAttributionUnavailable):
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		c.Set(fiber.HeaderRetryAfter, "1")
-		return problem(c, fiber.StatusServiceUnavailable, "Service Unavailable")
+		return problemCode(c, fiber.StatusServiceUnavailable, "Service Unavailable", "attribution_unavailable")
 	default:
 		return err
 	}
@@ -215,14 +218,14 @@ func (h *URLHandler) QR(c fiber.Ctx) error {
 	if strings.EqualFold(c.Query("format"), "svg") {
 		svg, err := qr.StyledSVG(content, logo, corner)
 		if err != nil {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return problemCode(c, fiber.StatusBadRequest, "Bad Request", "qr_content_invalid")
 		}
 		c.Set(fiber.HeaderContentType, "image/svg+xml")
 		return c.Send(svg)
 	}
 	png, err := qr.StyledPNG(content, qr.SizeFromQuery(c.Query("size")), logo, corner)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "qr_content_invalid")
 	}
 	c.Set(fiber.HeaderContentType, "image/png")
 	return c.Send(png)
@@ -276,7 +279,7 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	link, err := h.svc.FormLink(c.Context(), p, formID)
 	if err != nil {
@@ -289,7 +292,7 @@ func (h *URLHandler) FormLink(c fiber.Ctx) error {
 // created when it has none.
 //
 //	@Summary		Formun kısa bağlantısını oluştur
-//	@Description	Formun bağlantısı yoksa oluşturur, varsa onu döner; iki durumda da 200. Var olan bağlantının etiketi label'dan farklıysa ve bağlantıyı bir etkinlik yönetmiyorsa etiket güncellenir; adresi ve takma adı değişmez. Yeni bağlantıda url formun kimliğini içermeli (şemasızsa https:// eklenir); alias formun önerdiği okunur ad (ADR 0033): alınmışsa -2, -3 … eklenir, hiçbiri boş değilse rastgele 8 karakter. actorId Forms'un adına çalıştığı kişi: core tanıyorsa bağlantıyı oluşturan o olur, tanımıyorsa çağıran. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
+//	@Description	Formun bağlantısı yoksa oluşturur, varsa onu döner; iki durumda da 200. Var olan bağlantının etiketi label'dan farklıysa ve bağlantıyı bir etkinlik yönetmiyorsa etiket güncellenir; adresi ve takma adı değişmez. Yeni bağlantıda url formun kimliğini içermeli (şemasızsa https:// eklenir); alias formun önerdiği okunur ad: alınmışsa -2, -3 … eklenir, hiçbiri boş değilse rastgele 8 karakter. actorId Forms'un adına çalıştığı kişi: core tanıyorsa bağlantıyı oluşturan o olur, tanımıyorsa çağıran. Yetki: url:forms, url:moderator, ADMIN ya da YK grubu. Forms'un servis hesabı url:forms ile çağırır.
 //	@ID				ensureFormShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -311,11 +314,11 @@ func (h *URLHandler) EnsureFormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	var b formLinkBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	link, err := h.svc.EnsureFormLink(c.Context(), p, formID, shorturl.FormLinkInput{URL: b.URL, Label: b.Label, Alias: b.Alias, ActorID: b.ActorID})
 	if err != nil {
@@ -351,11 +354,11 @@ func (h *URLHandler) RenameFormLink(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	var b formAliasBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	link, err := h.svc.RenameFormLink(c.Context(), p, formID, b.Alias, b.Suggestion)
 	if err != nil {
@@ -386,7 +389,7 @@ func (h *URLHandler) FormStats(c fiber.Ctx) error {
 	}
 	formID, err := uuid.Parse(c.Params("formId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "formId")
 	}
 	stats, err := h.svc.FormStats(c.Context(), p, formID)
 	if err != nil {
@@ -395,7 +398,7 @@ func (h *URLHandler) FormStats(c fiber.Ctx) error {
 	return c.JSON(stats)
 }
 
-// withSource narrows a listing to one kind of link (form, event, personal);
+// withSource narrows a listing to one kind of link (form, event, news, personal);
 // an empty filter keeps everything.
 func withSource(items []shorturl.URL, source string) []shorturl.URL {
 	source = strings.ToLower(strings.TrimSpace(source))
@@ -435,7 +438,7 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 	}
 	var b urlBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	created, err := h.svc.Create(c.Context(), p, b.URL, b.Alias)
 	if err != nil {
@@ -447,13 +450,13 @@ func (h *URLHandler) Create(c fiber.Ctx) error {
 // ListMine is GET /v1/urls: the links the caller created.
 //
 //	@Summary		Kendi kısa bağlantılarını listele
-//	@Description	Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal bağlantıyı yöneten tarafa göre süzer (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.
+//	@Description	Kişinin oluşturduğu bağlantılar. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal bağlantıyı yöneten tarafa göre süzer; formun bağlantısı formId, etkinliğinki eventId, bir haberin ortak bağlantısı newsId taşır (başka değer boş liste). Yetki: url:get, url:access ya da url:moderator; ADMIN, YK ya da DK grubu; global:read.
 //	@ID				listMyShortLinks
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
-//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,news,personal)
 //	@Success		200			{array}		shorturl.URL
 //	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz ya da kişinin kimliği uuid değil"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -466,7 +469,7 @@ func (h *URLHandler) ListMine(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var items []shorturl.URL
 	if visibility == lifecycle.CurrentOnly {
@@ -483,13 +486,13 @@ func (h *URLHandler) ListMine(c fiber.Ctx) error {
 // ListAll is GET /v1/urls/all: every link.
 //
 //	@Summary		Bütün kısa bağlantıları listele
-//	@Description	Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
+//	@Description	Herkesin bağlantıları. lifecycle=current (varsayılan) etkinleri, inactive kapatılmışları, all ikisini verir; source=form, event, news ya da personal süzer (başka değer boş liste). Yetki: url:moderator, ADMIN, YK ya da DK grubu, global:read.
 //	@ID				listShortLinks
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
 //	@Produce		json
 //	@Param			lifecycle	query		string	false	"Etkin, kapatılmış ya da hepsi"	Enums(current,inactive,all)	default(current)
-//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,personal)
+//	@Param			source		query		string	false	"Yöneten taraf"	Enums(form,event,news,personal)
 //	@Success		200			{array}		shorturl.URL
 //	@Failure		400			{object}	openapi.Problem	"lifecycle geçersiz"
 //	@Failure		401			{object}	openapi.Problem	"Token yok ya da geçersiz"
@@ -502,7 +505,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 	}
 	visibility, err := lifecycleVisibility(c)
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badQuery(c, "lifecycle")
 	}
 	var items []shorturl.URL
 	if visibility == lifecycle.CurrentOnly {
@@ -519,7 +522,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 // Restore is POST /v1/urls/{id}/restore: a disabled link back in use.
 //
 //	@Summary		Kapatılmış kısa bağlantıyı geri aç
-//	@Description	Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Kapatılmış bağlantıyı yeniden açar; yönlendirme sürer. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu açar, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				restoreShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -530,7 +533,7 @@ func (h *URLHandler) ListAll(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id}/restore [post]
 func (h *URLHandler) Restore(c fiber.Ctx) error {
@@ -540,7 +543,7 @@ func (h *URLHandler) Restore(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	restored, err := h.svc.Restore(c.Context(), p, id)
 	if err != nil {
@@ -571,7 +574,7 @@ func (h *URLHandler) ListHits(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	hits, err := h.svc.ListHits(c.Context(), p, id)
 	if err != nil {
@@ -605,13 +608,13 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	days := 0
 	if raw := c.Query("days"); raw != "" {
 		days, err = strconv.Atoi(raw)
 		if err != nil || days < 1 {
-			return problem(c, fiber.StatusBadRequest, "Bad Request")
+			return badQuery(c, "days")
 		}
 	}
 	stats, err := h.svc.LinkStats(c.Context(), p, id, days)
@@ -625,7 +628,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 // Update is PATCH /v1/urls/{id}: another target or alias.
 //
 //	@Summary		Kısa bağlantıyı değiştir
-//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Bağlantının hedefini (url, şemasızsa https:// eklenir) ve takma adını (alias) değiştirir; boş alan değişmez. Eski takma ad bu bağlantıya ayrılmış kalır. Bir formun bağlantısının hedefi ya da adı buradan değişmez: 409 managed (Forms'tan ya da etkinlikten değişir). Haberin ortak bağlantısınınki de değişmez; hedefi haberin sayfasını kendisi izler. Yetki: kendi bağlantısında url:update ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				updateShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -638,7 +641,7 @@ func (h *URLHandler) LinkStats(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404		{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form yönetiyor (managed)"
+//	@Failure		409		{object}	openapi.Problem	"Takma ad alınmış ya da bağlantıyı form ya da haber yönetiyor (managed)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [patch]
 func (h *URLHandler) Update(c fiber.Ctx) error {
@@ -648,11 +651,11 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	var b urlBody
 	if err := c.Bind().Body(&b); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	updated, err := h.svc.Update(c.Context(), p, id, b.URL, b.Alias)
 	if err != nil {
@@ -664,7 +667,7 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 // Delete is DELETE /v1/urls/{id}: the link disabled, not erased.
 //
 //	@Summary		Kısa bağlantıyı kapat
-//	@Description	Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
+//	@Description	Bağlantıyı kapatır, silmez: yönlendirme durur (JSON'da 404, tarayıcıya 410 sayfası), takma ad başkasına verilmez, restore ile geri açılır. Bir formun ya da etkinliğin bağlantısını ve haberin ortak bağlantısını yalnız url:moderator ya da ADMIN veya YK grubu kapatır, başkasına 409 managed. Yetki: kendi bağlantısında url:delete ya da url:access; url:moderator ya da ADMIN veya YK grubu her bağlantıda.
 //	@ID				deleteShortLink
 //	@Tags			Kısa bağlantılar
 //	@Security		keycloak
@@ -675,7 +678,7 @@ func (h *URLHandler) Update(c fiber.Ctx) error {
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403	{object}	openapi.Problem	"Yetki yok"
 //	@Failure		404	{object}	openapi.Problem	"Bağlantı yok"
-//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form ya da etkinlik yönetiyor (managed)"
+//	@Failure		409	{object}	openapi.Problem	"Bağlantıyı form, etkinlik ya da haber yönetiyor (managed)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/urls/{id} [delete]
 func (h *URLHandler) Delete(c fiber.Ctx) error {
@@ -685,7 +688,7 @@ func (h *URLHandler) Delete(c fiber.Ctx) error {
 	}
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "id")
 	}
 	if err := h.svc.Delete(c.Context(), p, id); err != nil {
 		return urlError(c, err)

@@ -5,12 +5,12 @@ import (
 	"errors"
 	"io/fs"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/db"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/shorturl"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -21,11 +21,8 @@ func formsURL(id uuid.UUID) string {
 }
 
 func TestFormLinksOnPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	serviceID := uuid.New()
 	actorID := uuid.New()
@@ -36,7 +33,7 @@ func TestFormLinksOnPostgres(t *testing.T) {
 	}
 	forms := authz.Principal{ID: serviceID.String(), Roles: []string{"url:forms"}}
 	owner := authz.Principal{ID: actorID.String(), Roles: []string{"url:access"}}
-	svc := shorturl.NewService(shorturl.NewPostgresStore(pool), authz.NewAuthorizer(authz.DefaultPolicy()))
+	svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), authz.NewAuthorizer(authz.DefaultPolicy()))
 
 	formID := uuid.New()
 	link, err := svc.EnsureFormLink(ctx, forms, formID, shorturl.FormLinkInput{URL: formsURL(formID), Label: "Yaz Kampı", Alias: "yaz-kampi-2026", ActorID: &actorID})
@@ -134,11 +131,8 @@ func TestFormLinksOnPostgres(t *testing.T) {
 }
 
 func TestRestoringAReplacedFormLinkConflictsOnPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	users := user.NewService(user.NewPostgresStore(pool))
 	serviceID := uuid.New()
 	moderatorID := uuid.New()
@@ -149,7 +143,7 @@ func TestRestoringAReplacedFormLinkConflictsOnPostgres(t *testing.T) {
 	}
 	forms := authz.Principal{ID: serviceID.String(), Roles: []string{"url:forms"}}
 	moderator := authz.Principal{ID: moderatorID.String(), Roles: []string{"url:moderator"}}
-	svc := shorturl.NewService(shorturl.NewPostgresStore(pool), authz.NewAuthorizer(authz.DefaultPolicy()))
+	svc := shorturl.NewService(shorturl.NewPostgresStore(pool).WithHitBudget(time.Minute), authz.NewAuthorizer(authz.DefaultPolicy()))
 
 	formID := uuid.New()
 	first, err := svc.EnsureFormLink(ctx, forms, formID, shorturl.FormLinkInput{URL: formsURL(formID), Alias: "yaz-kampi-2026"})
@@ -172,11 +166,8 @@ func TestRestoringAReplacedFormLinkConflictsOnPostgres(t *testing.T) {
 }
 
 func TestURLFormLinksMigrationBindsExistingLinks(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	apply, feedback, single, doubled := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	ev, err := event.NewPostgresStore(pool).Create(ctx, event.Event{
 		Name: "Yaz Kampı", Location: "YTÜ", OwnerTeam: "WEBLAB",

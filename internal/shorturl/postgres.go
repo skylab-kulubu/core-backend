@@ -3,6 +3,7 @@ package shorturl
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,24 +15,37 @@ import (
 )
 
 type PostgresStore struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	hitBudget time.Duration
 }
 
 func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
-	return &PostgresStore{pool: pool}
+	return &PostgresStore{pool: pool, hitBudget: HitBudget}
 }
 
-const urlCols = `id, alias, url, click_count, created_by, form_id, event_id, label, disabled_at, disabled_by, created_at, updated_at`
+// WithHitBudget is the store with another HitBudget: a test that counts every
+// click on a busy machine takes a long one.
+func (s *PostgresStore) WithHitBudget(budget time.Duration) *PostgresStore {
+	return &PostgresStore{pool: s.pool, hitBudget: budget}
+}
+
+const urlCols = `id, alias, url, click_count, created_by, form_id, event_id, news_id, page_news_id, label, disabled_at, disabled_by, created_at, updated_at`
 
 func (s *PostgresStore) Create(ctx context.Context, u URL) (URL, error) {
 	if u.ID == uuid.Nil {
 		u.ID = uuid.New()
 	}
-	got, err := scanURL(s.pool.QueryRow(ctx, `
-		INSERT INTO urls (id, alias, url, click_count, created_by, form_id, event_id, label)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		RETURNING `+urlCols, u.ID, u.Alias, u.URL, u.ClickCount, u.CreatedBy, u.FormID, u.EventID, u.Label))
+	got, err := insertURL(ctx, s.pool, u)
 	return got, mapURLErr(err)
+}
+
+func insertURL(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, u URL) (URL, error) {
+	return scanURL(q.QueryRow(ctx, `
+		INSERT INTO urls (id, alias, url, click_count, created_by, form_id, event_id, news_id, page_news_id, label)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING `+urlCols, u.ID, u.Alias, u.URL, u.ClickCount, u.CreatedBy, u.FormID, u.EventID, u.NewsID, u.PageNewsID, u.Label))
 }
 
 func (s *PostgresStore) Get(ctx context.Context, id uuid.UUID) (URL, error) {
@@ -77,6 +91,41 @@ func (s *PostgresStore) AliasDisabled(ctx context.Context, alias string) (bool, 
 func (s *PostgresStore) GetByForm(ctx context.Context, formID uuid.UUID) (URL, error) {
 	u, err := scanURL(s.pool.QueryRow(ctx, `SELECT `+urlCols+` FROM urls WHERE form_id = $1 AND disabled_at IS NULL`, formID))
 	return u, mapURLErr(err)
+}
+
+func (s *PostgresStore) GetByNews(ctx context.Context, newsID uuid.UUID) (URL, error) {
+	u, err := scanURL(s.pool.QueryRow(ctx, urlByNews, newsID))
+	return u, mapURLErr(err)
+}
+
+const urlByNews = `SELECT ` + urlCols + ` FROM urls WHERE news_id = $1 AND disabled_at IS NULL`
+
+func (s *PostgresStore) OpenNewsLink(ctx context.Context, u URL) (link URL, opened bool, err error) {
+	if u.ID == uuid.Nil {
+		u.ID = uuid.New()
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if u.CreatedBy != nil {
+			// Before the News, as Account erasure takes them.
+			if err := subjectlock.Lock(ctx, tx, *u.CreatedBy); err != nil {
+				return err
+			}
+		}
+		// One at a time for a News: the second finds the first one's link.
+		if err := tx.QueryRow(ctx, `SELECT id FROM news WHERE id = $1 FOR NO KEY UPDATE`, u.NewsID).Scan(new(uuid.UUID)); err != nil {
+			return err
+		}
+		if link, err = scanURL(tx.QueryRow(ctx, urlByNews, u.NewsID)); !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		link, err = insertURL(ctx, tx, u)
+		opened = err == nil
+		return err
+	})
+	if err != nil {
+		return URL{}, false, mapURLErr(err)
+	}
+	return link, opened, nil
 }
 
 func (s *PostgresStore) ListByEvent(ctx context.Context, eventID uuid.UUID) ([]URL, error) {
@@ -130,9 +179,9 @@ func (s *PostgresStore) Update(ctx context.Context, u URL) (URL, error) {
 		}
 	}
 	got, err := scanURL(tx.QueryRow(ctx, `
-		UPDATE urls SET alias = $2, url = $3, label = $4, updated_at = now()
+		UPDATE urls SET alias = $2, url = $3, label = $4, page_news_id = $5, updated_at = now()
 		WHERE id = $1 AND disabled_at IS NULL
-		RETURNING `+urlCols, u.ID, u.Alias, u.URL, u.Label))
+		RETURNING `+urlCols, u.ID, u.Alias, u.URL, u.Label, u.PageNewsID))
 	if err != nil {
 		return URL{}, mapURLErr(err)
 	}
@@ -262,8 +311,8 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
 			updated_at = CASE WHEN disabled_at IS NOT NULL THEN now() ELSE updated_at END
 		WHERE id = $1`, id)
 	if err != nil {
-		// urls_current_form_idx: the form got another link while this one was
-		// disabled.
+		// urls_current_form_idx, urls_current_news_idx: the form or the News got
+		// another link while this one was disabled.
 		return mapURLErr(err)
 	}
 	if tag.RowsAffected() == 0 {
@@ -272,6 +321,12 @@ func (s *PostgresStore) Restore(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// HitBudget is how long writing a click may take in all, whatever it waits
+// for: a connection, the clicker's account, the link, its News. The person
+// waits for the hop meanwhile; past it the hop goes on and the click is lost
+// (lostClicks). Those who open one link at once write one after the other.
+const HitBudget = time.Second
+
 func (s *PostgresStore) RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (URL, error) {
 	if hit.ID == uuid.Nil {
 		hit.ID = uuid.New()
@@ -279,11 +334,18 @@ func (s *PostgresStore) RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (U
 	if hit.CreatedAt.IsZero() {
 		hit.CreatedAt = time.Now().UTC()
 	}
-	tx, err := s.pool.Begin(ctx)
+	caller := ctx
+	ctx, cancel := context.WithTimeout(ctx, s.hitBudget)
+	defer cancel()
+	// PostgreSQL ends a statement that waits a little before the budget does,
+	// which would cost the connection too.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{
+		BeginQuery: "BEGIN; SET LOCAL statement_timeout = " + strconv.FormatInt((s.hitBudget*4/5).Milliseconds(), 10),
+	})
 	if err != nil {
 		return URL{}, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback(caller) }()
 	attributedUserID := hit.UserID
 	if attributedUserID != nil {
 		if err := subjectlock.Lock(ctx, tx, *attributedUserID); err != nil {
@@ -300,8 +362,8 @@ func (s *PostgresStore) RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (U
 			attributedUserID = nil
 		}
 	}
-	var alias string
-	if err := tx.QueryRow(ctx, `SELECT alias FROM urls WHERE id = $1 AND disabled_at IS NULL`, id).Scan(&alias); err != nil {
+	var alias, target string
+	if err := tx.QueryRow(ctx, `SELECT alias, url FROM urls WHERE id = $1 AND disabled_at IS NULL`, id).Scan(&alias, &target); err != nil {
 		return URL{}, mapURLErr(err)
 	}
 	if _, err := tx.Exec(ctx, `
@@ -314,10 +376,21 @@ func (s *PostgresStore) RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (U
 		hit.UTM.Source, hit.UTM.Medium, hit.UTM.Campaign, hit.UTM.Term, hit.UTM.Content); err != nil {
 		return URL{}, mapURLErr(err)
 	}
+	// The News's day goes in the same statement: a click on its link costs no
+	// round trip more than any other.
+	click := newsClickOf(target, hit)
 	u, err := scanURL(tx.QueryRow(ctx, `
-		UPDATE urls SET click_count = click_count + 1, updated_at = now()
-		WHERE id = $1 AND disabled_at IS NULL
-		RETURNING `+urlCols, id))
+		WITH hit AS (
+			UPDATE urls SET click_count = click_count + 1, updated_at = now()
+			WHERE id = $1 AND disabled_at IS NULL
+			RETURNING `+urlCols+`
+		), counted AS (
+			INSERT INTO news_click_days AS d (news_id, day, source, clicks, scans, automated)
+			SELECT page_news_id, $2::text::date, $3::text, $4::bigint, $5::bigint, $6::bigint FROM hit WHERE page_news_id IS NOT NULL
+			ON CONFLICT (news_id, day, source) DO UPDATE SET clicks = d.clicks + EXCLUDED.clicks,
+				scans = d.scans + EXCLUDED.scans, automated = d.automated + EXCLUDED.automated
+		)
+		SELECT `+urlCols+` FROM hit`, id, click.Day, click.Source, click.Clicks, click.Scans, click.Automated))
 	if err != nil {
 		return URL{}, mapURLErr(err)
 	}
@@ -397,7 +470,7 @@ type urlRow interface {
 func scanURL(row urlRow) (URL, error) {
 	var u URL
 	var created, updated time.Time
-	err := row.Scan(&u.ID, &u.Alias, &u.URL, &u.ClickCount, &u.CreatedBy, &u.FormID, &u.EventID, &u.Label, &u.DisabledAt, &u.DisabledBy, &created, &updated)
+	err := row.Scan(&u.ID, &u.Alias, &u.URL, &u.ClickCount, &u.CreatedBy, &u.FormID, &u.EventID, &u.NewsID, &u.PageNewsID, &u.Label, &u.DisabledAt, &u.DisabledBy, &created, &updated)
 	u.CreatedAt = created
 	u.UpdatedAt = updated
 	return u, err

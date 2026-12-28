@@ -93,6 +93,9 @@ type WorkerConfig struct {
 	// AppPreferences deletes the person's App preferences in the
 	// erase_app_preferences step. Nil fails the step, as above.
 	AppPreferences AppPreferenceEraser
+	// Anonymized is called after core's own data lost the person's name, so
+	// that no kept answer shows it. Nil calls nothing.
+	Anonymized func()
 	// Notices tells the person their request was received and that their
 	// account was deleted (deletion_notices.go). Nil sends neither; they
 	// are best effort and never hold the erasure back.
@@ -309,6 +312,9 @@ func (w *Worker) coreSaga(request user.DeletionRequest, now time.Time) []sagaSte
 		// respondent rows deleted (docs/form-respondents.md) when the store
 		// reports it.
 		{name: user.DeletionStepAnonymizeCore, counted: func(ctx context.Context, id uuid.UUID, emails []string) (map[string]int64, error) {
+			if w.config.Anonymized != nil {
+				defer w.config.Anonymized()
+			}
 			if counted, ok := w.store.(countedAnonymizer); ok {
 				return counted.AnonymizeAccountCounted(ctx, id, now, emails)
 			}

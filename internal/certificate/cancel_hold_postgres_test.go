@@ -8,18 +8,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/certificate"
 	"github.com/skylab-kulubu/core-backend/internal/event"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
 // The claim leaves a cancelled Event's jobs waiting, untouched, and takes
 // them again once the cancellation is undone (tickets 04 and 15).
 func TestPostgresClaimHoldsACancelledEventsJobs(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	events := event.NewPostgresStore(pool)
 	start := time.Now().Add(48 * time.Hour)
 	job := func(name string) (uuid.UUID, uuid.UUID) {
@@ -67,7 +63,7 @@ func TestPostgresClaimHoldsACancelledEventsJobs(t *testing.T) {
 	if status != "queued" || attempts != 0 {
 		t.Fatalf("held job %s %d", status, attempts)
 	}
-	if changed, err := events.Uncancel(ctx, cancelled, false); err != nil || !changed {
+	if changed, err := events.Uncancel(ctx, cancelled, nil, false); err != nil || !changed {
 		t.Fatalf("uncancel %v %v", changed, err)
 	}
 	if claimed, err = store.ClaimJobs(ctx, 10, time.Minute); err != nil || len(claimed) != 1 || claimed[0].ID != held {

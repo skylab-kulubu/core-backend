@@ -11,23 +11,32 @@ import (
 
 // The tasks' store (migration 20261202120000).
 
-const taskColumns = `t.id, t.team_group_id, t.season_id, t.title, t.description, t.due_at, t.close_at, t.submission_type,
+const taskColumns = `t.id, t.team_group_id, t.season_id, t.module_id, t.title, t.description, t.due_at, t.close_at, t.submission_type,
 	t.max_score, t.leaders_included, t.status, t.published_at,
 	COALESCE((SELECT array_agg(sc.group_id::text ORDER BY sc.group_id) FROM team_task_scope sc WHERE sc.task_id = t.id), '{}'),
 	COALESCE((SELECT array_agg(tp.user_id::text ORDER BY tp.user_id) FROM team_task_people tp WHERE tp.task_id = t.id), '{}'),
-	t.created_by, t.created_at, t.updated_at, t.archived_at`
+	t.created_by, t.created_at, t.updated_at, t.archived_at,
+	(SELECT sm.id FROM team_meetings sm WHERE sm.id = t.source_meeting_id),
+	(SELECT sm.title FROM team_meetings sm WHERE sm.id = t.source_meeting_id),
+	(SELECT sm.starts_at FROM team_meetings sm WHERE sm.id = t.source_meeting_id)`
 
 func scanTask(row pgx.Row) (Task, error) {
 	var t Task
 	var people []string
-	err := row.Scan(&t.ID, &t.TeamGroupID, &t.SeasonID, &t.Title, &t.Description, &t.DueAt, &t.CloseAt, &t.SubmissionType,
+	var meetingID *uuid.UUID
+	var meetingTitle *string
+	var meetingStart *time.Time
+	err := row.Scan(&t.ID, &t.TeamGroupID, &t.SeasonID, &t.ModuleID, &t.Title, &t.Description, &t.DueAt, &t.CloseAt, &t.SubmissionType,
 		&t.MaxScore, &t.LeadersIncluded, &t.Status, &t.PublishedAt, &t.Scope, &people,
-		&t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.ArchivedAt)
+		&t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.ArchivedAt, &meetingID, &meetingTitle, &meetingStart)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Task{}, ErrNotFound
 	}
 	if err != nil {
 		return Task{}, err
+	}
+	if meetingID != nil && meetingTitle != nil && meetingStart != nil {
+		t.SourceMeeting = &TaskMeeting{ID: *meetingID, Title: *meetingTitle, StartsAt: meetingStart.UTC()}
 	}
 	t.People = make([]uuid.UUID, 0, len(people))
 	for _, id := range people {
@@ -61,24 +70,34 @@ func (s *PostgresStore) CreateTask(ctx context.Context, t Task) (Task, error) {
 		return Task{}, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO team_tasks (id, team_group_id, season_id, title, description, due_at, close_at, submission_type, max_score,
-			leaders_included, created_by, created_at, updated_by, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $11, $12)`,
-		t.ID, t.TeamGroupID, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType, t.MaxScore,
-		t.LeadersIncluded, t.CreatedBy, t.CreatedAt); err != nil {
-		return Task{}, err
-	}
-	if err := writeScope(ctx, tx, "team_task_scope", "task_id", t.ID, t.Scope); err != nil {
-		return Task{}, err
-	}
-	if err := writePeople(ctx, tx, t.ID, t.People); err != nil {
+	if err := insertTask(ctx, tx, t); err != nil {
 		return Task{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Task{}, err
 	}
 	return s.GetTask(ctx, t.TeamGroupID, t.ID)
+}
+
+// insertTask writes t in its status with its scope, people and source
+// meeting.
+func insertTask(ctx context.Context, tx pgx.Tx, t Task) error {
+	var source *uuid.UUID
+	if t.SourceMeeting != nil {
+		source = &t.SourceMeeting.ID
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO team_tasks (id, team_group_id, season_id, title, description, due_at, close_at, submission_type, max_score,
+			leaders_included, status, published_at, source_meeting_id, created_by, created_at, updated_by, updated_at, module_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $14, $15, $16)`,
+		t.ID, t.TeamGroupID, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType, t.MaxScore,
+		t.LeadersIncluded, t.Status, t.PublishedAt, source, t.CreatedBy, t.CreatedAt, t.ModuleID); err != nil {
+		return err
+	}
+	if err := writeScope(ctx, tx, "team_task_scope", "task_id", t.ID, t.Scope); err != nil {
+		return err
+	}
+	return writePeople(ctx, tx, t.ID, t.People)
 }
 
 // UpdateTask writes a task's fields (its scope and people too while a
@@ -90,12 +109,26 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 		return Task{}, err
 	}
 	defer tx.Rollback(ctx)
+	var was *uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT module_id FROM team_tasks WHERE id = $1 FOR NO KEY UPDATE`, t.ID).Scan(&was)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, errConflict
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	var before map[uuid.UUID]time.Time
+	if from == TaskPublished {
+		if before, err = s.duesBefore(ctx, tx, `a.task_id = $1`, t.ID); err != nil {
+			return Task{}, err
+		}
+	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE team_tasks SET season_id = $4, title = $5, description = $6, due_at = $7, close_at = $8, submission_type = $9,
-			max_score = $10, leaders_included = $11, updated_by = $12, updated_at = $13
+			max_score = $10, leaders_included = $11, updated_by = $12, updated_at = $13, module_id = $14
 		WHERE id = $1 AND team_group_id = $2 AND status = $3 AND archived_at IS NULL`,
 		t.ID, t.TeamGroupID, from, t.SeasonID, t.Title, t.Description, t.DueAt, t.CloseAt, t.SubmissionType,
-		t.MaxScore, t.LeadersIncluded, by, now)
+		t.MaxScore, t.LeadersIncluded, by, now, t.ModuleID)
 	if err != nil {
 		return Task{}, err
 	}
@@ -109,6 +142,14 @@ func (s *PostgresStore) UpdateTask(ctx context.Context, t Task, from TaskStatus,
 		if err := writePeople(ctx, tx, t.ID, t.People); err != nil {
 			return Task{}, err
 		}
+	}
+	if was == nil && t.ModuleID != nil || was != nil && (t.ModuleID == nil || *was != *t.ModuleID) {
+		if err := syncModules(ctx, tx, &t.ID, was, t.ModuleID); err != nil {
+			return Task{}, err
+		}
+	}
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return Task{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Task{}, err
@@ -314,12 +355,12 @@ func (s *PostgresStore) EnsureAssignment(ctx context.Context, taskID, userID uui
 
 const assignmentColumns = `a.id, a.task_id, a.user_id, a.status, a.due_at, a.out_of_scope, a.submitted_at, a.late,
 	(SELECT count(*) FROM team_task_submissions s WHERE s.assignment_id = a.id), a.score, a.reviewed_by, a.reviewed_at,
-	a.created_at, a.updated_at`
+	a.created_at, a.updated_at, a.person_removed_at IS NOT NULL`
 
 func scanAssignment(row pgx.Row) (Assignment, error) {
 	var a Assignment
 	err := row.Scan(&a.ID, &a.TaskID, &a.UserID, &a.Status, &a.extendedTo, &a.OutOfScope, &a.SubmittedAt, &a.Late,
-		&a.Versions, &a.Score, &a.ReviewedBy, &a.ReviewedAt, &a.CreatedAt, &a.UpdatedAt)
+		&a.Versions, &a.Score, &a.ReviewedBy, &a.ReviewedAt, &a.CreatedAt, &a.UpdatedAt, &a.removed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Assignment{}, ErrNotFound
 	}
@@ -412,14 +453,7 @@ func (s *PostgresStore) Submissions(ctx context.Context, assignmentID uuid.UUID)
 		if err := files.Scan(&submission, &f.MediaID, &f.Name, &f.Type, &f.Size, &status); err != nil {
 			return nil, err
 		}
-		switch status {
-		case "scanning":
-			f.Scan = ScanPending
-		case "rejected":
-			f.Scan = ScanRejected
-		default:
-			f.Scan = ScanClean
-		}
+		f.Scan = scanOf(status)
 		i := index[submission]
 		out[i].Files = append(out[i].Files, f)
 	}
@@ -519,6 +553,10 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 		return err
 	}
 	defer tx.Rollback(ctx)
+	task, module, err := taskModule(ctx, tx, assignmentID)
+	if err != nil {
+		return err
+	}
 	var status AssignmentStatus
 	if err := tx.QueryRow(ctx, `SELECT status FROM team_task_assignments WHERE id = $1 FOR UPDATE`, assignmentID).Scan(&status); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -556,6 +594,14 @@ func (s *PostgresStore) Review(ctx context.Context, assignmentID uuid.UUID, vers
 	if err := s.queueReviewed(ctx, tx, assignmentID); err != nil {
 		return err
 	}
+	if next == AssignmentReturned && s.notifyTasks.Load() {
+		if err := dropDueMove(ctx, tx, assignmentID); err != nil {
+			return err
+		}
+	}
+	if err := syncModules(ctx, tx, &task, module); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -568,7 +614,15 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 		return err
 	}
 	defer tx.Rollback(ctx)
+	task, module, err := taskModule(ctx, tx, assignmentID)
+	if err != nil {
+		return err
+	}
+	var before map[uuid.UUID]time.Time
 	if due.Set {
+		if before, err = s.duesBefore(ctx, tx, `a.id = $1`, assignmentID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE team_task_assignments SET due_at = $2, updated_by = $3, updated_at = $4 WHERE id = $1`,
 			assignmentID, due.Value, by, now); err != nil {
 			return err
@@ -586,6 +640,12 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 			WHERE id = $1`, assignmentID, *excused, by, now); err != nil {
 			return err
 		}
+		if err := syncModules(ctx, tx, &task, module); err != nil {
+			return err
+		}
+	}
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
@@ -594,14 +654,26 @@ func (s *PostgresStore) UpdateAssignment(ctx context.Context, assignmentID uuid.
 // (assigned, in the scope) to due, only forward: a person whose own due is
 // later already keeps it. It answers how many moved.
 func (s *PostgresStore) ExtendMissing(ctx context.Context, taskID uuid.UUID, due time.Time, by uuid.UUID, now time.Time) (int, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE team_task_assignments a SET due_at = $2, updated_by = $3, updated_at = $4
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	before, err := s.duesBefore(ctx, tx, `a.task_id = $1`, taskID)
+	if err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE team_task_assignments a SET due_at = $2, updated_by = $3, updated_at = $4
 		FROM team_tasks t
 		WHERE t.id = a.task_id AND a.task_id = $1 AND a.status = 'assigned' AND NOT a.out_of_scope AND a.user_id IS NOT NULL
 		  AND GREATEST(COALESCE(a.due_at, t.due_at), t.due_at) < $2`, taskID, due, by, now)
 	if err != nil {
 		return 0, err
 	}
-	return int(tag.RowsAffected()), nil
+	if err := queueDueMoves(ctx, tx, before); err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), tx.Commit(ctx)
 }
 
 // Comments are an assignment's conversation, oldest first.

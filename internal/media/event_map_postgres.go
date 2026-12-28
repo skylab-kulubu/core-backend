@@ -20,36 +20,30 @@ type MapClaim struct {
 	Attempts int
 }
 
-// ClaimNextMap claims, in one short transaction that commits before the map
-// is drawn, the first current Event after the given id with a point and no
-// map, not given up on, its wait over and no live claim on it. A row
-// another transaction holds is skipped. found is false when there is none.
+// ClaimNextMap claims, in one statement that commits before the map is
+// drawn, the first current Event after the given id with a point and no map,
+// not given up on, its wait over and no live claim on it. A row another
+// transaction holds is skipped. found is false when there is none.
+//
+// One statement, so that events is locked for writing before the row is, as
+// in event.lockEventWrites: an account's erasure takes them in that order.
 func (s *PostgresStore) ClaimNextMap(ctx context.Context, now time.Time, after uuid.UUID, lease time.Duration) (claim MapClaim, found bool, err error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return MapClaim{}, false, err
-	}
-	defer tx.Rollback(ctx)
+	claim.ID, claim.Until = uuid.New(), now.Add(lease)
 	// The conditions start with events_map_due_idx's predicate.
-	err = tx.QueryRow(ctx, `SELECT id, location_lat, location_lng, map_attempts FROM events
-		WHERE map_media_id IS NULL AND map_state IS NULL AND location_lat IS NOT NULL AND archived_at IS NULL
-		  AND id > $2
-		  AND (map_retry_at IS NULL OR map_retry_at <= $1)
-		  AND (map_claimed_until IS NULL OR map_claimed_until <= $1)
-		ORDER BY id LIMIT 1
-		FOR NO KEY UPDATE SKIP LOCKED`, now, after).Scan(&claim.EventID, &claim.Lat, &claim.Lng, &claim.Attempts)
+	err = s.pool.QueryRow(ctx, `UPDATE events SET map_claim_id = $3, map_claimed_until = $4
+		WHERE id = (SELECT id FROM events
+			WHERE map_media_id IS NULL AND map_state IS NULL AND location_lat IS NOT NULL AND archived_at IS NULL
+			  AND id > $2
+			  AND (map_retry_at IS NULL OR map_retry_at <= $1)
+			  AND (map_claimed_until IS NULL OR map_claimed_until <= $1)
+			ORDER BY id LIMIT 1
+			FOR NO KEY UPDATE SKIP LOCKED)
+		RETURNING id, location_lat, location_lng, map_attempts`, now, after, claim.ID, claim.Until).
+		Scan(&claim.EventID, &claim.Lat, &claim.Lng, &claim.Attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MapClaim{}, false, nil
 	}
 	if err != nil {
-		return MapClaim{}, false, err
-	}
-	claim.ID, claim.Until = uuid.New(), now.Add(lease)
-	if _, err := tx.Exec(ctx, `UPDATE events SET map_claim_id = $2, map_claimed_until = $3 WHERE id = $1`,
-		claim.EventID, claim.ID, claim.Until); err != nil {
-		return MapClaim{}, false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return MapClaim{}, false, err
 	}
 	return claim, true, nil

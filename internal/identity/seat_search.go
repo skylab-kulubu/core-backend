@@ -347,17 +347,10 @@ func (s *service) isMember(ctx context.Context, id uuid.UUID) (bool, error) {
 }
 
 // memberPath reports whether a Group at path makes its people members of
-// the club for the members' seat search: a Team,
-// a Sub-team or a Leader group (/UYELER/<area>/<team>…), or a Privileged
-// root or a Group under one. /UYELER itself, where an account that signed
-// itself up lands, an area (/UYELER/ARGE), /ROLLER and anything else are
-// not: such an account is like Entra's guest and searches nobody.
+// the club for the members' seat search (authz.MemberPath). An account in
+// none is like Entra's guest and searches nobody.
 func (s *service) memberPath(path string) bool {
-	if authz.PrivilegedRoot(s.privilegedRoots, path) != "" {
-		return true
-	}
-	_, _, ok := authz.TeamOf(path, s.privilegedRoots, authz.DefaultPolicy().LeaderSubgroups)
-	return ok
+	return authz.MemberPath(path, s.privilegedRoots, authz.DefaultPolicy().LeaderSubgroups)
 }
 
 // memberCaller reports whether p is a person (not a product's or a

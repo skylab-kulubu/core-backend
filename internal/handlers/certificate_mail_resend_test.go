@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -28,7 +29,8 @@ func (*queueCertMail) CertificateMail(context.Context, string, string, string, m
 // POST /v1/events/{id}/certificates/mail/resend and
 // POST /v1/certificates/{serial}/mail/resend (docs/certificate-mail.md): 403
 // for who may not issue, 400 for an unknown scope, 202 with what was queued,
-// 429 for a second resend to all within the cooldown.
+// 429 for a second resend to all within the cooldown; for one certificate, an
+// Idempotency-Key's replay and 429 for the fourth in an hour.
 func TestCertificateMailResendHTTP(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -59,6 +61,7 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
 	}
+	key, retryAfter := "", ""
 	post := func(who authn.Identity, path, body string) (int, answer) {
 		t.Helper()
 		ch := NewCertificateHandler(certs)
@@ -71,10 +74,12 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 		app.Post("/v1/certificates/:serial/mail/resend", ch.ResendMail)
 		req := httptest.NewRequest(fiber.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
 		resp, err := app.Test(req)
 		if err != nil {
 			t.Fatal(err)
 		}
+		retryAfter = resp.Header.Get("Retry-After")
 		raw, _ := io.ReadAll(resp.Body)
 		var out answer
 		if err := json.Unmarshal(raw, &out); err != nil {
@@ -111,5 +116,35 @@ func TestCertificateMailResendHTTP(t *testing.T) {
 	}
 	if status, _ := post(member, "/v1/certificates/"+cert.Serial+"/mail/resend", ``); status != fiber.StatusForbidden && status != fiber.StatusNotFound {
 		t.Fatalf("member one %d", status)
+	}
+
+	send := func() {
+		t.Helper()
+		if n, err := certs.ProcessMails(ctx, 10); err != nil || n != 1 {
+			t.Fatalf("process %d %v", n, err)
+		}
+	}
+	send()
+	one := "/v1/certificates/" + cert.Serial + "/mail/resend"
+	key = "k-1"
+	for i, replayed := range []bool{false, true} {
+		if status, got := post(leader, one, ``); status != fiber.StatusAccepted || got.Queued != 1 || got.Replayed != replayed {
+			t.Fatalf("with a key, %d: %d %+v", i, status, got)
+		}
+	}
+	send()
+	key = ""
+	for range 2 {
+		if status, got := post(leader, one, ``); status != fiber.StatusAccepted || got.Queued != 1 || got.Replayed {
+			t.Fatalf("without a key %d %+v", status, got)
+		}
+		send()
+	}
+	if status, got := post(leader, one, ``); status != fiber.StatusTooManyRequests || got.Code != "certificate_resend_rate_limited" || !retryWithin(retryAfter, time.Hour) {
+		t.Fatalf("fourth in an hour %d %+v, Retry-After %q", status, got, retryAfter)
+	}
+	key = strings.Repeat("k", 129)
+	if status, got := post(leader, one, ``); status != fiber.StatusBadRequest || got.Code != "request_key_too_long" {
+		t.Fatalf("a long key %d %+v", status, got)
 	}
 }

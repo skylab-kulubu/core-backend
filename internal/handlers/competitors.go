@@ -19,8 +19,7 @@ func NewCompetitorHandler(svc competitor.Service) *CompetitorHandler {
 	return &CompetitorHandler{svc: svc}
 }
 
-// competitorBody is POST /v1/competitors's and PUT /v1/competitors/{id}'s
-// body.
+// competitorBody is PUT /v1/competitors/{id}'s body.
 type competitorBody struct {
 	UserID   uuid.UUID `json:"userId"`
 	EventID  uuid.UUID `json:"eventId"`
@@ -46,8 +45,6 @@ func competitorError(c fiber.Ctx, err error) error {
 		return problemCode(c, fiber.StatusConflict, "Conflict", "event_archived")
 	case errors.Is(err, competitor.ErrConflict):
 		return problemCode(c, fiber.StatusConflict, "Conflict", eventStatusCode(err))
-	case errors.Is(err, competitor.ErrCreateFieldsRequired):
-		return badBody(c)
 	case errors.Is(err, competitor.ErrInvalid):
 		return problemCode(c, fiber.StatusBadRequest, "Bad Request", eventStatusCode(err))
 	default:
@@ -154,40 +151,27 @@ func (h *CompetitorHandler) Get(c fiber.Ctx) error {
 	return c.JSON(got)
 }
 
-// Create is POST /v1/competitors.
+// Create is POST /v1/competitors, closed: a person enters one of the Event's
+// Competitions (AddEntrants), and no old record is added any more. Any
+// signed-in caller is told so, whatever the body.
 //
-//	@Summary		Yarışmacı kaydı ekle
-//	@Description	Bir kişiyi bir etkinliğe yarışmacı olarak ekler; userId ve eventId zorunlu. Etkinlik yayımlanmış olmalı, bitmiş olabilir (yoksa 400 event_not_published ya da event_cancelled). Kişi aynı etkinlikte zaten yarışmacıysa 409. Kişi kendini ekleyebilir; kendini ekleyen puan ve kazanma yazamaz (score ve isWinner yok sayılır). Başkasını eklemek için yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu) ya da etkinliğin yarışmalarını yöneten: düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.
+//	@Summary		Yarışmacı kaydı ekle (kapandı)
+//	@Description	Kapandı: eski yarışmacı kaydı artık eklenmez, her istek 410 competitors_closed. Yarışmacı, etkinliğin yarışmasına eklenir: POST /competitions/{id}/entrants. Gövde okunmaz.
 //	@ID				createCompetitor
 //	@Tags			Yarışmacılar
 //	@Security		keycloak
-//	@Accept			json
+//	@Deprecated
 //	@Produce		json
-//	@Param			body	body		CompetitorRequest	true	"Kişi, etkinlik, puan ve kazanma"
-//	@Success		201		{object}	competitor.Competitor
-//	@Failure		400		{object}	openapi.Problem	"Gövde geçersiz ya da userId veya eventId yok (invalid_body), etkinlik yayımlanmamış (event_not_published) ya da iptal edilmiş (event_cancelled)"
-//	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403		{object}	openapi.Problem	"Başkasını ekleme yetkisi yok"
-//	@Failure		404		{object}	openapi.Problem	"Etkinlik yok ya da kişi etkinliği göremiyor (taslak)"
-//	@Failure		409		{object}	openapi.Problem	"Kişi bu etkinlikte zaten yarışmacı, geri çekilmiş kaydı dahil (competitor_exists) ya da kişinin etkin hesabı yok (account_not_active)"
-//	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
+//	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
+//	@Failure		410	{object}	openapi.Problem	"Eski yarışmacı kaydı eklenmez (competitors_closed)"
+//	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Router			/competitors [post]
 func (h *CompetitorHandler) Create(c fiber.Ctx) error {
-	p, err := caller(c)
-	if err != nil {
+	if _, err := caller(c); err != nil {
 		return competitorError(c, err)
 	}
-	var body competitorBody
-	if err := c.Bind().Body(&body); err != nil {
-		return badBody(c)
-	}
-	created, err := h.svc.Create(c.Context(), p, competitor.CreateInput{
-		UserID: body.UserID, EventID: body.EventID, Score: body.Score, IsWinner: body.IsWinner,
-	})
-	if err != nil {
-		return competitorError(c, err)
-	}
-	return c.Status(fiber.StatusCreated).JSON(created)
+	return problemDetailCode(c, fiber.StatusGone, "Gone",
+		"Yarışmacı artık etkinliğin yarışmasına eklenir: POST /v1/competitions/{id}/entrants.", "competitors_closed")
 }
 
 // Update is PUT /v1/competitors/{id}.
@@ -264,7 +248,7 @@ func (h *CompetitorHandler) Delete(c fiber.Ctx) error {
 // Mine is GET /v1/competitors/me.
 //
 //	@Summary		Kendi yarışmacı kayıtlarımı listele
-//	@Description	Girişli kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle; göremediği (taslak) etkinliğinki çıkarılır. Yetki: girişli her kişi.
+//	@Description	Girişli kişinin geri çekilmemiş yarışmacı kayıtları, etkinlikleriyle, ilk giren önce; göremediği (taslak) etkinliğinki çıkarılır. Yarışmalarının (/competitions) ilan edilen son sonucu da aynı biçimde birer kayıttır: id yarışmacının (entrant) kimliği, score ilan edilen puan, isWinner birincilik (eşitlikte hepsi), createdAt yarışmaya eklendiği, updatedAt sonucun ilan edildiği an. İlan edilmemiş, iptal edilmiş ya da arşivdeki yarışma, çekilen ve diskalifiye edilen kişi yoktur. Etkinliğin taslaktan çıkmış, iptal edilmemiş bir yarışması varsa eski kaydı gösterilmez. Yeni istemci GET /competitions/me okur. Yetki: girişli her kişi.
 //	@ID				listMyCompetitors
 //	@Tags			Yarışmacılar
 //	@Security		keycloak

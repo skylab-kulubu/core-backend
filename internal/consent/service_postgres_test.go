@@ -3,6 +3,7 @@ package consent_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/url"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 )
 
@@ -59,10 +59,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(context.Background(), pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	f := &fixture{pool: pool, mail: &fakeMailer{}, now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}
 	// Place, Guessr and Forms may assert a verified address here; in
 	// production nobody may until CONTACT_CONSENT_VERIFIED_CLIENTS names them.
@@ -122,7 +119,14 @@ func TestGuestGrantWaitsForItsConfirmationAndKeepsNoIP(t *testing.T) {
 		t.Fatalf("links %v", mails[0].vars)
 	}
 	for _, link := range mails[0].vars {
-		if strings.Contains(link, "ada") {
+		// The token is random base64, which may spell "ada": what it holds
+		// is read.
+		token := tokenOf(t, link)
+		held, err := base64.RawURLEncoding.DecodeString(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Replace(link, token, "", 1), "ada") || bytes.Contains(bytes.ToLower(held), []byte("ada@")) {
 			t.Fatalf("a link carries the address: %s", link)
 		}
 	}
@@ -397,11 +401,13 @@ func TestAudiencePagesAndReadsAMembersCurrentAddress(t *testing.T) {
 	found := false
 	for _, entry := range all {
 		if entry.Subject == "account" {
-			found = entry.Email == "renamed@example.com"
+			found = entry.Email == "renamed@example.com" && entry.Sub != nil && *entry.Sub == member
+		} else if entry.Sub != nil {
+			t.Errorf("the grant given for %s names an account", entry.Email)
 		}
 	}
 	if !found {
-		t.Fatal("a member's grant does not follow their address")
+		t.Fatal("a member's grant does not follow their address, or does not name their account")
 	}
 }
 

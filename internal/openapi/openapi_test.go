@@ -155,3 +155,11 @@ func TestBuildWritesNullableProperties(t *testing.T) {
 		t.Errorf("profilePicture = %s", got)
 	}
 }
+
+// A list of points is a list of numbers, though points are integers in Go.
+func TestBuildWritesPointsAsNumbers(t *testing.T) {
+	out, err := Build([]byte(`{"openapi":"3.1.0","paths":{},"components":{"schemas":{"scoring.Points":{"type":"integer","enum":[1000000000000]}}}}`))
+	if err != nil || !strings.Contains(string(out), `"type": "number"`) || strings.Contains(string(out), "enum") {
+		t.Errorf("%s %v", out, err)
+	}
+}

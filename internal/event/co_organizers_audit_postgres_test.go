@@ -9,7 +9,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -21,11 +20,8 @@ import (
 // once (a choice changed is not), off nothing is; a write decided against a
 // list that changed meanwhile is a conflict and writes nothing.
 func TestCoOrganizerAuditAndMailPostgres(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	ada, ykID := uuid.New(), uuid.New()
 	users := user.NewService(user.NewPostgresStore(pool))
 	for id, email := range map[uuid.UUID]string{ada: "ada@example.test", ykID: "yk@example.test"} {

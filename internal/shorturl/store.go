@@ -19,6 +19,11 @@ type Store interface {
 	// link or was retired from one.
 	AliasDisabled(ctx context.Context, alias string) (bool, error)
 	GetByForm(ctx context.Context, formID uuid.UUID) (URL, error)
+	// GetByNews is the News's active shared link.
+	GetByNews(ctx context.Context, newsID uuid.UUID) (URL, error)
+	// OpenNewsLink creates u, unless its News has an active shared link
+	// already: that one is answered then, opened false. Two at once open one.
+	OpenNewsLink(ctx context.Context, u URL) (link URL, opened bool, err error)
 	ListByCreator(ctx context.Context, userID uuid.UUID) ([]URL, error)
 	ListByCreatorLifecycle(ctx context.Context, userID uuid.UUID, visibility lifecycle.Visibility) ([]URL, error)
 	ListByEvent(ctx context.Context, eventID uuid.UUID) ([]URL, error)
@@ -38,6 +43,9 @@ type Store interface {
 	AliasTaken(ctx context.Context, alias string, except uuid.UUID) (bool, error)
 	Disable(ctx context.Context, id uuid.UUID, actorID *uuid.UUID) error
 	Restore(ctx context.Context, id uuid.UUID) error
+	// RecordHit writes the click and counts it, on the link and, when it opens
+	// a News's page, on the News's day, in one step. A person waits for the hop
+	// meanwhile: it gives up when that takes long.
 	RecordHit(ctx context.Context, id uuid.UUID, hit Hit) (URL, error)
 	ListHits(ctx context.Context, id uuid.UUID, since time.Time) ([]Hit, error)
 	// FormSources counts the hits since the given time on every link that

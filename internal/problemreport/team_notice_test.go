@@ -16,13 +16,14 @@ func (l fixedLeaders) ProblemReportLeaderIDs(context.Context, string, uuid.UUID)
 	return l, nil
 }
 
-// The panel has no problem report page yet: team notices cannot be on.
-func TestTeamNoticePanelURLWaitsForThePanelPage(t *testing.T) {
-	if TeamNoticePanelPath != "" {
-		t.Skip("the panel page is set")
-	}
-	if got, err := TeamNoticePanelURL("https://admin.example.test"); err == nil || got != "" {
-		t.Fatal("a team notice link without the panel's page")
+// The panel's list of reports, spelled out: core-frontend serves it there.
+const panelReportsPage = "https://admin.example.test/problem-reports"
+
+func TestTeamNoticePanelURLIsThePanelsReportList(t *testing.T) {
+	for _, origin := range []string{"https://admin.example.test", "https://admin.example.test/"} {
+		if got, err := TeamNoticePanelURL(origin); err != nil || got != panelReportsPage {
+			t.Errorf("%q: %q %v", origin, got, err)
+		}
 	}
 }
 

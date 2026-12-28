@@ -62,6 +62,10 @@ func privilegedRole(path string, privilegedRoots []string) string {
 	return "privileged"
 }
 
+// GroupName is groupName for the other mails that name a Group
+// (internal/teaminvite).
+func GroupName(group identity.Group) string { return groupName(group) }
+
 // groupName is how a mail names a Group: its code (the
 // Group's name) and its Turkish display name (display_name_tr), "WEBLAB ·
 // Web Geliştirme". Without a Turkish name, or one that is the code itself,

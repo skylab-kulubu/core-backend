@@ -114,3 +114,33 @@ func (r *Rule) Check(code string) (string, error) {
 	}
 	return path[strings.LastIndex(path, "/")+1:], nil
 }
+
+// Within reports whether the Team code is above or one of its Sub-teams, at
+// any depth; no team is within none. Without a tree only above itself is.
+func (r *Rule) Within(code, above string) (bool, error) {
+	if code == "" || above == "" {
+		return false, nil
+	}
+	if strings.EqualFold(code, above) {
+		return true, nil
+	}
+	if r == nil || r.Teams == nil {
+		return false, nil
+	}
+	path, found, read := LookUp(r.Teams, above)
+	if !read {
+		return false, ErrUnavailable
+	}
+	if !found {
+		return false, nil
+	}
+	for _, sub := range r.Teams.SubTeams(path) {
+		if strings.EqualFold(sub, code) {
+			return true, nil
+		}
+	}
+	if Unreadable(r.Teams) {
+		return false, ErrUnavailable
+	}
+	return false, nil
+}

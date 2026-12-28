@@ -15,7 +15,7 @@ func Bearer(parse func(string) (authn.Identity, error)) fiber.Handler {
 		}
 		ident, err := IdentityFromBearer(header, parse)
 		if err != nil {
-			return fiber.ErrUnauthorized
+			return err
 		}
 		c.Locals(authn.LocalsIdentity, ident)
 		return c.Next()
@@ -46,13 +46,24 @@ func OptionalBearer(parse func(string) (authn.Identity, error)) fiber.Handler {
 	}
 }
 
+// TokenRejected is the 401 of a bearer token that did not verify, for a
+// route that reads its token itself.
+func TokenRejected() error { return refuse(fiber.ErrUnauthorized, CodeTokenInvalid) }
+
+// IdentityFromBearer is the identity of the Authorization header's bearer
+// token. Its error is a 401: token_missing for a header that is no bearer
+// token, token_invalid for a token that did not verify, never the parser's
+// own words.
 func IdentityFromBearer(header string, parse func(string) (authn.Identity, error)) (authn.Identity, error) {
-	if parse == nil || !strings.HasPrefix(header, "Bearer ") {
-		return authn.Identity{}, fiber.ErrUnauthorized
+	if !strings.HasPrefix(header, "Bearer ") {
+		return authn.Identity{}, refuse(fiber.ErrUnauthorized, CodeTokenMissing)
+	}
+	if parse == nil {
+		return authn.Identity{}, TokenRejected()
 	}
 	ident, err := parse(strings.TrimPrefix(header, "Bearer "))
 	if err != nil {
-		return authn.Identity{}, err
+		return authn.Identity{}, TokenRejected()
 	}
 	return ident, nil
 }

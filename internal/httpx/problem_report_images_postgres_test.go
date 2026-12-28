@@ -23,7 +23,6 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/media"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/problemreport"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -78,10 +77,7 @@ func (s *verdictScanner) Scan(_ context.Context, r io.Reader) (clamd.Result, err
 func newReportImageEnv(t *testing.T) *reportImageEnv {
 	t.Helper()
 	ctx := context.Background()
-	pool := testpostgres.Start(t)
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
+	pool := testpostgres.StartMigrated(t)
 	e := &reportImageEnv{t: t, pool: pool, keys: testauth.New(t), dir: identity.NewMemory(),
 		groups: map[string]identity.Group{}, people: map[string]uuid.UUID{}, tokens: map[string]string{}}
 	for _, path := range []string{"/ADMIN", "/YK", "/DK", "/UYELER", "/UYELER/ARGE", mobilab, mobilab + "/LIDERLER",

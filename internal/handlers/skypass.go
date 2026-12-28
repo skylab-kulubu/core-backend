@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/limiter"
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authn"
+	"github.com/skylab-kulubu/core-backend/internal/obslog"
 	"github.com/skylab-kulubu/core-backend/internal/skypass"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/ticketqr"
@@ -153,11 +155,11 @@ func skypassError(c fiber.Ctx, err error) error {
 	case errors.Is(err, skypass.ErrNotFound):
 		return problem(c, fiber.StatusNotFound, "Not Found")
 	case errors.Is(err, skypass.ErrConflict):
-		return problem(c, fiber.StatusConflict, "Conflict")
+		return problemCode(c, fiber.StatusConflict, "Conflict", "skypass_conflict")
 	case errors.Is(err, skypass.ErrExpired):
 		return problemDetailCode(c, fiber.StatusUnauthorized, "Unauthorized", "SkyPass kodunun süresi dolmuş.", "skypass_qr_expired")
 	case errors.Is(err, skypass.ErrInvalid):
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return problemCode(c, fiber.StatusBadRequest, "Bad Request", "skypass_invalid")
 	default:
 		return err
 	}
@@ -224,7 +226,7 @@ func (h *SkyPassHandler) BindCard(c fiber.Ctx) error {
 	}
 	var body cardBindBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.BindCard(c.Context(), p, body.UID, body.UserID)
 	if err != nil {
@@ -338,7 +340,7 @@ func (h *SkyPassHandler) Verify(c fiber.Ctx) error {
 	}
 	var body verifyBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	got, err := h.svc.Verify(c.Context(), p, body.Token)
 	if err != nil {
@@ -378,14 +380,15 @@ func (h *SkyPassHandler) CheckInSession(c fiber.Ctx) error {
 	}
 	sessionID, err := uuid.Parse(c.Params("sessionId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "sessionId")
 	}
 	var body settleBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if h.tickets == nil {
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		obslog.Printf(c.Context(), log.Default(), "skypass: the door scan has no Ticket service")
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 	ctx, ok, answered := scanContext(c, body)
 	if !ok {
@@ -486,14 +489,15 @@ func (h *SkyPassHandler) EnterEvent(c fiber.Ctx) error {
 	}
 	eventID, err := uuid.Parse(c.Params("eventId"))
 	if err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badID(c, "eventId")
 	}
 	var body settleBody
 	if err := c.Bind().Body(&body); err != nil {
-		return problem(c, fiber.StatusBadRequest, "Bad Request")
+		return badBody(c)
 	}
 	if h.tickets == nil {
-		return problem(c, fiber.StatusInternalServerError, "Internal Server Error")
+		obslog.Printf(c.Context(), log.Default(), "skypass: the door scan has no Ticket service")
+		return problemCode(c, fiber.StatusInternalServerError, "Internal Server Error", "internal_error")
 	}
 	ctx, ok, answered := scanContext(c, body)
 	if !ok {

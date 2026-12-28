@@ -90,6 +90,14 @@ func (e Event) CredentialChange() bool {
 	return !e.Admin && (e.Type == "UPDATE_CREDENTIAL" || e.Type == "REMOVE_CREDENTIAL")
 }
 
+// SignInAccountChange says whether the event is a sign-in account of an
+// identity provider linked to a person's account (FEDERATED_IDENTITY_LINK) or
+// removed from it by them (REMOVE_FEDERATED_IDENTITY). A first sign-in that
+// opens a new account is a REGISTER alone.
+func (e Event) SignInAccountChange() bool {
+	return !e.Admin && (e.Type == "FEDERATED_IDENTITY_LINK" || e.Type == "REMOVE_FEDERATED_IDENTITY")
+}
+
 // keycloakBody is the provider's JSON (Keycloak's Event or AdminEvent):
 // keycloak-to-rabbitmq as it is, or SKY LAB's fork that leaves out the
 // personal fields. Fields core does not read are ignored.

@@ -27,7 +27,7 @@ Who: whoever may edit the Event (`authz.Update`); DK and anyone else `403`. The 
 | Forms' report | no Ticket; `200` with `outcome: "event_cancelled"` when every Event of the form is cancelled ([form-response-tickets.md](form-response-tickets.md)) |
 | `check-in`, `check-in/me`, `check-in/guest`, `check-in/resolve`, `door-qr` | `403`, `code: "session_closed"`, `reason: "event_cancelled"`; the site and the door apps show their "session closed" message unchanged |
 | Certificates | finalize and issuing by hand `409 event_cancelled`; certificates issued before stay valid; jobs queued before wait untouched (the issuing worker does not take them; one claimed as the Event was cancelled is left to its lease) and go on when the cancellation is undone |
-| Competitions | cancelled with the Event, their earlier status kept ([competitions.md](competitions.md)) |
+| Competitions | cancelled with the Event, their earlier status kept; creating one in the Event, copying one into it or restoring an archived one of it that is not cancelled itself is `409 event_cancelled` ([competitions.md](competitions.md)) |
 | Tickets, applies, check-ins, door staff, Competitors | stay as they are; nothing is deleted or changes status |
 | `PUT /v1/competitors/{id}` | changing `userId` is `409`, `code: "event_cancelled"` (after the usual rights); score and `isWinner` stay editable; moving a Competitor into the Event is `409 event_cancelled` ([event-drafts.md](event-drafts.md)) |
 | Form short links | keep working: the panel offers "SkyForms'ta formu kapat"; nothing closes the form by itself |

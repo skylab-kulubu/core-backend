@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -18,7 +19,7 @@ const (
 
 const kindTeamTask = "team_task"
 
-// TeamTask holds just the fields the three types need: no score, no comment
+// TeamTask holds just the fields a task's types need: no score, no comment
 // and no reviewer.
 type TeamTask struct {
 	Person uuid.UUID
@@ -31,6 +32,8 @@ type TeamTask struct {
 	TaskTitle string
 	// DueAt is the person's own due as text, empty without one.
 	DueAt string
+	// ExpiresAt is when the notice is over; nil, never.
+	ExpiresAt *time.Time
 }
 
 // TeamTask tells one person of a task under key, the same on every try. The
@@ -53,6 +56,7 @@ func (s *SkyNotify) TeamTask(ctx context.Context, typ, key string, t TeamTask) e
 		Variables: map[string]any{
 			"TeamName": t.TeamName, "TeamId": t.TeamID, "TaskTitle": t.TaskTitle, "TeamTaskId": t.TaskID.String(), "DueAt": t.DueAt,
 		},
-		Source: &NotificationSource{Kind: "team_task", Ref: t.TaskID.String()},
+		Source:    &NotificationSource{Kind: "team_task", Ref: t.TaskID.String()},
+		ExpiresAt: t.ExpiresAt,
 	})
 }

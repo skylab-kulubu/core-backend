@@ -61,7 +61,7 @@ func (s *service) TeamLeaders(ctx context.Context, p authz.Principal, groupRef s
 		}
 	}
 	if !s.isTeam(team.Path) {
-		return nil, ErrInvalid
+		return nil, notATeam()
 	}
 	groups, err := s.leaderGroups(ctx, team)
 	if err != nil {
@@ -112,7 +112,7 @@ func (s *service) AddTeamLeader(ctx context.Context, p authz.Principal, groupRef
 		kind = authz.DefaultPolicy().LeaderSubgroups[0]
 	}
 	if !slices.Contains(authz.DefaultPolicy().LeaderSubgroups, kind) {
-		return ErrInvalid
+		return invalid("leader_kind_invalid")
 	}
 	if s.allow(p, authz.TypeGroup, authz.Update) == nil {
 		if _, err := uuid.Parse(groupRef); err != nil {
@@ -146,7 +146,7 @@ type delegatedLeaderWrite struct {
 
 func (s *service) addTeamLeader(ctx context.Context, p authz.Principal, records teamcode.Records, team Group, userID uuid.UUID, kind string, delegated *delegatedLeaderWrite) error {
 	if !s.isTeam(team.Path) {
-		return ErrInvalid
+		return notATeam()
 	}
 	refuse := func(status int, code string) error {
 		if delegated != nil {
@@ -270,7 +270,7 @@ func (s *service) RemoveTeamLeader(ctx context.Context, p authz.Principal, group
 
 func (s *service) removeTeamLeader(ctx context.Context, p authz.Principal, team Group, userID uuid.UUID, delegated *delegatedLeaderWrite) (LeaderRemoval, error) {
 	if !s.isTeam(team.Path) {
-		return LeaderRemoval{}, ErrInvalid
+		return LeaderRemoval{}, notATeam()
 	}
 	groups, err := s.leaderGroups(ctx, team)
 	if err != nil {
@@ -361,7 +361,7 @@ func (s *service) nothingUnderLeaderGroups(parentPath string) error {
 		return nil
 	}
 	if _, role, ok := authz.TeamOf(parentPath, s.privilegedRoots, authz.DefaultPolicy().LeaderSubgroups); ok && role != "" {
-		return ErrInvalid
+		return invalid("parent_is_leader_group")
 	}
 	return nil
 }

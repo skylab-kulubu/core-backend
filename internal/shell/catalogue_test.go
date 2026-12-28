@@ -17,14 +17,14 @@ func TestCatalogueInTheBinaryIsTheContracts(t *testing.T) {
 	}
 	want := map[Environment][]App{
 		Production: {
-			{ID: "admin", Name: "Yönetim", Description: "Üyeler ve etkinlikler", Icon: "shield-check", URL: "https://admin.yildizskylab.com"},
+			{ID: "admin", Name: "Yönetim", Description: "Kişiler ve etkinlikler", Icon: "shield-check", URL: "https://admin.yildizskylab.com"},
 			{ID: "forms", Name: "Forms", Description: "Formlar ve başvurular", Icon: "clipboard-list", URL: "https://forms.yildizskylab.com/admin"},
 			{ID: "notify", Name: "Notify", Description: "E-posta ve bildirim gönderimi", Icon: "send", URL: "https://notify.yildizskylab.com"},
 			{ID: "mail", Name: "Mail", Description: "Kulüp e-postası", Icon: "mail", URL: "https://mail.yildizskylab.com"},
 			{ID: "account", Name: "Hesap merkezi", Description: "Profil, giriş ve güvenlik", Icon: "circle-user", URL: "https://my.yildizskylab.com"},
 		},
 		Sandbox: {
-			{ID: "admin", Name: "Yönetim", Description: "Üyeler ve etkinlikler", Icon: "shield-check", URL: "https://sandbox-admin.yildizskylab.com"},
+			{ID: "admin", Name: "Yönetim", Description: "Kişiler ve etkinlikler", Icon: "shield-check", URL: "https://sandbox-admin.yildizskylab.com"},
 			{ID: "forms", Name: "Forms", Description: "Formlar ve başvurular", Icon: "clipboard-list", URL: "https://sandbox-forms.yildizskylab.com/admin"},
 			{ID: "notify", Name: "Notify", Description: "E-posta ve bildirim gönderimi", Icon: "send", URL: "https://sandbox-notify.yildizskylab.com"},
 			{ID: "mail", Name: "Mail", Description: "Kulüp e-postası", Icon: "mail", URL: "https://sandbox-mail.yildizskylab.com"},
@@ -44,6 +44,14 @@ func TestCatalogueInTheBinaryIsTheContracts(t *testing.T) {
 	rules := map[string]Access{}
 	for _, app := range c.Apps() {
 		rules[app.ID] = app.Access
+		// Notify alone has pages in the admin panel, under /notify.
+		if app.ID == "notify" {
+			if app.Module == nil || *app.Module != (ModuleSpec{Prefix: "/notify", Contract: 1}) {
+				t.Errorf("notify's module %+v", app.Module)
+			}
+		} else if app.Module != nil {
+			t.Errorf("%s has a module: %+v", app.ID, *app.Module)
+		}
 	}
 	if !rules["admin"].Panel || !rules["account"].Everyone {
 		t.Errorf("admin %+v, account %+v", rules["admin"], rules["account"])

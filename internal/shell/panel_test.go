@@ -105,11 +105,12 @@ func TestPanelFromWorkspaceAndNews(t *testing.T) {
 	}
 }
 
-// KVKK başvuruları and Harita bölgeleri are drawn from core's capabilities:
-// in the roles mode subject-request:manage and media:manage open them for a
-// person in no Privileged root; in the groups mode the roles alone open
-// nothing (the panel draws nothing for them), and DK, who only reads,
-// already has the panel by its root.
+// KVKK başvuruları, Harita bölgeleri and Üyelik are drawn from core's
+// capabilities: in the roles mode subject-request:manage and media:manage
+// open them for a person in no Privileged root; in the groups mode those
+// roles alone open nothing (the panel draws nothing for them), while
+// membership:record opens its page in every mode with CLUB_MEMBERSHIP on. DK,
+// who only reads, already has the panel by its root.
 func TestPanelFromCoresOwnPages(t *testing.T) {
 	t.Parallel()
 	member := func(roles ...string) authz.Principal {
@@ -120,6 +121,8 @@ func TestPanelFromCoresOwnPages(t *testing.T) {
 	both := authz.DefaultPolicy()
 	both.RoleMode = authz.RoleModeBoth
 	groups := authz.DefaultPolicy()
+	memberships := authz.DefaultPolicy()
+	memberships.ClubMembership = true
 	for name, tc := range map[string]struct {
 		policy authz.Policy
 		p      authz.Principal
@@ -132,6 +135,9 @@ func TestPanelFromCoresOwnPages(t *testing.T) {
 		"both mode, media:manage":             {both, member("media:manage"), true},
 		"groups mode, subject-request:manage": {groups, member("subject-request:manage"), false},
 		"groups mode, media:manage":           {groups, member("media:manage"), false},
+		"groups mode, membership:record":      {groups, member("membership:record"), false},
+		"memberships on, membership:record":   {memberships, member("membership:record"), true},
+		"memberships on, no role":             {memberships, member(), false},
 	} {
 		got, err := NewPanel(tc.policy, authz.NewAuthorizer(tc.policy), nil, nil).Opens(context.Background(), tc.p)
 		if err != nil || got != tc.want {

@@ -37,14 +37,14 @@ type OwnerTeam struct {
 // Keycloak's. Groups that cannot be read are ownerteam.ErrUnavailable. The
 // list grants nothing: the record's own route still decides each write.
 func (s *service) OwnerTeams(ctx context.Context, p authz.Principal) ([]OwnerTeam, error) {
+	if !ReadsOwnerTeams(s.authz, p, s.privilegedRoots) {
+		return nil, ErrForbidden
+	}
 	roots := s.privilegedRoots
 	if len(roots) == 0 {
 		roots = authz.DefaultPrivilegedRoots()
 	}
 	leaders := authz.DefaultPolicy().LeaderSubgroups
-	if !s.readsOwnerTeams(p, roots, leaders) {
-		return nil, ErrForbidden
-	}
 	groups, err := s.ownerTeamGroups(ctx)
 	if err != nil {
 		return nil, err
@@ -82,15 +82,20 @@ func (s *service) ownerTeamGroups(ctx context.Context) ([]Group, error) {
 	return groups, nil
 }
 
-// readsOwnerTeams reports whether p may read the Owner team list, from the
+// ReadsOwnerTeams reports whether p may read the Owner team list, from the
 // token alone: a Privileged reader, who may create an Event without an
 // Owner team, or who may create one in a Team on the path of one of p's
-// Groups (a Team p is a member of, leads, or sits in a Sub-team of).
-func (s *service) readsOwnerTeams(p authz.Principal, roots, leaders []string) bool {
-	if s.allow(p, authz.TypeGroup, authz.Read) == nil {
+// Groups (a Team p is a member of, leads, or sits in a Sub-team of). roots
+// are the Privileged roots (none: the default ones).
+func ReadsOwnerTeams(az authz.Authorizer, p authz.Principal, roots []string) bool {
+	if len(roots) == 0 {
+		roots = authz.DefaultPrivilegedRoots()
+	}
+	leaders := authz.DefaultPolicy().LeaderSubgroups
+	if az.Allow(p, authz.Resource{Type: authz.TypeGroup}, authz.Read) {
 		return true
 	}
-	if s.authz.Allow(p, authz.Resource{Type: authz.TypeEvent}, authz.Create) {
+	if az.Allow(p, authz.Resource{Type: authz.TypeEvent}, authz.Create) {
 		return true
 	}
 	for _, path := range p.Groups {
@@ -101,7 +106,7 @@ func (s *service) readsOwnerTeams(p authz.Principal, roots, leaders []string) bo
 				continue
 			}
 			code := prefix[strings.LastIndex(prefix, "/")+1:]
-			if s.authz.Allow(p, authz.Resource{Type: authz.TypeEvent, OwnerTeam: code}, authz.Create) {
+			if az.Allow(p, authz.Resource{Type: authz.TypeEvent, OwnerTeam: code}, authz.Create) {
 				return true
 			}
 		}

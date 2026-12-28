@@ -180,3 +180,22 @@ func boolRank(b bool) int {
 	}
 	return 0
 }
+
+func (s *MemoryStore) AttachedTo(_ context.Context, ownerType string, role Role, ownerIDs []string) ([]AttachedMedia, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []AttachedMedia
+	for _, a := range s.attachments {
+		if a.Owner.Service == authz.ProductCore && a.Owner.Type == ownerType && a.Role == role && slices.Contains(ownerIDs, a.Owner.ID) {
+			out = append(out, AttachedMedia{Attachment: a, Media: s.byID[a.MediaID]})
+		}
+	}
+	slices.SortFunc(out, func(a, b AttachedMedia) int {
+		return cmp.Or(
+			strings.Compare(a.Attachment.Owner.ID, b.Attachment.Owner.ID),
+			a.Attachment.CreatedAt.Compare(b.Attachment.CreatedAt),
+			strings.Compare(a.Attachment.ID.String(), b.Attachment.ID.String()),
+		)
+	})
+	return out, nil
+}

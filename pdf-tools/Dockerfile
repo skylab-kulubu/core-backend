@@ -5,7 +5,7 @@
 # It runs as a non-root user (10001) that can write only to /tmp; everything
 # else in the image is root's. Run it with a read-only root filesystem and a
 # tmpfs /tmp (README.md lists the settings).
-FROM --platform=linux/amd64 python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
+FROM --platform=linux/amd64 python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS base
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -26,6 +26,15 @@ RUN pip install --no-deps --require-hashes -r requirements.txt
 COPY pdf_tools ./pdf_tools
 RUN python -m compileall -q pdf_tools \
  && useradd --uid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin pdftools
+# The service runs Python alone. Out go the packages it does not use and whose
+# known vulnerabilities Debian 13 has no fix for: apt, mount, su, perl, ncurses'
+# tools and SQLite (so Python's sqlite3 and curses modules do not load here).
+# Without --force-depends, dpkg stops the build if a package that stays needs
+# one of them. The tests run in this same set of packages.
+RUN dpkg --purge --force-remove-essential --force-remove-protected \
+      apt libapt-pkg7.0 libudev1 \
+      util-linux bsdutils login mount libblkid1 liblastlog2-2 libmount1 libsmartcols1 libuuid1 \
+      ncurses-base ncurses-bin libncursesw6 perl-base libsqlite3-0
 
 FROM base AS test
 COPY requirements-test.txt ./

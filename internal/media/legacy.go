@@ -73,11 +73,12 @@ func BackfillLegacyPurposes(ctx context.Context, store *PostgresStore, catalogue
 // different number of Media than the pass before, and a Media that keeps
 // failing is reported through onError at most once an hour. onAssigned is
 // called after every pass that assigned a purpose, finished or not: the
-// image size backfill's rerun, so those Media get their sizes.
-func MaintainLegacyPurposeBackfill(ctx context.Context, store *PostgresStore, catalogue Catalogue, retryEvery time.Duration, onAssigned func(), onPass func(LegacyPurposeReport), onError func(error)) {
+// image size backfill's rerun, so those Media get their sizes. Its passes are
+// made under lock (MaintainBackfill).
+func MaintainLegacyPurposeBackfill(ctx context.Context, lock BackfillLock, store *PostgresStore, catalogue Catalogue, retryEvery time.Duration, onAssigned func(), onPass func(LegacyPurposeReport), onError func(error)) {
 	itemErrors := throttleItemErrors(onError, time.Hour, time.Now)
 	lastFailed := 0
-	MaintainBackfill(ctx, func(ctx context.Context) (BackfillReport, error) {
+	MaintainBackfill(ctx, lock, func(ctx context.Context) (BackfillReport, error) {
 		report, err := BackfillLegacyPurposes(ctx, store, catalogue, itemErrors)
 		if report.Assigned > 0 && onAssigned != nil {
 			onAssigned()

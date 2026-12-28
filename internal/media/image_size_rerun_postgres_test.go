@@ -75,7 +75,7 @@ func TestPostgresALegacyCoverGetsItsSizesWhenItsPurposeComesAfterTheSizeBackfill
 	var reported backgroundErrors
 
 	sizes := listedImageSizes{PostgresStore: db.store, listed: make(chan int, 64)}
-	rerun := media.MaintainImageSizeBackfill(ctx, sizes, db.blobs, catalogue, freeBudget(), time.Millisecond, reported.add)
+	rerun := media.MaintainImageSizeBackfill(ctx, nil, sizes, db.blobs, catalogue, freeBudget(), time.Millisecond, reported.add)
 	select {
 	case found := <-sizes.listed:
 		if found != 0 {
@@ -84,7 +84,7 @@ func TestPostgresALegacyCoverGetsItsSizesWhenItsPurposeComesAfterTheSizeBackfill
 	case <-time.After(10 * time.Second):
 		t.Fatal("the size backfill never listed the images waiting for their sizes")
 	}
-	media.MaintainLegacyPurposeBackfill(ctx, db.store, catalogue, time.Millisecond, rerun, nil, reported.add)
+	media.MaintainLegacyPurposeBackfill(ctx, nil, db.store, catalogue, time.Millisecond, rerun, nil, reported.add)
 
 	want := map[string]media.SizeObject{
 		"card": {ImageSize: media.ImageSize{Width: 400, Height: 250}, Type: "image/jpeg"},

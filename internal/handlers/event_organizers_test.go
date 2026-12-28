@@ -129,7 +129,7 @@ func TestEventOrganizersRoutes(t *testing.T) {
 		`{"teams":[]}{}`,
 		``,
 	} {
-		if got := organizersCall(t, ykApp, fiber.MethodPut, path, body); got.status != fiber.StatusBadRequest || got.body["code"] == "event_organizers_invalid" {
+		if got := organizersCall(t, ykApp, fiber.MethodPut, path, body); got.status != fiber.StatusBadRequest || got.body["code"] != "invalid_body" {
 			t.Errorf("%q: %d %s", body, got.status, got.raw)
 		}
 	}

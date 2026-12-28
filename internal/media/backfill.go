@@ -55,28 +55,20 @@ func coverColorsInSlot(ctx context.Context, budget *DecodeBudget, data []byte, p
 	return pick(data), nil
 }
 
-func MaintainCoverColorBackfill(ctx context.Context, store Store, blobs BlobStore, budget *DecodeBudget, retryEvery time.Duration, onError func(error)) {
-	go func() {
+// MaintainCoverColorBackfill runs BackfillCoverColors in the background until
+// no image is without its cover colours. Its passes are made under lock
+// (MaintainBackfill).
+func MaintainCoverColorBackfill(ctx context.Context, lock BackfillLock, store Store, blobs BlobStore, budget *DecodeBudget, retryEvery time.Duration, onError func(error)) {
+	MaintainBackfill(ctx, lock, func(ctx context.Context) (BackfillReport, error) {
+		var report BackfillReport
 		for {
-			_, done, err := BackfillCoverColors(ctx, store, blobs, budget)
-			if err == nil {
-				if done {
-					return
-				}
-				continue
-			}
-			if onError != nil {
-				onError(err)
-			}
-			timer := time.NewTimer(retryEvery)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return
-			case <-timer.C:
+			applied, done, err := BackfillCoverColors(ctx, store, blobs, budget)
+			report.Applied += applied
+			if err != nil || done {
+				return report, err
 			}
 		}
-	}()
+	}, retryEvery, onError)
 }
 
 // BackfillReport counts one pass of a backfill.
@@ -170,27 +162,43 @@ func applyServingPolicy(ctx context.Context, store Store, blobs BlobStore, item 
 }
 
 // MaintainServingPolicyBackfill runs BackfillServingPolicy in the background
-// until a pass leaves nothing failed.
-func MaintainServingPolicyBackfill(ctx context.Context, store Store, blobs BlobStore, retryEvery time.Duration, onError func(error)) {
-	MaintainBackfill(ctx, func(ctx context.Context) (BackfillReport, error) {
+// until a pass leaves nothing failed. Its passes are made under lock
+// (MaintainBackfill).
+func MaintainServingPolicyBackfill(ctx context.Context, lock BackfillLock, store Store, blobs BlobStore, retryEvery time.Duration, onError func(error)) {
+	MaintainBackfill(ctx, lock, func(ctx context.Context) (BackfillReport, error) {
 		return BackfillServingPolicy(ctx, store, blobs, onError)
 	}, retryEvery, onError)
 }
 
+// BackfillLock lets one replica at a time make a backfill's passes
+// (sessionlock.Lock).
+type BackfillLock interface {
+	// Hold takes the lock if it is free, without waiting for its holder.
+	Hold(ctx context.Context) (bool, error)
+	Release()
+}
+
+// errHeldElsewhere ends a pass another replica is making: not a failure.
+var errHeldElsewhere = errors.New("another replica is making the pass")
+
 // MaintainBackfill runs pass in the background until one ends with nothing
 // failed, waiting retryEvery after a pass that left failures or could not
-// finish.
-func MaintainBackfill(ctx context.Context, pass func(context.Context) (BackfillReport, error), retryEvery time.Duration, onError func(error)) {
-	maintainBackfill(ctx, pass, retryEvery, nil, onError)
+// finish. Each pass is made under lock, if there is one: a replica that does
+// not get it skips the pass and tries again after retryEvery. It does not
+// give up, so the work is finished if the holder stops half way or runs a
+// release that knows less of it; after a holder that finished, its own pass
+// finds nothing to do.
+func MaintainBackfill(ctx context.Context, lock BackfillLock, pass func(context.Context) (BackfillReport, error), retryEvery time.Duration, onError func(error)) {
+	maintainBackfill(ctx, lock, pass, retryEvery, nil, onError)
 }
 
 // maintainBackfill is MaintainBackfill that, with a non-nil again, does not
 // stop after a pass that leaves nothing failed: it waits for again and makes
 // the passes once more.
-func maintainBackfill(ctx context.Context, pass func(context.Context) (BackfillReport, error), retryEvery time.Duration, again <-chan struct{}, onError func(error)) {
+func maintainBackfill(ctx context.Context, lock BackfillLock, pass func(context.Context) (BackfillReport, error), retryEvery time.Duration, again <-chan struct{}, onError func(error)) {
 	go func() {
 		for {
-			report, err := pass(ctx)
+			report, err := passUnderLock(ctx, lock, pass)
 			// Stopped: a pass the stop cut short is not a failure.
 			if ctx.Err() != nil {
 				return
@@ -206,7 +214,7 @@ func maintainBackfill(ctx context.Context, pass func(context.Context) (BackfillR
 				}
 				continue
 			}
-			if err != nil && onError != nil {
+			if err != nil && !errors.Is(err, errHeldElsewhere) && onError != nil {
 				onError(err)
 			}
 			timer := time.NewTimer(retryEvery)
@@ -218,4 +226,18 @@ func maintainBackfill(ctx context.Context, pass func(context.Context) (BackfillR
 			}
 		}
 	}()
+}
+
+func passUnderLock(ctx context.Context, lock BackfillLock, pass func(context.Context) (BackfillReport, error)) (BackfillReport, error) {
+	if lock != nil {
+		held, err := lock.Hold(ctx)
+		if err != nil {
+			return BackfillReport{}, fmt.Errorf("lock: %w", err)
+		}
+		if !held {
+			return BackfillReport{}, errHeldElsewhere
+		}
+		defer lock.Release()
+	}
+	return pass(ctx)
 }

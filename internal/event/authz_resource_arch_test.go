@@ -26,13 +26,15 @@ var resourcesFromAnEvent = map[string]int{}
 // and write, whichever Events use it); and a certificate whose Event can
 // no longer be read, decided by the Owner team it was issued under. The
 // Instagram import asks whether its actor may create an Event in YK
-// (mayImport): a create decision too.
+// (mayImport): a create decision too. A Series is a team's own record, not
+// an Event's.
 var ownerTeamOnPurpose = map[string]int{
 	"internal/event/service.go":                4,
 	"cmd/core-backend/instagram_import.go":     1,
 	"internal/certificate/event_template.go":   2,
 	"internal/certificate/template_service.go": 5,
 	"internal/certificate/service.go":          1,
+	"internal/competition/series.go":           1,
 }
 
 // Every authz.Resource{..., OwnerTeam: x.OwnerTeam, ...}, and every call of

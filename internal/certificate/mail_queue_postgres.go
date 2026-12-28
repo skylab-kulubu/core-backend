@@ -7,13 +7,21 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/skylab-kulubu/core-backend/internal/ticket"
 )
 
 // EnqueueMail writes one row of certificate_mails. The table's two unique
 // indexes (one issued mail per certificate, one queued mail per
 // certificate) turn a repeat into nothing: false.
 func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `
+	return enqueueMail(ctx, s.pool, m)
+}
+
+func enqueueMail(ctx context.Context, db interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}, m Mail) (bool, error) {
+	tag, err := db.Exec(ctx, `
 		INSERT INTO certificate_mails (id, certificate_id, event_id, reason, requested_by, resend_scope)
 		VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'resend' THEN 'one' END)
 		ON CONFLICT DO NOTHING`, m.ID, m.CertificateID, m.EventID, m.Reason, nullableUUIDPtr(m.RequestedBy))
@@ -21,6 +29,61 @@ func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+// ResendMail holds the certificate for its transaction, so two requests with
+// one key, or two at the limit, are answered one after the other. The limits
+// are read after the insert, which alone says whether a mail is new: one over
+// them is rolled back.
+func (s *PostgresStore) ResendMail(ctx context.Context, m Mail, requestHash string, limits ticket.ResendLimits) (MailResend, error) {
+	var out MailResend
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var locked uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT id FROM certificates WHERE id = $1 FOR NO KEY UPDATE`, m.CertificateID).Scan(&locked)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var hash *string
+		if requestHash != "" {
+			hash = &requestHash
+			var queued bool
+			err := tx.QueryRow(ctx, `SELECT queued FROM certificate_mail_resends WHERE certificate_id = $1 AND request_hash = $2`, m.CertificateID, requestHash).Scan(&queued)
+			if err == nil {
+				out = oneResend(queued)
+				out.Replayed = true
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		queued, err := enqueueMail(ctx, tx, m)
+		if err != nil {
+			return err
+		}
+		if queued {
+			window, day, err := ticket.ResendWaits(ctx, tx, `SELECT created_at FROM certificate_mail_resends WHERE certificate_id = $1 AND queued`, m.CertificateID, limits)
+			if err != nil {
+				return err
+			}
+			if err := ticket.RefuseResend(window, day, ErrResendLimited, ErrResendDailyLimited); err != nil {
+				return err
+			}
+		}
+		out = oneResend(queued)
+		if !queued && hash == nil {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO certificate_mail_resends (certificate_id, queued, request_hash) VALUES ($1, $2, $3)`, m.CertificateID, queued, hash)
+		return err
+	})
+	if err != nil {
+		return MailResend{}, err
+	}
+	return out, nil
 }
 
 // ClaimMails takes due rows whose lease is free, counts the try, decides how
@@ -32,7 +95,7 @@ func (s *PostgresStore) EnqueueMail(ctx context.Context, m Mail) (bool, error) {
 // or no text yet), so SkyNotify holds nothing under its key. claim_token is
 // what tells that answer from an older one: a settled try clears it, a claim
 // that died leaves it.
-func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Duration, notify bool) ([]Mail, error) {
+func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Duration, ways MailWays) ([]Mail, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -45,6 +108,7 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 			SELECT id FROM certificate_mails
 			WHERE status = 'queued' AND next_attempt_at <= now()
 			  AND (claimed_until IS NULL OR claimed_until < now())
+			  AND ($5 OR NOT EXISTS (SELECT 1 FROM certificates a WHERE a.id = certificate_id AND a.kind = 'award'))
 			ORDER BY next_attempt_at, created_at
 			FOR UPDATE SKIP LOCKED
 			LIMIT $1
@@ -55,7 +119,7 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 			via_notification = CASE
 				WHEN m.first_tried_at IS NULL
 					OR (m.via_notification AND m.claim_token IS NULL AND m.error_code IN ('skynotify_409', 'skynotify_422'))
-				THEN $4 AND c.owner_id IS NOT NULL AND t.ticket_type <> 'GUEST'
+				THEN ($4 OR c.kind = 'award') AND c.owner_id IS NOT NULL AND t.ticket_type <> 'GUEST'
 					AND (COALESCE(m.resend_scope, 'one') = 'one' OR NOT EXISTS (
 						SELECT 1 FROM certificate_mails earlier
 						WHERE earlier.certificate_id = m.certificate_id AND earlier.via_notification AND earlier.status = 'sent'))
@@ -63,8 +127,9 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 		FROM picked, certificates c, tickets t
 		WHERE m.id = picked.id AND c.id = m.certificate_id AND t.id = c.ticket_id
 		RETURNING m.id, m.certificate_id, m.event_id, m.reason, m.attempts, m.first_tried_at, m.via_notification,
-			c.owner_id, c.serial, c.recipient_name, c.recipient_email, c.event_name, c.owner_team, c.verify_url, c.revoked_at`,
-		limit, lease.Seconds(), token, notify)
+			c.owner_id, c.serial, c.recipient_name, c.recipient_email, c.event_name, c.owner_team, c.verify_url, c.revoked_at,
+			`+awardCols("c.")+``,
+		limit, lease.Seconds(), token, ways.Notify, ways.Awards)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +138,12 @@ func (s *PostgresStore) ClaimMails(ctx context.Context, limit int, lease time.Du
 	for rows.Next() {
 		m := Mail{Status: MailQueued, ClaimToken: token}
 		c := &m.Certificate
-		if err := rows.Scan(&m.ID, &m.CertificateID, &m.EventID, &m.Reason, &m.Attempts, &m.FirstTriedAt, &m.ViaNotification,
-			&c.OwnerID, &c.Serial, &c.RecipientName, &c.RecipientEmail, &c.EventName, &c.OwnerTeam, &c.VerifyURL, &c.RevokedAt); err != nil {
+		var award awardScan
+		if err := rows.Scan(append([]any{&m.ID, &m.CertificateID, &m.EventID, &m.Reason, &m.Attempts, &m.FirstTriedAt, &m.ViaNotification,
+			&c.OwnerID, &c.Serial, &c.RecipientName, &c.RecipientEmail, &c.EventName, &c.OwnerTeam, &c.VerifyURL, &c.RevokedAt}, award.dest()...)...); err != nil {
 			return nil, err
 		}
-		c.ID, c.EventID = m.CertificateID, m.EventID
+		c.ID, c.EventID, c.Award = m.CertificateID, m.EventID, award.award()
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -124,7 +190,7 @@ func (s *PostgresStore) ResendEventMails(ctx context.Context, eventID uuid.UUID,
 	if err := tx.QueryRow(ctx, `
 		WITH picked AS (
 			SELECT c.id FROM certificates c
-			WHERE c.event_id = $1 AND c.revoked_at IS NULL
+			WHERE c.event_id = $1 AND c.revoked_at IS NULL AND c.kind = 'participation'
 			  AND (($2 = 'all' AND c.recipient_email <> '') OR (
 				SELECT m.status FROM certificate_mails m
 				WHERE m.event_id = $1 AND m.certificate_id = c.id

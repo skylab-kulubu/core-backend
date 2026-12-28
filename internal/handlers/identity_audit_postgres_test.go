@@ -7,7 +7,6 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/skylab-kulubu/core-backend/internal/identity"
-	"github.com/skylab-kulubu/core-backend/internal/migrate"
 	"github.com/skylab-kulubu/core-backend/internal/teamaudit"
 	"github.com/skylab-kulubu/core-backend/internal/teamcode"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
@@ -19,11 +18,8 @@ import (
 // (their Team code lock asks the database first), and none reaches the
 // directory.
 func TestGroupWritesOverThePostgresAuditRecord(t *testing.T) {
-	pool := testpostgres.Start(t)
+	pool := testpostgres.StartMigrated(t)
 	ctx := context.Background()
-	if err := migrate.Apply(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	f := auditTree()
 	production := func(f auditFixture) *fiber.App {
 		return auditedAppWith(t, ykIdent(), f.dir, teamaudit.NewPostgres(pool), identity.Options{TeamCodes: teamcode.NewPostgresLedger(pool)})

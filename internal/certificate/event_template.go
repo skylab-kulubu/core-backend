@@ -142,9 +142,10 @@ func (s *service) eventTemplateOf(ctx context.Context, eventID uuid.UUID) (Templ
 }
 
 // fitsEvent reports whether a team or club template may serve ev: a
-// current template of no Owner team or of ev's, the binding rule.
+// current template of no Owner team or of ev's, the binding rule; not the
+// club's template for Awards.
 func fitsEvent(item Template, ev event.Event) bool {
-	return item.EventID == nil && item.ArchivedAt == nil &&
+	return item.EventID == nil && item.ArchivedAt == nil && item.ID != DefaultAwardTemplateID &&
 		(item.OwnerTeam == "" || normalizeTeam(item.OwnerTeam) == normalizeTeam(ev.OwnerTeam))
 }
 

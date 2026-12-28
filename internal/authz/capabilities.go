@@ -66,9 +66,13 @@ var teamAbilities = []ability{
 	{"competitor.update", Resource{Type: TypeCompetitor}, Update},
 	{"competitor.delete", Resource{Type: TypeCompetitor}, Delete},
 	{"competition.manage", Resource{Type: TypeCompetition}, Update},
+	{"competition.publish", Resource{Type: TypeCompetition}, Publish},
 	// Archive and restore: the organizer's, not the members' whom the
 	// Team's setting lets manage (docs/competitions.md "Who").
 	{"competition.archive", Resource{Type: TypeCompetition}, Delete},
+	{"competition.assignStaff", Resource{Type: TypeCompetition}, Assign},
+	// A Series' settings, periods and archive: the organizer's too.
+	{"series.manage", Resource{Type: TypeCompetition}, Delete},
 	{"certificate.read", Resource{Type: TypeCertificate}, Read},
 	{"certificate.issue", Resource{Type: TypeCertificate}, Issue},
 	{"certificate.revoke", Resource{Type: TypeCertificate}, Revoke},
@@ -114,6 +118,11 @@ var appAbilities = []ability{
 	// are off (APP_ASSIGNMENTS).
 	{"apps.read", Resource{Type: TypeAppAssignment}, Read},
 	{"apps.assign", Resource{Type: TypeAppAssignment}, Update},
+	// The club memberships (docs/club-membership.md): false while the
+	// routes are off (CLUB_MEMBERSHIP).
+	{"membership.read", Resource{Type: TypeMembership}, Read},
+	{"membership.record", Resource{Type: TypeMembership}, Create},
+	{"membership.manage", Resource{Type: TypeMembership}, Update},
 }
 
 // TeamAbilities are the keys of every team scope's Can, in order.

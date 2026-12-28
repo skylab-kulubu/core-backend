@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -607,7 +608,14 @@ func waitRuns(t *testing.T, c *countedGroups, n int) []time.Time {
 // A wake runs the deleted teams part soon, outside the interval: wakes that
 // come before it runs make one run, and a run comes no sooner than the gap
 // after the last.
+//
+// The gap counts from a run's start, the reads seen here come a little later
+// in it: on a real clock two of them can be nearer than the gap.
 func TestWakeTeamCleanup(t *testing.T) {
+	synctest.Test(t, testWakeTeamCleanup)
+}
+
+func testWakeTeamCleanup(t *testing.T) {
 	f := newFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	other := uuid.New()
@@ -634,6 +642,7 @@ func TestWakeTeamCleanup(t *testing.T) {
 		<-done
 	}()
 	first := waitRuns(t, groups, 1)[0]
+	synctest.Wait()
 
 	// A Group is deleted in Keycloak: two events, one run, the gap after
 	// the first.
@@ -641,8 +650,8 @@ func TestWakeTeamCleanup(t *testing.T) {
 	svc.WakeTeamCleanup()
 	svc.WakeTeamCleanup()
 	second := waitRuns(t, groups, 2)[1]
-	if second.Sub(first) < gap {
-		t.Fatalf("second run %v after the first, want at least %v", second.Sub(first), gap)
+	if second.Sub(first) != gap {
+		t.Fatalf("second run %v after the first, want %v", second.Sub(first), gap)
 	}
 	time.Sleep(3 * gap)
 	if runs := groups.runs(); len(runs) != 2 {

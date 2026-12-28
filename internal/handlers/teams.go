@@ -19,7 +19,7 @@ func NewTeamHandler(svc identity.Service) *TeamHandler {
 // List answers GET /v1/teams: the Teams listed on the public sites.
 //
 //	@Summary		Herkese açık ekipleri listele
-//	@Description	Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol ve görünen ad. Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.
+//	@Description	Sitelerde listelenen ekipler (public_listing açık gruplar): kimlik, kod, yol, görünen ad ve varsa logo (logoUrl, logoSizes; logosu olmayan ekipte yoktur). Token göndermeden de çağrılabilir; yanıt herkese aynıdır. İstemci adresi başına dakikada 120 istek, üç ekip rotası (bu, üyeler ve Liderler) bir bütçeyi paylaşır.
 //	@ID				listPublicTeams
 //	@Tags			Ekipler
 //	@Security		keycloak

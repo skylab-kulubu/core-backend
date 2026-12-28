@@ -7,11 +7,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/skylab-kulubu/core-backend/internal/mailoutbox"
 	"github.com/skylab-kulubu/core-backend/internal/subjectlock"
 )
 
-const batchCols = `id,event_id,template_version_id,template_source,reason,status,requested_by,justification,total_count,queued_count,issued_count,failed_count,created_at,started_at,completed_at`
+const batchCols = `id,event_id,template_version_id,template_source,reason,status,requested_by,justification,total_count,queued_count,issued_count,failed_count,created_at,started_at,completed_at,competition_id,competition_result_id,award_id`
 const jobCols = `id,batch_id,event_id,ticket_id,status,attempt_count,next_attempt_at,lease_until,error_code,certificate_id,created_at,started_at,completed_at`
 const claimedJobCols = `j.id,j.batch_id,j.event_id,j.ticket_id,j.status,j.attempt_count,j.next_attempt_at,j.lease_until,j.error_code,j.certificate_id,j.created_at,j.started_at,j.completed_at`
 
@@ -42,34 +43,11 @@ func (s *PostgresStore) CreateBatch(ctx context.Context, b Batch, ticketIDs []uu
 			return Batch{}, ErrConflict
 		}
 	}
-	b.TotalCount = len(ticketIDs)
-	b.QueuedCount = len(ticketIDs)
-	status := "queued"
-	if len(ticketIDs) == 0 {
-		status = "completed"
-	}
-	err = tx.QueryRow(ctx, `
-		INSERT INTO certificate_batches (id,event_id,template_version_id,template_source,reason,status,requested_by,total_count,queued_count,completed_at,justification)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,CASE WHEN $8=0 THEN now() END,$9) RETURNING `+batchCols,
-		b.ID, b.EventID, b.TemplateVersionID, b.TemplateSource, b.Reason, status, b.RequestedBy, len(ticketIDs), b.Justification).Scan(batchScan(&b)...)
-	if err != nil {
-		if subjectlock.IsInactiveAccountReference(err) {
-			return Batch{}, ErrForbidden
-		}
+	if err := unreplaced(ctx, tx, b); err != nil {
 		return Batch{}, err
 	}
-	if len(ticketIDs) > 0 {
-		// One statement for every job, however many Tickets the batch has.
-		jobIDs := make([]uuid.UUID, len(ticketIDs))
-		for i := range jobIDs {
-			jobIDs[i] = uuid.New()
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO certificate_jobs (id,batch_id,event_id,ticket_id)
-			SELECT j.id, $1, $2, j.ticket_id FROM unnest($3::uuid[], $4::uuid[]) AS j(id, ticket_id)`,
-			b.ID, b.EventID, jobIDs, ticketIDs); err != nil {
-			return Batch{}, err
-		}
+	if err := insertBatch(ctx, tx, &b, ticketIDs); err != nil {
+		return Batch{}, err
 	}
 	if b.Reason == "finalization" && b.FinalizedSource == FinalizedAuto {
 		// The publisher's mail is owed with the closing itself: it goes
@@ -82,6 +60,80 @@ func (s *PostgresStore) CreateBatch(ctx context.Context, b Batch, ticketIDs []uu
 		return Batch{}, err
 	}
 	return s.GetBatch(ctx, b.ID)
+}
+
+// unreplaced holds a reissue to b.Replaces: ErrConflict while another job
+// waits for its Ticket (and Award), CodeReplaced once a later certificate was
+// issued. The certificate's row is the lock: the second of two requests waits
+// here and then finds the first one's job.
+func unreplaced(ctx context.Context, tx pgx.Tx, b Batch) error {
+	if b.Replaces == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM certificates WHERE id = $1 FOR UPDATE`, *b.Replaces); err != nil {
+		return err
+	}
+	// The jobs before the certificates: one that ends between the two reads
+	// is found among the certificates.
+	var waits, replaced bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM certificates c
+			JOIN certificate_jobs j ON j.event_id = c.event_id AND j.ticket_id = c.ticket_id AND j.status IN ('queued', 'running')
+			JOIN certificate_batches w ON w.id = j.batch_id AND w.award_id IS NOT DISTINCT FROM c.award_id
+			WHERE c.id = $1)`, *b.Replaces).Scan(&waits); err != nil {
+		return err
+	}
+	if waits {
+		return ErrConflict
+	}
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM certificates c
+			JOIN certificates later ON later.event_id = c.event_id AND later.ticket_id = c.ticket_id
+				AND later.award_id IS NOT DISTINCT FROM c.award_id AND later.issued_at > c.issued_at
+			WHERE c.id = $1)`, *b.Replaces).Scan(&replaced); err != nil {
+		return err
+	}
+	if replaced {
+		return conflict(CodeReplaced)
+	}
+	return nil
+}
+
+// insertBatch writes b, queued, with a job for each Ticket.
+func insertBatch(ctx context.Context, tx pgx.Tx, b *Batch, ticketIDs []uuid.UUID) error {
+	b.TotalCount = len(ticketIDs)
+	b.QueuedCount = len(ticketIDs)
+	status := "queued"
+	if len(ticketIDs) == 0 {
+		status = "completed"
+	}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO certificate_batches (id,event_id,template_version_id,template_source,reason,status,requested_by,total_count,queued_count,completed_at,justification,competition_id,competition_result_id,award_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,CASE WHEN $8=0 THEN now() END,$9,$10,$11,$12) RETURNING `+batchCols,
+		b.ID, b.EventID, b.TemplateVersionID, b.TemplateSource, b.Reason, status, b.RequestedBy, len(ticketIDs), b.Justification,
+		b.CompetitionID, b.ResultID, b.AwardID).Scan(batchScan(b)...)
+	if err != nil {
+		if subjectlock.IsInactiveAccountReference(err) {
+			return ErrForbidden
+		}
+		return err
+	}
+	if len(ticketIDs) > 0 {
+		// One statement for every job, however many Tickets the batch has.
+		jobIDs := make([]uuid.UUID, len(ticketIDs))
+		for i := range jobIDs {
+			jobIDs[i] = uuid.New()
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO certificate_jobs (id,batch_id,event_id,ticket_id)
+			SELECT j.id, $1, $2, j.ticket_id FROM unnest($3::uuid[], $4::uuid[]) AS j(id, ticket_id)`,
+			b.ID, b.EventID, jobIDs, ticketIDs); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStore) GetBatch(ctx context.Context, id uuid.UUID) (Batch, error) {
@@ -109,7 +161,11 @@ func (s *PostgresStore) GetBatch(ctx context.Context, id uuid.UUID) (Batch, erro
 }
 
 func (s *PostgresStore) ListBatches(ctx context.Context, eventID uuid.UUID) ([]Batch, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+batchCols+` FROM certificate_batches WHERE event_id=$1 ORDER BY created_at DESC`, eventID)
+	return s.listBatches(ctx, `event_id=$1 AND award_id IS NULL`, eventID)
+}
+
+func (s *PostgresStore) listBatches(ctx context.Context, where string, id uuid.UUID) ([]Batch, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+batchCols+` FROM certificate_batches WHERE `+where+` ORDER BY created_at DESC`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -212,18 +268,68 @@ func (s *PostgresStore) FailJob(ctx context.Context, jobID, leaseToken uuid.UUID
 }
 
 func (s *PostgresStore) RetryBatch(ctx context.Context, batchID uuid.UUID) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE certificate_jobs SET status='queued',next_attempt_at=now(),lease_until=NULL,error_code='',completed_at=NULL WHERE batch_id=$1 AND status='failed'`, batchID)
+	var again bool
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// SyncAwards' lock, for an Award's batch: nothing else is queued or
+		// revoked while the jobs are chosen.
+		if _, err := tx.Exec(ctx, `
+			SELECT 1 FROM competition_certificates
+			WHERE competition_id = (SELECT competition_id FROM certificate_batches WHERE id = $1) FOR UPDATE`, batchID); err != nil {
+			return err
+		}
+		// unreplaced's and Revoke's lock.
+		if _, err := tx.Exec(ctx, `
+			SELECT 1 FROM certificates WHERE id IN (
+				SELECT c.id FROM certificates c JOIN certificate_jobs j ON j.event_id=c.event_id AND j.ticket_id=c.ticket_id
+				JOIN certificate_batches b ON b.id=j.batch_id
+				WHERE j.batch_id=$1 AND j.status='failed' AND c.award_id IS NOT DISTINCT FROM b.award_id)
+			ORDER BY id FOR UPDATE`, batchID); err != nil {
+			return err
+		}
+		// Nothing is to come of a job whose certificate a person revoked since,
+		// nor of a reissue or an Award's job whose certificate another request
+		// issued since: it would issue and mail a second one. They end here, so
+		// that they are not counted as failed for good. Any other job finds the
+		// certificate and ends with it.
+		ended, err := tx.Exec(ctx, `
+			UPDATE certificate_jobs j SET status='cancelled',lease_until=NULL,completed_at=now()
+			FROM certificate_batches b
+			WHERE j.batch_id=$1 AND b.id=j.batch_id AND j.status='failed' AND EXISTS (
+				SELECT 1 FROM certificates c
+				WHERE c.event_id=j.event_id AND c.ticket_id=j.ticket_id AND c.award_id IS NOT DISTINCT FROM b.award_id
+				  AND ((b.award_id IS NOT NULL OR b.reason='reissue') AND c.issued_at>b.created_at AND c.job_id IS DISTINCT FROM j.id
+					OR c.revoked_at>b.created_at AND c.superseded_by_result_id IS NULL AND NOT EXISTS (
+						SELECT 1 FROM certificates a
+						WHERE a.event_id=c.event_id AND a.ticket_id=c.ticket_id AND a.award_id IS NOT DISTINCT FROM c.award_id AND a.revoked_at IS NULL)))`, batchID)
+		if err != nil {
+			return err
+		}
+		// One whose replacement only waits stays failed: that one may fail too.
+		tag, err := tx.Exec(ctx, `
+			UPDATE certificate_jobs j SET status='queued',next_attempt_at=now(),lease_until=NULL,error_code='',completed_at=NULL
+			FROM certificate_batches b
+			WHERE j.batch_id=$1 AND b.id=j.batch_id AND j.status='failed'
+			  AND (b.award_id IS NULL AND b.reason<>'reissue' OR NOT EXISTS (
+				SELECT 1 FROM certificate_jobs o JOIN certificate_batches ob ON ob.id=o.batch_id
+				WHERE o.event_id=j.event_id AND o.ticket_id=j.ticket_id AND o.status IN ('queued','running')
+				  AND ob.award_id IS NOT DISTINCT FROM b.award_id))`, batchID)
+		if err != nil {
+			return err
+		}
+		again = tag.RowsAffected() > 0
+		if !again && ended.RowsAffected() == 0 {
+			return nil
+		}
+		return refreshBatch(ctx, tx, batchID)
+	})
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	// The cancelled jobs stay so.
+	if !again {
 		return ErrConflict
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE certificate_batches SET status='queued',completed_at=NULL WHERE id=$1`, batchID)
-	if err != nil {
-		return err
-	}
-	return s.refreshBatch(ctx, batchID)
+	return nil
 }
 
 func (s *PostgresStore) FinalizeAttendance(ctx context.Context, eventID, by uuid.UUID) (time.Time, error) {
@@ -262,23 +368,33 @@ func (s *PostgresStore) AttendanceFinalization(ctx context.Context, eventID uuid
 }
 
 func (s *PostgresStore) JobCounts(ctx context.Context, eventID uuid.UUID) (queued, failed int, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('queued','running')),count(*) FILTER (WHERE status='failed') FROM certificate_jobs WHERE event_id=$1`, eventID).Scan(&queued, &failed)
+	err = s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('queued','running')),count(*) FILTER (WHERE status='failed') FROM certificate_jobs WHERE event_id=$1 AND NOT EXISTS (SELECT 1 FROM certificate_batches b WHERE b.id=batch_id AND b.award_id IS NOT NULL)`, eventID).Scan(&queued, &failed)
 	return
 }
 
 func (s *PostgresStore) refreshBatch(ctx context.Context, batchID uuid.UUID) error {
-	_, err := s.pool.Exec(ctx, `
+	return refreshBatch(ctx, s.pool, batchID)
+}
+
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// refreshBatch counts the batch's jobs again. A cancelled job (a later
+// published version took its place) is none of them.
+func refreshBatch(ctx context.Context, q execer, batchID uuid.UUID) error {
+	_, err := q.Exec(ctx, `
 		UPDATE certificate_batches b SET
 			queued_count=x.queued_count,issued_count=x.issued_count,failed_count=x.failed_count,
-			status=CASE WHEN x.issued_count=x.total_count THEN 'completed' WHEN x.queued_count=0 AND x.failed_count=x.total_count THEN 'failed' WHEN x.queued_count=0 THEN 'partial' ELSE 'running' END,
+			status=CASE WHEN x.total_count=0 THEN 'cancelled' WHEN x.issued_count=x.total_count THEN 'completed' WHEN x.queued_count=0 AND x.failed_count=x.total_count THEN 'failed' WHEN x.queued_count=0 THEN 'partial' ELSE 'running' END,
 			completed_at=CASE WHEN x.queued_count=0 THEN now() ELSE NULL END
-		FROM (SELECT batch_id,count(*) AS total_count,count(*) FILTER (WHERE status IN ('queued','running')) AS queued_count,count(*) FILTER (WHERE status='issued') AS issued_count,count(*) FILTER (WHERE status='failed') AS failed_count FROM certificate_jobs WHERE batch_id=$1 GROUP BY batch_id) x
+		FROM (SELECT batch_id,count(*) FILTER (WHERE status<>'cancelled') AS total_count,count(*) FILTER (WHERE status IN ('queued','running')) AS queued_count,count(*) FILTER (WHERE status='issued') AS issued_count,count(*) FILTER (WHERE status='failed') AS failed_count FROM certificate_jobs WHERE batch_id=$1 GROUP BY batch_id) x
 		WHERE b.id=x.batch_id`, batchID)
 	return err
 }
 
 func batchScan(b *Batch) []any {
-	return []any{&b.ID, &b.EventID, &b.TemplateVersionID, &b.TemplateSource, &b.Reason, &b.Status, &b.RequestedBy, &b.Justification, &b.TotalCount, &b.QueuedCount, &b.IssuedCount, &b.FailedCount, &b.CreatedAt, &b.StartedAt, &b.CompletedAt}
+	return []any{&b.ID, &b.EventID, &b.TemplateVersionID, &b.TemplateSource, &b.Reason, &b.Status, &b.RequestedBy, &b.Justification, &b.TotalCount, &b.QueuedCount, &b.IssuedCount, &b.FailedCount, &b.CreatedAt, &b.StartedAt, &b.CompletedAt, &b.CompetitionID, &b.ResultID, &b.AwardID}
 }
 
 func jobScan(j *Job) []any {

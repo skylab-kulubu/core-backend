@@ -14,6 +14,24 @@ var (
 	ErrNotFound  = errors.New("season: not found")
 	ErrForbidden = errors.New("season: forbidden")
 	ErrInvalid   = errors.New("season: invalid")
+	// ErrHasMemberships: club memberships are recorded in the Season, so it
+	// is not archived (docs/club-membership.md).
+	ErrHasMemberships = errors.New("season: has club memberships")
+	// ErrMembershipOverlap: the Season's membership year shares a day with
+	// another's, so it does not come back from the archive.
+	ErrMembershipOverlap = errors.New("season: membership year overlaps")
+)
+
+// InvalidError is an ErrInvalid that says why.
+type InvalidError struct{ Reason string }
+
+func (e *InvalidError) Error() string { return "season: invalid: " + e.Reason }
+func (e *InvalidError) Unwrap() error { return ErrInvalid }
+
+// The reasons a Season is refused.
+const (
+	ReasonNameRequired = "name_required"
+	ReasonActiveNull   = "active_null"
 )
 
 type Season struct {
@@ -79,7 +97,7 @@ func (s *service) Get(ctx context.Context, id uuid.UUID) (Season, error) {
 
 func (s *service) Create(ctx context.Context, p authz.Principal, in Season) (Season, error) {
 	if in.Name == "" {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonNameRequired}
 	}
 	if !s.authz.Allow(p, authz.Resource{Type: authz.TypeSeason}, authz.Create) {
 		return Season{}, ErrForbidden
@@ -95,7 +113,7 @@ func (s *service) Update(ctx context.Context, p authz.Principal, id uuid.UUID, i
 		return Season{}, ErrForbidden
 	}
 	if in.Name == "" {
-		return Season{}, ErrInvalid
+		return Season{}, &InvalidError{Reason: ReasonNameRequired}
 	}
 	in.ID = id
 	return s.store.Update(ctx, in)

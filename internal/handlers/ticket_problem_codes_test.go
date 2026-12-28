@@ -55,8 +55,22 @@ func callCoded(t *testing.T, app *fiber.App, method, path, body string, headers 
 	return codedAnswer{status: resp.StatusCode, body: decoded, raw: string(raw)}
 }
 
+// codeOf is the code a refusal is expected to carry: code, or for a case that
+// names none the code of its status. Only a 409 is left without one. The
+// callers of these tests send no Authorization header.
+func codeOf(status int, code string) string {
+	if code != "" {
+		return code
+	}
+	return map[int]string{
+		fiber.StatusBadRequest: "bad_request", fiber.StatusUnauthorized: "token_missing",
+		fiber.StatusForbidden: "forbidden", fiber.StatusNotFound: "not_found",
+	}[status]
+}
+
 func wantCode(t *testing.T, name string, got codedAnswer, status int, code string) {
 	t.Helper()
+	code = codeOf(status, code)
 	if got.status != status || got.code() != code {
 		t.Fatalf("%s: want %d %s, got %d %s", name, status, code, got.status, got.raw)
 	}
