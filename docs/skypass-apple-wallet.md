@@ -2,7 +2,7 @@
 
 A person adds their SkyPass to Apple Wallet and shows it at the door. The pass face is their name and skyNumber, no photo ([ADR 0024](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0024-skypass-face-name-skynumber-no-photo.md)), as in Google Wallet ([skypass-google-wallet.md](skypass-google-wallet.md)).
 
-The code on it does not change: Apple Wallet has no barcode that changes on the phone. It is signed and has no expiry, like the [Ticket QR](ticket-qr.md), and core asks at every scan whether the pass still counts and its holder is active ([ADR 0023](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0023-wallet-skypass-qr-platform-rotation.md)).
+The code on it does not change: Apple Wallet has no barcode that changes on the phone. It is signed, like the [Ticket QR](ticket-qr.md), but has no expiry: core asks at every scan whether the pass still counts and its holder is active ([ADR 0023](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0023-wallet-skypass-qr-platform-rotation.md)).
 
 Off until `SKYPASS_APPLE_WALLET_ENABLED=true` and its settings are in place ([Settings](#settings)). Off, the status route says `available: false`, the other two answer `503 skypass_apple_wallet_off`, and the door reads no Apple Wallet code.
 
