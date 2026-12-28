@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
@@ -527,6 +528,47 @@ func TestPostgresARescoreOfWhatJudgesGave(t *testing.T) {
 	}
 	if err := first(2); err != nil {
 		t.Errorf("with nothing that counts: %v", err)
+	}
+}
+
+// A Competition that adds up z-scores by the highest, saved before that was
+// refused, is read and published as before. Nothing about its scoring is saved
+// until the rule is another one.
+func TestPostgresAnOldSumOfZScoresIsRead(t *testing.T) {
+	j := newJury(t, "Ada", "Bob")
+	ctx := t.Context()
+	j.score(t, j.first, `{"preset":"weighted","normalization":"zscore"}`)
+	if _, err := j.rule(t, weighted(scoring.NormalizeMinMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.pool.Exec(ctx, `UPDATE competitions SET composite = jsonb_set(composite, '{normalization}', '"max"') WHERE id = $1`, j.id); err != nil {
+		t.Fatal(err)
+	}
+	grace := j.person(t, "Grace")
+	j.assigned(t, grace, j.first)
+	j.gives(t, grace, j.sent(t, j.people["Ada"], link("https://example.com/a")), j.card(8, 8, ""))
+	j.gives(t, grace, j.sent(t, j.people["Bob"], link("https://example.com/b")), j.card(4, 4, ""))
+	j.advance(t, j.first, competition.AdvanceInput{Rule: competition.AdvanceManual, EntrantIDs: j.ids("Ada", "Bob")})
+
+	wantSeen(t, "the old sum", resultRows(j.preview(t, j.id).Rows), "1 Ada 50 (50+0), 2 Bob 0 (0+0)")
+	if got := j.get(t, j.id).Composite; got == nil || got.Normalization != scoring.NormalizeMax {
+		t.Errorf("the rule as it is read: %+v", got)
+	}
+	if _, err := j.svc.UpdateStage(ctx, agcLeader, j.id, j.first, competition.StageInput{Name: new("Eleme")}); err != nil {
+		t.Errorf("another name: %v", err)
+	}
+	stricter := func() error {
+		_, err := j.svc.UpdateStage(ctx, agcLeader, j.id, j.first, competition.StageInput{Config: json.RawMessage(`{"preset":"weighted","normalization":"zscore","minJudges":2}`), Reason: "İki jüri"})
+		return err
+	}
+	wantErr(t, "another setting under the old sum", stricter(), competition.ErrZScoresNeedMinMax)
+	_, err := j.rule(t, weighted(scoring.NormalizeMax), 40, 60)
+	wantErr(t, "the old sum again", err, competition.ErrZScoresNeedMinMax)
+	if _, err := j.rule(t, weighted(scoring.NormalizeMinMax), 50, 50); err != nil {
+		t.Fatal(err)
+	}
+	if err := stricter(); err != nil {
+		t.Errorf("another setting by min and max: %v", err)
 	}
 }
 

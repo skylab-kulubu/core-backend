@@ -1028,8 +1028,8 @@ last Stage, by the `composite` rule of `PUT …/composite`:
 
 | `normalization` | A score's part of the weight |
 |---|---|
-| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question. Not with a Stage scored by an error (`rmse`, `mae`) |
-| `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0. Not with a Stage scored by an error either (`normalization_required`): its best is 0 ([competition-predictions.md](competition-predictions.md#the-strategy)) |
+| `none` | the weight's percent of the score itself. Only when every Stage has the same `strategy`, and the same `preset` of it and, where judges score, the same `normalization` (`normalization_required`): points of two kinds do not add up, and `icpc` gives 1 for a question. Not with a Stage scored by an error (`rmse`, `mae`) or by the judges' `zscore`: whoever has no score gets 0, ahead of everyone below it |
+| `max` | score / the Stage's highest, never below 0; 0 for everyone when the highest is not above 0. Not with a Stage scored by an error either (`normalization_required`): its best is 0 ([competition-predictions.md](competition-predictions.md#the-strategy)); nor by `zscore`: everyone below the middle would get 0 ([competition-judging.md](competition-judging.md#scoring)) |
 | `minmax` | (score − lowest) / (highest − lowest); all of it when all are equal |
 
 - The highest, the lowest and the places are among everybody who was in the

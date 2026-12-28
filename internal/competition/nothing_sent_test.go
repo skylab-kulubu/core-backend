@@ -11,9 +11,10 @@ import (
 )
 
 // Whatever the Stages are scored by and however the result is made of them,
-// whoever sent predictions for a Stage is not behind one who sent none for it
-// and has the same points in the others: with the best score, the worst, or one
-// between.
+// whoever sent predictions for a Stage, or was judged in it, is not behind one
+// who was not and has the same points in the others: with the best score, the
+// worst, or one between. No weighted sum of theirs is below 0. A rule that is
+// refused, saved before it was, still gives a table.
 func TestNobodyGainsBySendingNothing(t *testing.T) {
 	t.Parallel()
 	kinds := map[string]Stage{"by hand": {Strategy: "manual", Config: json.RawMessage(`{}`)}}
@@ -27,6 +28,13 @@ func TestNobodyGainsBySendingNothing(t *testing.T) {
 			scores[name] = map[string]scoring.Points{"best": 0, "worst": -100 * scoring.Scale, "middle": -50 * scoring.Scale}
 		}
 	}
+	// A judge's points on one criterion, 4 and 6 of the others.
+	criterion := []Item{{ID: uuid.New(), Key: "k", Config: json.RawMessage(`{}`)}}
+	for _, how := range []string{scoring.NormalizeNone, scoring.NormalizeMinMax, scoring.NormalizeZScore} {
+		name := "judges' " + how
+		kinds[name] = Stage{Strategy: scoring.StrategyRubric, Config: json.RawMessage(`{"preset":"weighted","normalization":"` + how + `"}`), items: criterion}
+		scores[name] = map[string]scoring.Points{"best": 10 * scoring.Scale, "worst": scoring.Scale, "middle": 5 * scoring.Scale}
+	}
 	rules := map[string]Composite{
 		"the last":     {Kind: scoring.LastStage},
 		"as they are":  {Kind: scoring.WeightedSum, Normalization: scoring.NormalizeNone},
@@ -37,7 +45,7 @@ func TestNobodyGainsBySendingNothing(t *testing.T) {
 	sent, nothing, one, two := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	at := time.Date(2026, 3, 5, 15, 0, 0, 0, time.UTC)
 	others := map[bool][2]scoring.Points{false: {40 * scoring.Scale, 60 * scoring.Scale}, true: {-60 * scoring.Scale, -40 * scoring.Scale}}
-	taken := map[string]int{}
+	judge, taken := uuid.New(), map[string]int{}
 	for first, a := range kinds {
 		for last, b := range kinds {
 			for how, rule := range rules {
@@ -47,12 +55,14 @@ func TestNobodyGainsBySendingNothing(t *testing.T) {
 					if rule.Kind == scoring.WeightedSum {
 						c.Stages[0].Weight, c.Stages[1].Weight = new(share*scoring.Scale), new((100-share)*scoring.Scale)
 					}
-					if err := rule.check(c.Stages); errors.Is(err, ErrNormalizationRequired) {
-						continue
-					} else if err != nil {
+					err := rule.check(c.Stages)
+					refused := errors.Is(err, ErrNormalizationRequired)
+					if err != nil && !refused {
 						t.Fatalf("%s of %s and %s: %v", how, first, last, err)
 					}
-					taken[how]++
+					if !refused {
+						taken[how]++
+					}
 					for _, score := range []string{"best", "middle", "worst"} {
 						// Where the one sent nothing: in the first Stage, the last, both.
 						for missed := 1; missed <= 3; missed++ {
@@ -62,6 +72,11 @@ func TestNobodyGainsBySendingNothing(t *testing.T) {
 							}
 							for i, st := range c.Stages {
 								give := func(id uuid.UUID, points scoring.Points) {
+									if st.judged() {
+										l.judged = append(l.judged, JudgedScore{ID: uuid.New(), StageID: st.ID, RecordedAt: at,
+											JudgeScore: scoring.JudgeScore{JudgeID: judge, EntrantID: id, Points: map[uuid.UUID]scoring.Points{st.items[0].ID: points}}})
+										return
+									}
 									if st.predicts() {
 										l.predictions = append(l.predictions, Prediction{EntrantID: id, stageID: st.ID, State: PredictionScored,
 											SubmittedAt: at, PublicScore: &points, PrivateScore: &points})
@@ -70,21 +85,31 @@ func TestNobodyGainsBySendingNothing(t *testing.T) {
 									l.entries = append(l.entries, Entry{ID: uuid.New(), EntrantID: id, StageID: st.ID, Points: &points, OccurredAt: at})
 								}
 								for i, id := range []uuid.UUID{one, two} {
-									give(id, others[st.scoresErrors()][i])
+									points := others[st.scoresErrors()][i]
+									if st.judged() {
+										points /= 10
+									}
+									give(id, points)
 								}
 								points := scores[[]string{first, last}[i]][score]
 								give(sent, points)
-								if !st.predicts() || missed&(1<<i) == 0 {
+								if st.Strategy == scoring.SourceManual || missed&(1<<i) == 0 {
 									give(nothing, points)
 								}
 							}
 							ranked, _, err := l.ranking(c)
 							if err != nil {
-								t.Fatal(err)
+								t.Fatalf("%s of %s and %s, refused %t: %v", how, first, last, refused, err)
+							}
+							if refused {
+								continue
 							}
 							place := map[uuid.UUID]int{}
 							for _, r := range ranked {
 								place[r.EntrantID] = r.Rank
+								if rule.Kind == scoring.WeightedSum && r.Score < 0 {
+									t.Errorf("%s of %s and %s, %d%% and the rest: a sum of %s", how, first, last, share, r.Score)
+								}
 							}
 							if place[nothing] > 0 && (place[sent] == 0 || place[sent] > place[nothing]) {
 								t.Errorf("%s of %s and %s, %d%% and the rest, the %s score: who sent all is %d., who left out %02b %d.",
