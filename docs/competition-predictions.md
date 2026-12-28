@@ -20,7 +20,9 @@ and retention run either way.
 
 Migration `20261228210000_competition_predictions` adds two tables. The release
 before neither reads nor writes them. The down migration refuses while a
-prediction is there; a code rollback needs none.
+prediction is there; a code rollback needs none. The release before has no
+strategy `metric`: there the table and the result of a Stage that has it are an
+error until this one is back.
 
 | Table | What |
 |---|---|
