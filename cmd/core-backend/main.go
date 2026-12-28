@@ -34,6 +34,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
@@ -422,12 +423,29 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
+	if authzPolicy.CompetitionMetric, err = onOff(os.Getenv, "COMPETITION_METRIC"); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition metric: %s (COMPETITION_METRIC)", onOffWord(authzPolicy.CompetitionMetric))
+	// What a copied Competition cannot be scored with while it is off.
+	var unscored []string
+	if !judgingOn {
+		unscored = append(unscored, scoring.StrategyRubric)
+	}
+	if !authzPolicy.CompetitionMetric {
+		unscored = append(unscored, scoring.StrategyMetric)
+	}
+	teamSignupOn, err := onOff(os.Getenv, "COMPETITION_TEAM_SIGNUP")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition team signup: %s (COMPETITION_TEAM_SIGNUP)", onOffWord(teamSignupOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
 	groupNames := teamcode.NewRules(authzPolicy)
 	users := user.NewPostgresStore(pool)
-	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(judgingOn))
+	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(unscored...))
 	seasons := season.NewPostgresStore(pool)
 	tickets := ticket.NewPostgresStore(pool)
 	competitors := competitor.NewPostgresStore(pool)
@@ -478,6 +496,9 @@ func main() {
 			privateConfig.Transit.Mount, privateConfig.Transit.Key, privateConfig.Bucket.Bucket, privateConfig.LinkOrigin)
 	} else {
 		log.Printf("private media: off (%s is not true); private purposes are refused", media.PrivateEnabledEnv)
+	}
+	if authzPolicy.CompetitionMetric && !privateConfig.Enabled {
+		obslog.Fatalf("COMPETITION_METRIC=on needs %s=true: answer keys and predictions are private files", media.PrivateEnabledEnv)
 	}
 	// Work that deletes by object key alone reaches the private bucket for
 	// a private object through blobs.
@@ -1441,6 +1462,7 @@ func main() {
 		ProblemReportImages: reportImages,
 		ProblemReportPeople: screenshotUploaders,
 		ProblemReportApps:   screenshotApps,
+		CompetitionMetric:   authzPolicy.CompetitionMetric,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1750,11 +1772,26 @@ func main() {
 	}
 	// Who scores that (docs/competition-judging.md).
 	var competitionJudging *competition.Judging
-	var judged []competition.Option
+	var scored []competition.Option
 	if judgingOn {
 		judges := competition.NewPostgresJudging(pool)
 		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
-		judged = append(judged, competition.WithJudging(judges))
+		scored = append(scored, competition.WithJudging(judges))
+	}
+	// The files of predictions core scores (docs/competition-predictions.md).
+	var competitionPredictions *competition.Predictions
+	if authzPolicy.CompetitionMetric {
+		predictions := competition.NewPostgresPredictions(pool)
+		files := competition.PredictionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Objects: privateStorage}
+		competitionPredictions = competition.NewPredictions(competitions, events, az, predictions, files)
+		scored = append(scored, competition.WithPredictions())
+		worker("competition predictions", competition.NewPredictionScorer(predictions, files).Run(workers, log.Printf))
+	}
+	// The teams the competitors make themselves
+	// (docs/competition-team-signup.md).
+	var competitionTeamSignup *competition.TeamSignup
+	if teamSignupOn {
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, competition.NewPostgresTeamSignup(pool))
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
@@ -2026,10 +2063,12 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(scored, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
+		CompetitionPredictions: competitionPredictions,
+		CompetitionTeamSignup:  competitionTeamSignup,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,

@@ -113,6 +113,7 @@ type service struct {
 	problemReportPeople ProblemReportPeople
 	problemReportApps   ProblemReportApps
 	problemReportImages bool
+	competitionMetric   bool
 }
 
 // CMSEditors tells whether p edits some site in the CMS: holds cms:access on
@@ -152,6 +153,9 @@ type ServiceOptions struct {
 	// screenshot purpose reads as unknown, as before it existed. On, both
 	// sources below are required for screenshot uploads.
 	ProblemReportImages bool
+	// CompetitionMetric is the COMPETITION_METRIC switch. Off, the answer
+	// key's and the predictions' purposes read as unknown.
+	CompetitionMetric   bool
 	ProblemReportPeople ProblemReportPeople
 	ProblemReportApps   ProblemReportApps
 	UploadStagingGrace  time.Duration
@@ -235,6 +239,7 @@ func NewServiceWithOptions(media Store, blobs BlobStore, az authz.Authorizer, pu
 		newsAuthors: options.NewsAuthors, cmsEditors: options.CMSEditors,
 		problemReportPeople: options.ProblemReportPeople, problemReportApps: options.ProblemReportApps,
 		problemReportImages: options.ProblemReportImages,
+		competitionMetric:   options.CompetitionMetric,
 	}
 }
 
@@ -672,6 +677,9 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 		return storedFile{}, &PurposeRefusal{Err: ErrTooLarge, Purpose: purpose.Name, MaxBytes: purpose.MaxBytes}
 	}
 	detected := detectContentType(data)
+	if detected == "" && purpose.accepts(csvType) && isText(data) {
+		detected = csvType
+	}
 	if detected == pptxType && !purpose.accepts(pptxType) {
 		// A purpose that names no presentation takes one as the ZIP it is.
 		detected = zipType
@@ -679,10 +687,11 @@ func purposeFile(purpose Purpose, data []byte) (storedFile, error) {
 	if detected == "" || !purpose.accepts(detected) {
 		return storedFile{}, purpose.typeRefusal()
 	}
-	if detected == pdfType || detected == docxType || detected == pptxType || detected == zipType || isFontType(detected) {
-		// PDF, DOCX, PPTX, ZIP and a font are kept as they came (a font is
-		// checked by pdf-tools before core uses it:
-		// docs/certificate-fonts.md; a ZIP is private and scanned).
+	if detected == pdfType || detected == docxType || detected == pptxType || detected == zipType || detected == csvType || isFontType(detected) {
+		// PDF, DOCX, PPTX, ZIP, CSV and a font are kept as they came (a font
+		// is checked by pdf-tools before core uses it:
+		// docs/certificate-fonts.md; a ZIP is private and scanned; a CSV is
+		// private and read by core alone).
 		return storedFile{body: data, ctype: detected, kind: KindFile, keyPrefix: "files/"}, nil
 	}
 	var img reencodedImage
@@ -847,7 +856,7 @@ func (s *service) ListLifecycle(ctx context.Context, p authz.Principal, visibili
 // it: core decides on that record who sees it, and an admin may be the
 // Entrant's rival.
 func ownRecordOnly(purpose string) bool {
-	return purpose == PurposeProblemReportImage || purpose == PurposeCompetitionSubmission
+	return purpose == PurposeProblemReportImage || purpose == PurposeCompetitionSubmission || slices.Contains(csvPurposes, purpose)
 }
 
 func (s *service) managedMedia(ctx context.Context, id uuid.UUID) (Media, error) {

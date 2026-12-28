@@ -106,7 +106,7 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 			if err != nil {
 				return err
 			}
-			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
+			if a.AheadOf, err = l.organizers().decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
 				return err
 			}
 		} else {

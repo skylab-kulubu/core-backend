@@ -334,8 +334,15 @@ one that is not a UUID or comes with a `period`.
 | 409 | `submission_closed` | | The Stage's close has passed, by core's clock. |
 | 409 | `submission_disqualified` | | The Entrant's last submission was disqualified; it sends no other. |
 | 409 | `submission_limit` | | The Entrant sent 20 versions for the Stage, the most their own people may. An organizer still sends one for them. |
-| 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission`, expired, or is in use elsewhere. The answer does not say which. |
+| 422 | `file_invalid` | | A file handed in is neither in the Entrant's versions for the Stage nor one the caller uploaded as `competition_submission` (for a prediction or an answer key: `competition_prediction`, `competition_answer_key`), expired, or is in use elsewhere. The answer does not say which. |
 | 404 | `submission_not_found` | | The submission an organizer decides on or empties is not the Stage's. |
+| 409 | `predictions_not_taken` | | Files of predictions do not score the Stage, or it has no answer key for its metric ([competition-predictions.md](competition-predictions.md)). This and the next three are `submitRefusal` in the Entrant's own view too. |
+| 409 | `predictions_not_open` | | The Stage has not started, by core's clock. |
+| 409 | `predictions_closed` | | The Stage has ended, by core's clock. |
+| 409 | `prediction_daily_limit` | | The Entrant sent its files of the day, or 20 that could not be scored. |
+| 409 | `predictions_exist` | | The Stage has a prediction that is queued or scored: its answer key, strategy, metric and `publicFraction` stay. |
+| 404 | `prediction_not_found` | | One of the predictions to choose is not the Entrant's in the Stage, or failed. |
+| 422 | `metric_key_invalid` | `reason`, `line?` | The file cannot be an answer key: `unreadable` (no CSV of UTF-8 text with two columns), `columns`, `row_count`, `row_twice` or `value`, on that line. |
 | 409 | `submission_changed` | `lastVersion`, `lastStatus?` | The submission is not the Entrant's last any more, its content is gone (a disqualified one may still go back to `pending`), its status is not `basedOnStatus`, or the last version is not `basedOnVersion`. The fields are the last version's now: 0 and no status when there is none. Reload it. To its judge also, without `lastVersion` and `lastStatus`: an organizer took it out, or its Entrant is out. |
 | 403 | `competes_here` | | An organizer decides nothing about the submissions of a Competition they are an Entrant of, nor leaves a judge's scores out; and until the first result is published they get no table, file, preview, advancement by rank or score or tiebreak made of what judges gave, nor the table of an earlier moment when they did. Another organizer does it. |
 | 400 | `import_refused` | `refused`: `[{code, source, item?, line, rows}]` | A file of external results with rows that cannot be written; nothing is ([competitions.md](competitions.md) "Importing results" says when each `code` is given, `verdict_changed` and `revoked_before` among them). Send `skipRefused=true` to leave them out. |
@@ -375,12 +382,21 @@ one that is not a UUID or comes with a `period`.
 | 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
 | 404 | `staff_not_found` | | The person is not the Competition's staff now. |
 | 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
-| 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)); or a judge's scores are to be left out who was not taken off. |
+| 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)); or a judge's scores are to be left out who was not taken off; or a judge opens or joins a team of it. |
 | 404 | `judge_not_found` | | The judge is not the Competition's, or was taken off. |
 | 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions, and no judge scores any more. Correct the Event's date if it is wrong. |
 | 409 | `result_published` | | A judge's score or recusal, or their scores left out or taken back in, once a result of the Competition is published. |
 | 403 | `judges_here` | | An organizer who judges a Stage asks for its table or file, the preview of a result it is part of, an advancement from it by rank or score, or a tiebreak in it, with a submission left to score. They score it, recuse themselves from it, or leave the judges. |
 | 409 | `pick_taken` | | The judge gave that place to another submission of the Stage. They take that one back first (`pick: null`). One that is not in their queue any more had its content removed and keeps the place: they give another. |
+| 404 | `invite_not_found` | | The code opens no team of the Competition ([competition-team-signup.md](competition-team-signup.md#the-code)). The answer does not say whether it is wrong, ended, was taken back or is another's. |
+| 409 | `team_limit` | | The person opened five teams in the Competition, the most one may. |
+| 409 | `team_full` | | The team has as many members as the Competition's `teamMax`, or 100. An organizer still adds one. |
+| 409 | `team_scored` | | The team has something in the ledger; nobody joins it with a code. An organizer puts them in. |
+| 409 | `not_in_team` | | The caller is in no team of the Competition. |
+| 409 | `team_by_organizer` | | An organizer made the team; its members do not leave it on their own. |
+| 403 | `not_team_captain` | | Only the team's captain gives its code and takes it back. |
+| 403 | `own_entrant` | | Whoever may change the Competition does not leave their team in it on their own. |
+| 429 | `team_signup_rate_limited` | `retryAfterSeconds` | More than 10 requests of one person in a minute. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
@@ -427,7 +443,7 @@ Entrant is named twice.
 | `ahead_of_not_tiebreak` | adjustment | A penalty or bonus with `aheadOf`. |
 | `score_list_empty` | bulk score write | `items` is empty. |
 | `too_many_scores` | bulk score write | `items` has more than 500 scores. |
-| `strategy_unknown` | Stage | `strategy` is not a known way to score, or is `rubric` while judging is off. |
+| `strategy_unknown` | Stage | `strategy` is not a known way to score, or is `rubric` while judging is off or `metric` while files of predictions are. |
 | `stage_config_invalid` | Stage | The strategy does not take the setting; `fields` names what is wrong. |
 | `stage_dates_invalid` | Stage | `endsAt` is not after `startsAt`. |
 | `stage_start_required` | Stage, verdict, restore | The setting counts from the Stage's start (`icpc`, `atcoder`, `decay`) and there is no `startsAt`. |
@@ -445,7 +461,7 @@ Entrant is named twice.
 | `composite_kind_invalid` | composite | `kind` is not `last_stage`, `weighted_sum` or `rank_points`. |
 | `composite_needs_stages` | composite | Another kind than `last_stage` for a Competition with one Stage. |
 | `normalization_invalid` | composite | `weighted_sum` without `none`, `max` or `minmax`, or a normalization with another kind. |
-| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets or normalizations of one, as they are. |
+| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets or normalizations of one, as they are; or a Stage is scored by an error (`rmse`, `mae`) and the normalization is not `minmax`. |
 | `stage_weights_invalid` | composite | The weights are not one for each Stage, 0–100, with a sum of 100, or they come with another kind. |
 | `rank_points_invalid` | composite | `rank_points` without 1–100 points, none below 0, or points with another kind. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |
@@ -499,7 +515,8 @@ Entrant is named twice.
 | `submission_duplicate_file` | hand in | A Media is named twice. |
 | `submission_files_not_taken` | hand in | The Stage takes no files. |
 | `submission_file_type_not_taken` | hand in | A file's type is not one the Stage takes. |
-| `submission_file_too_big` | hand in | A file is bigger than the Stage takes. |
+| `submission_file_too_big` | hand in, prediction | A file is bigger than the Stage takes. |
+| `too_many_selected` | choosing predictions | More predictions than the Stage's `finalSelections`. |
 | `submission_status_invalid` | decide on a submission | `status` is not `pending`, `accepted`, `rejected`, `hidden` or `disqualified`. |
 | `submission_window_invalid` | submission settings | No `closesAt`, or `opensAt` is not before it. |
 | `submission_takes_nothing` | submission settings | Neither `acceptsLinks` nor `acceptsFiles`. |

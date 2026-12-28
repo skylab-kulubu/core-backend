@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,8 +24,9 @@ func scanCopySource(row pgx.CollectableRow) (Competition, error) {
 
 // CopyForEvent copies the source Event's current Competitions and their
 // stages into the copy Event, inside the caller's transaction (event copy),
-// each as CopyOne does, with its own name. by is who copies.
-func CopyForEvent(judging bool) event.CompetitionCopier {
+// each as CopyOne does, with its own name. by is who copies, off the strategies
+// that are off.
+func CopyForEvent(off ...string) event.CompetitionCopier {
 	return func(ctx context.Context, tx pgx.Tx, source, copy uuid.UUID, shift func(time.Time) time.Time, by *uuid.UUID) error {
 		rows, err := tx.Query(ctx, `
 			SELECT `+copySourceCols+` FROM competitions
@@ -38,7 +40,7 @@ func CopyForEvent(judging bool) event.CompetitionCopier {
 			return err
 		}
 		for _, c := range competitions {
-			if err := writeCopy(ctx, tx, c, uuid.New(), copy, shift, audit.Actor{ID: by}, judging); err != nil {
+			if err := writeCopy(ctx, tx, c, uuid.New(), copy, shift, audit.Actor{ID: by}, off); err != nil {
 				return err
 			}
 		}
@@ -53,14 +55,14 @@ func CopyForEvent(judging bool) event.CompetitionCopier {
 // and its name unless name gives another; each stage keeps its position, name, strategy,
 // config, config version and who sees its table, its dates moved by shift
 // (nil: the copy's stages have no dates, and a table that would freeze is
-// hidden), and its Items but the archived ones. While judging is off a Stage
-// judges score is scored by hand in the copy. How the result is made of
-// several stages, their weights included, is copied too; archived stages are
-// not. Entrants and their members, who advanced, submissions, adjustments,
+// hidden), and its Items but the archived ones. A Stage scored by one of off,
+// the strategies that are off, is scored by hand in the copy. How the result
+// is made of several stages, their weights included, is copied too; archived
+// stages and a Stage's answer key are not. Entrants and their members, who advanced, submissions, adjustments,
 // published results and the cancel reason are not copied. by is who copies:
 // the copy's creator when they have an account row, and the actor of its
 // lifecycle record's first row, which names the source.
-func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name *string, shift func(time.Time) time.Time, by audit.Actor, judging bool) error {
+func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name *string, shift func(time.Time) time.Time, by audit.Actor, off []string) error {
 	rows, err := tx.Query(ctx, `
 		SELECT `+copySourceCols+` FROM competitions
 		WHERE id = $1 AND archived_at IS NULL FOR SHARE`, source)
@@ -77,12 +79,12 @@ func CopyOne(ctx context.Context, tx pgx.Tx, source, id, eventID uuid.UUID, name
 	if name != nil {
 		c.Name = *name
 	}
-	return writeCopy(ctx, tx, c, id, eventID, shift, by, judging)
+	return writeCopy(ctx, tx, c, id, eventID, shift, by, off)
 }
 
 // writeCopy writes source's copy, with source's name, its stages and their
 // Items.
-func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID uuid.UUID, shift func(time.Time) time.Time, by audit.Actor, judging bool) error {
+func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID uuid.UUID, shift func(time.Time) time.Time, by audit.Actor, off []string) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO competitions (id, event_id, name, description, entrant_mode, team_min, team_max, status, public_results, created_by, composite)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, (SELECT id FROM users WHERE id = $9), $10)`,
@@ -110,7 +112,7 @@ func writeCopy(ctx context.Context, tx pgx.Tx, source Competition, id, eventID u
 	for _, st := range stages {
 		copiedStage := uuid.New()
 		visibility, freezeAt := copiedVisibility(st, shift)
-		byHand := st.judged() && !judging
+		byHand := slices.Contains(off, st.Strategy)
 		if byHand {
 			st.Strategy, st.Config = scoring.SourceManual, configOf(nil)
 		}
@@ -205,7 +207,7 @@ func (s *PostgresStore) Copy(ctx context.Context, w CopyWrite) (Competition, err
 		if !ok {
 			return ErrNotFound
 		}
-		return CopyOne(ctx, tx, w.SourceID, w.ID, w.EventID, w.Name, stageShift(source.start, target.start), w.By, w.Judging)
+		return CopyOne(ctx, tx, w.SourceID, w.ID, w.EventID, w.Name, stageShift(source.start, target.start), w.By, w.Off)
 	})
 	if err != nil {
 		return Competition{}, writeErr(err)
@@ -251,7 +253,7 @@ func (s *MemoryStore) Copy(ctx context.Context, w CopyWrite) (Competition, error
 		st.Visibility, st.FreezeAt = copiedVisibility(st, shift)
 		st.CreatedAt, st.UpdatedAt = now, now
 		st.items, st.advanced, st.into = copiedItems(st, now), nil, nil
-		if st.judged() && !w.Judging {
+		if slices.Contains(w.Off, st.Strategy) {
 			st.Strategy, st.Config, st.items = scoring.SourceManual, configOf(nil), nil
 		}
 		copied.Stages = append(copied.Stages, st)

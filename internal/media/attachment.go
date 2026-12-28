@@ -63,6 +63,12 @@ const (
 	// 20261226100000; docs/competition-submissions.md). The version owns the
 	// link.
 	RoleCompetitionSubmission Role = "competition_submission"
+	// RoleCompetitionAnswerKey is the answer key of a Competition's Stage,
+	// RoleCompetitionPrediction a file of predictions an Entrant sent for it
+	// (docs/competition-predictions.md). Core links them, after it has checked
+	// that who links it uploaded it.
+	RoleCompetitionAnswerKey  Role = "competition_answer_key"
+	RoleCompetitionPrediction Role = "competition_prediction"
 	// RoleProblemReportImage is one screenshot bound to one report.
 	RoleProblemReportImage Role = "problem_report_image"
 	// The roles of a News version's Media (news_version_media, migration
@@ -136,6 +142,8 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 		RoleTeamLogo:           {PurposeTeamLogo},
 
 		RoleCompetitionSubmission: {PurposeCompetitionSubmission},
+		RoleCompetitionAnswerKey:  {PurposeCompetitionAnswerKey},
+		RoleCompetitionPrediction: {PurposeCompetitionPrediction},
 	},
 	authz.ProductForms: {RoleFormsAnswer: {PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest}},
 	authz.ProductCMS:   {RoleCMSImage: {PurposeCMSImage}, RoleCMSFile: {PurposeCMSFile}},
@@ -148,15 +156,15 @@ var rolePurposes = map[authz.Product]map[Role][]string{
 // legacy upload never was, a video's poster, a video's frame, an Event's
 // map (which core makes itself), its ticket image and a certificate font
 // (checked by pdf-tools first), a team task submission's file, a Team
-// resource's, a Competition submission's file, a News version's Media and a
-// Team's logo. The database keeps a copy (media_roles_without_legacy,
+// resource's, a Competition submission's file, a Stage's answer key and a file
+// of predictions, a News version's Media and a Team's logo. The database keeps a copy (media_roles_without_legacy,
 // migrations 20260928160000, 20260929140000, 20260929160000, 20261122160000,
 // 20261127183000, 20261127190000, 20261202120000, 20261203183000,
-// 20261223150000, 20261223160000 and 20261226100000); a test keeps the two
+// 20261223150000, 20261223160000, 20261226100000 and 20261228210000); a test keeps the two
 // equal.
 var rolesWithoutLegacy = map[authz.Product][]Role{
 	authz.ProductCore: {RoleEventFile, RoleEventVideo, RoleEventVideoPoster, RoleEventVideoFrame, RoleEventMap, RoleEventTicketImage, RoleCertificateFont,
-		RoleTeamSubmission, RoleTeamResource, RoleCompetitionSubmission, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment, RoleTeamLogo},
+		RoleTeamSubmission, RoleTeamResource, RoleCompetitionSubmission, RoleCompetitionAnswerKey, RoleCompetitionPrediction, RoleProblemReportImage, RoleNewsCover, RoleNewsGallery, RoleNewsBody, RoleNewsOG, RoleNewsAttachment, RoleTeamLogo},
 }
 
 // fits reports whether a Media of the purpose may play the product's role.
