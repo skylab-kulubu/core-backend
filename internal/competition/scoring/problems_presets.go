@@ -243,6 +243,56 @@ var itemProperties = map[string]string{
 		"items": {"type": "number", "minimum": 0, "maximum": 1000, "multipleOf": 0.001},
 		"default": [1, 10]
 	}`,
+	"value": `{
+		"title": "Değer",
+		"description": "Sabitse her çözen points alır. Çözüldükçe düşüyorsa initial'dan başlar, ilkinden sonraki çözümlerle düşer, minimum'un altına inmez ve düşüş önceki çözenlere de uygulanır.",
+		"oneOf": [
+			{
+				"title": "Sabit",
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["type", "points"],
+				"properties": {
+					"type": {"const": "static"},
+					"points": {"title": "Puan", "type": "integer", "minimum": 1, "maximum": 1000000}
+				}
+			},
+			{
+				"title": "Çözüldükçe düşen",
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["type", "initial", "minimum", "decay"],
+				"properties": {
+					"type": {"const": "dynamic"},
+					"initial": {"title": "Başlangıç puanı", "type": "integer", "minimum": 1, "maximum": 1000000},
+					"minimum": {"title": "En az", "type": "integer", "minimum": 1, "maximum": 1000000},
+					"decay": {
+						"title": "Düşüş",
+						"description": "Doğrusalda her çözümde düşen puan, parabolikte en aza inmesi için ilkinden sonra gereken çözüm.",
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 10000
+					},
+					"function": {
+						"title": "Düşüşün biçimi",
+						"default": "linear",
+						"oneOf": [
+							{"const": "linear", "title": "Doğrusal"},
+							{"const": "logarithmic", "title": "Parabolik (önce yavaş)"}
+						]
+					}
+				}
+			}
+		]
+	}`,
+	"maxAttempts": `{
+		"title": "Deneme hakkı",
+		"description": "Bir yarışmacının bu görevde yapabileceği yanlış deneme. 0 ise sınır yoktur.",
+		"type": "integer",
+		"minimum": 0,
+		"maximum": 1000,
+		"default": 0
+	}`,
 }
 
 // itemSchema is the JSON Schema of an Item's setting that takes these.

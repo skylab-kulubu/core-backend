@@ -135,6 +135,9 @@ func detectContentType(data []byte) string {
 	return ""
 }
 
+// isText reports whether data is text a CSV may be: UTF-8 without a NUL.
+func isText(data []byte) bool { return utf8.Valid(data) && bytes.IndexByte(data, 0) < 0 }
+
 // isZIP reports whether data is a ZIP archive Go can open: its local
 // header first and a central directory that reads. Only the directory is
 // read, no entry is inflated.

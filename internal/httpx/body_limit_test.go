@@ -64,6 +64,8 @@ var largerBodies = map[string]int{
 	"POST /v1/competitions/:id/entrants/import":                             handlers.ListBody,
 	"PATCH /v1/competitions/:id/entrants/:entrantId":                        handlers.MediumBody,
 	"POST /v1/competitions/:id/scores/bulk":                                 handlers.MediumBody,
+	"PUT /v1/competitions/:id/stages/:stageId/items/:itemId/flags":          handlers.MediumBody,
+	"PUT /v1/competitions/:id/stages/:stageId/items/:itemId/hints":          handlers.MediumBody,
 	"POST /v1/uploads/:id/complete":                                         handlers.MediumBody,
 	"POST /v1/certificate-assets/:id/text-conversion":                       handlers.MediumBody,
 	// Texts without a length limit, certificate layouts, lists of up to

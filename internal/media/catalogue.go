@@ -81,6 +81,15 @@ const (
 	// (RoleCompetitionSubmission) once it has checked who uploaded it, and
 	// gives a read link only to the Entrant's people and the organizers.
 	PurposeCompetitionSubmission = "competition_submission"
+	// PurposeCompetitionAnswerKey is the answer key of a Competition's Stage
+	// and PurposeCompetitionPrediction a file of predictions sent for it
+	// (docs/competition-predictions.md): a private, encrypted CSV core alone
+	// reads. There is no read link to either, so they need no malware scan.
+	// Core links a key to its Stage (RoleCompetitionAnswerKey) and a file of
+	// predictions to the row it is scored in (RoleCompetitionPrediction), once
+	// it has checked who uploaded it.
+	PurposeCompetitionAnswerKey  = "competition_answer_key"
+	PurposeCompetitionPrediction = "competition_prediction"
 	// PurposeProblemReportImage is a private screenshot, linked by core
 	// after a clean scan and opened only through its report.
 	PurposeProblemReportImage = "problem_report_image"
@@ -103,7 +112,7 @@ const (
 var requiredPurposes = []string{
 	PurposeLegacy, PurposeProfilePicture, PurposeEventCover, PurposeEventGallery, PurposeCertificateAsset,
 	PurposeCMSImage, PurposeCMSFile, PurposeAnswerFile, PurposeAnswerFileLarge, PurposeAnswerFileGuest, PurposeClubFile,
-	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeCompetitionSubmission, PurposeProblemReportImage,
+	PurposeVideo, PurposeVideoFrame, PurposeEventMap, PurposeCertificateFont, PurposeTeamSubmission, PurposeTeamResource, PurposeCompetitionSubmission, PurposeCompetitionAnswerKey, PurposeCompetitionPrediction, PurposeProblemReportImage,
 	PurposeNewsImage, PurposeNewsFile, PurposeTeamLogo,
 }
 
@@ -243,7 +252,7 @@ var purposeName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 // catalogueTypes are the content types a purpose may name: the raster
 // formats, from the one table the sanitizer and the serving policy share,
 // and the other types core knows.
-var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, pptxType, zipType, mp4Type, ttfType, otfType, woff2Type)
+var catalogueTypes = append(rasterContentTypes(), svgType, pdfType, docxType, pptxType, zipType, mp4Type, ttfType, otfType, woff2Type, csvType)
 
 func rasterContentTypes() []string {
 	out := make([]string, 0, len(rasterFormats))

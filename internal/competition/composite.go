@@ -31,6 +31,12 @@ const (
 	ErrStageWeights InvalidReason = "stage_weights_invalid"
 )
 
+// ErrErrorsNeedMinMax is the ErrNormalizationRequired of a Stage whose scores
+// are errors, 0 at best (MetricKind.Numeric). As they are, or by the highest, the
+// 0 of whoever sent nothing would be worth more than every prediction, or as
+// much.
+var ErrErrorsNeedMinMax = fmt.Errorf("%w: a stage is scored by errors", ErrNormalizationRequired)
+
 // Composite is how the result of a Competition with several Stages is made of
 // them (docs/competitions.md "Several Stages"). Whatever its kind, the result
 // is the whole Competition's and ranks who is in the last Stage.
@@ -169,6 +175,8 @@ func (r Composite) check(stages []Stage) error {
 		return !scoring.SameScale(st.Strategy, st.Config, stages[0].Strategy, stages[0].Config)
 	}):
 		return ErrNormalizationRequired
+	case weighted && r.Normalization != scoring.NormalizeMinMax && slices.ContainsFunc(stages, Stage.scoresErrors):
+		return ErrErrorsNeedMinMax
 	}
 	var total scoring.Points
 	for _, st := range stages {

@@ -3,6 +3,7 @@ package competition
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -106,7 +107,7 @@ func (s *PostgresStore) AddAdjustment(ctx context.Context, stage Stage, a Adjust
 			if err != nil {
 				return err
 			}
-			if a.AheadOf, err = l.decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
+			if a.AheadOf, err = l.organizers().decideOver(stage, a.EntrantID, a.SeenAheadOf); err != nil {
 				return err
 			}
 		} else {
@@ -184,5 +185,38 @@ func queryAdjustments(ctx context.Context, q querier, competitionID uuid.UUID) (
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, queryHintOf(ctx, q, competitionID, out)
+}
+
+// queryHintOf puts on each of the adjustments a hint cost the Item it is a hint
+// of.
+func queryHintOf(ctx context.Context, q querier, competitionID uuid.UUID, list []Adjustment) error {
+	if !slices.ContainsFunc(list, func(a Adjustment) bool { return a.Kind == AdjustmentHint }) {
+		return nil
+	}
+	rows, err := q.Query(ctx, `
+		SELECT o.adjustment_id, h.item_id FROM competition_adjustments a
+		JOIN competition_hint_openings o ON o.entrant_id = a.entrant_id AND o.adjustment_id = a.id
+		JOIN competition_item_hints h ON h.id = o.hint_id
+		WHERE a.competition_id = $1 AND a.kind = $2`, competitionID, AdjustmentHint)
+	if err != nil {
+		return err
+	}
+	items := map[uuid.UUID]uuid.UUID{}
+	var id, item uuid.UUID
+	if _, err := pgx.ForEachRow(rows, []any{&id, &item}, func() error {
+		items[id] = item
+		return nil
+	}); err != nil {
+		return err
+	}
+	for i := range list {
+		if item, ok := items[list[i].ID]; ok {
+			list[i].hintOf = &item
+		}
+	}
+	return nil
 }

@@ -69,6 +69,12 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrStaffQueryTooLong:     fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxStaffQueryRunes),
 	competition.ErrStaffNotMember:        "Yalnız SKY LAB hesabı açık olanlar görevli olabilir.",
 	competition.ErrStaffNoAccount:        "Bu kişi henüz SKY LAB hesabıyla giriş yapmadı. Bir kez giriş yaptıktan sonra yeniden deneyin.",
+	competition.ErrFlagType:              "Bayrağın türü static ya da regex olur.",
+	competition.ErrFlag:                  fmt.Sprintf("Bayrağı en fazla %d karakterle, boş bırakmadan yazın.", competition.MaxFlagRunes),
+	competition.ErrFlagPattern:           "Bu düzenli ifade okunamıyor ya da boş metinle de eşleşiyor. İfadeyi düzeltin.",
+	competition.ErrTooManyFlags:          fmt.Sprintf("Bir görevin en fazla %d bayrağı olur.", competition.MaxFlags),
+	competition.ErrHint:                  fmt.Sprintf("İpucunun metni 1–%d karakter, bedeli 0–%d arası tam puan olur; aynı ipucu listede bir kez geçer.", competition.MaxHintRunes, competition.MaxHintCost),
+	competition.ErrTooManyHints:          fmt.Sprintf("Bir görevin en fazla %d ipucu olur.", competition.MaxHints),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -133,6 +139,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Sonuç önizlemeden sonra değişti. Yeni önizlemeyi kontrol edip yeniden ilan edin.", "result_changed")
 	case errors.Is(err, competition.ErrStageChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
+	case errors.Is(err, competition.ErrPredictionsExist):
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu aşamada puanlanmış ya da sırada bekleyen tahmin var. Ölçü, herkese açık puana giren satırların oranı ve cevap anahtarı değişmez.", "predictions_exist")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrLastStageEmpty):
@@ -150,6 +158,8 @@ func competitionError(c fiber.Ctx, err error) error {
 		return problemWithFields(c, fiber.StatusConflict, "Conflict", "the score changed since it was read", "score_changed", fields)
 	case errors.Is(err, event.ErrCancelled):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Etkinlik iptal edildi. İptal edilmiş etkinliğe yarışma eklenmez, arşivdeki yarışması geri alınmaz.", "event_cancelled")
+	case errors.Is(err, competition.ErrPredictsHere):
+		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Bu yarışmada yarışıyorsunuz. Gizli puanları sonuç ilan edilince görürsünüz.", "competes_here")
 	case errors.Is(err, competition.ErrCompetesHere):
 		return problemDetailCode(c, fiber.StatusForbidden, "Forbidden", "Bu yarışmada yarışıyorsunuz. Jürinin verdiği puanları sonuç ilan edilince görürsünüz.", "competes_here")
 	case errors.Is(err, competition.ErrJudgesHere):
@@ -1565,9 +1575,10 @@ type competitionAdjustmentDoc struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	Kind          string    `json:"kind" enums:"penalty,bonus,tiebreak" example:"penalty"`
-	// Points is what a penalty takes off or a bonus adds, always positive;
-	// absent on a tiebreak.
+	// Kind is hint for what a task's hint cost, which core writes itself.
+	Kind string `json:"kind" enums:"penalty,bonus,hint,tiebreak" example:"penalty"`
+	// Points is what a penalty or a hint takes off or a bonus adds, always
+	// positive; absent on a tiebreak.
 	Points *float64 `json:"points,omitempty" example:"10"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of.
 	AheadOf []uuid.UUID `json:"aheadOf,omitempty"`

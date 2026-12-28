@@ -44,7 +44,7 @@ func TieChain(config json.RawMessage) ([]TieRule, error) {
 	if err := json.Unmarshal(config, &c); err != nil {
 		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
-	if !validChain(c.TieChain, HigherItem, FewerSubmissions, LastAccepted, PenaltyTime, ExternalRank, Shared) {
+	if !validChain(c.TieChain, HigherItem, FewerSubmissions, LastAccepted, PenaltyTime, ExternalRank, EarlierPrediction, Shared) {
 		return nil, &SettingError{Fields: []string{"tieChain"}}
 	}
 	return c.TieChain, nil

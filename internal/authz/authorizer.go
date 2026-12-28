@@ -486,6 +486,10 @@ var mediaUploaders = map[MediaUploader]func(a *authorizer, p Principal, r Resour
 	MediaUploaderCompetitionSubmitter: func(a *authorizer, p Principal, _ Resource) bool {
 		return a.policy.CompetitionSubmissions && !p.ServiceAccount && p.Product == ""
 	},
+	// A person (no service account) while files of predictions are scored.
+	MediaUploaderCompetitionMetric: func(a *authorizer, p Principal, _ Resource) bool {
+		return a.policy.CompetitionMetric && !p.ServiceAccount && p.Product == ""
+	},
 	// A person (no service account) the News service says writes News now.
 	MediaUploaderNewsAuthor: func(_ *authorizer, p Principal, r Resource) bool {
 		return r.NewsAuthor && !p.ServiceAccount && p.Product == ""

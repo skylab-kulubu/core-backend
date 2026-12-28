@@ -28,7 +28,13 @@ type jury struct {
 
 func newJury(t *testing.T, names ...string) jury {
 	t.Helper()
-	j := jury{handingIn: newHandingIn(t, names...), club: &club{}}
+	return juryOf(t, newHandingIn(t, names...))
+}
+
+// juryOf has judges score h's first Stage.
+func juryOf(t *testing.T, h handingIn) jury {
+	t.Helper()
+	j := jury{handingIn: h, club: &club{}}
 	az := authz.NewAuthorizer(authz.DefaultPolicy())
 	j.svc = competition.NewService(j.store, j.events, az, competition.WithStaffPeople(j.club), competition.WithJudging(competition.NewPostgresJudging(j.pool)))
 	j.judging = competition.NewJudging(j.subs, competition.NewPostgresJudging(j.pool), j.club, user.NewPostgresStore(j.pool))

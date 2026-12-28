@@ -111,6 +111,7 @@ func writeErr(err error) error {
 		case pg.ConstraintName == "competition_series_slug_key":
 			return ErrSeriesSlugTaken
 		case pg.ConstraintName == "competition_submission_files_media_id_fkey", pg.ConstraintName == "media_attachment_purpose_fits",
+			strings.HasPrefix(pg.ConstraintName, "competition_metric_keys_media_"), strings.HasPrefix(pg.ConstraintName, "competition_predictions_media_"),
 			pg.Code == "23503" && strings.HasPrefix(pg.Message, "media ") && strings.HasSuffix(pg.Message, " is not current"):
 			return ErrFileInvalid
 		case pg.Code == "23505":
@@ -635,7 +636,7 @@ func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) (
 
 func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entrant, error) {
 	rows, err := q.Query(ctx, `
-		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at, e.created_by,
+		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at, e.opened_by_member, CASE WHEN NOT e.opened_by_member THEN e.created_by END,
 			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''), e.name_hidden,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id,
@@ -660,7 +661,7 @@ func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]E
 		var first, last string
 		var owner *uuid.UUID
 		var hidden bool
-		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt, &e.addedBy,
+		if err := rows.Scan(&e.ID, &e.CompetitionID, &e.Kind, &e.TeamName, &e.Status, &e.StatusReason, &e.CreatedAt, &e.OpenedByMember, &e.addedBy,
 			&e.StatusChangedAt, &e.StatusChangedBy, &e.StatusBasis, &e.NameHidden,
 			&ticketID, &ticketType, &state, &first, &last, &guestFirst, &guestLast, &owner, &hidden); err != nil {
 			return nil, err
