@@ -319,7 +319,7 @@ func TestPostgresTeamSignupIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.svc.Withdraw(ctx, agcLeader, s.id, entrants[0].ID, ""); err != nil {
+	if _, err := s.svc.Withdraw(ctx, agcLeader, s.id, entrants[0].ID, "Gelemiyor"); err != nil {
 		t.Fatal(err)
 	}
 	_, err = s.teams.Join(ctx, grace, s.id, code)
