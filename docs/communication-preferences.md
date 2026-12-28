@@ -9,7 +9,9 @@ channel today.
 
 The same record keeps which notifications of their own Events a person gets
 on the phone: [Event notifications](#event-notifications), and whether a
-Team's work reaches them by e-mail: [Team work](#team-work). They are not News,
+Team's work reaches them by e-mail: [Team work](#team-work). A deployment may
+also open the phone to a person's memberships, their account's security and
+their Teams' tasks: [Phone notifications](#phone-notifications). They are not News,
 and none of the rules on News below is theirs.
 
 It is not a contact consent ([`contact-consents.md`](contact-consents.md)).
@@ -34,7 +36,7 @@ click tracking switch lives in the same table ([Tracking](#tracking)).
 | Channel | State |
 |---|---|
 | `email` | News' only one today (the table's CHECKs and `commpref.Channels`), and the organizers' messages' |
-| `push` | the Event notifications and its master switch ([Event notifications](#event-notifications)); no News goes on it |
+| `push` | the Event notifications and its master switch ([Event notifications](#event-notifications)) and, where they are on, the [phone notifications](#phone-notifications); no News goes on it |
 | `inbox`, `sms` | not yet: each joins by widening the CHECKs and the list together, when it ships |
 
 Every switch below exists once per channel, the master switch included
@@ -121,16 +123,84 @@ kind, though it stands beside them on the Team's row.
   turning it on or off for any other team is
   `400 communication_preference_team_unknown`. A choice left behind by a former
   member shows the team nowhere; forgetting it (`null`) is always allowed.
-- **The inbox has no switch.** Another channel is
+- **The inbox has no switch.** Another channel (but `push` for the tasks,
+  where [phone notifications](#phone-notifications) are on) is
   `400 communication_preference_invalid`; the database's check refuses it too.
 - **On each send** core reads the choice in one query, without Keycloak and
   without `COMMUNICATION_PREFERENCE_KEY` (`commpref.Service.TeamWorkChannels`).
   A read that fails is tried again; nobody's answer is guessed.
-- No unsubscribe link, News audience or recipient question takes it.
+- No unsubscribe link, News audience or recipient question on `email` takes it.
 
 Migration `20261222120000_team_task_notices` widens the category check. The
 release before runs on it and writes no such row. The down migration refuses
 while a person has such a choice.
+
+## Phone notifications
+
+Three more switches, on `push` alone, while `COMMUNICATION_PREFERENCE_PHONE=on`:
+
+| Category | Which notifications go to the phone |
+|---|---|
+| `account:membership` ("Üyelik ve yetki") | a Team, Group or management membership opened or ended, the warning before the person's own term ends, an app role given or taken |
+| `account:security` ("Hesap güvenliği") | a password, passkey, authenticator app, sign-in account or e-mail address changed |
+| `team:<groupId>:calisma` | the Team's tasks: assigned, returned, reviewed, due soon, changed |
+
+`event:updates` then also takes the certificate, the award certificate, a
+revoked certificate and an entry in a Competition added or removed.
+
+Off (unset), nothing here is there: the screen has no `account` and no
+`calisma.push`, a `PUT` or a [recipient question](news-audience.md#recipients)
+that names one is `400` as any unknown switch, and every notification is sent
+with the body it had. Choices made while it was on stay in the table and are
+back when it is on again.
+
+- **On until turned off**, under push's master switch, as the
+  [Event notifications](#event-notifications)' push is. Their e-mail and inbox
+  item have no switch here; a Team's work keeps its own on `email`.
+- `account:*` belongs to everyone with an account and is written without
+  Keycloak; `team:<groupId>:calisma` belongs to the Team's own people, on
+  either channel.
+- **On each send** the person's switch is read as an Event notification's is,
+  and `push` is added to the channels only where it allows it. A read that fails
+  is tried again. A security alert keeps its `["email", "inbox"]` and adds
+  `push` to it.
+
+**Never on the phone**, whatever a person chooses; `phonePreferences` in
+`internal/mail/phone_preference.go` names each, and a test refuses a new type that
+is in neither map:
+
+| Notification | Why |
+|---|---|
+| `account.primary-email-changed` | goes to the address the account no longer has |
+| `club.management-term` about somebody else, its lists; `club.privilege-change` | somebody else's change, told to those who watch over it |
+| `core.guest-items-linked` | the inbox alone |
+| `club.membership-*` | the yearly membership's mails |
+| `club.access-review`, `app.problem-reported`, `app.problem-answered` | work, or an answer, that waits in the inbox |
+| `news.*` | the News workflow, told by e-mail and inbox |
+| `team.meeting.*`, `team.poll.*`, `team.notice.posted`, `team.leader.weekly-digest`, `team.status.reminder` | of a Team's work only the tasks go |
+| mails by address alone | no notification |
+
+The joined waiting list, a full registration and the attendance notices are
+Event notifications without a push
+([Event notifications](#event-notifications)).
+
+**Before turning it on:**
+
+1. Both migrations below are in the database.
+2. SkyNotify sends a push of these types, asks the recipient question with these
+   categories for one that waited, and its types carry `push`. Until then it
+   drops the push, and the switches would promise what does not come.
+3. Hesap Merkezi shows the switches: nobody is given a push they cannot turn off.
+4. SkyApp's maintainers know of `account` and `calisma.push` in the answer, and
+   the app passes over them or shows them.
+5. What a task's push says on a locked screen is settled: its title is free text.
+
+To take it back: `COMMUNICATION_PREFERENCE_PHONE=off`.
+
+Migration `20261229100000_phone_notification_preferences` widens the category
+check and `20261229100100_phone_notification_preferences_validate` validates it. The
+release before passes over such rows and writes none, so an image rollback needs
+nothing. The down migration refuses while a person has such a choice.
 
 ## Values
 
@@ -182,7 +252,8 @@ team shows within that minute. The daily cleanups read Keycloak afresh.
 one row per `(user_id, channel, scope, group_id, news_kind)` (a unique
 constraint with `NULLS NOT DISTINCT`: the master switch and club rows have
 NULLs). An Event notification's row is `scope` `event`, its kind (`updates`,
-`reminders`, `messages`) in `news_kind`.
+`reminders`, `messages`) in `news_kind`; a phone notification's is `scope`
+`account` with `membership` or `security`, or the Team's `calisma` row on `push`.
 `source` is where the choice was made: `account_center`,
 `unsubscribe_link` or `admin` (no route writes `admin` yet). No address, no
 name. `user_id` is the Keycloak subject; it needs no core `users` row (a
@@ -283,6 +354,9 @@ No sudo mode. A service account's token is refused (`403`).
     On the top teams the person is in, `kinds` also has
     `"calisma": {"email": Cell}` ([Team work](#team-work)), which the master
     switch does not turn off; it is absent everywhere else.
+  - Where [phone notifications](#phone-notifications) are on, the answer also has
+    `"account": {"membership": {"push": Cell}, "security": {"push": Cell}}` and
+    `calisma` a `push` beside its `email`; elsewhere neither key is there.
   - `teams` are the trees of the top teams the person is in, with every
     sub-team they may see: a hidden sub-team they are not in is left out.
   - `following` are the trees of the other teams the person made a choice

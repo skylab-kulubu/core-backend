@@ -505,12 +505,12 @@ func readAddressIndex(ctx context.Context, dir AddressDirectory, ytuAlias string
 }
 
 // CheckRecipients checks a question before anything is read: channel email
-// with a club or team category (not the master switch), or channel push with
-// an Event notification's; 1 to MaxRecipients recipients, each an address or a subject, none twice (addresses compared
-// trimmed and lower case).
-func CheckRecipients(ch Channel, cat Category, queries []RecipientQuery) error {
+// with a club or team category (not the master switch), or push, a category a
+// push follows on channel push; 1 to MaxRecipients recipients, each an address
+// or a subject, none twice (addresses compared trimmed and lower case).
+func CheckRecipients(ch Channel, cat Category, push bool, queries []RecipientQuery) error {
 	news := ch == ChannelEmail && cat.Valid() && (cat.Scope == ScopeClub || cat.Scope == ScopeTeam)
-	if !news && !eventPush(ch, cat) {
+	if !news && !push {
 		return ErrInvalid
 	}
 	if len(queries) == 0 || len(queries) > MaxRecipients {
@@ -550,20 +550,22 @@ func eventPush(ch Channel, cat Category) bool {
 // these that holds is the answer: inactive (disabled in Keycloak, being
 // erased or erased in core), opted out (the master switch, or the
 // governing explicit choice, off), else allowed with the person's link for
-// cat; an Event notification's push is decided as EventChannels decides it
-// and has no link. The preferences, the year's members and core's account
+// cat; a push is decided as allowed_channels was when the notification was sent
+// (EventChannels, phone.go) and has no link. The preferences, the year's members and core's account
 // state are read now; the directory may be up to AddressDirectoryFresh old
 // (AddressDirectoryMaxAge while Keycloak does not answer).
 func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, queries []RecipientQuery) ([]RecipientDecision, error) {
 	if !r.Enabled() {
 		return nil, ErrDisabled
 	}
-	if err := CheckRecipients(ch, cat, queries); err != nil {
+	push := r.prefs.pushSwitch(ch, cat)
+	if err := CheckRecipients(ch, cat, push, queries); err != nil {
 		return nil, err
 	}
-	// A club category reads no team: no tree is asked for.
+	// A club category reads no team, and neither does a push: no tree is asked
+	// for.
 	tree := noTeams
-	if cat.Scope == ScopeTeam {
+	if cat.Scope == ScopeTeam && !push {
 		var err error
 		if tree, err = r.prefs.tree(ctx); err != nil {
 			return nil, err
@@ -629,8 +631,8 @@ func (r *Recipients) Resolve(ctx context.Context, ch Channel, cat Category, quer
 		case !index.enabled[d.Sub] || d.Sub == user.DeletedSubject || (stored && account.Blocked):
 			d.Reason = RecipientInactive
 			continue
-		case eventPush(ch, cat):
-			if d.Allowed = eventCell(settings[d.Sub], ch, cat.Kind).Effective; !d.Allowed {
+		case push:
+			if d.Allowed = pushCell(settings[d.Sub], cat).Effective; !d.Allowed {
 				d.Reason = RecipientOptedOut
 			}
 			continue

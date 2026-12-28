@@ -48,6 +48,9 @@ type Service struct {
 	// trackingMode is TrackingMode's.
 	trackingMode TrackingMode
 
+	// phone is SetPhone's.
+	phone bool
+
 	// teamCleanupWake asks MaintainCleanup for a run of its deleted teams
 	// part; teamCleanupGap is the least time between two such runs.
 	teamCleanupWake chan struct{}
@@ -149,8 +152,9 @@ type ChannelCells map[Channel]Cell
 type KindCells struct {
 	Duyuru ChannelCells `json:"duyuru"`
 	Haber  ChannelCells `json:"haber"`
-	// Calisma is the Team's work (its tasks): no News, so the master switch
-	// leaves it alone. Absent on every other row.
+	// Calisma is the Team's work (its tasks): no News, so the e-mail master
+	// switch leaves it alone. Its push is for the tasks alone. Absent on every
+	// other row.
 	Calisma ChannelCells `json:"calisma,omitempty"`
 }
 
@@ -190,6 +194,11 @@ type Screen struct {
 	// Events are the notifications of the person's Events; not News, so
 	// their channels are their own, not Channels.
 	Events EventCells `json:"events"`
+	// Account are the phone's switches of the notifications about the
+	// person's own account: their memberships and permissions, and its
+	// security. Absent while the phone's switches are off on this
+	// deployment; the top teams' calisma has no push then either.
+	Account *AccountCells `json:"account,omitempty"`
 	// Club is club-wide mail.
 	Club KindCells `json:"club"`
 	// Teams are the person's teams, as trees from their top teams, every
@@ -245,6 +254,7 @@ func (s *Service) Mine(ctx context.Context, person uuid.UUID) (Screen, error) {
 func (s *Service) screen(tree *Tree, m Membership, settings []Setting, closedAt time.Time) Screen {
 	out := screen(tree, m, settings)
 	closeNews(&out, settings, closedAt)
+	s.addPhone(&out, settings)
 	out.Tracking = trackingState(s.TrackingMode())
 	return out
 }
@@ -385,8 +395,9 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 			seen[k] = true
 			continue
 		}
-		event := eventSwitch(change.Channel, change.Category)
-		if (!event && !teamWorkSwitch(change.Channel, change.Category) && (!change.Channel.valid() || !change.Category.Valid())) || seen[k] {
+		event := eventSwitch(change.Channel, change.Category) || s.accountSwitch(change.Channel, change.Category)
+		work := teamWorkSwitch(change.Channel, change.Category) || s.teamTaskSwitch(change.Channel, change.Category)
+		if (!event && !work && (!change.Channel.valid() || !change.Category.Valid())) || seen[k] {
 			return Screen{}, ErrInvalid
 		}
 		teams = teams || !event
@@ -401,7 +412,7 @@ func (s *Service) Update(ctx context.Context, person uuid.UUID, changes []Change
 	changes = news
 	if !teams {
 		// The old tracking switch alone (B9, nothing to write) and the Event
-		// notifications, anybody's: no Keycloak read decides them.
+		// and account notifications, anybody's: no Keycloak read decides them.
 		if len(changes) > 0 {
 			if err := s.store.Apply(ctx, person, changes, SourceAccountCenter, s.now().UTC()); err != nil {
 				return Screen{}, err

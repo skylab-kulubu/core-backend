@@ -202,7 +202,7 @@ Idempotency-Key: core:membership:<team_membership_mails.id>:v1
 ```
 
 - **The type is the template's key** (the three keys below) and the variables
-  are the mail's. SkyNotify's type is required, so no `allowed_channels` goes.
+  are the mail's. SkyNotify's type is required, so no `allowed_channels` goes, unless [phone notifications](communication-preferences.md#phone-notifications) are on.
 - **Without a primary e-mail** the person is told in the inbox: `email` is
   left out. A service account (Keycloak's
   `serviceAccountClientId`, or a `service-account-` user name) without an
