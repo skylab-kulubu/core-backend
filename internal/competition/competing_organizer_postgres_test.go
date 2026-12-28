@@ -30,6 +30,7 @@ func (s signup) competingOrganizers(t *testing.T) map[string]authz.Principal {
 	joined, _ := organizer("Katılan")
 	s.joined(t, joined, s.code(t, captain))
 	staff := s.someone(t, "Görevli")
+	staff.Groups = []string{"/UYELER/ARGE/WEBLAB"}
 	s.opened(t, staff, "Görevlinin")
 	s.assigned(t, s.id, staff)
 	added, ticketID := organizer("Eklenen")
