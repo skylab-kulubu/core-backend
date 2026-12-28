@@ -1692,7 +1692,7 @@
                         "type": "string"
                     },
                     "kind": {
-                        "description": "Kind is hint for what a task's hint cost, which core writes itself.",
+                        "description": "Kind is hint for what a task's hint cost, which core writes itself. It\ndoes not count while the task is archived.",
                         "enum": [
                             "penalty",
                             "bonus",

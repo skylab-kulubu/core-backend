@@ -1226,7 +1226,7 @@ adjustment the organizer means to write; core stores only its digest.
 |---|---|---|
 | `penalty` | above zero | taken off the score |
 | `bonus` | above zero | added to the score |
-| `hint` | above zero | taken off the score: what a hint the Entrant opened cost. Core writes it, nobody else ([competition-flags.md](competition-flags.md#hints)) |
+| `hint` | above zero | taken off the score: what a hint the Entrant opened cost; not while its task is archived. Core writes it, nobody else ([competition-flags.md](competition-flags.md#hints)) |
 | `tiebreak` | none | the Entrant ranks ahead of everyone it shares its rank with, until somebody else reaches the tie; the score does not change |
 
 - A penalty or bonus is not a score: an Entrant without a score stays

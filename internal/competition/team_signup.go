@@ -238,6 +238,10 @@ type People interface {
 	PrincipalFor(ctx context.Context, id uuid.UUID) (authz.Principal, error)
 }
 
+// peopleTimeout bounds the read of what a person may do now: the list of
+// teams waits for it, and answers without it.
+const peopleTimeout = 2 * time.Second
+
 func NewTeamSignup(competitions Store, events event.Store, az authz.Authorizer, people People, store TeamSignupStore) *TeamSignup {
 	return &TeamSignup{competitions: &service{store: competitions, events: events, authz: az}, people: people, store: store}
 }
@@ -255,6 +259,8 @@ func (s *TeamSignup) changers(ctx context.Context, p authz.Principal) (func(comp
 		return nil, err
 	}
 	now := sync.OnceValues(func() (authz.Principal, error) {
+		ctx, cancel := context.WithTimeout(ctx, peopleTimeout)
+		defer cancel()
 		p, err := s.people.PrincipalFor(ctx, person)
 		switch {
 		case errors.Is(err, identity.ErrForbidden):
