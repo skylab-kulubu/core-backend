@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS competition_metric_keys (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS competition_metric_keys_media_key ON competition_metric_keys (media_id);
 
--- A queued row waits for the scorer, which claims it until claimed_until. The
+-- A queued row waits for the scorer, which claims it until claimed_until;
+-- outages are the attempts that found the private storage down. The
 -- scores are in thousandths. final_at: the Entrant chose it for the result.
 -- A row outlives its file (media_id NULL: the account's erasure or the
 -- retention sweep took it) and keeps its scores.
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS competition_predictions (
     private_score BIGINT,
     final_at TIMESTAMPTZ,
     attempts INTEGER NOT NULL DEFAULT 0,
+    outages INTEGER NOT NULL DEFAULT 0,
     claimed_until TIMESTAMPTZ,
     CONSTRAINT competition_predictions_state_check CHECK (state IN ('queued', 'scored', 'failed')),
     CONSTRAINT competition_predictions_file_check CHECK (state <> 'queued' OR media_id IS NOT NULL),

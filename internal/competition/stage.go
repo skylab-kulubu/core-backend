@@ -270,6 +270,12 @@ func (st Stage) judged() bool { return st.Strategy == scoring.StrategyRubric }
 // (docs/competition-predictions.md).
 func (st Stage) predicts() bool { return st.Strategy == scoring.StrategyMetric }
 
+// scoresErrors reports whether the Stage's scores are errors, 0 at best.
+func (st Stage) scoresErrors() bool {
+	config, err := scoring.ReadMetric(st.Config)
+	return st.predicts() && err == nil && config.Metric.Numeric()
+}
+
 // closed reports whether how the Entrants stand in the Stage is not for one of
 // them who organizes it too, before the first result (seesJudged).
 func (st Stage) closed() bool { return st.judged() || st.predicts() }

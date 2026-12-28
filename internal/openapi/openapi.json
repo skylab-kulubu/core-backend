@@ -9802,7 +9802,7 @@
                         "uniqueItems": false
                     },
                     "locked": {
-                        "description": "Locked is whether a prediction was sent, from when on the key stays.",
+                        "description": "Locked is whether there is a prediction, scored or queued: the key stays\nthen. One that failed does not lock it.",
                         "type": "boolean"
                     },
                     "publicRows": {
@@ -31794,7 +31794,7 @@
         },
         "/competitions/{id}/composite": {
             "put": {
-                "description": "Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). Hata ölçüsüyle (rmse, mae) puanlanan bir aşama varsa yalnız minmax seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "setCompetitionComposite",
                 "parameters": [
                     {
@@ -36399,7 +36399,7 @@
                                 }
                             }
                         },
-                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap), tahmin dosyası gelen aşamanın puanlama yöntemi, ölçüsü ya da herkese açık puan oranı değişmez (predictions_exist) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap), puanlanmış ya da bekleyen tahmini olan aşamanın puanlama yöntemi, ölçüsü ya da herkese açık puan oranı değişmez (predictions_exist) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -37098,7 +37098,7 @@
         },
         "/competitions/{id}/stages/{stageId}/metric-key": {
             "get": {
-                "description": "Tahmin dosyasıyla puanlanan aşamanın (strategy metric) cevap anahtarından bilinenler: sütunları, satır sayısı ve kaç satırın herkese açık puana girdiği. Anahtarın içeriği hiç kimseye dönmez. key null ise anahtar yok ya da aşama tahminle puanlanmıyor. ready false ise anahtar başka bir ölçü için yüklenmiş, yeniden yüklenmeli. locked true ise tahmin gelmiş, anahtar artık değişmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "Tahmin dosyasıyla puanlanan aşamanın (strategy metric) cevap anahtarından bilinenler: sütunları, satır sayısı ve kaç satırın herkese açık puana girdiği. Anahtarın içeriği hiç kimseye dönmez. key null ise anahtar yok ya da aşama tahminle puanlanmıyor. ready false ise anahtar başka bir ölçü için yüklenmiş, yeniden yüklenmeli. locked true ise puanlanmış ya da sırada bekleyen tahmin var, anahtar değişmez; yalnız puanlanamamış (failed) tahminler anahtarı kilitlemez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "getCompetitionMetricKey",
                 "parameters": [
                     {
@@ -37185,7 +37185,7 @@
                 ]
             },
             "put": {
-                "description": "mediaId, önce POST /v1/media ile purpose=competition_answer_key yüklenen CSV dosyasıdır: ilk satırı başlık, iki sütun (satırın kimliği ve doğru değer), UTF-8, en çok 10 MiB ve 200000 satır. Dosya okunup denetlenir; okunamazsa 422 metric_key_invalid (reason, varsa line). Hangi satırların herkese açık puana girdiğini core rastgele seçer, kimse göremez ve seçemez. Aynı dosya yeniden gelirse bir şey yazılmaz. İlk tahmin geldikten sonra anahtar değişmez (409 predictions_exist). Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "description": "mediaId, önce POST /v1/media ile purpose=competition_answer_key yüklenen CSV dosyasıdır: ilk satırı başlık, iki sütun (satırın kimliği ve doğru değer), UTF-8, en çok 10 MiB ve 200000 satır. Sütunlar virgülle ayrılır, sayılarda ondalık ayırıcı noktadır. Dosya okunup denetlenir; okunamazsa 422 metric_key_invalid (reason, varsa line). Hangi satırların herkese açık puana girdiğini core rastgele seçer; kimse seçemez ve hiçbir yanıtta yer almaz. Aynı dosya yeniden gelirse bir şey yazılmaz. Puanlanmış ya da sırada bekleyen tahmin varken anahtar değişmez (409 predictions_exist); yalnız puanlanamamış tahminler varsa değişir. Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
                 "operationId": "setCompetitionMetricKey",
                 "parameters": [
                     {
@@ -37280,7 +37280,7 @@
                                 }
                             }
                         },
-                        "description": "Aşama tahmin dosyasıyla puanlanmıyor (predictions_not_taken), tahmin gelmiş (predictions_exist), aşamanın ölçüsü o arada değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Aşama tahmin dosyasıyla puanlanmıyor (predictions_not_taken), puanlanmış ya da bekleyen tahmin var (predictions_exist), aşamanın ölçüsü o arada değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {

@@ -340,7 +340,7 @@ one that is not a UUID or comes with a `period`.
 | 409 | `predictions_not_open` | | The Stage has not started, by core's clock. |
 | 409 | `predictions_closed` | | The Stage has ended, by core's clock. |
 | 409 | `prediction_daily_limit` | | The Entrant sent its files of the day, or 20 that could not be scored. |
-| 409 | `predictions_exist` | | A prediction was sent for the Stage: its answer key, strategy, metric and `publicFraction` stay. |
+| 409 | `predictions_exist` | | The Stage has a prediction that is queued or scored: its answer key, strategy, metric and `publicFraction` stay. |
 | 404 | `prediction_not_found` | | One of the predictions to choose is not the Entrant's in the Stage, or failed. |
 | 422 | `metric_key_invalid` | `reason`, `line?` | The file cannot be an answer key: `unreadable` (no CSV of UTF-8 text with two columns), `columns`, `row_count`, `row_twice` or `value`, on that line. |
 | 409 | `submission_changed` | `lastVersion`, `lastStatus?` | The submission is not the Entrant's last any more, its content is gone (a disqualified one may still go back to `pending`), its status is not `basedOnStatus`, or the last version is not `basedOnVersion`. The fields are the last version's now: 0 and no status when there is none. Reload it. To its judge also, without `lastVersion` and `lastStatus`: an organizer took it out, or its Entrant is out. |
@@ -461,7 +461,7 @@ Entrant is named twice.
 | `composite_kind_invalid` | composite | `kind` is not `last_stage`, `weighted_sum` or `rank_points`. |
 | `composite_needs_stages` | composite | Another kind than `last_stage` for a Competition with one Stage. |
 | `normalization_invalid` | composite | `weighted_sum` without `none`, `max` or `minmax`, or a normalization with another kind. |
-| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets or normalizations of one, as they are. |
+| `normalization_required` | composite, add a Stage, Stage | `weighted_sum` would add up the points of Stages with different strategies, or different presets or normalizations of one, as they are; or a Stage is scored by an error (`rmse`, `mae`) and the normalization is not `minmax`. |
 | `stage_weights_invalid` | composite | The weights are not one for each Stage, 0–100, with a sum of 100, or they come with another kind. |
 | `rank_points_invalid` | composite | `rank_points` without 1–100 points, none below 0, or points with another kind. |
 | `stage_takes_no_items` | questions, verdict | The Stage's strategy has no questions. |

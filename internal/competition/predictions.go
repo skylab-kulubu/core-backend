@@ -68,7 +68,8 @@ var (
 	// do not score.
 	ErrNotPredicted = errors.New("competition: the stage is not scored by files of predictions")
 	// ErrPredictionsExist is a change that would make other scores of the
-	// predictions there are: of the key, the metric or its public rows.
+	// predictions there are, scored or queued: of the key, the metric or its
+	// public rows.
 	ErrPredictionsExist = errors.New("competition: predictions were sent for the stage")
 	// ErrPredictsHere is the ErrCompetesHere of an organizer who would read what
 	// the predictions of a Competition they compete in are worth.
@@ -146,7 +147,8 @@ type MetricKey struct {
 	// Ready is whether it goes with the Stage's metric. One set for another
 	// metric has to be set again before the Stage takes predictions.
 	Ready bool `json:"ready"`
-	// Locked is whether a prediction was sent, from when on the key stays.
+	// Locked is whether there is a prediction, scored or queued: the key stays
+	// then. One that failed does not lock it.
 	Locked    bool      `json:"locked"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
@@ -182,8 +184,8 @@ type PredictionWrite struct {
 type PredictionStore interface {
 	// Key is a Stage's answer key, nil without one; ErrStageNotFound.
 	Key(ctx context.Context, competitionID, stageID uuid.UUID) (*MetricKey, error)
-	// SetKey sets or replaces it: ErrPredictionsExist once a prediction was
-	// sent, ErrStageChanged when the Stage's metric is another one by now,
+	// SetKey sets or replaces it: ErrPredictionsExist while a prediction is
+	// queued or scored, ErrStageChanged when the Stage's metric is another one by now,
 	// ErrCompetesHere for an Entrant.
 	SetKey(ctx context.Context, w KeyWrite) error
 	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (MyPredictions, error)
@@ -225,11 +227,13 @@ func (f PredictionMedia) uploaded(ctx context.Context, id uuid.UUID, purpose str
 	return m, nil
 }
 
+var errNotPrivate = errors.New("competition: the file is no private Media")
+
 // read is what the Media says.
 func (f PredictionMedia) read(ctx context.Context, m media.Media) ([]byte, error) {
 	sealed, ok := m.Sealed()
 	if !ok {
-		return nil, errors.New("competition: the file is no private Media")
+		return nil, errNotPrivate
 	}
 	return f.Objects.Read(ctx, sealed)
 }

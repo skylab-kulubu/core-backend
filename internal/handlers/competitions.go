@@ -134,7 +134,7 @@ func competitionError(c fiber.Ctx, err error) error {
 	case errors.Is(err, competition.ErrStageChanged):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Aşama ya da soruları siz düzenlerken değişti. Yeni hâline bakıp yeniden deneyin.", "stage_changed")
 	case errors.Is(err, competition.ErrPredictionsExist):
-		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu aşamaya tahmin gönderildi. Ölçü, herkese açık puana giren satırların oranı ve cevap anahtarı artık değişmez.", "predictions_exist")
+		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "Bu aşamada puanlanmış ya da sırada bekleyen tahmin var. Ölçü, herkese açık puana giren satırların oranı ve cevap anahtarı değişmez.", "predictions_exist")
 	case errors.Is(err, competition.ErrNothingToPublish):
 		return problemDetailCode(c, fiber.StatusConflict, "Conflict", "İlan edilecek yeni bir sonuç yok.", "nothing_to_publish")
 	case errors.Is(err, competition.ErrLastStageEmpty):

@@ -1,7 +1,9 @@
 package retention
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -274,8 +276,24 @@ func TestRulePeriodsAreThePolicy(t *testing.T) {
 			t.Fatalf("%s: %s %s %s %s v%d", rule.Name, rule.Period, rule.Action, rule.Table, rule.RelatedTable, rule.Version)
 		}
 	}
-	if sweeps != len(want) || RuleSetVersion != 41 {
-		t.Fatalf("%d sweep rules, set v%d", sweeps, RuleSetVersion)
+	if sweeps != len(want) {
+		t.Fatalf("%d sweep rules", sweeps)
+	}
+}
+
+// ruleSet is RuleSetVersion and the digest of its rules, on one line so that two
+// branches that each add a rule meet here: the version of the second is one more.
+const ruleSet = "v41 8ba8a74055518fd4"
+
+// A run records the version alone, so a version is one set of rules.
+func TestTheRuleSetVersionSaysTheRules(t *testing.T) {
+	t.Parallel()
+	digest := sha256.New()
+	for _, rule := range Rules(Config{Mode: ModeApply, Period: 90 * day, MediaRecoveryWindow: 30 * day}, Schema{}) {
+		fmt.Fprintf(digest, "%s v%d %s %s %s %s %s\n", rule.Name, rule.Version, rule.Kind, rule.Action, rule.Table, rule.RelatedTable, rule.Period)
+	}
+	if got := fmt.Sprintf("v%d %x", RuleSetVersion, digest.Sum(nil)[:8]); got != ruleSet {
+		t.Fatalf("the rules changed: raise RuleSetVersion above the one on main, then write it here with the digest: %q, was %q", got, ruleSet)
 	}
 }
 

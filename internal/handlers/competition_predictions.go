@@ -105,7 +105,7 @@ type predictionSelection struct {
 // Key is GET /v1/competitions/{id}/stages/{stageId}/metric-key.
 //
 //	@Summary		Aşamanın cevap anahtarını al
-//	@Description	Tahmin dosyasıyla puanlanan aşamanın (strategy metric) cevap anahtarından bilinenler: sütunları, satır sayısı ve kaç satırın herkese açık puana girdiği. Anahtarın içeriği hiç kimseye dönmez. key null ise anahtar yok ya da aşama tahminle puanlanmıyor. ready false ise anahtar başka bir ölçü için yüklenmiş, yeniden yüklenmeli. locked true ise tahmin gelmiş, anahtar artık değişmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Tahmin dosyasıyla puanlanan aşamanın (strategy metric) cevap anahtarından bilinenler: sütunları, satır sayısı ve kaç satırın herkese açık puana girdiği. Anahtarın içeriği hiç kimseye dönmez. key null ise anahtar yok ya da aşama tahminle puanlanmıyor. ready false ise anahtar başka bir ölçü için yüklenmiş, yeniden yüklenmeli. locked true ise puanlanmış ya da sırada bekleyen tahmin var, anahtar değişmez; yalnız puanlanamamış (failed) tahminler anahtarı kilitlemez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				getCompetitionMetricKey
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -128,7 +128,7 @@ func (h *CompetitionPredictionHandler) Key(c fiber.Ctx) error {
 // SetKey is PUT /v1/competitions/{id}/stages/{stageId}/metric-key.
 //
 //	@Summary		Aşamanın cevap anahtarını yaz
-//	@Description	mediaId, önce POST /v1/media ile purpose=competition_answer_key yüklenen CSV dosyasıdır: ilk satırı başlık, iki sütun (satırın kimliği ve doğru değer), UTF-8, en çok 10 MiB ve 200000 satır. Dosya okunup denetlenir; okunamazsa 422 metric_key_invalid (reason, varsa line). Hangi satırların herkese açık puana girdiğini core rastgele seçer, kimse göremez ve seçemez. Aynı dosya yeniden gelirse bir şey yazılmaz. İlk tahmin geldikten sonra anahtar değişmez (409 predictions_exist). Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	mediaId, önce POST /v1/media ile purpose=competition_answer_key yüklenen CSV dosyasıdır: ilk satırı başlık, iki sütun (satırın kimliği ve doğru değer), UTF-8, en çok 10 MiB ve 200000 satır. Sütunlar virgülle ayrılır, sayılarda ondalık ayırıcı noktadır. Dosya okunup denetlenir; okunamazsa 422 metric_key_invalid (reason, varsa line). Hangi satırların herkese açık puana girdiğini core rastgele seçer; kimse seçemez ve hiçbir yanıtta yer almaz. Aynı dosya yeniden gelirse bir şey yazılmaz. Puanlanmış ya da sırada bekleyen tahmin varken anahtar değişmez (409 predictions_exist); yalnız puanlanamamış tahminler varsa değişir. Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				setCompetitionMetricKey
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -142,7 +142,7 @@ func (h *CompetitionPredictionHandler) Key(c fiber.Ctx) error {
 //	@Failure		401		{object}	openapi.Problem	"Token yok ya da geçersiz"
 //	@Failure		403		{object}	openapi.Problem	"Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
 //	@Failure		404		{object}	openapi.Problem	"Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
-//	@Failure		409		{object}	openapi.Problem	"Aşama tahmin dosyasıyla puanlanmıyor (predictions_not_taken), tahmin gelmiş (predictions_exist), aşamanın ölçüsü o arada değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+//	@Failure		409		{object}	openapi.Problem	"Aşama tahmin dosyasıyla puanlanmıyor (predictions_not_taken), puanlanmış ya da bekleyen tahmin var (predictions_exist), aşamanın ölçüsü o arada değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		422		{object}	openapi.Problem	"Dosya anahtar olarak okunamıyor (metric_key_invalid; reason: unreadable, columns, row_count, row_twice, value; line), çağıranın bunun için yüklediği bir dosya değil, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid) ya da özel Media kapalı (private_media_disabled)"
 //	@Failure		503		{object}	openapi.Problem	"Özel Media deposuna ulaşılamıyor (private_media_unavailable; Retry-After)"

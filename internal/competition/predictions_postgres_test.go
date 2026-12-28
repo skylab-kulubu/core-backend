@@ -80,15 +80,22 @@ func answers(wrong ...int) string {
 func newPredicting(t *testing.T, names ...string) predicting {
 	t.Helper()
 	f, pool := postgresFixture(t)
+	p := predictionsOf(f, pool)
+	p.several = p.fixture.several(t, names...)
+	if _, err := p.change(t, metricConfig); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// predictionsOf are the predictions of f's Competitions, of none yet.
+func predictionsOf(f fixture, pool *pgxpool.Pool) predicting {
 	p := predicting{pool: pool, files: &privateFiles{data: map[string]string{}}}
 	az, store, mediaStore := authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresPredictions(pool), media.NewPostgresStore(pool)
 	files := competition.PredictionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Objects: p.files}
 	f.svc = competition.NewService(f.store, f.events, az, competition.WithPredictions())
 	p.preds, p.scorer = competition.NewPredictions(f.store, f.events, az, store, files), competition.NewPredictionScorer(store, files)
-	p.several = f.several(t, names...)
-	if _, err := p.change(t, metricConfig); err != nil {
-		t.Fatal(err)
-	}
+	p.fixture = f
 	return p
 }
 
@@ -554,8 +561,33 @@ func TestPostgresTheAnswerKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// From the first prediction on nothing that made its scores changes.
+	// A key nobody could match failed what came; it is not kept for that.
+	if err := set(agcLeader, p.first, "id,label\nx0,doğru\nx1,yanlış\n"); err != nil {
+		t.Fatal(err)
+	}
 	p.sent(t, "Ada", answers())
+	if key, err := p.preds.Key(ctx, agcLeader, p.id, p.first); err != nil || !key.Locked {
+		t.Errorf("while one waits: %+v, %v", key, err)
+	}
+	if err := set(agcLeader, p.first, answers()); !errors.Is(err, competition.ErrPredictionsExist) {
+		t.Errorf("another key while one waits: %v", err)
+	}
+	p.scored(t)
+	if key, err := p.preds.Key(ctx, agcLeader, p.id, p.first); err != nil || key.Locked {
+		t.Errorf("after one that failed: %+v, %v", key, err)
+	}
+	for _, config := range []string{`{"metric":"f1_macro","publicFraction":0.5}`, metricConfig} {
+		if _, err := p.change(t, config); err != nil {
+			t.Errorf("%s after one that failed: %v", config, err)
+		}
+	}
+	if err := set(agcLeader, p.first, answers()); err != nil {
+		t.Errorf("a key that matches, after one that failed: %v", err)
+	}
+
+	// From the first one scored on nothing that made its scores changes.
+	p.sent(t, "Ada", answers())
+	p.scored(t)
 	if key, err := p.preds.Key(ctx, agcLeader, p.id, p.first); err != nil || !key.Locked {
 		t.Errorf("after a prediction: %+v, %v", key, err)
 	}
@@ -577,8 +609,8 @@ func TestPostgresTheAnswerKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(asJSON(t, history), `"metricKey"`); n != 2 {
-		t.Errorf("%d changes of the key in the history, want 2", n)
+	if n := strings.Count(asJSON(t, history), `"metricKey"`); n != 4 {
+		t.Errorf("%d changes of the key in the history, want 4", n)
 	}
 }
 
@@ -611,9 +643,65 @@ func TestPostgresPredictionsOfAnOrganizerWhoCompetes(t *testing.T) {
 	}
 }
 
+// Nor does one who tried to stop competing, whichever way they came in, nor one
+// who came into a team that has a prediction.
+func TestPostgresAnOrganizerDoesNotStopPredicting(t *testing.T) {
+	s := newSignup(t)
+	ctx := t.Context()
+	c, err := s.svc.Get(ctx, agcLeader, s.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := predictionsOf(s.fixture, s.pool)
+	p.id, p.first = s.id, c.Stages[0].ID
+	if _, err := p.change(t, metricConfig); err != nil {
+		t.Fatal(err)
+	}
+	p = p.keyed(t)
+	ada, linus := s.someone(t, "Ada"), s.someone(t, "Linus")
+	p.people = map[string]authz.Principal{"Ada": ada}
+	team := s.opened(t, ada, "Kediler").Team.ID
+	organizers := s.competingOrganizers(t)
+	refusedThem(t, organizers, map[string]func(authz.Principal) error{"sets the key": func(who authz.Principal) error {
+		_, err := p.preds.SetKey(ctx, who, p.id, p.first, p.upload(t, who, media.PurposeCompetitionAnswerKey, answers()))
+		return err
+	}})
+
+	code := s.code(t, ada)
+	p.sent(t, "Ada", p.wrong(0, 1))
+	_, err = s.teams.Join(ctx, linus, s.id, code)
+	teamRefused(t, "into a prediction that waits", err, competition.TeamRefusedScored)
+	p.scored(t)
+	_, err = s.teams.Join(ctx, linus, s.id, code)
+	teamRefused(t, "into a scored prediction", err, competition.TeamRefusedScored)
+	closedToThem(t, organizers, map[string]func(authz.Principal) error{
+		"a team's predictions": func(who authz.Principal) error {
+			_, err := p.preds.List(ctx, who, p.id, p.first, team)
+			return err
+		},
+		"the table": func(who authz.Principal) error {
+			_, err := p.svc.LeaderboardAt(ctx, who, p.id, &p.first, nil)
+			return err
+		},
+		"the table's file": func(who authz.Principal) error {
+			_, err := p.svc.ExportLeaderboard(ctx, who, p.id, &p.first, false)
+			return err
+		},
+	})
+
+	// A file that could not be scored gives nothing to come into.
+	bora := s.someone(t, "Bora")
+	p.people["Bora"] = bora
+	s.opened(t, bora, "Köpekler")
+	code = s.code(t, bora)
+	p.sent(t, "Bora", "id,label\nr0,doğru\n")
+	p.scored(t)
+	s.joined(t, linus, code)
+}
+
 // What the scorer does when it, or what it reads, fails.
 func TestPostgresPredictionScorer(t *testing.T) {
-	p := newPredicting(t, "Ada").keyed(t)
+	p := newPredicting(t, "Ada", "Grace").keyed(t)
 	ctx := t.Context()
 	row := func(id uuid.UUID) (got string) {
 		t.Helper()
@@ -631,7 +719,7 @@ func TestPostgresPredictionScorer(t *testing.T) {
 	if found, err := p.scorer.Next(ctx); found || err != nil {
 		t.Fatalf("nothing waits: %v, %v", found, err)
 	}
-	id := p.sent(t, "Ada", answers())
+	id := p.sent(t, "Grace", answers())
 	p.files.down = media.ErrPrivateUnavailable
 	if found, err := p.scorer.Next(ctx); !found || !errors.Is(err, media.ErrPrivateUnavailable) {
 		t.Fatalf("a storage that is down: %v, %v", found, err)
@@ -642,17 +730,51 @@ func TestPostgresPredictionScorer(t *testing.T) {
 	if found, err := p.scorer.Next(ctx); found || err != nil {
 		t.Errorf("tried again at once: %v, %v", found, err)
 	}
-	// One that goes on failing is given up, and does not hold up the others.
-	for range 5 {
+	// However long the storage is down, whoever sent it does not send it again:
+	// it waits at most five minutes between two tries, and does not hold up the
+	// others.
+	for range 11 {
 		later()
 		if _, err := p.scorer.Next(ctx); err == nil {
 			t.Fatal("scored without its file")
 		}
 	}
-	if got := row(id); got != "failed 6 not_scored" {
-		t.Errorf("after six tries: %s", got)
+	if got := row(id); got != "queued 12 t" {
+		t.Errorf("after twelve tries: %s", got)
+	}
+	var soon bool
+	if err := p.pool.QueryRow(ctx, `SELECT claimed_until < now() + interval '6 minutes' FROM competition_predictions WHERE id = $1`, id).Scan(&soon); err != nil || !soon {
+		t.Errorf("tried again soon: %v, %v", soon, err)
 	}
 	p.files.down = nil
+	later()
+	if found, err := p.scorer.Next(ctx); !found || err != nil || row(id) != "scored 13" {
+		t.Errorf("once it is back: %v, %v, %s", found, err, row(id))
+	}
+
+	// One whose file is not there is given up after six tries, however often the
+	// storage was down in between.
+	lost := p.sent(t, "Grace", answers())
+	var file string
+	if err := p.pool.QueryRow(ctx, `SELECT 'files/' || media_id FROM competition_predictions WHERE id = $1`, lost).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	delete(p.files.data, file)
+	for try := range 9 {
+		p.files.down = nil
+		if try < 3 {
+			p.files.down = media.ErrPrivateUnavailable
+		}
+		if _, err := p.scorer.Next(ctx); err == nil {
+			t.Fatal("scored without its file")
+		}
+		if want := "failed 9 not_scored"; try == 8 && row(lost) != want {
+			t.Errorf("after six tries: %s, want %s", row(lost), want)
+		} else if try == 7 && row(lost) != "queued 8 t" {
+			t.Errorf("after five: %s", row(lost))
+		}
+		later()
+	}
 
 	// Two scorers take one each.
 	a, b := p.sent(t, "Ada", answers()), p.sent(t, "Ada", p.wrong(0, 1))

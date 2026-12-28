@@ -41,7 +41,7 @@ const (
 
 // ReadKey reads an answer key for a metric. seed is the contest's own secret:
 // with it the same rows are the public ones whatever their order in the file,
-// and nobody without it can tell which they are. fraction of the rows, rounded,
+// and the file does not say which they are. fraction of the rows, rounded,
 // are public, and at least one is on either side.
 func ReadKey(ctx context.Context, data []byte, kind scoring.MetricKind, seed []byte, fraction scoring.Points) (*Key, error) {
 	table, err := read(ctx, data, kind)

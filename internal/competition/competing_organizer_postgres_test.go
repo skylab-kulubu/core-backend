@@ -209,6 +209,7 @@ func TestPostgresEveryScoreOfAnEntrantIsKnown(t *testing.T) {
 		"competition_submissions":          true,
 		"competition_adjustments":          true,
 		"competition_judge_scores":         true,
+		"competition_predictions":          true,
 		"competition_entrant_members":      false,
 		"competition_team_invites":         false,
 		"competition_submission_versions":  false,

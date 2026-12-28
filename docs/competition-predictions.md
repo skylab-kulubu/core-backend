@@ -25,7 +25,7 @@ prediction is there; a code rollback needs none.
 | Table | What |
 |---|---|
 | `competition_metric_keys` | a Stage's answer key: its private Media (purpose `competition_answer_key`), the metric it was read for, its two column names, how many rows it has, and `split_seed`, 32 random bytes that decide which rows are public. The seed is as secret as the key |
-| `competition_predictions` | a file one Entrant sent: its private Media (purpose `competition_prediction`), who sent it and when, its `state` (`queued`, `scored`, `failed`), both scores in thousandths, and whether the Entrant chose it for the result (`final_at`) |
+| `competition_predictions` | a file one Entrant sent: its private Media (purpose `competition_prediction`), who sent it and when, its `state` (`queued`, `scored`, `failed`), both scores in thousandths, and whether the Entrant chose it for the result (`final_at`). `attempts` are the worker's tries, `outages` those that found the private storage down |
 
 Not the score ledger (`competition_submissions`,
 [competitions.md](competitions.md)): a prediction is no typed score, and the
@@ -53,8 +53,11 @@ standings read both. The person column follows the account lifecycle guard
 - Scores have three decimals, as every score of a Competition. Where the errors
   are small (prices as a fraction, say), multiply the answers in the key and in
   the test set by a power of ten first, or the ranks are made of ties.
-- An error's best score is 0, so a composite result with this Stage in it needs
-  the `min-max` normalization; `max` makes every error 0.
+- An error's best score is 0, and 0 is also what a Stage gives in a composite
+  result to whoever has no score in it. So a weighted sum with such a Stage in it
+  takes the normalization `minmax` alone (`normalization_required`): with `none`
+  who sent nothing would be ahead of everybody who did, and `max` makes every
+  error 0.
 
 **While it runs** an Entrant is ranked by its best public score. **The result**
 is the best private score among the predictions that count: the ones the Entrant
@@ -68,15 +71,17 @@ prediction is not in the table.
 The model is Kaggle's: two leaderboards from one key, a daily limit a team
 shares, chosen submissions, and the best public ones for whoever does not
 choose. Kaggle leaves the fraction, the daily limit and the number of chosen ones
-to each contest; 30 %, 5 and 2 are our defaults. That the earlier one of two
-equal scores is ahead is our rule too. Kaggle ranks an error the lowest first and
-shows it as it is; here it is negative, since every Stage's table is the highest
-first.
+to each contest; 30 %, 5 and 2 are our defaults. The earlier one of two equal
+scores is ahead by default here; a contest may have them share the place
+(`tieChain`). Kaggle ranks an error the lowest first and shows it as it is; here
+it is negative, since every Stage's table is the highest first.
 
 ## The answer key
 
 A CSV file in UTF-8 with a header of two columns, the row's id and its value, in
-that order: at least 2 rows, at most 200 000 and 10 MiB. The organizers upload it
+that order: at least 2 rows, at most 200 000 and 10 MiB. The columns are separated
+by a comma and a number has a decimal point, `0.5`, in the predictions too: a
+spreadsheet set to Turkish saves neither unless it is told to. The organizers upload it
 as `competition_answer_key` and set it on the Stage. Core reads it at once and
 refuses one it cannot score with (422 `metric_key_invalid`, with the reason and
 the line).
@@ -84,11 +89,15 @@ the line).
 - Nobody gets it back, the organizers neither: they see its columns, how many
   rows it has and how many of them are public.
 - Core draws which rows are public, by a keyed hash of the row's id with the
-  Stage's own seed. Nobody chooses or sees them. Another key for the Stage keeps
-  the seed.
-- From the first prediction on the key stays (409 `predictions_exist`), and so do
-  the metric, `publicFraction` and the strategy: the scores that were shown would
-  not be those of what counts. The other settings still change, with a reason.
+  Stage's own seed. Nobody chooses them and no answer of core's names them.
+  Another key for the Stage keeps the seed. With `rmse` and `mae` a competitor can
+  still work out which rows are public, from the score of a file with a value of
+  its own size far off on each row. It tells nothing of the private rows' answers.
+- While a prediction is queued or scored the key stays (409 `predictions_exist`),
+  and so do the metric, `publicFraction` and the strategy: the scores that were
+  shown would not be those of what counts. The other settings still change, with a
+  reason. Predictions that all failed keep nothing: a wrong key makes them fail,
+  and it is replaced then. Whoever sent one sends it again.
 - A key is read for one metric. After a change of the metric it is set again; the
   Stage takes no predictions until then (`ready` is false).
 
@@ -126,10 +135,12 @@ gets the same 404 as for a Competition that does not exist.
   fails.
 
 One worker in each instance of core scores the files in the order they came, a
-minute at most for each. When it is core that fails (the private storage is down)
-the file is tried again, 6 times over about a quarter of an hour, and is then
-`failed` with `not_scored`: it was not one of the day's, the Entrant sends it
-again.
+minute at most for each. While the private storage, or the keys of it, cannot be
+reached a file stays queued, however long that is: it is tried again after half a
+minute, then at growing intervals of at most five minutes, and holds up no other.
+When core fails with the file itself (its object is gone, say) it is tried 6 times
+and is then `failed` with `not_scored`: it was not one of the day's, the Entrant
+sends it again.
 
 ## Who sees the private scores
 

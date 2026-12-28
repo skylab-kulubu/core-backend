@@ -62,7 +62,7 @@ func queryKey(ctx context.Context, q querier, st Stage) (*MetricKey, error) {
 	key := MetricKey{Columns: make([]string, 2)}
 	err = q.QueryRow(ctx, `
 		SELECT k.media_id, k.metric, k.id_column, k.value_column, k.row_count, k.updated_at,
-			EXISTS (SELECT 1 FROM competition_predictions p WHERE p.competition_id = k.competition_id AND p.stage_id = k.stage_id)
+			EXISTS (SELECT 1 FROM competition_predictions p WHERE p.competition_id = k.competition_id AND p.stage_id = k.stage_id AND p.state <> 'failed')
 		FROM competition_metric_keys k WHERE k.stage_id = $1`, st.ID).
 		Scan(&key.mediaID, &key.metric, &key.Columns[0], &key.Columns[1], &key.Rows, &key.UpdatedAt, &key.Locked)
 	if errors.Is(err, pgx.ErrNoRows) {

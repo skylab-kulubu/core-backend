@@ -105,9 +105,10 @@ func (l stageLedger) organizers() stageLedger {
 	return l
 }
 
-// predicted reports whether a file of predictions was sent for the Stage.
+// predicted reports whether the Stage has a prediction, scored or queued. One
+// that failed has no score a change could make another.
 func (l stageLedger) predicted(stageID uuid.UUID) bool {
-	return slices.ContainsFunc(l.predictions, func(sent Prediction) bool { return sent.stageID == stageID })
+	return slices.ContainsFunc(l.predictions, func(sent Prediction) bool { return sent.stageID == stageID && sent.State != PredictionFailed })
 }
 
 // rank computes the Stage's live ranking: the active Entrants with a score,

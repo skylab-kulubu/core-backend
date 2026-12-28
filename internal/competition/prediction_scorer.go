@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/skylab-kulubu/core-backend/internal/competition/metric"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/media"
 )
 
 const (
@@ -21,11 +22,17 @@ const (
 	// scoringLease is how long a file is the instance's that took it.
 	scoringLease = 2 * scoringLimit
 	// scoringRetry is the wait after a first try that core, not the file, was
-	// at fault for; each later one doubles it. After scoringAttempts the
-	// prediction is FailureNotScored.
+	// at fault for; each later one doubles it, up to scoringPause. After
+	// scoringAttempts the prediction is FailureNotScored; those that found the
+	// private storage down (errOutage) are not counted.
 	scoringRetry    = 30 * time.Second
+	scoringPause    = 5 * time.Minute
 	scoringAttempts = 6
 )
+
+// errOutage is a file that could not be read because the private storage, or
+// the keys of it, could not be reached: it waits in the queue until it can.
+var errOutage = errors.New("competition: the private storage is down")
 
 // PredictionScorer scores the files of predictions in the order they came, one
 // at a time in each instance of core.
@@ -66,7 +73,16 @@ type predictionClaim struct {
 	id, mediaID, keyID uuid.UUID
 	seed               []byte
 	config             scoring.MetricConfig
-	attempts           int
+	// attempts counts every try, outages those that ended with errOutage.
+	attempts, outages int
+}
+
+// faults are the tries that count for scoringAttempts, this one included.
+func (c predictionClaim) faults() int { return c.attempts - c.outages }
+
+// pause is the wait before the next try.
+func (c predictionClaim) pause() time.Duration {
+	return min(scoringRetry<<min(c.attempts-1, scoringAttempts), scoringPause)
 }
 
 // Next scores the file that waits longest; false when none does. An error is
@@ -76,7 +92,7 @@ func (w *PredictionScorer) Next(ctx context.Context) (found bool, err error) {
 	if err != nil || !found {
 		return false, err
 	}
-	if claim.attempts > scoringAttempts {
+	if claim.faults() > scoringAttempts {
 		// Every try before ended with core itself.
 		return true, w.store.failed(ctx, claim, FailureNotScored, 0)
 	}
@@ -93,10 +109,11 @@ func (w *PredictionScorer) Next(ctx context.Context) (found bool, err error) {
 		return true, ctx.Err()
 	}
 	err = fmt.Errorf("prediction %s: %w", claim.id, err)
-	if claim.attempts >= scoringAttempts {
+	down := errors.Is(err, errOutage)
+	if !down && claim.faults() >= scoringAttempts {
 		return true, errors.Join(err, w.store.failed(ctx, claim, FailureNotScored, 0))
 	}
-	return true, errors.Join(err, w.store.later(ctx, claim, scoringRetry<<(claim.attempts-1)))
+	return true, errors.Join(err, w.store.later(ctx, claim, down))
 }
 
 func (w *PredictionScorer) score(ctx context.Context, claim predictionClaim) (public, private scoring.Points, err error) {
@@ -121,12 +138,18 @@ func (w *PredictionScorer) score(ctx context.Context, claim predictionClaim) (pu
 	return key.Score(ctx, predictions)
 }
 
+// file is the Media's content, errOutage while it cannot be read: any failure
+// but an object that is gone or not what core wrote may pass.
 func (w *PredictionScorer) file(ctx context.Context, id uuid.UUID) ([]byte, error) {
 	m, err := w.media.Store.Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	return w.media.read(ctx, m)
+	data, err := w.media.read(ctx, m)
+	if err != nil && !errors.Is(err, errNotPrivate) && !errors.Is(err, media.ErrNotFound) && !errors.Is(err, media.ErrPrivateIntegrity) {
+		return nil, fmt.Errorf("%w: %w", errOutage, err)
+	}
+	return data, err
 }
 
 // claim takes the queued file that waits longest, for scoringLease.
@@ -139,11 +162,11 @@ func (s *PostgresPredictions) claim(ctx context.Context) (c predictionClaim, fou
 			ORDER BY submitted_at, id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED
 		), taken AS (
 			UPDATE competition_predictions p SET attempts = p.attempts + 1, claimed_until = clock_timestamp() + $1::bigint * interval '1 microsecond'
-			FROM next WHERE p.id = next.id RETURNING p.id, p.stage_id, p.media_id, p.attempts
+			FROM next WHERE p.id = next.id RETURNING p.id, p.stage_id, p.media_id, p.attempts, p.outages
 		)
-		SELECT t.id, t.media_id, t.attempts, k.media_id, k.split_seed, st.config
+		SELECT t.id, t.media_id, t.attempts, t.outages, k.media_id, k.split_seed, st.config
 		FROM taken t JOIN competition_metric_keys k ON k.stage_id = t.stage_id JOIN competition_stages st ON st.id = t.stage_id`,
-		scoringLease.Microseconds()).Scan(&c.id, &c.mediaID, &c.attempts, &c.keyID, &c.seed, &config)
+		scoringLease.Microseconds()).Scan(&c.id, &c.mediaID, &c.attempts, &c.outages, &c.keyID, &c.seed, &config)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, false, nil
 	}
@@ -171,9 +194,10 @@ func (s *PostgresPredictions) failed(ctx context.Context, c predictionClaim, rea
 	return err
 }
 
-func (s *PostgresPredictions) later(ctx context.Context, c predictionClaim, wait time.Duration) error {
+// later leaves it in the queue for another try; down is an errOutage.
+func (s *PostgresPredictions) later(ctx context.Context, c predictionClaim, down bool) error {
 	_, err := s.pool.Exec(ctx, `
-		UPDATE competition_predictions SET claimed_until = clock_timestamp() + $3::bigint * interval '1 microsecond'
-		WHERE id = $1 AND state = 'queued' AND attempts = $2`, c.id, c.attempts, wait.Microseconds())
+		UPDATE competition_predictions SET claimed_until = clock_timestamp() + $3::bigint * interval '1 microsecond', outages = outages + $4::boolean::integer
+		WHERE id = $1 AND state = 'queued' AND attempts = $2`, c.id, c.attempts, c.pause().Microseconds(), down)
 	return err
 }
