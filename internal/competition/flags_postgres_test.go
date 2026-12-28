@@ -327,7 +327,7 @@ func TestPostgresFlagRules(t *testing.T) {
 	s.solve(t, "Grace", web, "sky{web-1}")
 
 	// Wrong ones of a minute count together, on any task; a right one does not
-	// and is not even compared until the minute is over.
+	// and is refused all the same until the minute is over.
 	s.change(t, `{"preset":"ctfd-dynamic","wrongPerMinute":3}`)
 	if got, err := s.try(t, "Ada", kripto, "yanlış"); err != nil || got.Correct {
 		t.Fatalf("the third in a minute: %+v, %v", got, err)

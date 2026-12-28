@@ -157,7 +157,7 @@ type flagTry struct {
 // Tasks is GET /v1/competitions/{id}/stages/{stageId}/tasks.
 //
 //	@Summary		Aşamanın görevlerini düzenleyici için listele
-//	@Description	Bayrakla puanlanan aşamanın (strategy ctf) arşivde olmayan her sorusu için ne ayarlandığı: bayrakların türü (kendileri hiç kimseye dönmez), ipuçları metinleriyle ve kaç yarışmacının açtığı (openedBy). ready false ise görevde bayrak yok ya da core'un şimdiki anahtarıyla saklanmamış, yeniden yazılmalı; o görev çözülemez. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Bayrakla puanlanan aşamanın (strategy ctf) arşivde olmayan her sorusu için ne ayarlandığı: bayrakların türü (kendileri hiç kimseye dönmez), ipuçları metinleriyle ve kaç yarışmacının açtığı (openedBy). ready false ise görevde bayrak yok ya da core'un şimdiki anahtarıyla saklanmamış, yeniden yazılmalı; o görev çözülemez. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar ve yarışma yeniden açılıp sürerken okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				listCompetitionTasks
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -252,7 +252,7 @@ func (h *CompetitionFlagHandler) SetHints(c fiber.Ctx) error {
 // Attempts is GET /v1/competitions/{id}/stages/{stageId}/attempts.
 //
 //	@Summary		Bir yarışmacının bayrak denemelerini listele
-//	@Description	entrantId yarışmacısının bu aşamadaki denemeleri, son denenen önce: hangi görev, ne zaman, doğru mu. Denenen metin saklanmaz, denemeyi takımdan kimin yaptığı da tutulmaz. attempts etkinlik bittikten 90 gün sonra silinir; wrong (görev başına yanlış deneme sayısı) kalır. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	entrantId yarışmacısının bu aşamadaki denemeleri, son denenen önce: hangi görev, ne zaman, doğru mu. Denenen metin saklanmaz, denemeyi takımdan kimin yaptığı da tutulmaz. attempts etkinlik bittikten 90 gün sonra silinir; wrong (görev başına yanlış deneme sayısı) kalır. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar ve yarışma yeniden açılıp sürerken okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				listCompetitionFlagAttempts
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -302,7 +302,7 @@ func (h *CompetitionFlagHandler) Mine(c fiber.Ctx) error {
 // Try is POST /v1/competitions/{id}/stages/{stageId}/items/{itemId}/attempts.
 //
 //	@Summary		Görev için bayrak dene
-//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına bir bayrak dener. Doğruysa (correct true) görev çözülür ve puanı hemen yazılır. Yanlış denemeler sayılır: attemptsLeft görevde kalan haktır (sınır yoksa null). Yarışmacının aşamadaki yanlış denemeleri bir dakikada wrongPerMinute sayısına ulaşınca yeni deneme karşılaştırılmadan 429 flag_rate_limited döner (Retry-After, retryAfterSeconds); bir kişi ayrıca dakikada en çok 100 istek yapabilir. Denenen metin saklanmaz. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
+//	@Description	Çağıranın yarışmacısı (kendisi ya da takımı) adına bir bayrak dener. Doğruysa (correct true) görev çözülür ve puanı hemen yazılır. Yanlış denemeler sayılır: attemptsLeft görevde kalan haktır (sınır yoksa null). Yarışmacının aşamadaki yanlış denemeleri bir dakikada wrongPerMinute sayısına ulaşınca yeni deneme, doğru olup olmadığı söylenmeden 429 flag_rate_limited döner (Retry-After, retryAfterSeconds); bir kişi ayrıca dakikada en çok 100 istek yapabilir. Denenen metin saklanmaz. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.
 //	@ID				tryCompetitionFlag
 //	@Tags			Yarışmalar
 //	@Security		keycloak
