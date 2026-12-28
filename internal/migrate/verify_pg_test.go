@@ -56,6 +56,24 @@ func TestVerifyFilesTellTheirMigration(t *testing.T) {
 	}
 	slices.Sort(versions)
 
+	// A list names a verify file and a migration that is there: a needed one
+	// before the file's own, a dropping one after it.
+	migrated := func(version string) bool {
+		return slices.ContainsFunc(downs, func(down string) bool {
+			return strings.HasPrefix(filepath.Base(down), version+"_")
+		})
+	}
+	for version, first := range needsReleased {
+		if queries[version] == "" || !migrated(first) || first >= version {
+			t.Errorf("needsReleased: %q is no migration before the verify file %q", first, version)
+		}
+	}
+	for version, by := range removedLater {
+		if queries[version] == "" || !migrated(by) || by <= version {
+			t.Errorf("removedLater: %q is no migration after the verify file %q", by, version)
+		}
+	}
+
 	pool := postgresPool(t)
 	ctx := context.Background()
 	if err := migrate.Apply(ctx, pool); err != nil {
