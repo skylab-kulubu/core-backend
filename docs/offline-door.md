@@ -34,7 +34,8 @@ is `410 ticket_qr_superseded`: the door let the person in, the record is
 not written; [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s accepted cost), and the holder behind a card UID.
 Wallet codes are for core online only, and the door does not queue them: a
 Google Wallet code (`SPW1:…`) is a one-time code, and an Apple Wallet code
-(`kid` `aw-…`) has no expiry, so core asks whether its pass still counts.
+(`kid` `aw-…`) has no expiry, so core asks whether its pass still counts (a
+revoked one is `410 skypass_apple_pass_revoked`).
 
 The record keeps both moments: `created_at` is when core wrote it,
 `scanned_at` (migration `20261126102700`, on `ticket_checkins` and

@@ -168,22 +168,25 @@ func TestAppleWalletCodeOpensTheDoorUntilThePassEnds(t *testing.T) {
 		t.Fatalf("verify by a member %v", err)
 	}
 
-	// Ended: refused at once, also for a scan an offline door took before.
+	// Revoked: refused at once, also for a scan an offline door took before.
 	f.clock.now = time.Now()
 	if err := f.svc.RevokeAppleWallet(ctx, ada); err != nil {
 		t.Fatal(err)
 	}
 	for name, at := range map[string]context.Context{"now": ctx, "scanned earlier": WithScannedAt(ctx, time.Now().Add(-time.Hour))} {
-		if _, err := f.svc.HolderFrom(at, walletStaff, code, ""); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("ended pass, %s: %v", name, err)
+		if _, err := f.svc.HolderFrom(at, walletStaff, code, ""); !errors.Is(err, ErrApplePassRevoked) {
+			t.Fatalf("revoked pass, %s: %v", name, err)
 		}
+	}
+	if _, err := f.svc.Verify(ctx, walletStaff, code); !errors.Is(err, ErrApplePassRevoked) {
+		t.Fatalf("verify a revoked pass: %v", err)
 	}
 	if err := f.svc.RevokeAppleWallet(ctx, ada); err != nil {
 		t.Fatalf("revoke without a pass %v", err)
 	}
 	next, _ := f.appleFace(ada)
 	if next.SerialNumber == face.SerialNumber || next.Barcodes[0].Message == code {
-		t.Fatal("the next pass is the ended one")
+		t.Fatal("the next pass is the revoked one")
 	}
 
 	// A person waiting to be erased, or erased.
@@ -196,9 +199,15 @@ func TestAppleWalletCodeOpensTheDoorUntilThePassEnds(t *testing.T) {
 	if _, err := f.svc.AppleWalletPass(ctx, ada); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("pass of an inactive account %v", err)
 	}
+	if _, err := f.apple.EraseSubject(ctx, uuid.MustParse(ada.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.HolderFrom(ctx, walletStaff, next.Barcodes[0].Message, ""); !errors.Is(err, ErrApplePassRevoked) {
+		t.Fatalf("erased account %v", err)
+	}
 	text := f.apple.Prometheus()
 	for _, line := range []string{
-		`skylab_skypass_apple_wallet_codes_total{outcome="accepted"} 3`, `skylab_skypass_apple_wallet_codes_total{outcome="ended"} 2`,
+		`skylab_skypass_apple_wallet_codes_total{outcome="accepted"} 3`, `skylab_skypass_apple_wallet_codes_total{outcome="revoked"} 4`,
 		`skylab_skypass_apple_wallet_codes_total{outcome="inactive_account"} 1`, `skylab_skypass_apple_wallet_ended_total{reason="member"} 1`,
 		`skylab_skypass_apple_wallet_passes_total{outcome="issued"} 2`, "skylab_skypass_apple_wallet_enabled 1",
 	} {
@@ -210,7 +219,8 @@ func TestAppleWalletCodeOpensTheDoorUntilThePassEnds(t *testing.T) {
 
 // Only core's Apple Wallet key under its own kid makes a code: the SkyPass
 // key, the Ticket QR's, another club's, another algorithm, another kid and an
-// in-app token renamed do not.
+// in-app token renamed do not. None of them hears whether a pass was revoked:
+// that needs core's signature.
 func TestAppleWalletCodeForgeries(t *testing.T) {
 	t.Parallel()
 	f := newAppleFixture(t, testAppleConfig(t, testapplewallet.Options{}))
@@ -239,7 +249,6 @@ func TestAppleWalletCodeForgeries(t *testing.T) {
 		"no algorithm":       base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","kid":"aw-e1"}`)) + "." + parts[1] + ".",
 		"a person's id":      sign(own, header, `{"sub":"`+ada.ID+`"}`),
 		"no subject":         sign(own, header, `{}`),
-		"a pass never given": sign(own, header, `{"sub":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}`),
 		"another pass's sub": parts[0] + "." + base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"ABCDEFGHIJKLMNOPQRSTUVWXYZ"}`)) + "." + parts[2],
 		"cut":                parts[0] + "." + parts[1],
 		"long":               code + strings.Repeat("A", maxAppleCodeLen),

@@ -19,6 +19,10 @@ import (
 // (SKYPASS_APPLE_WALLET_ENABLED is not true, or its certificate expired).
 var ErrAppleWalletOff = errors.New("skypass: apple wallet is off")
 
+// ErrApplePassRevoked: core signed the code, but its pass opens nothing any
+// more. Its person ended it, or was erased; the row is gone either way.
+var ErrApplePassRevoked = errors.New("skypass: apple wallet pass revoked")
+
 type AppleWalletStatus struct {
 	// Available is false while core issues no pass (off, or its
 	// certificate expired): hide the button.
@@ -179,8 +183,9 @@ func (w *AppleWallet) EraseSubject(ctx context.Context, userID uuid.UUID) (int64
 }
 
 // holder is the active person whose pass showed the code. The signature says
-// core issued it; the row says it still counts. The code is not spent: it is
-// the same at every door, and a Ticket is checked in once.
+// core issued it; the row says it still counts, and only a code with a good
+// signature hears that it does not (ErrApplePassRevoked). The code is not
+// spent: it is the same at every door, and a Ticket is checked in once.
 func (w *AppleWallet) holder(ctx context.Context, raw string) (user.User, error) {
 	if !w.Enabled() {
 		if w != nil {
@@ -198,8 +203,8 @@ func (w *AppleWallet) holder(ctx context.Context, raw string) (user.User, error)
 		return user.User{}, err
 	}
 	if !found {
-		w.metrics.codes.add("ended")
-		return user.User{}, ErrInvalid
+		w.metrics.codes.add("revoked")
+		return user.User{}, ErrApplePassRevoked
 	}
 	u, err := activeUser(w.users.Get(ctx, pass.UserID))
 	if err != nil {
@@ -221,7 +226,7 @@ type appleWalletMetrics struct {
 func newAppleWalletMetrics() *appleWalletMetrics {
 	return &appleWalletMetrics{
 		codes: newWalletCounter("skylab_skypass_apple_wallet_codes_total", "outcome",
-			"accepted", "invalid", "ended", "inactive_account", "off"),
+			"accepted", "invalid", "revoked", "inactive_account", "off"),
 		passes: newWalletCounter("skylab_skypass_apple_wallet_passes_total", "outcome", "issued", "failed", "off"),
 		ended:  newWalletCounter("skylab_skypass_apple_wallet_ended_total", "reason", "member", "erasure"),
 	}

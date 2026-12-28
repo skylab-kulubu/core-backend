@@ -155,8 +155,9 @@ The order, as the Session door's, all before any code is read:
    reads too (DK).
 
 Then the code, with the Session scan's answers: `401 ticket_qr_invalid` /
-`ticket_qr_expired`, `410 ticket_qr_superseded`, `404` for another Event's
-Ticket or none. A second entry the same day is `409 already_entered` with
+`ticket_qr_expired`, `410 ticket_qr_superseded`, `410
+skypass_apple_pass_revoked` for a revoked Apple Wallet pass, `404` for
+another Event's Ticket or none. A second entry the same day is `409 already_entered` with
 `name` (who is already in). The desk: `404` none, `409 ambiguous_match`
 (title "Ambiguous Match") more than one, `400 door_query_required` for
 neither `personId` nor `query`, `400 door_target_invalid` for a `personId`

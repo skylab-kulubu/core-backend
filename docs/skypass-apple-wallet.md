@@ -38,7 +38,7 @@ Every call gives the **same pass** (the same `serialNumber` and code) with the c
 
 ### `DELETE /v1/skypass/wallet/apple`
 
-Ends the person's pass, for a lost or replaced phone: its code stops opening the door at once. The next `POST` makes a new pass with a new code. `204`, also when there was none. The ended pass stays on the phone until the person removes it there. `401`, `404`, `429` and `503` as above, except that an expired certificate does not stop it.
+Ends the person's pass, for a lost or replaced phone: its code stops opening the door at once (`410 skypass_apple_pass_revoked`). The next `POST` makes a new pass with a new code. `204`, also when there was none. The ended pass stays on the phone until the person removes it there. `401`, `404`, `429` and `503` as above, except that an expired certificate does not stop it.
 
 ## The code
 
@@ -62,8 +62,11 @@ The door comes first, for every credential: a caller who may not scan there gets
 
 | Status | `code` | Meaning |
 | --- | --- | --- |
-| 400 | `skypass_invalid` | not a code core signed, its pass has ended, or Apple Wallet is off |
-| 404 | | the holder is not active (deletion pending or erased) |
+| 400 | `skypass_invalid` | not a code core signed, or Apple Wallet is off |
+| 404 | | the holder is not active (deletion pending), as with the in-app SkyPass QR |
+| 410 | `skypass_apple_pass_revoked` | core signed the code, but its pass is revoked: its person ended it or was erased (core keeps no row, so it does not tell which). `detail`: "Bu kart iptal edilmiş; kişiden SkyApp'teki QR'ı açmasını iste." |
+
+**On `410 skypass_apple_pass_revoked` tell the staff:** the pass is revoked; ask the person to open the QR in SkyApp. It is said only once the signature is good, so a made-up code cannot ask which passes were revoked. The same on all four routes, and with `scannedAt`.
 
 A code is not spent by a scan. A second scan is the Ticket's own `409` (`already_checked_in`, `already_entered`).
 
@@ -82,7 +85,7 @@ A code is not spent by a scan. A second scan is the Ticket's own `409` (`already
 - **Lost phone, new phone:** the person ends the pass (`DELETE`) and adds it again.
 - **Deletion pending:** the code is refused from the moment the person asked, and no pass is made for them.
 - **Erasure:** the `erase_skypass_wallet` step ([account-lifecycle.md](account-lifecycle.md#durable-erasure-flow)) deletes the row, before Google's part and also while Apple Wallet is off. Apple holds no copy core would have to withdraw.
-- **SkyPass key rotated:** every pass's code stops, because its key follows the SkyPass key. The person presses the button again: the same pass comes back with a code of the new key and replaces the old one. There is no window in which both keys count (the Ticket QR has one, [ticket-qr.md](ticket-qr.md#key-rotation)).
+- **SkyPass key rotated:** every pass's code stops (`400 skypass_invalid`), because its key follows the SkyPass key. The person presses the button again: the same pass comes back with a code of the new key and replaces the old one. There is no window in which both keys count (the Ticket QR has one, [ticket-qr.md](ticket-qr.md#key-rotation)).
 - **Rolling core back:** an older core reads no Apple Wallet code. Its erasure leaves the row, which holds no name and whose code is refused after coming back.
 
 ## Settings
@@ -110,7 +113,7 @@ On `/v1/metrics` (internal only), without any person, pass or code:
 
 - `skylab_skypass_apple_wallet_enabled` (gauge)
 - `skylab_skypass_apple_wallet_certificate_remaining_seconds{certificate}`: `pass`, `wwdr`; negative once expired; only while on
-- `skylab_skypass_apple_wallet_codes_total{outcome}`: `accepted`, `invalid`, `ended`, `inactive_account`, `off`
+- `skylab_skypass_apple_wallet_codes_total{outcome}`: `accepted`, `invalid`, `revoked` (the `410`), `inactive_account`, `off`
 - `skylab_skypass_apple_wallet_passes_total{outcome}`: `issued`, `failed`, `off`
 - `skylab_skypass_apple_wallet_ended_total{reason}`: `member`, `erasure`
 

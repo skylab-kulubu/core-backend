@@ -202,15 +202,24 @@ func TestAppleWalletHTTP(t *testing.T) {
 		}
 	}
 
-	// Ended: 204, also twice, and the code is refused at once.
+	// Revoked: 204, also twice, and every door says so at once, also for a
+	// scan taken earlier. A code core did not sign does not hear it.
 	for range 2 {
 		if status, _, raw := d.do(app, fiber.MethodDelete, "/v1/skypass/wallet/apple", ""); status != fiber.StatusNoContent {
 			t.Fatalf("revoke %d %s", status, raw)
 		}
 	}
 	for path, app := range d.scanners() {
-		if status, _, raw := d.do(app, fiber.MethodPost, path, appleScan(code)); status != fiber.StatusBadRequest || appleProblem(raw) != "skypass_invalid" {
-			t.Errorf("%s with an ended pass: %d %s", path, status, raw)
+		scannedAt := `{"token":` + jsonString(code) + `,"scannedAt":` + jsonString(time.Now().Add(-time.Minute).Format(time.RFC3339)) + `}`
+		for name, body := range map[string]string{"now": appleScan(code), "earlier": scannedAt} {
+			if status, _, raw := d.do(app, fiber.MethodPost, path, body); status != fiber.StatusGone || appleProblem(raw) != "skypass_apple_pass_revoked" || !strings.Contains(string(raw), "Bu kart iptal edilmiş; kişiden SkyApp'teki QR'ı açmasını iste.") {
+				t.Errorf("%s with a revoked pass, scanned %s: %d %s", path, name, status, raw)
+			}
+		}
+		cut := strings.LastIndex(code, ".") + 1
+		forged := code[:cut] + base64.RawURLEncoding.EncodeToString(make([]byte, 64))
+		if status, _, raw := d.do(app, fiber.MethodPost, path, appleScan(forged)); status != fiber.StatusBadRequest || appleProblem(raw) != "skypass_invalid" {
+			t.Errorf("%s with a revoked pass's id and no signature: %d %s", path, status, raw)
 		}
 	}
 }
@@ -291,10 +300,14 @@ func TestSignedCodesAreNotInterchangeable(t *testing.T) {
 func TestAppleWalletCodeNeedsTheDoor(t *testing.T) {
 	t.Parallel()
 	d := newAppleDoor(t, true)
+	revoked := d.code()
+	if status, _, raw := d.do(d.app(d.holder), fiber.MethodDelete, "/v1/skypass/wallet/apple", ""); status != fiber.StatusNoContent {
+		t.Fatalf("revoke %d %s", status, raw)
+	}
 	code := d.code()
 	stranger := d.app(authn.Identity{ID: uuid.New(), Groups: []string{"/UYELER/ARGE/WEBLAB"}})
 	for path := range d.scanners() {
-		for name, token := range map[string]string{"good": code, "junk": "junk"} {
+		for name, token := range map[string]string{"good": code, "revoked": revoked, "junk": "junk"} {
 			if status, _, raw := d.do(stranger, fiber.MethodPost, path, appleScan(token)); status != fiber.StatusForbidden {
 				t.Errorf("%s with a %s code: %d %s", path, name, status, raw)
 			}
