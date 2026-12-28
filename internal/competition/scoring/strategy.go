@@ -243,6 +243,7 @@ func init() {
 	Register(Manual{})
 	Register(Problems{})
 	Register(Rubric{})
+	Register(CTF{})
 }
 
 // Register adds a strategy under its key. Two with one key is a mistake in

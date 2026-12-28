@@ -240,6 +240,8 @@ type service struct {
 	publicOff bool
 	// judges is set while judges score (WithJudging).
 	judges JudgeQueues
+	// flags is whether tasks are solved by their flags (WithFlags).
+	flags bool
 }
 
 // Option configures the Service.
@@ -262,6 +264,12 @@ func WithPublic(p *Public) Option {
 // Stage is made one.
 func WithJudging(judges JudgeQueues) Option {
 	return func(s *service) { s.judges = judges }
+}
+
+// WithFlags lets tasks solved by their flags score a Stage
+// (docs/competition-flags.md). Without it no Stage is made one.
+func WithFlags() Option {
+	return func(s *service) { s.flags = true }
 }
 
 func NewService(store Store, events event.Store, az authz.Authorizer, options ...Option) Service {
@@ -537,7 +545,7 @@ func (s *service) Copy(ctx context.Context, p authz.Principal, eventID uuid.UUID
 		return Competition{}, false, err
 	}
 	copied, err := s.store.Copy(ctx, CopyWrite{
-		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target), Judging: s.judges != nil,
+		ID: in.ID, SourceID: in.SourceID, EventID: target.ID, Name: in.Name, By: s.actor(p, target), Off: s.off(),
 	})
 	if errors.Is(err, ErrConflict) {
 		// Another request took the id meanwhile: the same copy, or not.
@@ -847,7 +855,7 @@ func (s *service) RestoreEntry(ctx context.Context, p authz.Principal, id, entry
 	if row.RevokedAt == nil {
 		return Entry{}, ErrConflict
 	}
-	if row.Source == scoring.SourceNative || row.Points == nil && row.Verdict == "" {
+	if row.Verdict == "" && (row.Points == nil || row.Source == scoring.SourceNative) {
 		return Entry{}, ErrStageNotManual
 	}
 	entrant, err := s.entrant(ctx, c.ID, row.EntrantID)

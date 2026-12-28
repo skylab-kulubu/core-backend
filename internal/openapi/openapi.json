@@ -1692,9 +1692,11 @@
                         "type": "string"
                     },
                     "kind": {
+                        "description": "Kind is hint for what a task's hint cost, which core writes itself.",
                         "enum": [
                             "penalty",
                             "bonus",
+                            "hint",
                             "tiebreak"
                         ],
                         "example": "penalty",
@@ -1709,7 +1711,7 @@
                         "type": "string"
                     },
                     "points": {
-                        "description": "Points is what a penalty takes off or a bonus adds, always positive;\nabsent on a tiebreak.",
+                        "description": "Points is what a penalty or a hint takes off or a bonus adds, always\npositive; absent on a tiebreak.",
                         "example": 10,
                         "type": "number"
                     },
@@ -2168,6 +2170,18 @@
                 },
                 "required": [
                     "reason"
+                ],
+                "type": "object"
+            },
+            "CompetitionFlagTryRequest": {
+                "properties": {
+                    "flag": {
+                        "example": "bayrak{ornek}",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "flag"
                 ],
                 "type": "object"
             },
@@ -2834,6 +2848,85 @@
                         "type": "string"
                     }
                 },
+                "type": "object"
+            },
+            "CompetitionTaskFlagRequest": {
+                "properties": {
+                    "caseInsensitive": {
+                        "example": false,
+                        "type": "boolean"
+                    },
+                    "flag": {
+                        "description": "Flag is a text, or a pattern that all of what is tried has to match.",
+                        "example": "bayrak{ornek}",
+                        "type": "string"
+                    },
+                    "type": {
+                        "enum": [
+                            "static",
+                            "regex"
+                        ],
+                        "example": "static",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "flag",
+                    "type"
+                ],
+                "type": "object"
+            },
+            "CompetitionTaskFlagsRequest": {
+                "properties": {
+                    "flags": {
+                        "items": {
+                            "$ref": "#/components/schemas/CompetitionTaskFlagRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "flags"
+                ],
+                "type": "object"
+            },
+            "CompetitionTaskHintRequest": {
+                "properties": {
+                    "cost": {
+                        "example": 50,
+                        "maximum": 1000000,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "id": {
+                        "description": "ID is that of a hint that stays; left out, the hint is a new one.",
+                        "format": "uuid",
+                        "type": "string"
+                    },
+                    "text": {
+                        "example": "Sayfanın başlıklarına bakın.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "text"
+                ],
+                "type": "object"
+            },
+            "CompetitionTaskHintsRequest": {
+                "properties": {
+                    "hints": {
+                        "items": {
+                            "$ref": "#/components/schemas/CompetitionTaskHintRequest"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "hints"
+                ],
                 "type": "object"
             },
             "CompetitionTeamImportRequest": {
@@ -8909,6 +9002,56 @@
                 },
                 "type": "object"
             },
+            "competition.EntrantAttempts": {
+                "properties": {
+                    "attempts": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.FlagAttempt"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "wrong": {
+                        "description": "Wrong stays when Attempts, the last one first, are deleted 90 days after\nthe Event.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.WrongFlags"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "competition.FlagAttempt": {
+                "properties": {
+                    "correct": {
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.FlagResult": {
+                "properties": {
+                    "attemptsLeft": {
+                        "description": "AttemptsLeft is MyTask's after it.",
+                        "example": 4,
+                        "type": "integer"
+                    },
+                    "correct": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "competition.HistoryEvent": {
                 "properties": {
                     "actorId": {
@@ -9812,6 +9955,23 @@
                 },
                 "type": "object"
             },
+            "competition.MyHint": {
+                "properties": {
+                    "cost": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "text": {
+                        "description": "Text is null until the Entrant opened it.",
+                        "example": "Sayfanın başlıklarına bakın.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.MyResult": {
                 "properties": {
                     "entrants": {
@@ -9878,6 +10038,75 @@
                     "versionsLeft": {
                         "example": 20,
                         "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyTask": {
+                "properties": {
+                    "attemptsLeft": {
+                        "description": "AttemptsLeft is how many wrong flags it may still try, null for any number.",
+                        "example": 4,
+                        "type": "integer"
+                    },
+                    "hints": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.MyHint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "example": "web-1",
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Çerez kavanozu",
+                        "type": "string"
+                    },
+                    "points": {
+                        "description": "Points is what it gives now; null for one whose value drops with its\nsolves while the Entrants may not see the table, or once a result is\npublished.",
+                        "example": 480,
+                        "type": "number"
+                    },
+                    "ready": {
+                        "type": "boolean"
+                    },
+                    "solvedAt": {
+                        "description": "SolvedAt is when the Entrant solved it, null while it has not.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyTasks": {
+                "properties": {
+                    "canTry": {
+                        "type": "boolean"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "tasks": {
+                        "description": "Tasks are none before the Stage begins.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.MyTask"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "tryRefusal": {
+                        "description": "TryRefusal is why not, the code a flag would be refused with.",
+                        "enum": [
+                            "competition_status",
+                            "flags_not_taken",
+                            "flags_not_open",
+                            "flags_closed"
+                        ],
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -11366,6 +11595,68 @@
                 },
                 "type": "object"
             },
+            "competition.Task": {
+                "properties": {
+                    "flags": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.TaskFlag"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "hints": {
+                        "items": {
+                            "$ref": "#/components/schemas/competition.TaskHint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "ready": {
+                        "description": "Ready is whether it can be solved: it has a flag, stored with the key core\nhas now.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TaskFlag": {
+                "properties": {
+                    "caseInsensitive": {
+                        "type": "boolean"
+                    },
+                    "type": {
+                        "enum": [
+                            "static",
+                            "regex"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TaskHint": {
+                "properties": {
+                    "cost": {
+                        "example": 50,
+                        "type": "integer"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "openedBy": {
+                        "description": "OpenedBy is how many Entrants opened it. One that somebody opened stays as\nit is.",
+                        "example": 3,
+                        "type": "integer"
+                    },
+                    "text": {
+                        "example": "Sayfanın başlıklarına bakın.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.TeamImport": {
                 "properties": {
                     "dryRun": {
@@ -11407,6 +11698,18 @@
                     },
                     "line": {
                         "example": 3,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.WrongFlags": {
+                "properties": {
+                    "itemId": {
+                        "type": "string"
+                    },
+                    "wrong": {
+                        "example": 7,
                         "type": "integer"
                     }
                 },
@@ -36198,6 +36501,105 @@
                 ]
             }
         },
+        "/competitions/{id}/stages/{stageId}/attempts": {
+            "get": {
+                "description": "entrantId yarışmacısının bu aşamadaki denemeleri, son denenen önce: hangi görev, ne zaman, doğru mu. Denenen metin saklanmaz, denemeyi takımdan kimin yaptığı da tutulmaz. attempts etkinlik bittikten 90 gün sonra silinir; wrong (görev başına yanlış deneme sayısı) kalır. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "listCompetitionFlagAttempts",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "query",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.EntrantAttempts"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da entrantId (invalid_query) geçersiz ya da eksik"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Bir yarışmacının bayrak denemelerini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}/stages/{stageId}/items": {
             "get": {
                 "description": "Aşamanın soruları kendi sırasıyla, arşivdekiler (archivedAt) dahil. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -36535,6 +36937,548 @@
                     }
                 ],
                 "summary": "Soruyu düzenle ya da arşivle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items/{itemId}/attempts": {
+            "post": {
+                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına bir bayrak dener. Doğruysa (correct true) görev çözülür ve puanı hemen yazılır. Yanlış denemeler sayılır: attemptsLeft görevde kalan haktır (sınır yoksa null). Yarışmacının aşamadaki yanlış denemeleri bir dakikada wrongPerMinute sayısına ulaşınca yeni deneme karşılaştırılmadan 429 flag_rate_limited döner (Retry-After, retryAfterSeconds); bir kişi ayrıca dakikada en çok 100 istek yapabilir. Denenen metin saklanmaz. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "tryCompetitionFlag",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görev",
+                        "in": "path",
+                        "name": "itemId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionFlagTryRequest",
+                                "description": "Denenen bayrak"
+                            }
+                        }
+                    },
+                    "description": "Denenen bayrak",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.FlagResult"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId ya da itemId (invalid_id) ya da gövde (invalid_body) geçersiz ya da bayrak boş ya da 500 karakterden uzun (competition_invalid; reason flag_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); görev aşamada yok ya da arşivde (item_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an bayrak denenmiyor (competition_status, flags_not_taken, flags_not_open, flags_closed), görev hazır değil (task_not_ready), çözülmüş (already_solved) ya da deneme hakkı bitmiş (flag_attempt_limit)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çok sık deneniyor (flag_rate_limited; retryAfterSeconds, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görev için bayrak dene",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items/{itemId}/flags": {
+            "put": {
+                "description": "Gövde görevin bayraklarının tamamıdır; boş liste hepsini kaldırır ve görev çözülemez olur. En çok 10 bayrak, her biri baştaki ve sondaki boşluklar atılınca 1–500 karakter; biri doğruysa görev çözülür. static aynen, regex (RE2 yazımı) denenenin tamamıyla eşleşmelidir. caseInsensitive büyük küçük harfe bakmaz. Bayrak düz metin saklanmaz ve hiçbir yanıtta dönmez; yarışmanın geçmişine içeriği olmadan yazılır. Görevi önceden çözenler çözmüş kalır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionTaskFlags",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görev",
+                        "in": "path",
+                        "name": "itemId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionTaskFlagsRequest",
+                                "description": "Bayrakların tamamı"
+                            }
+                        }
+                    },
+                    "description": "Bayrakların tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Task"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId ya da itemId (invalid_id) ya da gövde (invalid_body) geçersiz ya da bayrak hatalı (competition_invalid; reason: flag_type_invalid, flag_invalid, flag_pattern_invalid, too_many_flags)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found); görev aşamada yok ya da arşivde (item_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bayrakla puanlanmıyor (flags_not_taken) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görevin bayraklarını yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items/{itemId}/hints": {
+            "put": {
+                "description": "Gövde görevin ipuçlarının sırasıyla tamamıdır; id'siyle gelen kalır, id'siz gelen yenidir, gelmeyen silinir. En çok 10 ipucu, metin 1–2000 karakter, cost 0–1000000 tam puan (0 ücretsiz). Bir yarışmacının açtığı ipucunun metni ve bedeli değişmez, ipucu silinmez (409 hint_opened). Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionTaskHints",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görev",
+                        "in": "path",
+                        "name": "itemId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionTaskHintsRequest",
+                                "description": "İpuçlarının tamamı"
+                            }
+                        }
+                    },
+                    "description": "İpuçlarının tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Task"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId ya da itemId (invalid_id) ya da gövde (invalid_body) geçersiz ya da ipucu hatalı (competition_invalid; reason: hint_invalid, too_many_hints)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found); görev aşamada yok ya da arşivde (item_not_found); gönderilen id görevin ipucu değil (hint_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Açılmış ipucu değişiyor ya da siliniyor (hint_opened), aşama bayrakla puanlanmıyor (flags_not_taken) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 256 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görevin ipuçlarını yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/items/{itemId}/hints/{hintId}/open": {
+            "post": {
+                "description": "İpucunu çağıranın yarışmacısı (kendisi ya da takımı) için açar ve metnini döner. Bedeli (cost) yarışmacının puanından düşer: puan bedelden azsa açılmaz (409 hint_cost_not_covered). Açılmış ipucu yeniden istenirse puan düşmeden aynı metin döner. Çözülmüş görevin ipucu açılmaz (409 already_solved). Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "openCompetitionHint",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Görev",
+                        "in": "path",
+                        "name": "itemId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "İpucu",
+                        "in": "path",
+                        "name": "hintId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyHint"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id, stageId, itemId ya da hintId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); görev aşamada yok ya da arşivde (item_not_found); ipucu görevin değil (hint_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an ipucu açılmıyor (competition_status, flags_not_taken, flags_not_open, flags_closed), görev çözülmüş (already_solved) ya da puan yetmiyor (hint_cost_not_covered)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Çok sık isteniyor (flag_rate_limited; retryAfterSeconds, Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Görevin ipucunu aç",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -37553,6 +38497,197 @@
                     }
                 ],
                 "summary": "Teslimin durumunu belirle",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/tasks": {
+            "get": {
+                "description": "Bayrakla puanlanan aşamanın (strategy ctf) arşivde olmayan her sorusu için ne ayarlandığı: bayrakların türü (kendileri hiç kimseye dönmez), ipuçları metinleriyle ve kaç yarışmacının açtığı (openedBy). ready false ise görevde bayrak yok ya da core'un şimdiki anahtarıyla saklanmamış, yeniden yazılmalı; o görev çözülemez. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar okuyamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "listCompetitionTasks",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Task"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama bayrakla puanlanmıyor (flags_not_taken)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın görevlerini düzenleyici için listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/tasks/mine": {
+            "get": {
+                "description": "Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) gözünden görevler, sıralarıyla. Aşama başlamadan tasks boştur; aşama bitince görevler görünmeye devam eder. points görevin şu an verdiği puandır; değeri çözüldükçe düşen görevde, yarışmacılar tabloyu göremezken ve sonuç ilan edildikten sonra null'dır, tablo donmuşsa donduğu andaki değerdir. solvedAt yarışmacının çözdüğü an, attemptsLeft görevde kalan yanlış deneme hakkı (sınır yoksa null). İpucunun metni (text) yarışmacı açana kadar null'dır. ready false olan görev henüz çözülemez. canTry false ise tryRefusal nedenidir: competition_status, flags_not_taken, flags_not_open, flags_closed. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "listMyCompetitionTasks",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyTasks"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın görevlerini yarışmacı olarak al",
                 "tags": [
                     "Yarışmalar"
                 ]

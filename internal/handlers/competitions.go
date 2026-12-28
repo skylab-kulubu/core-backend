@@ -69,6 +69,12 @@ var competitionInputDetails = map[competition.InvalidReason]string{
 	competition.ErrStaffQueryTooLong:     fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxStaffQueryRunes),
 	competition.ErrStaffNotMember:        "Yalnız SKY LAB hesabı açık olanlar görevli olabilir.",
 	competition.ErrStaffNoAccount:        "Bu kişi henüz SKY LAB hesabıyla giriş yapmadı. Bir kez giriş yaptıktan sonra yeniden deneyin.",
+	competition.ErrFlagType:              "Bayrağın türü static ya da regex olur.",
+	competition.ErrFlag:                  fmt.Sprintf("Bayrağı en fazla %d karakterle, boş bırakmadan yazın.", competition.MaxFlagRunes),
+	competition.ErrFlagPattern:           "Bu düzenli ifade okunamıyor ya da boş metinle de eşleşiyor. İfadeyi düzeltin.",
+	competition.ErrTooManyFlags:          fmt.Sprintf("Bir görevin en fazla %d bayrağı olur.", competition.MaxFlags),
+	competition.ErrHint:                  fmt.Sprintf("İpucunun metni 1–%d karakter, bedeli 0–%d arası tam puan olur; aynı ipucu listede bir kez geçer.", competition.MaxHintRunes, competition.MaxHintCost),
+	competition.ErrTooManyHints:          fmt.Sprintf("Bir görevin en fazla %d ipucu olur.", competition.MaxHints),
 	competition.ErrCandidateQueryTooLong: fmt.Sprintf("Arama metnini en fazla %d karakter olacak şekilde kısaltın.", competition.MaxCandidateQueryRunes),
 }
 
@@ -1565,9 +1571,10 @@ type competitionAdjustmentDoc struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	Kind          string    `json:"kind" enums:"penalty,bonus,tiebreak" example:"penalty"`
-	// Points is what a penalty takes off or a bonus adds, always positive;
-	// absent on a tiebreak.
+	// Kind is hint for what a task's hint cost, which core writes itself.
+	Kind string `json:"kind" enums:"penalty,bonus,hint,tiebreak" example:"penalty"`
+	// Points is what a penalty or a hint takes off or a bonus adds, always
+	// positive; absent on a tiebreak.
 	Points *float64 `json:"points,omitempty" example:"10"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of.
 	AheadOf []uuid.UUID `json:"aheadOf,omitempty"`

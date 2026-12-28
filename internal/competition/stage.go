@@ -266,6 +266,10 @@ func (st Stage) takesVerdicts() bool { _, ok := st.verdictStrategy(); return ok 
 // judged reports whether judges score the Stage (docs/competition-judging.md).
 func (st Stage) judged() bool { return st.Strategy == scoring.StrategyRubric }
 
+// flagged reports whether tasks solved by their flags score the Stage
+// (docs/competition-flags.md).
+func (st Stage) flagged() bool { return st.Strategy == scoring.StrategyCTF }
+
 // liveItems are the Items that count, as the strategy reads them.
 func (st Stage) liveItems() []scoring.Item {
 	var out []scoring.Item
@@ -470,10 +474,22 @@ func (c Competition) fits(changed Stage, rows []audit.Data) error {
 	return nil
 }
 
-// Strategies leaves out the judges' while judging is off (WithJudging). A Stage
-// they score already stays one.
+// Strategies leaves out those that are off. A Stage one of them scores already
+// stays one.
 func (s *service) Strategies() []string {
-	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return key == scoring.StrategyRubric && s.judges == nil })
+	return slices.DeleteFunc(scoring.Keys(), func(key string) bool { return slices.Contains(s.off(), key) })
+}
+
+// off are the strategies no Stage can be given now: the judges' while judging
+// is (WithJudging), and that of tasks solved by their flags (WithFlags).
+func (s *service) off() (keys []string) {
+	if s.judges == nil {
+		keys = append(keys, scoring.StrategyRubric)
+	}
+	if !s.flags {
+		keys = append(keys, scoring.StrategyCTF)
+	}
+	return keys
 }
 
 func (s *service) UpdateStage(ctx context.Context, p authz.Principal, id, stageID uuid.UUID, in StageInput) (Competition, error) {

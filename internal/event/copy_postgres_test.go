@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/testpostgres"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -39,7 +40,7 @@ func newCopyDatabase(t *testing.T) copyDatabase {
 			t.Fatal(err)
 		}
 	}
-	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(false))
+	store := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(scoring.StrategyRubric, scoring.StrategyCTF))
 	d := copyDatabase{
 		pool: pool, store: store,
 		svc:   event.NewService(store, authz.NewAuthorizer(authz.DefaultPolicy())),
@@ -364,18 +365,25 @@ func TestPostgresCopyIntoAnotherTeam(t *testing.T) {
 	}
 }
 
-// A Stage judges score is scored by hand in the copy while judging is off.
-func TestPostgresCopyWhileJudgingIsOff(t *testing.T) {
+// A Stage of a strategy that is off is scored by hand in the copy.
+func TestPostgresCopyWhileAStrategyIsOff(t *testing.T) {
 	d := newCopyDatabase(t)
 	ctx := t.Context()
-	if _, err := d.pool.Exec(ctx, `UPDATE competition_stages SET strategy = 'rubric', config = '{"preset": "weighted"}' WHERE name = 'Ön eleme'`); err != nil {
-		t.Fatal(err)
-	}
 	for name, c := range map[string]struct {
-		judging bool
-		want    string
-	}{"Açıkken": {true, "rubric {\"preset\": \"weighted\"} 2"}, "Kapalıyken": {false, "manual {} 0"}} {
-		d.store.CopyCompetitionsWith(competition.CopyForEvent(c.judging))
+		strategy, config string
+		off              []string
+		want             string
+	}{
+		"Jüri açıkken":    {scoring.StrategyRubric, `{"preset": "weighted"}`, []string{scoring.StrategyCTF}, `rubric {"preset": "weighted"} 2`},
+		"Jüri kapalıyken": {scoring.StrategyRubric, `{"preset": "weighted"}`, []string{scoring.StrategyRubric}, `manual {} 0`},
+		"CTF açıkken":     {scoring.StrategyCTF, `{"preset": "ctfd-static"}`, []string{scoring.StrategyRubric}, `ctf {"preset": "ctfd-static"} 2`},
+		"CTF kapalıyken":  {scoring.StrategyCTF, `{"preset": "ctfd-static"}`, []string{scoring.StrategyRubric, scoring.StrategyCTF}, `manual {} 0`},
+	} {
+		if _, err := d.pool.Exec(ctx, `UPDATE competition_stages st SET strategy = $1, config = $2::jsonb FROM competitions c
+			WHERE c.id = st.competition_id AND c.event_id = $3 AND st.name = 'Ön eleme'`, c.strategy, c.config, d.source.ID); err != nil {
+			t.Fatal(err)
+		}
+		d.store.CopyCompetitionsWith(competition.CopyForEvent(c.off...))
 		in := copyIn(name, "2027-03-13T19:00:00+03:00")
 		in.IncludeCompetitions = true
 		copied, _, err := d.svc.Copy(ctx, d.yk, d.source.ID, in)

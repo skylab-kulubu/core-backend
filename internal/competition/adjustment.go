@@ -19,6 +19,9 @@ const (
 	AdjustmentPenalty = "penalty"
 	// AdjustmentBonus adds its points.
 	AdjustmentBonus = "bonus"
+	// AdjustmentHint takes off what a hint cost the Entrant that opened it
+	// (Flags.OpenHint). No organizer writes one.
+	AdjustmentHint = "hint"
 	// AdjustmentTiebreak is a decision made outside the contest: the
 	// Entrant ranks ahead of the ones it was tied with (AheadOf), until
 	// somebody else reaches the tie.
@@ -26,15 +29,15 @@ const (
 )
 
 // Adjustment is an organizer's correction of an Entrant's result with its
-// reason. It is a ledger row: only revoked, never edited or deleted.
+// reason, or what a hint cost it. It is a ledger row: only revoked, never edited or deleted.
 type Adjustment struct {
 	ID            uuid.UUID `json:"id"`
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
 	Kind          string    `json:"kind"`
-	// Points is what a penalty takes off or a bonus adds, always positive;
-	// absent on a tiebreak.
+	// Points is what a penalty or a hint takes off or a bonus adds, always
+	// positive; absent on a tiebreak.
 	Points *scoring.Points `json:"points,omitempty"`
 	// AheadOf are the Entrants a tiebreak puts its Entrant ahead of: the
 	// ones it shared its rank with when it was written. Later it orders
@@ -187,13 +190,13 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 	return standings, chain, err
 }
 
-// effect is what the adjustment does to the score: a penalty's points taken
-// off, a bonus's added, nothing for a tiebreak.
+// effect is what the adjustment does to the score: a penalty's and a hint's
+// points taken off, a bonus's added, nothing for a tiebreak.
 func (a Adjustment) effect() scoring.Points {
 	switch {
 	case a.Points == nil:
 		return 0
-	case a.Kind == AdjustmentPenalty:
+	case a.Kind == AdjustmentPenalty || a.Kind == AdjustmentHint:
 		return -*a.Points
 	case a.Kind == AdjustmentBonus:
 		return *a.Points

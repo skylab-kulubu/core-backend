@@ -193,7 +193,8 @@ type Entry struct {
 	CompetitionID uuid.UUID `json:"competitionId"`
 	StageID       uuid.UUID `json:"stageId"`
 	EntrantID     uuid.UUID `json:"entrantId"`
-	// Source is scoring.SourceManual or scoring.SourceImport.
+	// Source is scoring.SourceManual, scoring.SourceImport or, of a task solved
+	// by its flag, scoring.SourceNative.
 	Source string `json:"source"`
 	// ImportID is the import that wrote the row, ExternalRank the place its
 	// source gave the score; absent on a row typed in. A score that brings
@@ -343,9 +344,9 @@ type CopyWrite struct {
 	EventID  uuid.UUID
 	Name     *string
 	By       audit.Actor
-	// Judging is whether judges score (WithJudging): a judged Stage is scored by
-	// hand in the copy where they do not.
-	Judging bool
+	// Off are the strategies that are off (service.off): a Stage one of them
+	// scores is scored by hand in the copy.
+	Off []string
 }
 
 // CreateInput is a new Competition of an Event.

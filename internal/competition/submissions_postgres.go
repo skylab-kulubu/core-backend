@@ -37,6 +37,21 @@ func ownPlace(ctx context.Context, q querier, competitionID, stageID, person uui
 	return entrant, status, err
 }
 
+// lockPlace holds the person's Entrant in the Stage (ownPlace), and the
+// Competition shared: its status, its Stages with what scores them and who is
+// in it change under the same row, and the account's erasure holds it.
+func lockPlace(ctx context.Context, tx pgx.Tx, competitionID, stageID, person uuid.UUID) (uuid.UUID, Status, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM competitions WHERE id = $1 FOR SHARE`, competitionID); err != nil {
+		return uuid.Nil, "", err
+	}
+	entrant, status, err := ownPlace(ctx, tx, competitionID, stageID, person)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	_, err = tx.Exec(ctx, `SELECT 1 FROM competition_entrants WHERE id = $1 FOR NO KEY UPDATE`, entrant)
+	return entrant, status, err
+}
+
 func (s *PostgresSubmissions) Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (out MySubmissions, err error) {
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		entrant, status, err := ownPlace(ctx, tx, competitionID, stageID, person)

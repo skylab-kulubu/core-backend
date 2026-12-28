@@ -3864,6 +3864,23 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
+	// The flags of a task and what was tried (docs/competition-flags.md): every
+	// table, its rules, and what the reads need.
+	20261228220000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_item_hints_item_idx') IS NOT NULL
+		  AND to_regclass('public.competition_hint_openings_entrant_idx') IS NOT NULL
+		  AND to_regclass('public.competition_flag_attempts_entrant_idx') IS NOT NULL
+		  AND (
+			SELECT count(*) FROM pg_constraint
+			WHERE convalidated AND (conrelid, conname) IN (
+				(to_regclass('public.competition_item_secrets'), 'competition_item_secrets_secret_check'),
+				(to_regclass('public.competition_item_secrets'), 'competition_item_secrets_position_key'),
+				(to_regclass('public.competition_item_hints'), 'competition_item_hints_body_check'),
+				(to_regclass('public.competition_hint_openings'), 'competition_hint_openings_pkey'),
+				(to_regclass('public.competition_flag_attempts'), 'competition_flag_attempts_entrant_fkey'),
+				(to_regclass('public.competition_flag_counts'), 'competition_flag_counts_pkey'))
+		  ) = 6`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

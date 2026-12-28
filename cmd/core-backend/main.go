@@ -34,6 +34,7 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/clientip"
 	"github.com/skylab-kulubu/core-backend/internal/commpref"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
 	"github.com/skylab-kulubu/core-backend/internal/competitor"
 	"github.com/skylab-kulubu/core-backend/internal/consent"
 	"github.com/skylab-kulubu/core-backend/internal/consoleaudit"
@@ -422,12 +423,24 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
+	flagKey, err := competitionFlagsOn(os.Getenv, log.Printf)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// What a copied Competition cannot be scored with while it is off.
+	var unscored []string
+	if !judgingOn {
+		unscored = append(unscored, scoring.StrategyRubric)
+	}
+	if flagKey == nil {
+		unscored = append(unscored, scoring.StrategyCTF)
+	}
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
 	groupNames := teamcode.NewRules(authzPolicy)
 	users := user.NewPostgresStore(pool)
-	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(judgingOn))
+	events := event.NewPostgresStore(pool).CopyCompetitionsWith(competition.CopyForEvent(unscored...))
 	seasons := season.NewPostgresStore(pool)
 	tickets := ticket.NewPostgresStore(pool)
 	competitors := competitor.NewPostgresStore(pool)
@@ -1750,11 +1763,17 @@ func main() {
 	}
 	// Who scores that (docs/competition-judging.md).
 	var competitionJudging *competition.Judging
-	var judged []competition.Option
+	var scored []competition.Option
 	if judgingOn {
 		judges := competition.NewPostgresJudging(pool)
 		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
-		judged = append(judged, competition.WithJudging(judges))
+		scored = append(scored, competition.WithJudging(judges))
+	}
+	// The tasks solved by their flags (docs/competition-flags.md).
+	var competitionFlags *competition.Flags
+	if flagKey != nil {
+		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey))
+		scored = append(scored, competition.WithFlags())
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
@@ -2026,10 +2045,11 @@ func main() {
 		Competitors:            competitor.NewService(competitors, events, az, competitor.WithCompetitions(competitions)),
 		Media:                  mediaSvc,
 		URLs:                   urlSvc,
-		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(judged, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
+		Competitions:           competition.NewService(publicResults.Watch(competitions), events, az, append(scored, competition.WithOwnerTeams(ownerteam.New(teamTree, authzPolicy)), competition.WithStaffPeople(clubMembers), competition.WithPublic(publicResults))...),
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
+		CompetitionFlags:       competitionFlags,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,
