@@ -87,12 +87,14 @@ jobs:
             dockerfile: Dockerfile
             context: .
             platforms: linux/amd64,linux/arm64
+            stage: son
           # Its Dokploy application (ops/wizards/media-frame-wizard.sh in sky_lab_genel) is deployed
           # by the wizard, which redeploys it when the tag's image differs from the one running.
           - image: core-backend-media-frame
             dockerfile: Dockerfile.frame
             context: .
             platforms: linux/amd64,linux/arm64
+            stage: son
           # Its application (internal network only) is set up and deployed by its wizard in
           # sky_lab_genel/ops/wizards. linux/amd64 only: a dependency publishes no Linux aarch64
           # package.
@@ -100,12 +102,16 @@ jobs:
             dockerfile: pdf-tools/Dockerfile
             context: pdf-tools
             platforms: linux/amd64
-    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@a7b2b7b70a8fa42c08299fc6f6b0884966534f11 # v5.0.0
+            # Its packages come from a dated Debian snapshot: a fresh run would install the same ones.
+            stage: ""
+    uses: skylab-kulubu/e-skylab/.github/workflows/ghcr-yayin.yml@195ce6a56cdcb92b8826efe96d64ba8650f87e08 # v6.0.0
     with:
       imaj: ghcr.io/skylab-kulubu/${{ matrix.image }}
       baglam: ${{ matrix.context }}
       dockerfile: ${{ matrix.dockerfile }}
       platformlar: ${{ matrix.platforms }}
+      # The last stage, with its apk upgrade, runs on every build instead of coming from the cache.
+      onbelleksiz_asama: ${{ matrix.stage }}
       # The tested job above already waited for this tree's green Checks run; the tree tag is the
       # tested main image, and release wizards read the full-SHA and tree tags.
       kaynak_bulma: agac-etiketi

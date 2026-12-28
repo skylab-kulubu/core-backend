@@ -14,11 +14,11 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/core-backen
 # to disk (multipart spill, if any, goes to /tmp). Files mounted into the
 # container (the access gate's Redis client certificate and key, the RabbitMQ
 # CA) must be readable by uid 10001.
-FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS son
 RUN apk add --no-cache ca-certificates tzdata \
-# The base image still has BusyBox 1.38.0-r9; the apk upgrade takes its security
-# fix (CVE-2026-124747, 1.38.0-r12 and later). Drop it once the base image has it.
- && apk upgrade --no-cache busybox busybox-binsh ssl_client \
+# The apk upgrade takes every security fix that came after the base image; ghcr.yml
+# runs this stage without the build cache, so each build asks again.
+ && apk upgrade --no-cache \
  && adduser -D -H -u 10001 -s /sbin/nologin core
 WORKDIR /app
 COPY --from=builder /out/core-backend .
