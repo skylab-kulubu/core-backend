@@ -435,6 +435,11 @@ func main() {
 	if !authzPolicy.CompetitionMetric {
 		unscored = append(unscored, scoring.StrategyMetric)
 	}
+	teamSignupOn, err := onOff(os.Getenv, "COMPETITION_TEAM_SIGNUP")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition team signup: %s (COMPETITION_TEAM_SIGNUP)", onOffWord(teamSignupOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
@@ -1782,6 +1787,12 @@ func main() {
 		scored = append(scored, competition.WithPredictions())
 		worker("competition predictions", competition.NewPredictionScorer(predictions, files).Run(workers, log.Printf))
 	}
+	// The teams the competitors make themselves
+	// (docs/competition-team-signup.md).
+	var competitionTeamSignup *competition.TeamSignup
+	if teamSignupOn {
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, competition.NewPostgresTeamSignup(pool))
+	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
 	var workNotices *workspace.NoticeJob
@@ -2057,6 +2068,7 @@ func main() {
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
 		CompetitionPredictions: competitionPredictions,
+		CompetitionTeamSignup:  competitionTeamSignup,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,
 		FeedbackReminders:      feedbackInvites,

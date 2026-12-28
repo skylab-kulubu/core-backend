@@ -3864,6 +3864,29 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
+	// The teams competitors open themselves (docs/competition-team-signup.md):
+	// the mark on the team, its invitation code's digest and the lifecycle
+	// record's basis, NOT VALID in the first and validated in the second.
+	20261228200000: `
+		SELECT 1
+		WHERE to_regclass('public.competition_team_invites') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_schema = 'public' AND table_name = 'competition_entrants'
+			  AND column_name = 'opened_by_member' AND is_nullable = 'NO')
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.competition_team_invites_code_key') AND indisunique AND indisvalid)
+		  AND EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events')
+			  AND conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''entrant''%')`,
+	20261228200100: `
+		SELECT 1
+		WHERE EXISTS (
+			SELECT 1 FROM pg_constraint
+			WHERE conrelid = to_regclass('public.competition_audit_events') AND convalidated
+			  AND conname = 'competition_audit_events_actor_basis_check' AND pg_get_constraintdef(oid) LIKE '%''entrant''%')`,
 	// Files of predictions and the answer keys (docs/competition-predictions.md):
 	// both tables, a file's one row, and both Media roles.
 	20261228210000: `

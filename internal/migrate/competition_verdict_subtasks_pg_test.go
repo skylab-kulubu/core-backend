@@ -117,13 +117,13 @@ func TestLateMigrationsInEitherOrder(t *testing.T) {
 	}{
 		{"the subtasks of a verdict", []string{verdictSubtasksDown}, []string{verdictSubtasksVersion, verdictSubtasksValidateVersion}},
 		{"the News e-mail", []string{newsMailVersion + "_news_mail.down.sql"}, []string{newsMailVersion, newsMailValidateVersion}},
-		// The several Stages, the decisions on submissions, their removal and
-		// the judging came last and hold the imports' kinds too: they go with
-		// them.
-		{"the imports", []string{judgingRecordDown, submissionRemovedDown, submissionDecisionsDown, competitionAdvancementDown, competitionImportKindsDown, competitionImportsDown},
+		// The several Stages, the decisions on submissions, their removal, the
+		// judging and the competitors' own teams came last and hold the imports'
+		// kinds or widen what those hold: they go with them.
+		{"the imports", []string{teamSignupDown, judgingRecordDown, submissionRemovedDown, submissionDecisionsDown, competitionAdvancementDown, competitionImportKindsDown, competitionImportsDown},
 			[]string{competitionImportsVersion, competitionImportsValidateVersion, competitionImportKindsVersion, competitionImportKindsValidateVersion,
 				competitionAdvancementVersion, competitionAdvancementValidateVersion, submissionDecisionsVersion, submissionDecisionsValidateVersion,
-				submissionRemovedVersion, submissionRemovedValidateVersion, judgingRecordVersion, judgingRecordValidateVersion}},
+				submissionRemovedVersion, submissionRemovedValidateVersion, judgingRecordVersion, judgingRecordValidateVersion, teamSignupVersion, teamSignupValidateVersion}},
 		{"the sites a News asks", []string{newsSurfacePinsDown, newsSurfaceRequestsDown}, []string{newsSurfaceRequestsVersion, newsSurfacePinsVersion}},
 		{"who sees a table", []string{competitionVisibilityDown}, []string{competitionVisibilityVersion}},
 	} {
