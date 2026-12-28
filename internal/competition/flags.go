@@ -31,9 +31,12 @@ const (
 const (
 	MaxFlags     = 10
 	MaxFlagRunes = 500
-	MaxHints     = 10
-	MaxHintRunes = 2000
-	MaxHintCost  = 1_000_000
+	// MaxPatternSize is about how many steps a pattern may take: a character
+	// that comes n times is n of them.
+	MaxPatternSize = 1000
+	MaxHints       = 10
+	MaxHintRunes   = 2000
+	MaxHintCost    = 1_000_000
 )
 
 const (
@@ -85,8 +88,10 @@ var (
 // Flag is one of a task's, as an organizer sets it. Flag is never answered to
 // anyone.
 type Flag struct {
-	Type            string
-	Flag            string
+	Type string
+	Flag string
+	// CaseInsensitive takes i for I; İ and ı are themselves alone, in a text as
+	// in a pattern.
 	CaseInsensitive bool
 }
 
@@ -99,8 +104,7 @@ func (f Flag) clean() (Flag, error) {
 	switch f.Type {
 	case FlagStatic:
 	case FlagRegex:
-		// One that nothing at all matches gives the task away.
-		if pattern, err := flagPattern(f.Flag, f.CaseInsensitive); err != nil || pattern.MatchString("") {
+		if !f.validPattern() {
 			return Flag{}, ErrFlagPattern
 		}
 	default:
@@ -242,7 +246,9 @@ type FlagStore interface {
 	// ErrHintOpened for one that was opened and changed or left out.
 	SetHints(ctx context.Context, w TaskWrite, hints []Hint) error
 	Attempts(ctx context.Context, competitionID, stageID, entrantID uuid.UUID) (EntrantAttempts, error)
-	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (MyTasks, error)
+	// Mine is told whether the public pages are on: without them the Entrants see
+	// no table, nor what says how many solved a task.
+	Mine(ctx context.Context, competitionID, stageID, person uuid.UUID, public bool) (MyTasks, error)
 	// Try reads whether the Stage takes the flag under the lock it writes with,
 	// by the database's clock; *FlagRateError.
 	Try(ctx context.Context, try FlagTry) (FlagResult, error)
@@ -256,8 +262,13 @@ type Flags struct {
 	store        FlagStore
 }
 
-func NewFlags(competitions Store, events event.Store, az authz.Authorizer, store FlagStore) *Flags {
-	return &Flags{competitions: &service{store: competitions, events: events, authz: az}, store: store}
+// NewFlags takes WithPublic alone of the options.
+func NewFlags(competitions Store, events event.Store, az authz.Authorizer, store FlagStore, opts ...Option) *Flags {
+	s := &service{store: competitions, events: events, authz: az}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return &Flags{competitions: s, store: store}
 }
 
 // Mine is the Stage for one of its Entrants.
@@ -266,7 +277,7 @@ func (s *Flags) Mine(ctx context.Context, p authz.Principal, id, stageID uuid.UU
 	if err != nil {
 		return MyTasks{}, err
 	}
-	return s.store.Mine(ctx, id, stageID, person)
+	return s.store.Mine(ctx, id, stageID, person, !s.competitions.publicOff)
 }
 
 // Try is a flag the caller tries for their Entrant.
@@ -291,8 +302,8 @@ func (s *Flags) OpenHint(ctx context.Context, p authz.Principal, id, stageID, it
 }
 
 // organizer is the Competition for one of its organizers. One who competes in it
-// neither reads the hints and the attempts before a result is published
-// (ErrCompetesHere) nor, as change says, changes them.
+// reads the hints and the attempts only once a result is published and while it
+// does not run, and never, as change says, changes them (ErrCompetesHere).
 func (s *Flags) organizer(ctx context.Context, p authz.Principal, id uuid.UUID, change bool) (Competition, audit.Actor, error) {
 	if _, err := ownID(p); err != nil {
 		return Competition{}, audit.Actor{}, err
@@ -301,7 +312,7 @@ func (s *Flags) organizer(ctx context.Context, p authz.Principal, id uuid.UUID, 
 	if err != nil {
 		return Competition{}, audit.Actor{}, err
 	}
-	if change || c.LatestResult == nil {
+	if change || c.LatestResult == nil || c.Status == StatusRunning {
 		if competes, err := s.competitions.competes(ctx, p, c.ID); err != nil {
 			return Competition{}, audit.Actor{}, err
 		} else if competes {

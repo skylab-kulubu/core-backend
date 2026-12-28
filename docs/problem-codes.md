@@ -480,7 +480,7 @@ Entrant is named twice.
 | `item_name_invalid` | questions | `name` is longer than 200 characters or has a NUL character. |
 | `item_config_invalid` | questions, Stage | The strategy does not take the question's setting; `fields` names what is wrong. |
 | `flag_type_invalid`, `flag_invalid` | flags, trying one | The flag is neither `static` nor `regex`; or it is empty, over 500 characters or no text. |
-| `flag_pattern_invalid` | flags | The pattern is not one Go (RE2) reads, or it matches the empty text. |
+| `flag_pattern_invalid` | flags | The pattern is not one Go (RE2) reads, it matches the empty text, or it is longer than 1000 with its repetitions written out. |
 | `too_many_flags`, `too_many_hints` | flags, hints | More than 10 on a question. |
 | `hint_invalid` | hints | A hint's text is empty or over 2000 characters, its cost is not 0–1 000 000, or its `id` comes twice. |
 | `item_position_invalid` | questions | `position` is not a place in the list. |

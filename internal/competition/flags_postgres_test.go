@@ -31,22 +31,30 @@ type solving struct {
 func newSolving(t *testing.T, names ...string) solving {
 	t.Helper()
 	f, pool := postgresFixture(t)
-	s := solving{pool: pool}
-	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithFlags())
-	s.flags = s.keyed(t, f, "a")
-	s.several = f.several(t, names...)
+	s := solvingOf(t, f, pool)
+	s.several = s.fixture.several(t, names...)
 	s.change(t, `{"preset":"ctfd-dynamic"}`)
 	return s
 }
 
+// solvingOf are the tasks of f's Competitions, of none yet.
+func solvingOf(t *testing.T, f fixture, pool *pgxpool.Pool) solving {
+	t.Helper()
+	s := solving{pool: pool}
+	f.svc = competition.NewService(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.WithFlags())
+	s.flags = s.keyed(t, f, "a")
+	s.fixture = f
+	return s
+}
+
 // keyed are the tasks as a core with that key serves them.
-func (s solving) keyed(t *testing.T, f fixture, secret string) *competition.Flags {
+func (s solving) keyed(t *testing.T, f fixture, secret string, opts ...competition.Option) *competition.Flags {
 	t.Helper()
 	key, err := competition.NewFlagKey(bytes.Repeat([]byte(secret), competition.FlagKeyBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return competition.NewFlags(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresFlags(s.pool, key))
+	return competition.NewFlags(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresFlags(s.pool, key), opts...)
 }
 
 func (s solving) change(t *testing.T, config string) {
@@ -572,6 +580,142 @@ func TestPostgresFlagsOfAnOrganizerWhoCompetes(t *testing.T) {
 			t.Errorf("writes %s: %v", what, err)
 		}
 	}
+	// Flags are taken again while it runs again.
+	if _, err := s.svc.Reopen(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	for what, err := range reads() {
+		if !errors.Is(err, competition.ErrCompetesHere) {
+			t.Errorf("reads %s once it runs again: %v", what, err)
+		}
+	}
+}
+
+// Nor does one who tried to stop competing, whichever way they came in.
+func TestPostgresAnOrganizerDoesNotStopSolving(t *testing.T) {
+	g := newSignup(t)
+	ctx := t.Context()
+	c, err := g.svc.Get(ctx, agcLeader, g.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := solvingOf(t, g.fixture, g.pool)
+	s.id, s.first = g.id, c.Stages[0].ID
+	s.change(t, `{"preset":"ctfd-dynamic"}`)
+	web := s.task(t, "web-1", `{}`)
+	s.hints(t, web, competition.Hint{Text: "Üç harfli"})
+	ada := g.someone(t, "Ada")
+	s.people = map[string]authz.Principal{"Ada": ada}
+	team := g.opened(t, ada, "Kediler").Team.ID
+	organizers := g.competingOrganizers(t)
+	if _, err := s.svc.Start(ctx, agcLeader, s.id); err != nil {
+		t.Fatal(err)
+	}
+	s.solve(t, "Ada", web, "sky{web-1}")
+	closedToThem(t, organizers, map[string]func(authz.Principal) error{
+		"the hints": func(p authz.Principal) error {
+			_, err := s.flags.Tasks(ctx, p, s.id, s.first)
+			return err
+		},
+		"what a team tried": func(p authz.Principal) error {
+			_, err := s.flags.Attempts(ctx, p, s.id, s.first, team)
+			return err
+		},
+	})
+	refusedThem(t, organizers, map[string]func(authz.Principal) error{
+		"sets a flag": func(p authz.Principal) error {
+			_, err := s.flags.SetFlags(ctx, p, s.id, s.first, web, []competition.Flag{{Type: competition.FlagStatic, Flag: "kolay"}})
+			return err
+		},
+		"sets a hint": func(p authz.Principal) error {
+			_, err := s.flags.SetHints(ctx, p, s.id, s.first, web, nil)
+			return err
+		},
+	})
+}
+
+// What a hint cost goes with its task and comes back with it, in the table a
+// moment ago too.
+func TestPostgresTheHintOfAnArchivedTask(t *testing.T) {
+	s := newSolving(t, "Ada", "Grace").alone(t)
+	ctx := t.Context()
+	web, kripto, pwn := s.task(t, "web-1", `{"value":{"type":"static","points":300}}`), s.task(t, "kripto-1", `{}`), s.task(t, "pwn-1", `{}`)
+	paid := s.hints(t, kripto, competition.Hint{Cost: 100, Text: "Üç harfli"})[0].ID
+	dear := s.hints(t, pwn, competition.Hint{Cost: 250, Text: "Yığına bakın"})[0].ID
+	s.solve(t, "Ada", web, "sky{web-1}")
+	if _, err := s.open(t, "Ada", kripto, paid); err != nil {
+		t.Fatal(err)
+	}
+	late := pts(5)
+	if _, err := s.svc.Adjust(ctx, agcLeader, s.id, competition.AdjustmentInput{StageID: &s.first, EntrantID: s.entrants["Ada"], Kind: competition.AdjustmentPenalty, Points: &late, Reason: "Geç geldi"}); err != nil {
+		t.Fatal(err)
+	}
+	archived := func(yes bool) {
+		t.Helper()
+		if _, err := s.svc.UpdateItem(ctx, agcLeader, s.id, s.first, kripto, competition.ItemInput{Archived: &yes, Reason: "Bozuk"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stands := func(what, table string, adjusted float64) {
+		t.Helper()
+		if got := s.table(t, s.first); got != table {
+			t.Errorf("%s: %s, want %s", what, got, table)
+		}
+		board, err := s.svc.LeaderboardAt(ctx, agcLeader, s.id, &s.first, nil)
+		if err != nil || board.Rows[0].Adjustments == nil || *board.Rows[0].Adjustments != -pts(adjusted) || *board.Rows[0].RawScore != pts(300) {
+			t.Errorf("%s: %+v, %v", what, board.Rows, err)
+		}
+	}
+	stands("with its task", "1 Ada 195, - Grace", 105)
+	_, err := s.open(t, "Ada", pwn, dear)
+	wantFlagRefusal(t, "a hint the rest does not pay for", err, competition.HintTooDear)
+	before := pause()
+	archived(true)
+	stands("with its task archived", "1 Ada 295, - Grace", 5)
+	then, err := s.svc.LeaderboardAt(ctx, agcLeader, s.id, &s.first, &before)
+	if err != nil || *then.Rows[0].Score != pts(195) {
+		t.Errorf("the table before that: %+v, %v", then, err)
+	}
+	if list, err := s.svc.Adjustments(ctx, agcLeader, s.id); err != nil || len(list) != 2 || list[0].RevokedAt != nil {
+		t.Errorf("it stays in the list: %+v, %v", list, err)
+	}
+	archived(false)
+	stands("with its task brought back", "1 Ada 195, - Grace", 105)
+	// What it gives back pays for another hint.
+	archived(true)
+	if _, err := s.open(t, "Ada", pwn, dear); err != nil {
+		t.Errorf("a hint the rest pays for: %v", err)
+	}
+}
+
+// An organizer who sets the flags while somebody tries one holds up nobody, and
+// no try is lost or told twice.
+func TestPostgresTheFlagsChangeMeanwhile(t *testing.T) {
+	s := newSolving(t, "Ada")
+	s.change(t, `{"preset":"ctfd-dynamic","wrongPerMinute":60}`)
+	web := s.task(t, "web-1", `{}`)
+	const times = 20
+	var group sync.WaitGroup
+	group.Go(func() {
+		for i := range times {
+			flags := []competition.Flag{{Type: competition.FlagRegex, Flag: fmt.Sprintf(`sky\{%d+\}`, i)}, {Type: competition.FlagStatic, Flag: "sky{web-1}"}}
+			if _, err := s.flags.SetFlags(t.Context(), agcLeader, s.id, s.first, web, flags); err != nil {
+				t.Errorf("set %d: %v", i, err)
+			}
+		}
+	})
+	group.Go(func() {
+		for i := range times {
+			if got, err := s.flags.Try(t.Context(), s.people["Ada"], s.id, s.first, web, "yanlış"); err != nil || got.Correct {
+				t.Errorf("try %d: %+v, %v", i, got, err)
+			}
+		}
+	})
+	group.Wait()
+	if n := s.count(t, `SELECT count(*) FROM competition_flag_attempts`); n != times {
+		t.Errorf("%d tries are kept, want %d", n, times)
+	}
+	s.solve(t, "Ada", web, "sky{web-1}")
 }
 
 // A solve an organizer takes back is none, for the values too: the Entrant may
@@ -617,6 +761,21 @@ func TestPostgresTaskValuesFollowTheTable(t *testing.T) {
 	s.shown(t, competition.StageInput{Visibility: new(competition.VisibilityParticipants)})
 	if got := s.worth(t, "Alan"); got != "web-1 480" {
 		t.Errorf("live: %s", got)
+	}
+	// They see no table while the public pages are off, or the Event is a draft.
+	on := s.flags
+	s.flags = s.keyed(t, s.fixture, "a", competition.WithPublic(nil))
+	if got := s.worth(t, "Alan"); got != "web-1 ?" {
+		t.Errorf("without the public pages: %s", got)
+	}
+	s.flags = on
+	for _, status := range []string{"draft", "published"} {
+		if _, err := s.pool.Exec(t.Context(), `UPDATE events SET status = $1`, status); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := s.worth(t, "Alan"), map[string]string{"draft": "web-1 ?", "published": "web-1 480"}[status]; got != want {
+			t.Errorf("its Event %s: %s, want %s", status, got, want)
+		}
 	}
 	s.shown(t, competition.StageInput{Visibility: new(competition.VisibilityFrozen), FreezeAt: optional.Field[time.Time]{Set: true, Value: freeze}})
 	s.solve(t, "Alan", web, "sky{web-1}")

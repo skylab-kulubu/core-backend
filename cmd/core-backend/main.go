@@ -1797,7 +1797,7 @@ func main() {
 	// The tasks solved by their flags (docs/competition-flags.md).
 	var competitionFlags *competition.Flags
 	if flagKey != nil {
-		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey))
+		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey), competition.WithPublic(publicResults))
 		scored = append(scored, competition.WithFlags())
 	}
 	// The teams the competitors make themselves

@@ -21,6 +21,9 @@ func flagKey(t *testing.T, secret string) *FlagKey {
 func TestFlagKeyOpens(t *testing.T) {
 	t.Parallel()
 	key, other, item := flagKey(t, "a"), flagKey(t, "b"), uuid.New()
+	// i and I are one letter, İ and ı two others, however the flag is written.
+	turkish := []string{"bayrak{iıİIŞ}", "BAYRAK{Iıİiş}"}
+	notTurkish := []string{"bayrak{ııİiş}", "bayrak{iiİiş}", "bayrak{iıiiş}", "bayrak{iıIiş}", "bayrak{iıİis}"}
 	for name, tc := range map[string]struct {
 		flags        []Flag
 		right, wrong []string
@@ -29,8 +32,10 @@ func TestFlagKeyOpens(t *testing.T) {
 		"Harf büyüklüğü önemsiz": {[]Flag{{Type: FlagStatic, Flag: "Bayrak{Ada}", CaseInsensitive: true}}, []string{"bayrak{ada}", "BAYRAK{ADA}"}, []string{"bayrak{ad}"}},
 		"Desen": {[]Flag{{Type: FlagRegex, Flag: `bayrak\{\d{4}\}|yedek`}}, []string{"bayrak{1234}", "yedek"},
 			[]string{"bayrak{123}", "xbayrak{1234}", "bayrak{1234}\n", "bayrak{1234}yedek", "YEDEK", `bayrak\{\d{4}\}|yedek`}},
-		"Desen, harf büyüklüğü önemsiz": {[]Flag{{Type: FlagRegex, Flag: `bayrak\{[a-f]+\}`, CaseInsensitive: true}}, []string{"BAYRAK{ABC}"}, []string{"bayrak{xyz}"}},
-		"Birden çok":                    {[]Flag{{Type: FlagStatic, Flag: "bir"}, {Type: FlagRegex, Flag: "iki+"}, {Type: FlagStatic, Flag: "üç"}}, []string{"bir", "ikiii", "üç"}, []string{"dört"}},
+		"Desen, harf büyüklüğü önemsiz":        {[]Flag{{Type: FlagRegex, Flag: `bayrak\{[a-f]+\}`, CaseInsensitive: true}}, []string{"BAYRAK{ABC}"}, []string{"bayrak{xyz}"}},
+		"Türkçe metin, harf büyüklüğü önemsiz": {[]Flag{{Type: FlagStatic, Flag: "bayrak{Iıİiş}", CaseInsensitive: true}}, turkish, notTurkish},
+		"Türkçe desen, harf büyüklüğü önemsiz": {[]Flag{{Type: FlagRegex, Flag: `bayrak\{Iıİiş\}`, CaseInsensitive: true}}, turkish, notTurkish},
+		"Birden çok": {[]Flag{{Type: FlagStatic, Flag: "bir"}, {Type: FlagRegex, Flag: "iki+"}, {Type: FlagStatic, Flag: "üç"}}, []string{"bir", "ikiii", "üç"}, []string{"dört"}},
 	} {
 		var locked []lockedFlag
 		for _, f := range tc.flags {
@@ -98,6 +103,7 @@ func TestFlagsThatAreNone(t *testing.T) {
 		"Desen çerçeveden çıkıyor": {Flag{Type: FlagRegex, Flag: "a)|(b"}, ErrFlagPattern},
 		"Desen boşla eşleşiyor":    {Flag{Type: FlagRegex, Flag: "a?"}, ErrFlagPattern},
 		"Desen çok büyük":          {Flag{Type: FlagRegex, Flag: "((a{100}){100}){100}"}, ErrFlagPattern},
+		"Desen açılınca uzun":      {Flag{Type: FlagRegex, Flag: `\w{400}(ab|c){200,300}`}, ErrFlagPattern},
 	} {
 		if _, err := tc.flag.clean(); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
@@ -105,5 +111,30 @@ func TestFlagsThatAreNone(t *testing.T) {
 	}
 	if f, err := (Flag{Type: FlagStatic, Flag: "  bayrak \n"}).clean(); err != nil || f.Flag != "bayrak" {
 		t.Errorf("%+v, %v", f, err)
+	}
+	for _, pattern := range []string{`bayrak\{[a-f0-9]{64}\}`, `[\pL_]{1,900}`, strings.Repeat("ş", MaxFlagRunes)} {
+		if _, err := (Flag{Type: FlagRegex, Flag: pattern, CaseInsensitive: true}).clean(); err != nil {
+			t.Errorf("%s: %v", pattern, err)
+		}
+	}
+}
+
+// Case is the same to a text and to a pattern, letter by letter.
+func TestCaseIsOneRule(t *testing.T) {
+	t.Parallel()
+	key, item := flagKey(t, "a"), uuid.New()
+	letters := []rune("aAiIıİsSſkK\u212aşŞğĞüÜöÖçÇßẞσΣςéÉ1_")
+	for _, set := range letters {
+		text := []lockedFlag{key.lock(item, Flag{Type: FlagStatic, Flag: string(set), CaseInsensitive: true})}
+		pattern := []lockedFlag{key.lock(item, Flag{Type: FlagRegex, Flag: string(set), CaseInsensitive: true})}
+		for _, tried := range letters {
+			one, err := key.opens(item, text, string(tried))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if other, err := key.opens(item, pattern, string(tried)); err != nil || one != other {
+				t.Errorf("%c for %c: %t as a text, %t as a pattern, %v", tried, set, one, other, err)
+			}
+		}
 	}
 }

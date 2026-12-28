@@ -206,10 +206,14 @@ func TestPostgresNoCodeOpensAJudgedScore(t *testing.T) {
 func TestPostgresEveryScoreOfAnEntrantIsKnown(t *testing.T) {
 	_, pool := postgresFixture(t)
 	scores := map[string]bool{
-		"competition_submissions":          true,
-		"competition_adjustments":          true,
-		"competition_judge_scores":         true,
-		"competition_predictions":          true,
+		"competition_submissions":  true,
+		"competition_adjustments":  true,
+		"competition_judge_scores": true,
+		"competition_predictions":  true,
+		// A solve is in the ledger, what a hint cost among the adjustments.
+		"competition_flag_attempts":        false,
+		"competition_flag_counts":          false,
+		"competition_hint_openings":        false,
 		"competition_entrant_members":      false,
 		"competition_team_invites":         false,
 		"competition_submission_versions":  false,

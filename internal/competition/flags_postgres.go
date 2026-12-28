@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/competition/scoring"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
 // PostgresFlags is the FlagStore.
@@ -258,9 +259,10 @@ func queryOpened(ctx context.Context, q querier, entrantID uuid.UUID) (map[uuid.
 
 // queryWorth is what the Stage's tasks give now, but for those whose value says
 // how many solved them while the Entrants may not see that: the table is hidden
-// from them, another Stage's is shown, or a result is published. A frozen
-// table's tasks give what they did then.
-func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stage, tasks map[uuid.UUID]scoring.Task, now time.Time) (map[uuid.UUID]scoring.Points, error) {
+// from them, another Stage's is shown, or a result is published. public is
+// whether the public pages, where they see it, are on. A frozen table's tasks
+// give what they did then.
+func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stage, tasks map[uuid.UUID]scoring.Task, public bool, now time.Time) (map[uuid.UUID]scoring.Points, error) {
 	out, dynamic := map[uuid.UUID]scoring.Points{}, false
 	for id, task := range tasks {
 		if task.Dynamic() {
@@ -269,7 +271,7 @@ func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stag
 			out[id] = task.Worth(0)
 		}
 	}
-	if !dynamic {
+	if !dynamic || !public {
 		return out, nil
 	}
 	c, err := scanCompetition(q.QueryRow(ctx, `SELECT `+competitionCols+` FROM competitions WHERE id = $1`, competitionID))
@@ -281,7 +283,11 @@ func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stag
 		return nil, err
 	}
 	c = list[0]
-	view := tableView(c, true, now)
+	var shown bool
+	if err := q.QueryRow(ctx, `SELECT status = $2 AND archived_at IS NULL FROM events WHERE id = $1`, c.EventID, event.StatusPublished).Scan(&shown); err != nil {
+		return nil, err
+	}
+	view := tableView(c, shown, now)
 	if !view.to(AudienceParticipants) || view.State == TablePublished || c.shownStage().ID != st.ID {
 		return out, nil
 	}
@@ -316,7 +322,7 @@ func queryWorth(ctx context.Context, q querier, competitionID uuid.UUID, st Stag
 	return out, nil
 }
 
-func (s *PostgresFlags) Mine(ctx context.Context, competitionID, stageID, person uuid.UUID) (out MyTasks, err error) {
+func (s *PostgresFlags) Mine(ctx context.Context, competitionID, stageID, person uuid.UUID, public bool) (out MyTasks, err error) {
 	err = pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		entrant, status, err := ownPlace(ctx, tx, competitionID, stageID, person)
 		if err != nil {
@@ -341,7 +347,7 @@ func (s *PostgresFlags) Mine(ctx context.Context, competitionID, stageID, person
 				return err
 			}
 		}
-		worth, err := queryWorth(ctx, tx, competitionID, st, settings, now)
+		worth, err := queryWorth(ctx, tx, competitionID, st, settings, public, now)
 		if err != nil {
 			return err
 		}
@@ -430,13 +436,37 @@ func lockTask(ctx context.Context, tx pgx.Tx, competitionID, stageID, itemID, pe
 	return t, err
 }
 
-func (s *PostgresFlags) Try(ctx context.Context, try FlagTry) (out FlagResult, err error) {
+// errFlagsChanged is a flag compared with the ones an organizer just replaced.
+var errFlagsChanged = errors.New("competition: the task's flags changed")
+
+func (s *PostgresFlags) Try(ctx context.Context, try FlagTry) (FlagResult, error) {
+	for {
+		// Compared before anything is locked, for a pattern has to be compiled.
+		// What it gives is told only once nothing refuses the try.
+		all, err := queryFlags(ctx, s.pool, try.ItemID)
+		if err != nil {
+			return FlagResult{}, err
+		}
+		flags, right := all[try.ItemID], false
+		if s.key.locked(flags) {
+			if right, err = s.key.opens(try.ItemID, flags, try.Flag); err != nil {
+				return FlagResult{}, err
+			}
+		}
+		if out, err := s.try(ctx, try, flags, right); !errors.Is(err, errFlagsChanged) {
+			return out, err
+		}
+	}
+}
+
+// try writes that the flag is right or not, as it was compared with flags.
+func (s *PostgresFlags) try(ctx context.Context, try FlagTry, flags []lockedFlag, right bool) (out FlagResult, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		t, err := lockTask(ctx, tx, try.CompetitionID, try.StageID, try.ItemID, try.Person)
 		if err != nil {
 			return err
 		}
-		flags, err := queryFlags(ctx, tx, try.ItemID)
+		set, err := queryFlags(ctx, tx, try.ItemID)
 		if err != nil {
 			return err
 		}
@@ -452,7 +482,9 @@ func (s *PostgresFlags) Try(ctx context.Context, try FlagTry) (out FlagResult, e
 		switch {
 		case t.solved:
 			return TaskSolved
-		case !s.key.locked(flags[try.ItemID]):
+		case !slices.EqualFunc(set[try.ItemID], flags, lockedFlag.same):
+			return errFlagsChanged
+		case !s.key.locked(flags):
 			return TaskNotReady
 		case setting.MaxAttempts > 0 && wrong >= setting.MaxAttempts:
 			return AttemptsUsed
@@ -460,9 +492,7 @@ func (s *PostgresFlags) Try(ctx context.Context, try FlagTry) (out FlagResult, e
 		if err := refuseHaste(ctx, tx, t, try.CompetitionID, setting.WrongPerMinute); err != nil {
 			return err
 		}
-		if out.Correct, err = s.key.opens(try.ItemID, flags[try.ItemID], try.Flag); err != nil {
-			return err
-		}
+		out.Correct = right
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO competition_flag_attempts (id, competition_id, stage_id, item_id, entrant_id, submitted_at, correct)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`,

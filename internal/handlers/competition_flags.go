@@ -180,7 +180,7 @@ func (h *CompetitionFlagHandler) Tasks(c fiber.Ctx) error {
 // SetFlags is PUT /v1/competitions/{id}/stages/{stageId}/items/{itemId}/flags.
 //
 //	@Summary		Görevin bayraklarını yaz
-//	@Description	Gövde görevin bayraklarının tamamıdır; boş liste hepsini kaldırır ve görev çözülemez olur. En çok 10 bayrak, her biri baştaki ve sondaki boşluklar atılınca 1–500 karakter; biri doğruysa görev çözülür. static aynen, regex (RE2 yazımı) denenenin tamamıyla eşleşmelidir. caseInsensitive büyük küçük harfe bakmaz. Bayrak düz metin saklanmaz ve hiçbir yanıtta dönmez; yarışmanın geçmişine içeriği olmadan yazılır. Görevi önceden çözenler çözmüş kalır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
+//	@Description	Gövde görevin bayraklarının tamamıdır; boş liste hepsini kaldırır ve görev çözülemez olur. En çok 10 bayrak, her biri baştaki ve sondaki boşluklar atılınca 1–500 karakter; biri doğruysa görev çözülür. static aynen, regex (RE2 yazımı) denenenin tamamıyla eşleşmelidir. Desenin tekrarları açıldığında uzunluğu en çok 1000 olabilir. caseInsensitive ikisinde de büyük küçük harfe bakmaz: I ile i aynı, İ ile ı yalnız kendisidir. Bayrak düz metin saklanmaz ve hiçbir yanıtta dönmez; yarışmanın geçmişine içeriği olmadan yazılır. Görevi önceden çözenler çözmüş kalır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_CTF on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.
 //	@ID				setCompetitionTaskFlags
 //	@Tags			Yarışmalar
 //	@Security		keycloak

@@ -83,8 +83,12 @@ most.
 - `static`: the text itself. Stored as an HMAC-SHA256 digest.
 - `regex`: a pattern all of what is tried has to match, in Go's syntax (RE2),
   which takes time in proportion to the text whatever the pattern. Stored
-  encrypted (AES-256-GCM). One that matches the empty text is refused.
-- `caseInsensitive` on either.
+  encrypted (AES-256-GCM). One that matches the empty text is refused, and one
+  that is longer than 1000 with its repetitions written out (`a{100}` is 100).
+- `caseInsensitive` on either, with the same letters taken for each other: Unicode's
+  simple case folding, no language's own. `i` and `I` are one letter; `İ` and `ı`
+  are each only themselves, so a flag with either in it needs a second one, or a
+  pattern with both.
 
 Nobody gets a flag back, whoever set it: an organizer sees how many there are and
 of which type. No flag, right or wrong, is in an answer, a log line or the
@@ -92,7 +96,8 @@ Competition's history, which has only that the flags of a question changed
 (`items.flags`).
 
 **Comparing.** What is tried is compared with every flag of the task, a digest in
-constant time and without stopping at the right one.
+constant time and without stopping at the right one, before anything is locked.
+When an organizer replaces the flags meanwhile it is compared again.
 
 **The key.** The digests, the encryption and the id kept beside each flag have
 their own keys, derived from `COMPETITION_FLAG_KEY` (HKDF-SHA256), and each is
@@ -107,7 +112,11 @@ points, 0 for a free one. An Entrant sees that there is one and what it costs, a
 the text once it opened it.
 
 - Opening takes the cost off the score, and is refused when the score is lower
-  (409 `hint_cost_not_covered`), as on CTFd. A team pays once.
+  (409 `hint_cost_not_covered`), as on CTFd. A team pays once. It is the score as
+  it is now, also while the table is hidden or frozen: the refusal then tells an
+  Entrant something of its own score, and of nobody else's.
+- What a hint of an archived question cost does not count, as its solves do not.
+  It counts again when the question is brought back.
 - No hint of a solved task opens (409 `already_solved`).
 - One an Entrant opened stays as it is: a change or its removal is 409
   `hint_opened`. The others change at any time.
@@ -115,13 +124,14 @@ the text once it opened it.
 ## Trying a flag
 
 `POST …/items/{itemId}/attempts` with `{flag}` answers `{correct, attemptsLeft}`.
-Each of these is checked before the flag is compared:
+Each of these answers alone, without a word on whether the flag was right:
 
 - **When.** While the Competition is `running` and between the Stage's dates, by
   the database's clock.
 - **Solved.** A task is solved once for the Entrant (409 `already_solved`).
 - **The task's limit.** After `maxAttempts` wrong ones it takes no more (409
-  `flag_attempt_limit`).
+  `flag_attempt_limit`). They stay used when the organizers correct a flag that was
+  wrong: they raise the question's `maxAttempts` for it.
 - **The rate.** `wrongPerMinute` wrong ones in the Stage within a minute, all of a
   team's together: 429 `flag_rate_limited` with how long to wait. One person's
   requests are limited too, 100 a minute, counted by each instance of core. No
@@ -152,19 +162,21 @@ else gets the same 404 as for a Competition that does not exist.
 
 **What the Entrants see.** No task before the Stage begins. A task whose value
 drops says by its value how many solved it, so `points` is `null` while the
-Entrants may not see the table (`visibility` `hidden`, or another Stage's is
-shown) and once a result is published; a frozen table freezes it too. A fixed
-value is always there.
+Entrants may not see the table (`visibility` `hidden`, another Stage's is shown,
+the Event is not published, or the public pages are off) and once a result is
+published; a frozen table freezes it too. A fixed value is always there.
 
 **An organizer who competes** in it reads neither the hints nor the attempts
-before a result is published, and never sets a flag or a hint (403
-`competes_here`).
+before a result is published, nor after one while the Competition runs again, and
+never sets a flag or a hint (403 `competes_here`).
 
 ## Data
 
 Migration `20261228220000_competition_flags` adds five tables. The release before
 neither reads nor writes them. The down migration refuses while a flag, a hint or
-an attempt is there; a code rollback needs none.
+an attempt is there; a code rollback needs none. The release before has no
+strategy `ctf`: there the table and the result of a Stage that has it are an error
+until this one is back.
 
 | Table | What |
 |---|---|

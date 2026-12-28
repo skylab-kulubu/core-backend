@@ -71,7 +71,7 @@ func (s *flagStore) Attempts(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (
 	}, s.refusal
 }
 
-func (s *flagStore) Mine(_ context.Context, _, _, person uuid.UUID) (competition.MyTasks, error) {
+func (s *flagStore) Mine(_ context.Context, _, _, person uuid.UUID, _ bool) (competition.MyTasks, error) {
 	if person != s.person {
 		return competition.MyTasks{}, competition.ErrNotFound
 	}

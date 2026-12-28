@@ -60,6 +60,9 @@ type Adjustment struct {
 	RevokedBy    *uuid.UUID `json:"revokedBy,omitempty"`
 	RevokeReason string     `json:"revokeReason,omitempty"`
 	RevokedBasis string     `json:"revokedBasis,omitempty"`
+
+	// hintOf is the Item whose hint a hint's paid for, nil on the others.
+	hintOf *uuid.UUID
 }
 
 // AdjustmentInput is a new Adjustment in a Stage (the first one when StageID
@@ -191,7 +194,7 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 		in.Entries = append(in.Entries, entry)
 	}
 	for _, a := range l.adjustments {
-		if a.StageID != stage.ID || a.RevokedAt != nil || a.Kind == AdjustmentTiebreak {
+		if !stage.takes(a) || a.Kind == AdjustmentTiebreak {
 			continue
 		}
 		in.Adjustments = append(in.Adjustments, scoring.Adjustment{
@@ -212,6 +215,19 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 	}
 	standings, err := strategy.Standings(in)
 	return standings, chain, err
+}
+
+// takes reports whether the adjustment is the Stage's and counts: it is not
+// revoked, nor what a hint of an archived Item cost.
+func (st Stage) takes(a Adjustment) bool {
+	if a.StageID != st.ID || a.RevokedAt != nil {
+		return false
+	}
+	if a.hintOf == nil {
+		return true
+	}
+	_, err := st.liveItem(*a.hintOf)
+	return err == nil
 }
 
 // effect is what the adjustment does to the score: a penalty's and a hint's

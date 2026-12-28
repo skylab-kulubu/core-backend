@@ -1023,7 +1023,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 	}
 	adjusted := map[uuid.UUID]*scoring.Points{}
 	for _, a := range l.adjustments {
-		if a.StageID != stage.ID || a.RevokedAt != nil || a.Points == nil {
+		if !stage.takes(a) || a.Points == nil {
 			continue
 		}
 		total := a.effect()

@@ -10,7 +10,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"regexp"
+	"regexp/syntax"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 )
@@ -59,6 +61,11 @@ type lockedFlag struct {
 	keyID, secret   []byte
 }
 
+// same reports whether the two are one row of the task's.
+func (f lockedFlag) same(other lockedFlag) bool {
+	return f.kind == other.kind && f.caseInsensitive == other.caseInsensitive && bytes.Equal(f.keyID, other.keyID) && bytes.Equal(f.secret, other.secret)
+}
+
 // lock is the Item's flag as it is stored.
 func (k *FlagKey) lock(item uuid.UUID, f Flag) lockedFlag {
 	out := lockedFlag{kind: f.Type, caseInsensitive: f.CaseInsensitive, keyID: k.id}
@@ -76,10 +83,20 @@ func (k *FlagKey) digestOf(item uuid.UUID, flag string, caseInsensitive bool) []
 	mac := hmac.New(sha256.New, k.digest)
 	mac.Write(item[:])
 	if caseInsensitive {
-		flag = strings.ToLower(flag)
+		flag = strings.Map(foldCase, flag)
 	}
 	mac.Write([]byte(flag))
 	return mac.Sum(nil)
+}
+
+// foldCase is the letter that stands for r and its other cases, the ones a
+// pattern takes for each other: i for I and i, while İ and ı have no other.
+func foldCase(r rune) rune {
+	least := r
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		least = min(least, f)
+	}
+	return least
 }
 
 // locked reports whether every one of the flags was stored with k. Another
@@ -122,13 +139,40 @@ func (k *FlagKey) opens(item uuid.UUID, flags []lockedFlag, tried string) (bool,
 // Go's own syntax (RE2): it takes time in proportion to what was tried,
 // whatever the pattern.
 func flagPattern(pattern string, caseInsensitive bool) (*regexp.Regexp, error) {
-	// On its own first: with the group around it a stray ")" would do.
-	if _, err := regexp.Compile(pattern); err != nil {
-		return nil, err
-	}
 	options := ""
 	if caseInsensitive {
 		options = "(?i)"
 	}
 	return regexp.Compile(options + `\A(?:` + pattern + `)\z`)
+}
+
+// validPattern reports whether the flag is a pattern that can be one: it is read,
+// small enough to be compiled for every flag that is tried, and not matched by
+// nothing at all, which would give the task away.
+func (f Flag) validPattern() bool {
+	// On its own first: with the group around it a stray ")" would do.
+	alone, err := syntax.Parse(f.Flag, syntax.Perl)
+	if err != nil || patternSize(alone) > MaxPatternSize {
+		return false
+	}
+	pattern, err := flagPattern(f.Flag, f.CaseInsensitive)
+	return err == nil && !pattern.MatchString("")
+}
+
+// patternSize is about how many steps the pattern has once its repetitions are
+// written out, as compiling it does.
+func patternSize(re *syntax.Regexp) int {
+	size := 0
+	for _, sub := range re.Sub {
+		size += patternSize(sub)
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		return len(re.Rune)
+	case syntax.OpConcat:
+		return size
+	case syntax.OpRepeat:
+		return size * max(1, re.Min, re.Max)
+	}
+	return size + 1
 }
