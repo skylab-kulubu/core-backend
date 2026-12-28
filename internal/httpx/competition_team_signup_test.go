@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
-	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 	"github.com/skylab-kulubu/core-backend/internal/testauth"
 	"github.com/skylab-kulubu/core-backend/internal/ticket"
 	"github.com/skylab-kulubu/core-backend/internal/user"
@@ -26,20 +26,27 @@ type teamSignupStore struct {
 	name    string
 }
 
+// competitors are people Keycloak knows no rights of, or cannot be asked about.
+type competitors struct{ away error }
+
+func (c *competitors) PrincipalFor(_ context.Context, id uuid.UUID) (authz.Principal, error) {
+	return authz.Principal{ID: id.String()}, c.away
+}
+
 func (s *teamSignupStore) MyTeams(context.Context, uuid.UUID) ([]competition.MyTeam, error) {
 	return []competition.MyTeam{s.mine}, s.refusal
 }
 
-func (s *teamSignupStore) OpenTeam(_ context.Context, _ uuid.UUID, _ audit.Actor, name string) (competition.MyTeam, error) {
+func (s *teamSignupStore) OpenTeam(_ context.Context, _ uuid.UUID, _ competition.TeamChanger, name string) (competition.MyTeam, error) {
 	s.name = name
 	return s.mine, s.refusal
 }
 
-func (s *teamSignupStore) JoinTeam(context.Context, uuid.UUID, audit.Actor, string) (competition.MyTeam, error) {
+func (s *teamSignupStore) JoinTeam(context.Context, uuid.UUID, competition.TeamChanger, string) (competition.MyTeam, error) {
 	return s.mine, s.refusal
 }
 
-func (s *teamSignupStore) LeaveTeam(context.Context, uuid.UUID, audit.Actor) (competition.MyTeam, error) {
+func (s *teamSignupStore) LeaveTeam(context.Context, uuid.UUID, competition.TeamChanger) (competition.MyTeam, error) {
 	out := s.mine
 	out.Team = nil
 	return out, s.refusal
@@ -77,7 +84,8 @@ func TestOpenAPISampleCompetitionTeamSignup(t *testing.T) {
 	deps := memoryDeps()
 	deps.ParseToken = keys.Parse()
 	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
-	deps.CompetitionTeamSignup = competition.NewTeamSignup(competition.NewMemoryStore(events, tickets, users), events, authz.NewAuthorizer(authz.DefaultPolicy()), store)
+	people := &competitors{}
+	deps.CompetitionTeamSignup = competition.NewTeamSignup(competition.NewMemoryStore(events, tickets, users), events, authz.NewAuthorizer(authz.DefaultPolicy()), people, store)
 	app := httpx.New(deps)
 	const get, post, del = fiber.MethodGet, fiber.MethodPost, fiber.MethodDelete
 	teams := "/v1/competitions/" + store.mine.Competition.ID.String() + "/teams"
@@ -150,6 +158,15 @@ func TestOpenAPISampleCompetitionTeamSignup(t *testing.T) {
 		sample(c.method, c.path, c.target, c.body, c.status, `"`+c.code+`"`, `"detail"`)
 	}
 	store.refusal = nil
+
+	// While Keycloak does not say who runs the Competition nobody opens, joins
+	// or leaves a team; the page of one's teams is still there.
+	people.away = identity.ErrPrincipalUnavailable
+	for _, r := range routes[1:4] {
+		sample(r.method, r.path, r.target, r.body, fiber.StatusServiceUnavailable, `"directory_unavailable"`)
+	}
+	sample(get, teamsMinePath, "/v1/competitions/my-teams", "", fiber.StatusOK, `"leaveRefusal":"directory_unavailable"`)
+	people.away = nil
 
 	// Trying codes: a person's eleventh in a minute is not looked at, another
 	// person's still is.

@@ -149,7 +149,7 @@ const scoredSQL = `(EXISTS (SELECT 1 FROM competition_submissions l WHERE l.entr
 
 // change runs do on by's place in the Competition, whose row it holds alone, and
 // answers the place it leaves.
-func (s *PostgresTeamSignup) change(ctx context.Context, competitionID uuid.UUID, by audit.Actor, do func(tx pgx.Tx, m MyTeam) error) (out MyTeam, err error) {
+func (s *PostgresTeamSignup) change(ctx context.Context, competitionID uuid.UUID, by TeamChanger, do func(tx pgx.Tx, m MyTeam) error) (out MyTeam, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := lockCompetition(ctx, tx, competitionID); err != nil {
 			return err
@@ -195,7 +195,7 @@ func holdOwnTicket(ctx context.Context, tx pgx.Tx, competitionID, person uuid.UU
 	return id, err
 }
 
-func (s *PostgresTeamSignup) OpenTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, name string) (MyTeam, error) {
+func (s *PostgresTeamSignup) OpenTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger, name string) (MyTeam, error) {
 	return s.change(ctx, competitionID, by, func(tx pgx.Tx, m MyTeam) error {
 		switch {
 		case m.EnterRefusal != "":
@@ -219,11 +219,11 @@ func (s *PostgresTeamSignup) OpenTeam(ctx context.Context, competitionID uuid.UU
 		if err := insertMembers(ctx, tx, competitionID, id, []uuid.UUID{ticket}); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, audit.MemberJoined, by, audit.Data{EntrantID: &id, TicketID: &ticket})
+		return audit.Record(ctx, tx, competitionID, audit.MemberJoined, by.Actor, audit.Data{EntrantID: &id, TicketID: &ticket})
 	})
 }
 
-func (s *PostgresTeamSignup) JoinTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, codeHash string) (MyTeam, error) {
+func (s *PostgresTeamSignup) JoinTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger, codeHash string) (MyTeam, error) {
 	return s.change(ctx, competitionID, by, func(tx pgx.Tx, m MyTeam) error {
 		if m.EnterRefusal != "" && m.EnterRefusal != TeamRefusedTaken {
 			return m.EnterRefusal
@@ -266,11 +266,11 @@ func (s *PostgresTeamSignup) JoinTeam(ctx context.Context, competitionID uuid.UU
 		if err := insertMembers(ctx, tx, competitionID, team, []uuid.UUID{ticket}); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, audit.MemberJoined, by, audit.Data{EntrantID: &team, TicketID: &ticket})
+		return audit.Record(ctx, tx, competitionID, audit.MemberJoined, by.Actor, audit.Data{EntrantID: &team, TicketID: &ticket})
 	})
 }
 
-func (s *PostgresTeamSignup) LeaveTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor) (MyTeam, error) {
+func (s *PostgresTeamSignup) LeaveTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger) (MyTeam, error) {
 	return s.change(ctx, competitionID, by, func(tx pgx.Tx, m MyTeam) error {
 		switch {
 		case m.Team == nil:
@@ -286,7 +286,7 @@ func (s *PostgresTeamSignup) LeaveTeam(ctx context.Context, competitionID uuid.U
 			RETURNING m.ticket_id`, team, by.ID).Scan(&ticket); err != nil {
 			return err
 		}
-		if err := audit.Record(ctx, tx, competitionID, audit.MemberLeft, by, audit.Data{EntrantID: &team, TicketID: &ticket}); err != nil {
+		if err := audit.Record(ctx, tx, competitionID, audit.MemberLeft, by.Actor, audit.Data{EntrantID: &team, TicketID: &ticket}); err != nil {
 			return err
 		}
 		if err := dropTeamInvite(ctx, tx, team); err != nil || len(m.Team.Members) > 1 {
@@ -299,13 +299,13 @@ func (s *PostgresTeamSignup) LeaveTeam(ctx context.Context, competitionID uuid.U
 			WHERE id = $1`, team, EntrantWithdrawn, lastMemberLeft, by.ID); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, competitionID, audit.EntrantStatus, by,
+		return audit.Record(ctx, tx, competitionID, audit.EntrantStatus, by.Actor,
 			audit.Data{EntrantID: &team, From: EntrantActive, To: EntrantWithdrawn, Reason: lastMemberLeft})
 	})
 }
 
 func (s *PostgresTeamSignup) InviteToTeam(ctx context.Context, competitionID, person uuid.UUID, codeHash string, ttl time.Duration) (expires time.Time, err error) {
-	_, err = s.change(ctx, competitionID, competitorActor(person), func(tx pgx.Tx, m MyTeam) error {
+	_, err = s.change(ctx, competitionID, TeamChanger{Actor: competitorActor(person)}, func(tx pgx.Tx, m MyTeam) error {
 		if refusal := m.inviteRefusal(); refusal != "" {
 			return refusal
 		}
@@ -319,7 +319,7 @@ func (s *PostgresTeamSignup) InviteToTeam(ctx context.Context, competitionID, pe
 }
 
 func (s *PostgresTeamSignup) DropTeamInvite(ctx context.Context, competitionID, person uuid.UUID) error {
-	_, err := s.change(ctx, competitionID, competitorActor(person), func(tx pgx.Tx, m MyTeam) error {
+	_, err := s.change(ctx, competitionID, TeamChanger{Actor: competitorActor(person)}, func(tx pgx.Tx, m MyTeam) error {
 		if refusal := m.inviteRefusal(); refusal != "" {
 			return refusal
 		}

@@ -41,10 +41,13 @@ var teamRefusals = map[competition.TeamRefusal]struct {
 	competition.TeamRefusedOrganizers: {fiber.StatusConflict, "Bu takımı düzenleyici kurdu. Ayrılmak için düzenleyiciye başvurun."},
 	competition.TeamRefusedInactive:   {fiber.StatusConflict, "Takım yarışmadan çıkmış."},
 	competition.TeamRefusedCaptain:    {fiber.StatusForbidden, "Davet kodunu yalnız takım kaptanı yönetir."},
-	competition.TeamRefusedOwn:        {fiber.StatusForbidden, "Bu yarışmayı siz de düzenliyorsunuz. Takımınızdan sizi başka bir düzenleyici çıkarır."},
+	competition.TeamRefusedOwn:        {fiber.StatusForbidden, "Bu yarışmayı yönetme ya da inceleme yetkiniz var. Takımınızdan sizi başka bir düzenleyici çıkarır."},
 }
 
 func teamSignupError(c fiber.Ctx, err error) error {
+	if errors.Is(err, competition.TeamRefusedUnknown) {
+		return directoryUnavailable(c)
+	}
 	var refusal competition.TeamRefusal
 	if errors.As(err, &refusal) {
 		answer := teamRefusals[refusal]
@@ -107,14 +110,14 @@ func (h *CompetitionTeamSignupHandler) onCompetition(c fiber.Ctx, status int, do
 // Mine is GET /v1/competitions/my-teams.
 //
 //	@Summary		Takımla katılabileceğim yarışmaları ve takımlarımı al
-//	@Description	Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.
+//	@Description	Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. canLeave şu an ayrılabileceğini söyler; hayır ise leaveRefusal nedenidir ve istek aynı kodu alır: competition_status, team_by_organizer, entrant_status, own_entrant, directory_unavailable (kişinin yetkisi şu an okunamıyor, birazdan yeniden sorun). inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.
 //	@ID				listMyCompetitionTeams
 //	@Tags			Yarışmalar
 //	@Security		keycloak
 //	@Produce		json
 //	@Success		200	{array}		competition.MyTeam
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi"
 //	@Router			/competitions/my-teams [get]
 func (h *CompetitionTeamSignupHandler) Mine(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -153,6 +156,7 @@ type competitionTeamOpenBody struct {
 //	@Failure		409		{object}	openapi.Problem	"Kayıt açık değil (competition_status), yarışma takım almıyor (entrant_mode), kişi yarışmada zaten yer alıyor (ticket_taken) ya da jürisinde (judge_assigned), 5 takım açtı (team_limit), ad alınmış (team_name_taken)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
 //	@Router			/competitions/{id}/teams [post]
 func (h *CompetitionTeamSignupHandler) Open(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -189,6 +193,7 @@ type competitionTeamJoinBody struct {
 //	@Failure		409		{object}	openapi.Problem	"Kayıt açık değil (competition_status), yarışma takım almıyor (entrant_mode), kişi yarışmada zaten yer alıyor (ticket_taken) ya da jürisinde (judge_assigned), takım dolu (team_full) ya da puanı var (team_scored)"
 //	@Failure		413		{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429		{object}	openapi.Problem	"Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+//	@Failure		503		{object}	openapi.Problem	"Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
 //	@Router			/competitions/{id}/teams/join [post]
 func (h *CompetitionTeamSignupHandler) Join(c fiber.Ctx) error {
 	c.Set(fiber.HeaderCacheControl, "no-store")
@@ -204,7 +209,7 @@ func (h *CompetitionTeamSignupHandler) Join(c fiber.Ctx) error {
 // Leave is POST /v1/competitions/{id}/teams/mine/leave.
 //
 //	@Summary		Takımımdan ayrıl
-//	@Description	Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleme yetkisi de olan kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa başkalarının teslimini okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.
+//	@Description	Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleyebilen ya da düzenleyicilerin gördüğünü okuyabilen kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa yarışırken ona kapalı olanı okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.
 //	@ID				leaveCompetitionTeam
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -213,11 +218,12 @@ func (h *CompetitionTeamSignupHandler) Join(c fiber.Ctx) error {
 //	@Success		200	{object}	competition.MyTeam
 //	@Failure		400	{object}	openapi.Problem	"id geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor (own_entrant)"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor ya da düzenleyici gibi okuyabiliyor (own_entrant)"
 //	@Failure		404	{object}	openapi.Problem	"Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
 //	@Failure		409	{object}	openapi.Problem	"Kişi bir takımda değil (not_in_team), kayıt açık değil (competition_status), takımı düzenleyici kurdu (team_by_organizer), takım yarışmadan çıkmış (entrant_status)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"
 //	@Failure		429	{object}	openapi.Problem	"Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+//	@Failure		503	{object}	openapi.Problem	"Kişinin yetkisi Keycloak'tan okunamadı, hiçbir şey yazılmadı (directory_unavailable; Retry-After)"
 //	@Router			/competitions/{id}/teams/mine/leave [post]
 func (h *CompetitionTeamSignupHandler) Leave(c fiber.Ctx) error {
 	return h.onCompetition(c, fiber.StatusOK, func(p authz.Principal, id uuid.UUID) (any, error) {

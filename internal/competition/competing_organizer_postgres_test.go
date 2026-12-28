@@ -13,8 +13,16 @@ import (
 	"github.com/skylab-kulubu/core-backend/internal/user"
 )
 
+// readsAll is among competingOrganizers the one who changes nothing in a
+// Competition and reads all of it.
+const readsAll = "reads everything"
+
+// bare is p's token without what makes them an organizer.
+func bare(p authz.Principal) authz.Principal { return authz.Principal{ID: p.ID} }
+
 // competingOrganizers are organizers who are in s's Competition by every way
-// there is into it, after each tried every way out that is their own.
+// there is into it, after each tried every way out that is their own, with the
+// token that says so and without.
 func (s signup) competingOrganizers(t *testing.T) map[string]authz.Principal {
 	t.Helper()
 	ctx := t.Context()
@@ -23,7 +31,7 @@ func (s signup) competingOrganizers(t *testing.T) map[string]authz.Principal {
 	s.opened(t, other, "Ötekinin")
 	organizer := func(name string) (authz.Principal, uuid.UUID) {
 		tk := s.registered(t, name, "Işık")
-		return authz.Principal{ID: tk.OwnerID.String(), Groups: agcLeader.Groups}, tk.ID
+		return s.keycloak.knows(authz.Principal{ID: tk.OwnerID.String(), Groups: agcLeader.Groups}), tk.ID
 	}
 	opened, _ := organizer("Açan")
 	s.opened(t, opened, "Açanın")
@@ -32,13 +40,16 @@ func (s signup) competingOrganizers(t *testing.T) map[string]authz.Principal {
 	staff := s.someone(t, "Görevli")
 	staff.Groups = []string{"/UYELER/ARGE/WEBLAB"}
 	s.opened(t, staff, "Görevlinin")
-	s.assigned(t, s.id, staff)
+	s.assigned(t, s.id, s.keycloak.knows(staff))
+	reader := s.someone(t, "Denetçi")
+	reader.Groups = []string{"/UYELER/DK"}
+	s.opened(t, s.keycloak.knows(reader), "Denetçinin")
 	added, ticketID := organizer("Eklenen")
 	s.team(t, s.id, "Eklenenin", ticketID)
 	// A guest's Ticket whose person turned out to be an organizer.
 	guest := s.guest(t, "Misafir", "Işık")
 	s.team(t, s.id, "Misafirin", guest.ID)
-	linked := authz.Principal{ID: uuid.NewString(), Groups: agcLeader.Groups}
+	linked := s.keycloak.knows(authz.Principal{ID: uuid.NewString(), Groups: agcLeader.Groups})
 	if _, _, err := s.users.Upsert(ctx, user.User{ID: uuid.MustParse(linked.ID), Email: "misafir@example.test", FirstName: "Misafir"}); err != nil {
 		t.Fatal(err)
 	}
@@ -47,44 +58,60 @@ func (s signup) competingOrganizers(t *testing.T) map[string]authz.Principal {
 	}
 
 	stays := map[string]competition.TeamRefusal{"opened a team": competition.TeamRefusedOwn, "joined with a code": competition.TeamRefusedOwn,
-		"became staff since": competition.TeamRefusedOwn, "put there by another": competition.TeamRefusedOrganizers, "was a guest there": competition.TeamRefusedOrganizers}
+		"became staff since": competition.TeamRefusedOwn, readsAll: competition.TeamRefusedOwn, "put there by another": competition.TeamRefusedOrganizers, "was a guest there": competition.TeamRefusedOrganizers}
 	out := map[string]authz.Principal{"opened a team": opened, "joined with a code": joined,
-		"became staff since": staff, "put there by another": added, "was a guest there": linked}
+		"became staff since": staff, readsAll: reader, "put there by another": added, "was a guest there": linked}
 	code := s.code(t, other)
 	for name, p := range out {
-		_, err := s.teams.Leave(ctx, p, s.id)
-		teamRefused(t, name+" leaves", err, stays[name])
-		mine, err := s.teams.Mine(ctx, p)
-		if err != nil || len(mine) != 1 || mine[0].Team == nil || mine[0].Team.CanLeave || mine[0].Team.LeaveRefusal != stays[name] {
-			t.Fatalf("%s: %+v, %v", name, mine, err)
+		var team uuid.UUID
+		for _, p := range []authz.Principal{p, bare(p)} {
+			_, err := s.teams.Leave(ctx, p, s.id)
+			teamRefused(t, name+" leaves", err, stays[name])
+			mine, err := s.teams.Mine(ctx, p)
+			if err != nil || len(mine) != 1 || mine[0].Team == nil || mine[0].Team.CanLeave || mine[0].Team.LeaveRefusal != stays[name] {
+				t.Fatalf("%s: %+v, %v", name, mine, err)
+			}
+			_, err = s.teams.Open(ctx, p, s.id, name)
+			teamRefused(t, name+" opens another", err, competition.TeamRefusedTaken)
+			_, err = s.teams.Join(ctx, p, s.id, code)
+			teamRefused(t, name+" joins another", err, competition.TeamRefusedTaken)
+			team = mine[0].Team.ID
 		}
-		_, err = s.teams.Open(ctx, p, s.id, name)
-		teamRefused(t, name+" opens another", err, competition.TeamRefusedTaken)
-		_, err = s.teams.Join(ctx, p, s.id, code)
-		teamRefused(t, name+" joins another", err, competition.TeamRefusedTaken)
 
-		team := mine[0].Team.ID
+		own := ownRefusal(name)
 		entrants, err := s.svc.Entrants(ctx, p, s.id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		own := entrants[slices.IndexFunc(entrants, func(e competition.Entrant) bool { return e.ID == team })]
-		_, err = s.svc.ChangeTeam(ctx, p, s.id, team, competition.TeamInput{RemoveTicketIDs: memberTickets(own)[len(own.Members)-1:]})
-		wantErr(t, name+" takes themselves out", err, competition.ErrOwnEntrant)
+		in := entrants[slices.IndexFunc(entrants, func(e competition.Entrant) bool { return e.ID == team })]
+		_, err = s.svc.ChangeTeam(ctx, p, s.id, team, competition.TeamInput{RemoveTicketIDs: memberTickets(in)[len(in.Members)-1:]})
+		wantErr(t, name+" takes themselves out", err, own)
 		_, err = s.svc.Withdraw(ctx, p, s.id, team, "Çekiliyorum")
-		wantErr(t, name+" withdraws", err, competition.ErrOwnEntrant)
+		wantErr(t, name+" withdraws", err, own)
 	}
 	return out
 }
 
-// refusedThem has each of organizers do what, and be refused.
+// ownRefusal is what one of competingOrganizers gets for changing their own
+// Entrant as an organizer.
+func ownRefusal(name string) error {
+	if name == readsAll {
+		return competition.ErrForbidden
+	}
+	return competition.ErrOwnEntrant
+}
+
+// refusedThem has each of organizers do what, with their token and with one that
+// does not say they are one, and be refused.
 func refusedThem(t *testing.T, organizers map[string]authz.Principal, does map[string]func(authz.Principal) error) {
 	t.Helper()
 	for what, do := range does {
 		for name, p := range organizers {
-			err := do(p)
-			if !errors.Is(err, competition.ErrCompetesHere) && !errors.Is(err, competition.ErrNotFound) && !errors.Is(err, competition.ErrForbidden) {
-				t.Errorf("%s, one who %s: %v", what, name, err)
+			for _, p := range []authz.Principal{p, bare(p)} {
+				err := do(p)
+				if !errors.Is(err, competition.ErrCompetesHere) && !errors.Is(err, competition.ErrNotFound) && !errors.Is(err, competition.ErrForbidden) {
+					t.Errorf("%s, one who %s, groups %v: %v", what, name, p.Groups, err)
+				}
 			}
 		}
 	}
@@ -171,7 +198,7 @@ func TestPostgresAnOrganizerDoesNotStopCompeting(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = j.svc.Adjust(ctx, p, s.id, competition.AdjustmentInput{StageID: &j.first, EntrantID: mine[0].Team.ID, Kind: competition.AdjustmentBonus, Points: &one, Reason: "Bana"})
-		wantErr(t, name+" adds to their own", err, competition.ErrOwnEntrant)
+		wantErr(t, name+" adds to their own", err, ownRefusal(name))
 	}
 }
 

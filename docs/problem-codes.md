@@ -405,9 +405,9 @@ one that is not a UUID or comes with a `period`.
 | 409 | `not_in_team` | | The caller is in no team of the Competition. |
 | 409 | `team_by_organizer` | | An organizer made the team; its members do not leave it on their own. |
 | 403 | `not_team_captain` | | Only the team's captain gives its code and takes it back. |
-| 403 | `own_entrant` | | Whoever may change the Competition does not leave their team in it on their own. |
+| 403 | `own_entrant` | | Whoever may change the Competition, or read it as its organizers do, does not leave their team in it on their own. |
 | 429 | `team_signup_rate_limited` | `retryAfterSeconds` | More than 10 requests of one person in a minute. The `Retry-After` header gives the same wait in seconds. |
-| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
+| 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff; or what a person may do, on opening, joining and leaving a team. Nothing was written. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
 `POST /v1/competitions/{id}/scores/bulk` adds `errors` to a refusal of its

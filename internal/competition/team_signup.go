@@ -8,12 +8,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
+	"github.com/skylab-kulubu/core-backend/internal/identity"
 )
 
 // The teams competitors make themselves: one opens a team, which makes them
@@ -60,10 +62,13 @@ const (
 	TeamRefusedOrganizers TeamRefusal = "team_by_organizer"
 	// TeamRefusedInactive is a team that was withdrawn or disqualified.
 	TeamRefusedInactive TeamRefusal = "entrant_status"
-	// TeamRefusedOwn is one who runs the Competition too: out of their team
-	// they would read what the others handed in (ErrOwnEntrant).
+	// TeamRefusedOwn is one who runs the Competition too, or reads it as those
+	// who do: out of their team they would read what the others handed in
+	// (ErrOwnEntrant).
 	TeamRefusedOwn     TeamRefusal = "own_entrant"
 	TeamRefusedCaptain TeamRefusal = "not_team_captain"
+	// TeamRefusedUnknown is one whose rights Keycloak did not say.
+	TeamRefusedUnknown TeamRefusal = "directory_unavailable"
 )
 
 // MyTeam is a Competition that takes teams, of an Event the caller has an
@@ -111,16 +116,34 @@ type OwnTeam struct {
 	InviteExpiresAt *time.Time `json:"inviteExpiresAt"`
 	// CanLeave is whether the caller may leave now, LeaveRefusal why not.
 	CanLeave     bool        `json:"canLeave"`
-	LeaveRefusal TeamRefusal `json:"leaveRefusal,omitempty" enums:"competition_status,team_by_organizer,entrant_status,own_entrant"`
+	LeaveRefusal TeamRefusal `json:"leaveRefusal,omitempty" enums:"competition_status,team_by_organizer,entrant_status,own_entrant,directory_unavailable"`
 
 	openedByMember bool
 }
 
-// changedBy is m for whoever changes their team as by: an organizer of the
-// Competition does not leave the team they are in.
-func (m MyTeam) changedBy(by audit.Actor) MyTeam {
-	if m.Team != nil && m.Team.CanLeave && by.Basis != audit.BasisEntrant {
-		m.Team.CanLeave, m.Team.LeaveRefusal = false, TeamRefusedOwn
+// TeamChanger is who changes their team, on the right the record keeps:
+// audit.BasisEntrant, or an organizer's basis for one who runs the Competition
+// too.
+type TeamChanger struct {
+	audit.Actor
+	// Stays is whether they may read the Competition as its organizers do, or
+	// run it: then they do not leave the team they are in.
+	Stays bool
+}
+
+// changedBy is m for whoever changes their team as by.
+func (m MyTeam) changedBy(by TeamChanger) MyTeam {
+	if by.Stays {
+		return m.staysFor(TeamRefusedOwn)
+	}
+	return m
+}
+
+// staysFor is m where the caller may not leave their team for why, unless they
+// may not anyway.
+func (m MyTeam) staysFor(why TeamRefusal) MyTeam {
+	if m.Team != nil && m.Team.CanLeave {
+		m.Team.CanLeave, m.Team.LeaveRefusal = false, why
 	}
 	return m
 }
@@ -187,16 +210,14 @@ func (m MyTeam) inviteRefusal() TeamRefusal {
 // TeamSignupStore keeps the teams competitors make. Every call is one
 // person's: ErrNotFound for a Competition they hold no active Ticket of the
 // Event of, or that Mine would not show, as for one that does not exist. What
-// it refuses is a TeamRefusal, read under the lock it writes with. by is the
-// person, on the right the record keeps: audit.BasisEntrant, or an organizer's
-// basis for one who runs the Competition too (MyTeam.changedBy).
+// it refuses is a TeamRefusal, read under the lock it writes with.
 type TeamSignupStore interface {
 	MyTeams(ctx context.Context, person uuid.UUID) ([]MyTeam, error)
-	OpenTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, name string) (MyTeam, error)
+	OpenTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger, name string) (MyTeam, error)
 	// JoinTeam puts them into the team codeHash opens; nothing changes when
 	// they are in it already.
-	JoinTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, codeHash string) (MyTeam, error)
-	LeaveTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor) (MyTeam, error)
+	JoinTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger, codeHash string) (MyTeam, error)
+	LeaveTeam(ctx context.Context, competitionID uuid.UUID, by TeamChanger) (MyTeam, error)
 	// InviteToTeam replaces the team's code and answers when the new one ends.
 	InviteToTeam(ctx context.Context, competitionID, person uuid.UUID, codeHash string, ttl time.Duration) (time.Time, error)
 	DropTeamInvite(ctx context.Context, competitionID, person uuid.UUID) error
@@ -207,32 +228,91 @@ type TeamSignupStore interface {
 // One who has it as well is still an organizer in what they do here.
 type TeamSignup struct {
 	competitions *service
+	people       People
 	store        TeamSignupStore
 }
 
-func NewTeamSignup(competitions Store, events event.Store, az authz.Authorizer, store TeamSignupStore) *TeamSignup {
-	return &TeamSignup{competitions: &service{store: competitions, events: events, authz: az}, store: store}
+// People says what a person may do now, whatever a token of theirs carries
+// (identity.Service): identity.ErrForbidden for one without an active account.
+type People interface {
+	PrincipalFor(ctx context.Context, id uuid.UUID) (authz.Principal, error)
 }
 
-// changer is who the caller changes their team as: a competitor on no right but
-// their own, or an organizer of the Competition on the right that makes them
-// one.
-func (s *TeamSignup) changer(ctx context.Context, p authz.Principal, id uuid.UUID) (audit.Actor, error) {
+func NewTeamSignup(competitions Store, events event.Store, az authz.Authorizer, people People, store TeamSignupStore) *TeamSignup {
+	return &TeamSignup{competitions: &service{store: competitions, events: events, authz: az}, people: people, store: store}
+}
+
+// changers says who the caller changes their team as in each Competition: a
+// competitor on no right but their own, or an organizer on the right that makes
+// them one. Elsewhere a token without a right is refused and that is all. Here
+// it would make an organizer a competitor, and it may only be one that carries
+// no Groups or roles, or is from before they had any. So what such a token does
+// not say Keycloak does, and unless it does nobody is taken for a competitor
+// (TeamRefusedUnknown).
+func (s *TeamSignup) changers(ctx context.Context, p authz.Principal) (func(competitionID uuid.UUID) (TeamChanger, error), error) {
 	person, err := ownID(p)
 	if err != nil {
-		return audit.Actor{}, err
+		return nil, err
 	}
-	_, by, err := s.competitions.loadToChange(ctx, p, id, authz.Update, false)
-	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) {
-		return competitorActor(person), nil
+	now := sync.OnceValues(func() (authz.Principal, error) {
+		p, err := s.people.PrincipalFor(ctx, person)
+		switch {
+		case errors.Is(err, identity.ErrForbidden):
+			err = ErrForbidden
+		case err != nil:
+			err = TeamRefusedUnknown
+		}
+		return p, err
+	})
+	return func(id uuid.UUID) (TeamChanger, error) {
+		by, err := s.changerAs(ctx, p, person, id)
+		if err != nil || by.Basis != audit.BasisEntrant {
+			return by, err
+		}
+		p, err := now()
+		if err != nil {
+			return TeamChanger{}, err
+		}
+		reads := by.Stays
+		by, err = s.changerAs(ctx, p, person, id)
+		by.Stays = by.Stays || reads
+		return by, err
+	}, nil
+}
+
+// changerAs is who person changes their team as on p's rights.
+func (s *TeamSignup) changerAs(ctx context.Context, p authz.Principal, person, id uuid.UUID) (TeamChanger, error) {
+	own := TeamChanger{Actor: competitorActor(person)}
+	_, ev, err := s.competitions.fetch(ctx, p, id, false)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return own, nil
+	case err != nil:
+		return TeamChanger{}, err
+	case s.competitions.allow(p, ev, authz.Update) == nil:
+		return TeamChanger{Actor: s.competitions.actor(p, ev), Stays: true}, nil
 	}
-	return by, err
+	own.Stays = s.competitions.allow(p, ev, authz.Read) == nil
+	return own, nil
+}
+
+func (s *TeamSignup) changer(ctx context.Context, p authz.Principal, id uuid.UUID) (TeamChanger, error) {
+	changers, err := s.changers(ctx, p)
+	if err != nil {
+		return TeamChanger{}, err
+	}
+	return changers(id)
 }
 
 // Mine are the Competitions the caller may enter with a team, and those they
-// are in one of.
+// are in one of. It is answered when Keycloak does not say what they may do as
+// well: then they may not leave, as Leave refuses them.
 func (s *TeamSignup) Mine(ctx context.Context, p authz.Principal) ([]MyTeam, error) {
 	person, err := ownID(p)
+	if err != nil {
+		return nil, err
+	}
+	changers, err := s.changers(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +324,15 @@ func (s *TeamSignup) Mine(ctx context.Context, p authz.Principal) ([]MyTeam, err
 		if m.Team == nil || !m.Team.CanLeave {
 			continue
 		}
-		by, err := s.changer(ctx, p, m.Competition.ID)
-		if err != nil {
+		by, err := changers(m.Competition.ID)
+		switch {
+		case errors.Is(err, TeamRefusedUnknown):
+			list[i] = m.staysFor(TeamRefusedUnknown)
+		case err != nil:
 			return nil, err
+		default:
+			list[i] = m.changedBy(by)
 		}
-		list[i] = m.changedBy(by)
 	}
 	return list, nil
 }
@@ -275,8 +359,8 @@ func (s *TeamSignup) Join(ctx context.Context, p authz.Principal, id uuid.UUID, 
 }
 
 // Leave takes the caller out of their team. The last one out withdraws it. An
-// organizer of the Competition is refused, however they came into the team and
-// whenever they became one (TeamRefusedOwn).
+// organizer of the Competition is refused, and whoever reads it as they do,
+// however they came into the team and whenever they became one (TeamRefusedOwn).
 func (s *TeamSignup) Leave(ctx context.Context, p authz.Principal, id uuid.UUID) (MyTeam, error) {
 	by, err := s.changer(ctx, p, id)
 	if err != nil {
