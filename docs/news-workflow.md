@@ -1306,9 +1306,10 @@ No sign-in is needed.
 - **Pages**: `limit` is 50 when left out and at most 100 (a larger one is
   taken as 100); `total` counts what the filters match. Filter by `surfaces`
   in the request, not after it: otherwise other surfaces' News fill the page.
-- **Cache**: `public, max-age=60, stale-while-revalidate=300`. With the
-  publisher's own pass (every 10 seconds), an approved News may take a minute
-  or more to show.
+- **Cache**: the list and a record are `public, max-age=60,
+  stale-while-revalidate=300`. With the publisher's own pass (every 10
+  seconds), an approved News may take a minute or more to show. The featured
+  ones are `public, max-age=300`: a change there may take five minutes.
 - **Taken off** (its end passed, unpublished, archived): the record leaves
   the list and its address is `404`. An imported duyuru is the exception: it
   stays listed after its `expiresAt`, so the app marks a past `expiresAt`
@@ -1393,7 +1394,9 @@ person's own token:
 4. `POST /v1/news/{id}/approve` `{"versionId": "<pendingVersionId>"}` only
    when `can.approve`. A version that asks to be e-mailed (its `email`) needs
    the answer too, `"email": {"approved": true}` or `false`: without it the
-   approval is `422 news_email_decision_required` ([E-mail](#e-mail)).
+   approval is `422 news_email_decision_required` ([E-mail](#e-mail)). While
+   News e-mails are off (`NEWS_MAIL`), an approval without `email` goes
+   through, without the e-mail, and its `warnings` say `news_email_off`.
 
 The live News stays as it is until the new version is approved. A Leader's or
 YK's change that only takes something off (a surface, an earlier end) goes
