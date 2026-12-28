@@ -17,12 +17,8 @@ package ticketqr
 
 import (
 	"bytes"
-	"crypto"
 	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/hkdf"
 	"crypto/sha256"
-	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -31,6 +27,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/skylab-kulubu/core-backend/internal/es256"
 )
 
 const (
@@ -77,22 +74,10 @@ func ExpiresAt(eventEnd *time.Time, ticketCreated time.Time) time.Time {
 	return ticketCreated.Add(Undated).UTC().Truncate(time.Second)
 }
 
-// DeriveKey derives the Ticket QR key from the SkyPass signing key:
-// HKDF-SHA256 over its private scalar, 40 bytes reduced to a P-256 scalar
-// (FIPS 186-5 A.2.1, the extra 64 bits make the bias negligible).
+// DeriveKey derives the Ticket QR key from the SkyPass signing key
+// (es256.DeriveKey with KeyInfo).
 func DeriveKey(skypass *ecdsa.PrivateKey) *ecdsa.PrivateKey {
-	material, err := hkdf.Key(sha256.New, skypass.D.FillBytes(make([]byte, 32)), nil, KeyInfo, 40)
-	if err != nil {
-		// Only a length beyond 255 hash blocks fails.
-		panic(err)
-	}
-	curve := elliptic.P256()
-	n1 := new(big.Int).Sub(curve.Params().N, big.NewInt(1))
-	d := new(big.Int).SetBytes(material)
-	d.Mod(d, n1)
-	d.Add(d, big.NewInt(1))
-	x, y := curve.ScalarBaseMult(d.FillBytes(make([]byte, 32)))
-	return &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: curve, X: x, Y: y}, D: d}
+	return es256.DeriveKey(skypass, KeyInfo)
 }
 
 type header struct {
@@ -109,12 +94,12 @@ type payload struct {
 	Exp int64  `json:"exp"`
 }
 
-func encodeHeader(kid string) string {
+func encodeHeader(kid string) []byte {
 	raw, err := json.Marshal(header{Alg: "ES256", Kid: kid, Typ: "JWT"})
 	if err != nil {
 		panic(err)
 	}
-	return b64.EncodeToString(raw)
+	return raw
 }
 
 // Signer mints and verifies Ticket QRs. It signs with its key under kid;
@@ -123,7 +108,7 @@ func encodeHeader(kid string) string {
 type Signer struct {
 	key           *ecdsa.PrivateKey
 	kid           string
-	header        string
+	header        []byte
 	previous      *ecdsa.PublicKey
 	previousKid   string
 	previousUntil time.Time
@@ -163,21 +148,7 @@ func (s *Signer) Mint(c Claims) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	signing := s.header + "." + b64.EncodeToString(body)
-	digest := sha256.Sum256([]byte(signing))
-	// A nil random source makes the signature deterministic (RFC 6979).
-	der, err := s.key.Sign(nil, digest[:], crypto.SHA256)
-	if err != nil {
-		return "", err
-	}
-	var sig struct{ R, S *big.Int }
-	if _, err := asn1.Unmarshal(der, &sig); err != nil {
-		return "", err
-	}
-	raw := make([]byte, 64)
-	sig.R.FillBytes(raw[:32])
-	sig.S.FillBytes(raw[32:])
-	return signing + "." + b64.EncodeToString(raw), nil
+	return es256.SignJWT(s.key, s.header, body)
 }
 
 // IsTicketQR reports whether token's header names a Ticket QR key (a kid

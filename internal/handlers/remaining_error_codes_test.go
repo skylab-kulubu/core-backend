@@ -44,6 +44,7 @@ func TestRemainingRefusalsCarryTheirCode(t *testing.T) {
 		{"season", seasonError, &season.InvalidError{Reason: season.ReasonActiveNull}, 400, "season_invalid", "active_null"},
 		{"season's event", seasonError, event.ErrInvalid, 400, "season_invalid", nil},
 		{"pass", skypassError, skypass.ErrInvalid, 400, "skypass_invalid", nil},
+		{"Apple Wallet pass revoked", skypassError, skypass.ErrApplePassRevoked, 410, "skypass_apple_pass_revoked", nil},
 		{"card of another person", skypassError, skypass.ErrConflict, 409, "skypass_conflict", nil},
 		{"media", mediaError, media.ErrInvalid, 400, "media_invalid", nil},
 		{"media removed for good", mediaError, media.ErrPurged, 410, "media_purged", nil},

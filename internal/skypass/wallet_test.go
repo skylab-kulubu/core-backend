@@ -171,7 +171,7 @@ func newWalletFixture(t *testing.T, config GoogleWalletConfig, api GoogleWalletA
 		f.api = fake
 	}
 	f.wallet = NewWallet(config, api, f.store, f.users, WalletOptions{Now: f.clock.Now})
-	f.svc = NewServiceWithWallet(f.users, authz.NewAuthorizer(authz.DefaultPolicy()), NewSigner(testECKey(t), time.Minute), f.wallet)
+	f.svc = NewServiceWithWallets(f.users, authz.NewAuthorizer(authz.DefaultPolicy()), NewSigner(testECKey(t), time.Minute), f.wallet, nil)
 	return f
 }
 

@@ -19,13 +19,14 @@ type Service interface {
 	Mint(ctx context.Context, p authz.Principal) (Token, error)
 	Verify(ctx context.Context, p authz.Principal, token string) (Holder, error)
 	// HolderFrom is whose credential the door scanned, for a check-in: an
-	// in-app token, a Google Wallet code (spent by this call) or a bound
-	// Student-card UID. The caller decides whether the scanner p may check
+	// in-app token, a Google Wallet code (spent by this call), an Apple
+	// Wallet code or a bound Student-card UID. The caller decides whether the scanner p may check
 	// anyone in; p only keys the budget of wrong Wallet codes.
 	HolderFrom(ctx context.Context, p authz.Principal, token, uid string) (Holder, error)
 	JWKS() JWKS
 	// WalletStatus tells the person's app whether to offer "Add to Google
-	// Wallet" and whether they have a pass.
+	// Wallet" and "Add to Apple Wallet", and whether they have a pass in
+	// each.
 	WalletStatus(ctx context.Context, p authz.Principal) (WalletStatus, error)
 	// GoogleWalletLink writes the caller's pass to Google and returns its
 	// save link.
@@ -33,6 +34,12 @@ type Service interface {
 	// RevokeGoogleWallet ends the caller's pass: its codes stop at once and
 	// Google's copy goes inactive. The next link is a new pass.
 	RevokeGoogleWallet(ctx context.Context, p authz.Principal) error
+	// AppleWalletPass is the caller's Apple Wallet pass, a signed .pkpass
+	// file: the same pass each time, with their current name and skyNumber.
+	AppleWalletPass(ctx context.Context, p authz.Principal) ([]byte, error)
+	// RevokeAppleWallet ends the caller's Apple Wallet pass: its code stops
+	// at once. The next one is a new pass.
+	RevokeAppleWallet(ctx context.Context, p authz.Principal) error
 }
 
 type service struct {
@@ -40,16 +47,18 @@ type service struct {
 	authz  authz.Authorizer
 	signer *Signer
 	wallet *Wallet
+	apple  *AppleWallet
 }
 
 func NewService(users user.Store, az authz.Authorizer, signer *Signer) Service {
 	return &service{users: users, authz: az, signer: signer}
 }
 
-// NewServiceWithWallet is NewService that also reads Google Wallet codes and
-// issues Wallet passes (docs/skypass-google-wallet.md).
-func NewServiceWithWallet(users user.Store, az authz.Authorizer, signer *Signer, wallet *Wallet) Service {
-	return &service{users: users, authz: az, signer: signer, wallet: wallet}
+// NewServiceWithWallets is NewService that also reads Wallet codes and issues
+// Wallet passes, Google's (docs/skypass-google-wallet.md) and Apple's
+// (docs/skypass-apple-wallet.md).
+func NewServiceWithWallets(users user.Store, az authz.Authorizer, signer *Signer, google *Wallet, apple *AppleWallet) Service {
+	return &service{users: users, authz: az, signer: signer, wallet: google, apple: apple}
 }
 
 func (s *service) BindCard(ctx context.Context, p authz.Principal, uid string, target *uuid.UUID) (user.User, error) {
@@ -143,7 +152,14 @@ func (s *service) WalletStatus(ctx context.Context, p authz.Principal) (WalletSt
 	if err != nil {
 		return WalletStatus{}, err
 	}
-	return s.wallet.status(ctx, u.ID)
+	var out WalletStatus
+	if out.Google, err = s.wallet.status(ctx, u.ID); err != nil {
+		return WalletStatus{}, err
+	}
+	if out.Apple, err = s.apple.status(ctx, u.ID); err != nil {
+		return WalletStatus{}, err
+	}
+	return out, nil
 }
 
 func (s *service) GoogleWalletLink(ctx context.Context, p authz.Principal) (WalletLink, error) {
@@ -162,9 +178,34 @@ func (s *service) RevokeGoogleWallet(ctx context.Context, p authz.Principal) err
 	return s.wallet.revokeGoogle(ctx, u.ID)
 }
 
+func (s *service) AppleWalletPass(ctx context.Context, p authz.Principal) ([]byte, error) {
+	u, err := s.caller(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return s.apple.issue(ctx, u)
+}
+
+func (s *service) RevokeAppleWallet(ctx context.Context, p authz.Principal) error {
+	u, err := s.caller(ctx, p)
+	if err != nil {
+		return err
+	}
+	return s.apple.revoke(ctx, u.ID)
+}
+
 // walletHolder is the holder of a Google Wallet code.
 func (s *service) walletHolder(ctx context.Context, p authz.Principal, token string, consume bool) (Holder, error) {
 	u, err := s.wallet.holder(ctx, p.ID, token, consume)
+	if err != nil {
+		return Holder{}, err
+	}
+	return holder(u), nil
+}
+
+// appleHolder is the holder of an Apple Wallet code.
+func (s *service) appleHolder(ctx context.Context, token string) (Holder, error) {
+	u, err := s.apple.holder(ctx, token)
 	if err != nil {
 		return Holder{}, err
 	}
@@ -178,6 +219,9 @@ func (s *service) Verify(ctx context.Context, p authz.Principal, token string) (
 	if IsWalletCode(token) {
 		// A look at who this is: the code is not spent.
 		return s.walletHolder(ctx, p, token, false)
+	}
+	if IsAppleWalletCode(token) {
+		return s.appleHolder(ctx, token)
 	}
 	claims, err := s.signer.Verify(token)
 	if err != nil {
@@ -200,6 +244,9 @@ func (s *service) HolderFrom(ctx context.Context, p authz.Principal, token, uid 
 	uid = strings.TrimSpace(uid)
 	if token != "" && IsWalletCode(token) {
 		return s.walletHolder(ctx, p, token, true)
+	}
+	if IsAppleWalletCode(token) {
+		return s.appleHolder(ctx, token)
 	}
 	if token != "" {
 		claims, err := s.verify(ctx, token)

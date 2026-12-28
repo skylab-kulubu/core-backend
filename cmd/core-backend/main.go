@@ -1053,6 +1053,28 @@ func main() {
 	}
 	wallet := skypass.NewWallet(walletConfig, walletAPI, skypass.NewPostgresWalletStore(pool), users, skypass.WalletOptions{Logf: log.Printf})
 
+	passKey, err := loadSkyPassKey(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	// SkyPass in Apple Wallet (SKYPASS_APPLE_WALLET_*,
+	// docs/skypass-apple-wallet.md). Off unless enabled: its routes answer
+	// 503 and the door reads no Apple Wallet code. Erasure ends a person's
+	// pass either way.
+	appleWalletConfig, err := skypass.AppleWalletConfigFromEnv(os.Getenv)
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	if appleWalletConfig.Enabled {
+		log.Printf("skypass apple wallet: on (%s, certificates valid until %s)", appleWalletConfig.PassTypeID, appleWalletConfig.Credentials.ValidUntil().UTC().Format(time.DateOnly))
+		if !appleWalletConfig.Credentials.ValidAt(time.Now()) {
+			log.Print("WARNING: skypass apple wallet: the certificates are not valid now; no new pass is issued, the passes already on phones still open the door")
+		}
+	} else {
+		log.Printf("skypass apple wallet: off (%s is not true)", skypass.AppleWalletEnabledEnv)
+	}
+	appleWallet := skypass.NewAppleWallet(appleWalletConfig, passKey, skypass.NewPostgresAppleWalletStore(pool), users, skypass.AppleWalletOptions{Logf: log.Printf})
+
 	workerEnabled, erasureConfig, err := accountErasureStartup(os.Getenv)
 	if err != nil {
 		obslog.Fatal(err)
@@ -1114,7 +1136,7 @@ func main() {
 				AccessBlocker:            gate,
 				Services:                 serviceErasure,
 				ContactConsents:          consents,
-				SkyPassWallet:            wallet,
+				SkyPassWallet:            skypass.WalletEraser{Apple: appleWallet, Google: wallet},
 				CommunicationPreferences: communicationPreferences,
 				AppPreferences:           appPreferences,
 				Anonymized:               publicResults.Forget,
@@ -1294,11 +1316,6 @@ func main() {
 	var render certificate.Renderer
 	if baseURL := gotenbergURL(); baseURL != "" {
 		render = &certificate.Gotenberg{BaseURL: baseURL}
-	}
-
-	passKey, err := loadSkyPassKey(os.Getenv)
-	if err != nil {
-		obslog.Fatal(err)
 	}
 
 	doorQR, err := doorQRGate(os.Getenv, passKey)
@@ -2039,8 +2056,8 @@ func main() {
 		Raffles:                raffles,
 		EventMessages:          eventMessages,
 		Certificates:           certSvc,
-		SkyPass:                skypass.NewServiceWithWallet(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet),
-		SkyPassWalletMetrics:   wallet,
+		SkyPass:                skypass.NewServiceWithWallets(users, az, skypass.NewSigner(passKey, skypass.DefaultTTL), wallet, appleWallet),
+		SkyPassWalletMetrics:   joinedMetrics{wallet, appleWallet},
 		UserSync:               userSync,
 		EventMail:              eventmail.New(events, tickets, users, lists, az, mailSnapshots),
 		ParseToken:             parse,
