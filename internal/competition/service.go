@@ -240,6 +240,8 @@ type service struct {
 	publicOff bool
 	// judges is set while judges score (WithJudging).
 	judges JudgeQueues
+	// predictions is whether files of predictions are scored (WithPredictions).
+	predictions bool
 	// flags is whether tasks are solved by their flags (WithFlags).
 	flags bool
 }
@@ -264,6 +266,12 @@ func WithPublic(p *Public) Option {
 // Stage is made one.
 func WithJudging(judges JudgeQueues) Option {
 	return func(s *service) { s.judges = judges }
+}
+
+// WithPredictions lets files of predictions score a Stage
+// (docs/competition-predictions.md). Without it no Stage is made one.
+func WithPredictions() Option {
+	return func(s *service) { s.predictions = true }
 }
 
 // WithFlags lets tasks solved by their flags score a Stage
@@ -1036,7 +1044,7 @@ func (l stageLedger) table(stage Stage, standings []scoring.Ranked) []Leaderboar
 		if sum := adjusted[e.ID]; sum != nil {
 			raw -= *sum
 		}
-		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, PartiallyJudged: r.PartiallyJudged, TieReopened: r.TieReopened}
+		row := LeaderboardRow{Rank: &rank, EntrantID: e.ID, Kind: e.Kind, DisplayName: e.DisplayName, Members: e.Members, Score: &score, RawScore: &raw, Adjustments: adjusted[e.ID], PenaltyTime: r.PenaltyTime, PenaltySeconds: r.PenaltySeconds, Items: r.Items, PartiallyJudged: r.PartiallyJudged, PublicScore: r.PublicScore, TieReopened: r.TieReopened}
 		if id, ok := live[e.ID]; ok {
 			row.EntryID = &id
 		}

@@ -307,6 +307,16 @@ type Deps struct {
 	// routes unserved and the key out.
 	CompetitionJudging *competition.Judging
 
+	// CompetitionPredictions serves the files of predictions of a Stage and its
+	// answer key (docs/competition-predictions.md). Nil (COMPETITION_METRIC off)
+	// leaves its routes unserved.
+	CompetitionPredictions *competition.Predictions
+
+	// CompetitionTeamSignup serves the teams competitors make themselves
+	// (docs/competition-team-signup.md). Nil (COMPETITION_TEAM_SIGNUP off)
+	// leaves its routes unserved.
+	CompetitionTeamSignup *competition.TeamSignup
+
 	// CompetitionFlags serves the tasks solved by their flags
 	// (docs/competition-flags.md). Nil (COMPETITION_CTF off, or without its
 	// key) leaves its routes unserved.
@@ -1570,6 +1580,16 @@ func New(deps Deps) *fiber.App {
 	app.Delete("/v1/competitors/:id", body16K, competitors.Delete)
 	app.Post("/v1/competitors/:id/reinstate", body16K, competitors.Reinstate)
 
+	// Ahead of /v1/competitions/:id, which would read "my-teams" as an id.
+	if deps.CompetitionTeamSignup != nil {
+		teams := handlers.NewCompetitionTeamSignupHandler(deps.CompetitionTeamSignup)
+		app.Get("/v1/competitions/my-teams", teams.Mine)
+		app.Post("/v1/competitions/:id/teams", body16K, handlers.LimitTeamSignup(), teams.Open)
+		app.Post("/v1/competitions/:id/teams/join", body16K, handlers.LimitTeamSignup(), teams.Join)
+		app.Post("/v1/competitions/:id/teams/mine/leave", body16K, handlers.LimitTeamSignup(), teams.Leave)
+		app.Post("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.Invite)
+		app.Delete("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.DropInvite)
+	}
 	// The competition module (ADR-0068, docs/competitions.md); nil serves
 	// none of its routes.
 	if deps.Competitions != nil {
@@ -1691,6 +1711,16 @@ func New(deps Deps) *fiber.App {
 		app.Put("/v1/judging/submissions/:id/scores", body16K, judging.Score)
 		app.Post("/v1/judging/submissions/:id/recuse", body16K, judging.Recuse)
 		app.Post("/v1/judging/submissions/:id/files/:mediaId/link", body16K, judging.FileLink)
+	}
+
+	if deps.CompetitionPredictions != nil {
+		predictions := handlers.NewCompetitionPredictionHandler(deps.CompetitionPredictions)
+		app.Get("/v1/competitions/:id/stages/:stageId/metric-key", predictions.Key)
+		app.Put("/v1/competitions/:id/stages/:stageId/metric-key", body16K, predictions.SetKey)
+		app.Get("/v1/competitions/:id/stages/:stageId/predictions/mine", predictions.Mine)
+		app.Get("/v1/competitions/:id/stages/:stageId/predictions", predictions.List)
+		app.Post("/v1/competitions/:id/stages/:stageId/predictions", body16K, predictions.Submit)
+		app.Put("/v1/competitions/:id/stages/:stageId/predictions/final", body16K, predictions.Select)
 	}
 
 	app.Post("/v1/media", bodyUpload, limitUploads, mediaH.Upload)

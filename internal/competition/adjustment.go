@@ -95,6 +95,23 @@ type stageLedger struct {
 	adjustments []Adjustment
 	awards      []Award
 	judged      []JudgedScore
+	predictions []Prediction
+	// private is whether the predictions rank by their private scores: for the
+	// organizers and the result alone. A ledger as it is read ranks them by the
+	// public ones.
+	private bool
+}
+
+// organizers is l as the organizers' table and the result read it.
+func (l stageLedger) organizers() stageLedger {
+	l.private = true
+	return l
+}
+
+// predicted reports whether the Stage has a prediction, scored or queued. One
+// that failed has no score a change could make another.
+func (l stageLedger) predicted(stageID uuid.UUID) bool {
+	return slices.ContainsFunc(l.predictions, func(sent Prediction) bool { return sent.stageID == stageID && sent.State != PredictionFailed })
 }
 
 // rank computes the Stage's live ranking: the active Entrants with a score,
@@ -148,7 +165,7 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 	if err != nil {
 		return nil, nil, err
 	}
-	in := scoring.Input{Config: stage.Config, Items: stage.liveItems()}
+	in := scoring.Input{Config: stage.Config, Items: stage.liveItems(), Private: l.private}
 	if stage.StartsAt != nil {
 		in.StartsAt = *stage.StartsAt
 	}
@@ -184,6 +201,13 @@ func (l stageLedger) standings(stage Stage) ([]scoring.Standing, []scoring.TieRu
 	for _, given := range l.judged {
 		if given.StageID == stage.ID && given.RevokedAt == nil {
 			in.Judged = append(in.Judged, given.JudgeScore)
+		}
+	}
+	for _, sent := range l.predictions {
+		if sent.stageID == stage.ID && sent.State == PredictionScored {
+			in.Predictions = append(in.Predictions, scoring.Prediction{
+				EntrantID: sent.EntrantID, Public: *sent.PublicScore, Private: *sent.PrivateScore, SubmittedAt: sent.SubmittedAt, Final: sent.Final,
+			})
 		}
 	}
 	standings, err := strategy.Standings(in)

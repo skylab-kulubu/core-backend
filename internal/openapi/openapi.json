@@ -2463,6 +2463,27 @@
                 },
                 "type": "object"
             },
+            "CompetitionPredictionFile": {
+                "properties": {
+                    "mediaId": {
+                        "format": "uuid",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionPredictionSelection": {
+                "properties": {
+                    "predictionIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "CompetitionPublishResultRequest": {
                 "properties": {
                     "basedOn": {
@@ -2689,6 +2710,14 @@
                 "required": [
                     "name"
                 ],
+                "type": "object"
+            },
+            "CompetitionStageMetricKey": {
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/competition.MetricKey"
+                    }
+                },
                 "type": "object"
             },
             "CompetitionStageRequest": {
@@ -2934,6 +2963,24 @@
                     "text": {
                         "description": "Text is the list: a CSV file's text or rows pasted from a spreadsheet,\nthe column names first.",
                         "example": "takim,eposta",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionTeamJoinRequest": {
+                "properties": {
+                    "code": {
+                        "example": "7K2M-9QXT-4B8C-HJ5R",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "CompetitionTeamOpenRequest": {
+                "properties": {
+                    "teamName": {
+                        "example": "Kediler",
                         "type": "string"
                     }
                 },
@@ -8979,6 +9026,10 @@
                         "description": "NameHiddenInSeries is whether the public results do not show the name\nbecause the person's is hidden in the Series\n(Service.HideSeriesName).",
                         "type": "boolean"
                     },
+                    "openedByMember": {
+                        "description": "OpenedByMember is whether one of its own people opened the team\n(TeamSignup): it has a captain, and its members leave on their own.\nAbsent on every other Entrant.",
+                        "type": "boolean"
+                    },
                     "status": {
                         "type": "string"
                     },
@@ -9067,7 +9118,7 @@
                         "type": "string"
                     },
                     "basis": {
-                        "description": "Basis is what their right rested on (privileged, leader,\nmember_setting, staff, judge); absent for a change made with the\nEvent's.",
+                        "description": "Basis is what their right rested on (privileged, leader,\nmember_setting, staff, judge, entrant); absent for a change made with\nthe Event's.",
                         "example": "leader",
                         "type": "string"
                     },
@@ -9880,6 +9931,42 @@
                 },
                 "type": "object"
             },
+            "competition.MetricKey": {
+                "properties": {
+                    "columns": {
+                        "example": [
+                            "id",
+                            "label"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "locked": {
+                        "description": "Locked is whether there is a prediction, scored or queued: the key stays\nthen. One that failed does not lock it.",
+                        "type": "boolean"
+                    },
+                    "publicRows": {
+                        "description": "PublicRows is how many of them the public scores are of.",
+                        "example": 300,
+                        "type": "integer"
+                    },
+                    "ready": {
+                        "description": "Ready is whether it goes with the Stage's metric. One set for another\nmetric has to be set again before the Stage takes predictions.",
+                        "type": "boolean"
+                    },
+                    "rows": {
+                        "example": 1000,
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "competition.MyCompetition": {
                 "properties": {
                     "competition": {
@@ -9968,6 +10055,41 @@
                         "description": "Text is null until the Entrant opened it.",
                         "example": "Sayfanın başlıklarına bakın.",
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyPredictions": {
+                "properties": {
+                    "canSelect": {
+                        "description": "CanSelect is whether the Entrant may still choose what counts.",
+                        "type": "boolean"
+                    },
+                    "canSubmit": {
+                        "type": "boolean"
+                    },
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "leftToday": {
+                        "example": 5,
+                        "type": "integer"
+                    },
+                    "predictions": {
+                        "description": "Predictions are the Entrant's, the last one first.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.Prediction"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "settings": {
+                        "$ref": "#/components/schemas/competition.PredictionSettings",
+                        "description": "Settings are null while the Stage takes no predictions."
+                    },
+                    "submitRefusal": {
+                        "$ref": "#/components/schemas/competition.PredictionRefusal",
+                        "description": "SubmitRefusal is why not, the code a file would be refused with."
                     }
                 },
                 "type": "object"
@@ -10107,6 +10229,206 @@
                             "flags_closed"
                         ],
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.MyTeam": {
+                "properties": {
+                    "canEnter": {
+                        "description": "CanEnter is whether they may open a team or join one now, EnterRefusal\nwhy not: the code opening or joining would be refused with.",
+                        "type": "boolean"
+                    },
+                    "competition": {
+                        "$ref": "#/components/schemas/competition.TeamCompetition"
+                    },
+                    "enterRefusal": {
+                        "$ref": "#/components/schemas/competition.TeamRefusal",
+                        "enum": [
+                            "competition_status",
+                            "entrant_mode",
+                            "ticket_taken",
+                            "judge_assigned"
+                        ]
+                    },
+                    "event": {
+                        "$ref": "#/components/schemas/competition.MyCompetitionEvent"
+                    },
+                    "team": {
+                        "$ref": "#/components/schemas/competition.OwnTeam",
+                        "description": "Team is null while they are in none."
+                    }
+                },
+                "type": "object"
+            },
+            "competition.OwnTeam": {
+                "properties": {
+                    "canLeave": {
+                        "description": "CanLeave is whether the caller may leave now, LeaveRefusal why not.",
+                        "type": "boolean"
+                    },
+                    "captain": {
+                        "description": "Captain is whether the caller is the captain, who alone gives the code\nand takes it back.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inviteExpiresAt": {
+                        "description": "InviteExpiresAt is when the code that opens the team now ends; null\nwithout one, and for whoever is not the captain. The code itself is\nshown once, when it is made.",
+                        "type": "string"
+                    },
+                    "leaveRefusal": {
+                        "$ref": "#/components/schemas/competition.TeamRefusal",
+                        "enum": [
+                            "competition_status",
+                            "team_by_organizer",
+                            "entrant_status",
+                            "own_entrant"
+                        ]
+                    },
+                    "members": {
+                        "description": "Members are in the order they came.",
+                        "items": {
+                            "$ref": "#/components/schemas/competition.TeamMate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "status": {
+                        "enum": [
+                            "active",
+                            "withdrawn",
+                            "disqualified"
+                        ],
+                        "type": "string"
+                    },
+                    "teamName": {
+                        "example": "Kediler",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.Prediction": {
+                "properties": {
+                    "entrantId": {
+                        "type": "string"
+                    },
+                    "failure": {
+                        "description": "Failure is why it could not be scored and FailureLine the line of the\nfile at fault; absent on the others, and where no line is.",
+                        "enum": [
+                            "unreadable",
+                            "columns",
+                            "row_count",
+                            "row_twice",
+                            "row_unknown",
+                            "value",
+                            "not_scored",
+                            "removed"
+                        ],
+                        "type": "string"
+                    },
+                    "failureLine": {
+                        "example": 42,
+                        "type": "integer"
+                    },
+                    "fileRemoved": {
+                        "description": "FileRemoved is whether the file is gone, with the account that sent it or\nwith time. The scores stay.",
+                        "type": "boolean"
+                    },
+                    "final": {
+                        "description": "Final is whether the Entrant chose it for the result.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "privateScore": {
+                        "description": "PrivateScore is what it is worth on the other rows, which make the\nresult: the organizers' alone until a result is published, then the\nEntrant's too. Absent for whoever may not see it.",
+                        "example": 85.125,
+                        "type": "number"
+                    },
+                    "publicScore": {
+                        "description": "PublicScore is what it is worth on the public rows of the answer key, the\nscore of the table while the contest runs; null until it is scored.",
+                        "example": 87.5,
+                        "type": "number"
+                    },
+                    "state": {
+                        "enum": [
+                            "queued",
+                            "scored",
+                            "failed"
+                        ],
+                        "type": "string"
+                    },
+                    "submittedAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.PredictionRefusal": {
+                "enum": [
+                    "competition_status",
+                    "predictions_not_taken",
+                    "predictions_not_open",
+                    "predictions_closed",
+                    "prediction_daily_limit"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "PredictionsStatus",
+                    "PredictionsNotTaken",
+                    "PredictionsNotOpen",
+                    "PredictionsClosed",
+                    "PredictionsLimit"
+                ]
+            },
+            "competition.PredictionSettings": {
+                "properties": {
+                    "columns": {
+                        "description": "Columns are the header, the row's id first.",
+                        "example": [
+                            "id",
+                            "label"
+                        ],
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "dailyLimit": {
+                        "description": "DailyLimit is how many files the Entrant, a team together, sends in a day\nof Istanbul, FinalSelections how many of them count for the result.",
+                        "example": 5,
+                        "type": "integer"
+                    },
+                    "finalSelections": {
+                        "example": 2,
+                        "type": "integer"
+                    },
+                    "maxFileMib": {
+                        "example": 10,
+                        "type": "integer"
+                    },
+                    "metric": {
+                        "enum": [
+                            "accuracy",
+                            "f1_macro",
+                            "rmse",
+                            "mae"
+                        ],
+                        "type": "string"
+                    },
+                    "publicFraction": {
+                        "description": "PublicFraction is the share of the rows the public score is of.",
+                        "example": 0.3,
+                        "type": "number"
+                    },
+                    "rows": {
+                        "example": 1000,
+                        "type": "integer"
                     }
                 },
                 "type": "object"
@@ -10868,6 +11190,7 @@
                             "organizer_awards",
                             "missing_stage_scores",
                             "partially_judged",
+                            "predictions_waiting",
                             "last_stage_empty"
                         ],
                         "example": "shared_ranks",
@@ -11657,6 +11980,36 @@
                 },
                 "type": "object"
             },
+            "competition.TeamCompetition": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "example": "Oyun Jam",
+                        "type": "string"
+                    },
+                    "status": {
+                        "enum": [
+                            "open",
+                            "running",
+                            "closed",
+                            "cancelled"
+                        ],
+                        "type": "string"
+                    },
+                    "teamMax": {
+                        "example": 4,
+                        "type": "integer"
+                    },
+                    "teamMin": {
+                        "description": "TeamMin and TeamMax are null for no limit. A team below the least may\nbe open; one with TeamMax members takes nobody.",
+                        "example": 2,
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "competition.TeamImport": {
                 "properties": {
                     "dryRun": {
@@ -11702,6 +12055,66 @@
                     }
                 },
                 "type": "object"
+            },
+            "competition.TeamInvite": {
+                "properties": {
+                    "code": {
+                        "example": "7K2M-9QXT-4B8C-HJ5R",
+                        "type": "string"
+                    },
+                    "expiresAt": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TeamMate": {
+                "properties": {
+                    "captain": {
+                        "type": "boolean"
+                    },
+                    "displayName": {
+                        "example": "Ada Lovelace",
+                        "type": "string"
+                    },
+                    "me": {
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
+            "competition.TeamRefusal": {
+                "enum": [
+                    "competition_status",
+                    "entrant_mode",
+                    "ticket_taken",
+                    "judge_assigned",
+                    "team_limit",
+                    "team_full",
+                    "team_scored",
+                    "invite_not_found",
+                    "not_in_team",
+                    "team_by_organizer",
+                    "entrant_status",
+                    "own_entrant",
+                    "not_team_captain"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "TeamRefusedStatus",
+                    "TeamRefusedMode",
+                    "TeamRefusedTaken",
+                    "TeamRefusedJudge",
+                    "TeamRefusedLimit",
+                    "TeamRefusedFull",
+                    "TeamRefusedScored",
+                    "TeamRefusedInvite",
+                    "TeamRefusedNoTeam",
+                    "TeamRefusedOrganizers",
+                    "TeamRefusedInactive",
+                    "TeamRefusedOwn",
+                    "TeamRefusedCaptain"
+                ]
             },
             "competition.WrongFlags": {
                 "properties": {
@@ -15458,6 +15871,8 @@
                     "team_submission",
                     "team_resource",
                     "competition_submission",
+                    "competition_answer_key",
+                    "competition_prediction",
                     "problem_report_image",
                     "news_cover",
                     "news_gallery",
@@ -15485,6 +15900,8 @@
                     "RoleTeamSubmission",
                     "RoleTeamResource",
                     "RoleCompetitionSubmission",
+                    "RoleCompetitionAnswerKey",
+                    "RoleCompetitionPrediction",
                     "RoleProblemReportImage",
                     "RoleNewsCover",
                     "RoleNewsGallery",
@@ -29566,6 +29983,56 @@
                 ]
             }
         },
+        "/competitions/my-teams": {
+            "get": {
+                "description": "Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.",
+                "operationId": "listMyCompetitionTeams",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.MyTeam"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımla katılabileceğim yarışmaları ve takımlarımı al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
         "/competitions/{id}": {
             "get": {
                 "description": "Yarışma, aşamaları ve etkinliğin Owner team'iyle. Arşivdeki yarışma 404. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu; okumada DK grubu ve global:read de), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
@@ -31630,7 +32097,7 @@
         },
         "/competitions/{id}/composite": {
             "put": {
-                "description": "Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
+                "description": "Birden çok aşamalı yarışmanın sonucunun nasıl hesaplanacağını ve aşama ağırlıklarını birlikte yazar; kural bütündür, verilmeyen alan eskisinden kalmaz. last_stage (varsayılan) son aşamanın sıralamasıdır. weighted_sum aşama puanlarını ağırlıklarıyla toplar: weights her aşama için bir yüzdedir (0-100) ve toplamı 100'dür; normalization max puanı aşamanın en yükseğine böler (eksi puan 0 alır; en yükseği sıfırın üstünde değilse herkes 0 alır), minmax en düşüğü 0, en yükseği 1 yapar (hepsi eşitse 1), none puanı olduğu gibi alır ve yalnız bütün aşamalar aynı yöntem ve aynı hazır kuralla (preset) puanlanıyorsa seçilir (normalization_required). Hata ölçüsüyle (rmse, mae) puanlanan bir aşama varsa yalnız minmax seçilir (normalization_required). rank_points her aşamadaki dereceye rankPoints'teki puanı verir. En yüksek puan ve dereceler, geçemeyenler dahil o aşamadaki herkese göredir. Sonuçta yalnız son aşamadakiler sıralanır; bir aşamada puanı olmayan orada 0 alır. Eşit toplamda son aşamadaki derece ayırır, o da eşitse derece paylaşılır. Yarışma başladıktan sonra ya da aşamalarda canlı bir puan ya da gönderim varken reason zorunludur (reason_required). Aşama sıralamaları ve ilan edilmiş sürümler değişmez. Yetki: competition:manage (eski adı competitor:manage; ya da ADMIN, YK grubu), etkinliğin düzenleyici ekiplerinden birinin Lideri (üst ekibin Lideri dahil), Ortak düzenleyici kişi ya da 'Yarışmaları kim yönetir' ayarı tüm üyeler olan düzenleyici ekibin üyesi.",
                 "operationId": "setCompetitionComposite",
                 "parameters": [
                     {
@@ -36235,7 +36702,7 @@
                                 }
                             }
                         },
-                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap) ya da yarışma iptal edilmiş (competition_status)"
+                        "description": "Aşama ya da bir sorusu, gönderilen configVersion ya da basedOn okunduktan sonra değişmiş (stage_changed), tarihler başka bir aşamayla çakışıyor (stage_overlap), puanlanmış ya da bekleyen tahmini olan aşamanın puanlama yöntemi, ölçüsü ya da herkese açık puan oranı değişmez (predictions_exist) ya da yarışma iptal edilmiş (competition_status)"
                     },
                     "413": {
                         "content": {
@@ -37568,6 +38035,685 @@
                     }
                 ],
                 "summary": "Jürinin ilerlemesini getir",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/metric-key": {
+            "get": {
+                "description": "Tahmin dosyasıyla puanlanan aşamanın (strategy metric) cevap anahtarından bilinenler: sütunları, satır sayısı ve kaç satırın herkese açık puana girdiği. Anahtarın içeriği hiç kimseye dönmez. key null ise anahtar yok ya da aşama tahminle puanlanmıyor. ready false ise anahtar başka bir ölçü için yüklenmiş, yeniden yüklenmeli. locked true ise puanlanmış ya da sırada bekleyen tahmin var, anahtar değişmez; yalnız puanlanamamış (failed) tahminler anahtarı kilitlemez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "getCompetitionMetricKey",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageMetricKey"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın cevap anahtarını al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "put": {
+                "description": "mediaId, önce POST /v1/media ile purpose=competition_answer_key yüklenen CSV dosyasıdır: ilk satırı başlık, iki sütun (satırın kimliği ve doğru değer), UTF-8, en çok 10 MiB ve 200000 satır. Sütunlar virgülle ayrılır, sayılarda ondalık ayırıcı noktadır. Dosya okunup denetlenir; okunamazsa 422 metric_key_invalid (reason, varsa line). Hangi satırların herkese açık puana girdiğini core rastgele seçer; kimse seçemez ve hiçbir yanıtta yer almaz. Aynı dosya yeniden gelirse bir şey yazılmaz. Puanlanmış ya da sırada bekleyen tahmin varken anahtar değişmez (409 predictions_exist); yalnız puanlanamamış tahminler varsa değişir. Yarışmanın geçmişine içeriği olmadan yazılır. Yarışmanın kendisinde yarışan düzenleyici yazamaz. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "setCompetitionMetricKey",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionPredictionFile",
+                                "description": "Yüklenen cevap anahtarı"
+                            }
+                        }
+                    },
+                    "description": "Yüklenen cevap anahtarı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CompetitionStageMetricKey"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da gövde (invalid_body) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Aşama tahmin dosyasıyla puanlanmıyor (predictions_not_taken), puanlanmış ya da bekleyen tahmin var (predictions_exist), aşamanın ölçüsü o arada değişmiş (stage_changed) ya da yarışma iptal edilmiş (competition_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya anahtar olarak okunamıyor (metric_key_invalid; reason: unreadable, columns, row_count, row_twice, value; line), çağıranın bunun için yüklediği bir dosya değil, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid) ya da özel Media kapalı (private_media_disabled)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Özel Media deposuna ulaşılamıyor (private_media_unavailable; Retry-After)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Aşamanın cevap anahtarını yaz",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/predictions": {
+            "get": {
+                "description": "entrantId yarışmacısının bu aşamadaki bütün tahminleri, son gönderilen önce, iki puanıyla (publicScore, privateScore). Dosyanın kendisi hiç kimseye dönmez. Yarışmanın kendisinde yarışan düzenleyici sonuç ilan edilene kadar okuyamaz, yalnız kendi tahminlerini görür. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmayı düzenleyebilenler, görevliler dahil.",
+                "operationId": "listCompetitionPredictions",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Yarışmacı",
+                        "in": "query",
+                        "name": "entrantId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/competition.Prediction"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da entrantId (invalid_query) geçersiz ya da eksik"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışmayı düzenleme yetkisi yok (forbidden) ya da kişi bu yarışmada yarışıyor (competes_here)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, arşivde ya da kişi etkinliği göremiyor (not_found); aşama yok (stage_not_found)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Bir yarışmacının tahminlerini listele",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Çağıranın yarışmacısı (kendisi ya da takımı) adına bir tahmin dosyası gönderir. mediaId, önce POST /v1/media ile purpose=competition_prediction yüklenen ve çağıranın yüklediği, hiçbir şeye bağlı olmayan CSV dosyasıdır; ilk satırı ve kimlikleri cevap anahtarınınkilerle aynı olmalı, her satır bir kez geçmeli. Dosya sıraya girer (state queued), birkaç saniye içinde puanlanır; okunamayan dosya failed olur ve haktan düşmez. Günlük hak yarışmacınındır, takım birlikte kullanır; gün Türkiye saatiyledir. Aynı mediaId yeniden gelirse yeni tahmin yazılmaz, 200 ile o tahmin döner. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "submitCompetitionPrediction",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionPredictionFile",
+                                "description": "Yüklenen tahmin dosyası"
+                            }
+                        }
+                    },
+                    "description": "Yüklenen tahmin dosyası",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Prediction"
+                                }
+                            }
+                        },
+                        "description": "Bu dosya zaten gönderilmiş"
+                    },
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.Prediction"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da gövde (invalid_body) geçersiz, dosya aşamanın aldığından büyük (competition_invalid; reason submission_file_too_big)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an tahmin alınmıyor: competition_status, predictions_not_taken, predictions_not_open, predictions_closed, prediction_daily_limit"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dosya çağıranın bunun için yüklediği bir dosya değil, süresi dolmuş ya da başka yerde kullanılıyor (file_invalid)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Tahmin dosyası gönder",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/predictions/final": {
+            "put": {
+                "description": "Yarışmacının sonuca girecek tahminlerini belirler; gövde seçimin tamamıdır, boş liste seçimi kaldırır. En çok finalSelections tane seçilir; sonuç, seçilenlerin privateScore değerlerinin en iyisidir. Eksik kalan yer, en iyi publicScore ile doldurulur. Puanlanmayı bekleyen tahmin de seçilebilir, puanlanamayan seçilemez. Aşama süresince ve sonuç ilan edilene kadar değiştirilebilir. Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "selectCompetitionPredictions",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionPredictionSelection",
+                                "description": "Seçilen tahminlerin tamamı"
+                            }
+                        }
+                    },
+                    "description": "Seçilen tahminlerin tamamı",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyPredictions"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId (invalid_id) ya da gövde (invalid_body) geçersiz, izin verilenden fazla seçim (competition_invalid; reason too_many_selected)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor (not_found); seçilenlerden biri yarışmacının tahmini değil ya da puanlanamamış (prediction_not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Şu an seçim yapılmıyor: competition_status, predictions_not_taken, predictions_not_open, predictions_closed"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Sonuç için tahminlerimi seç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/stages/{stageId}/predictions/mine": {
+            "get": {
+                "description": "Çağıranın bu aşamadaki yarışmacısının (kendisi ya da takımı) tahminleri, son gönderilen önce, ve aşamanın ne aldığı. settings null ise aşama şu an tahmin almıyor. publicScore satırların bir bölümünden hesaplanan ve yarışma sürerken tabloda görünen puandır; privateScore öteki satırlarındır, sonuç ilan edilene kadar yanıtta hiç yer almaz. state queued puanlanmayı bekler, failed puanlanamamıştır (failure ve varsa failureLine). canSubmit false ise submitRefusal nedenidir: competition_status, predictions_not_taken, predictions_not_open, predictions_closed, prediction_daily_limit. leftToday bugün (Türkiye saati) kalan haktır; puanlanamayan dosya haktan düşmez ama günde en çok 20 tanesi alınır. Aşamada etkin yarışmacısı olmayan herkes, düzenleyiciler dahil, yarışma ya da aşama yokmuş gibi 404 alır. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_METRIC on iken var (off iken 404). Yetki: yarışmacının kendisi ya da takımının şu anki üyesi.",
+                "operationId": "listMyCompetitionPredictions",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Aşama",
+                        "in": "path",
+                        "name": "stageId",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyPredictions"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id ya da stageId geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma ya da aşama yok ya da çağıran bu aşamada yarışmıyor"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Kendi tahminlerimi al",
                 "tags": [
                     "Yarışmalar"
                 ]
@@ -38916,6 +40062,566 @@
                     }
                 ],
                 "summary": "Yarışmayı başlat",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/teams": {
+            "post": {
+                "description": "Çağıranı tek üye ve kaptan olarak içine koyduğu yeni bir takım açar. teamName 1–100 karakterdir ve yarışmada tektir (büyük küçük harf farkı sayılmaz). Yarışmanın kaydı açık (open) olmalı, takım almalı ve kişi yarışmada başka bir yerde olmamalıdır. Bir kişi bir yarışmada, ayrıldıkları dahil en çok 5 takım açar. Açma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
+                "operationId": "openCompetitionTeam",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionTeamOpenRequest",
+                                "description": "Takımın adı"
+                            }
+                        }
+                    },
+                    "description": "Takımın adı",
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyTeam"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz, ad geçersiz (competition_invalid; reason: team_name_required, team_name_too_long, team_name_invalid)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt açık değil (competition_status), yarışma takım almıyor (entrant_mode), kişi yarışmada zaten yer alıyor (ticket_taken) ya da jürisinde (judge_assigned), 5 takım açtı (team_limit), ad alınmış (team_name_taken)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Yarışmada takım aç",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/teams/join": {
+            "post": {
+                "description": "Çağıranı davet kodunun açtığı takıma ekler. Kodda büyük küçük harf, boşluk ve tire farkı sayılmaz. Yanlış, süresi dolmuş, geri alınmış, başka yarışmanın ya da yarışmadan çıkmış takımın kodu hep aynı 404 invite_not_found yanıtını alır. Kişi zaten o takımdaysa hiçbir şey değişmez, 200 döner. Takım, yarışmanın teamMax sayısında (yoksa 100 üyede) dolar; puanı ya da cezası olan takıma kodla katılınmaz. Katılma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 not_found alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
+                "operationId": "joinCompetitionTeam",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CompetitionTeamJoinRequest",
+                                "description": "Davet kodu"
+                            }
+                        }
+                    },
+                    "description": "Davet kodu",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyTeam"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id (invalid_id) ya da gövde (invalid_body) geçersiz"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kod bu yarışmada takım açmıyor (invite_not_found); yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok (not_found)"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kayıt açık değil (competition_status), yarışma takım almıyor (entrant_mode), kişi yarışmada zaten yer alıyor (ticket_taken) ya da jürisinde (judge_assigned), takım dolu (team_full) ya da puanı var (team_scored)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Davet koduyla takıma katıl",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/teams/mine/invite": {
+            "delete": {
+                "description": "Takımın davet kodunu geçersiz kılar; kod yoksa hiçbir şey değişmez. Yalnız yarışmanın kaydı açıkken (open). Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kaptanı.",
+                "operationId": "revokeCompetitionTeamInvite",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi takımın kaptanı değil (not_team_captain) ya da servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bir takımda değil (not_in_team), kayıt açık değil (competition_status), takım yarışmadan çıkmış (entrant_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımımın davet kodunu geri al",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            },
+            "post": {
+                "description": "Takımın yeni davet kodunu üretir; önceki kod o anda geçersiz olur. Kod rastgele 16 karakterdir, 7 gün geçerlidir ve yalnız bu yanıtta görünür: core yalnız özetini tutar. Takımdan biri ayrılınca ya da düzenleyici birini çıkarınca kod kendiliğinden geçersiz olur. Yalnız yarışmanın kaydı açıkken (open). Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kaptanı.",
+                "operationId": "createCompetitionTeamInvite",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.TeamInvite"
+                                }
+                            }
+                        },
+                        "description": "Created"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi takımın kaptanı değil (not_team_captain) ya da servis hesabı (forbidden)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bir takımda değil (not_in_team), kayıt açık değil (competition_status), takım yarışmadan çıkmış (entrant_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımıma davet kodu üret",
+                "tags": [
+                    "Yarışmalar"
+                ]
+            }
+        },
+        "/competitions/{id}/teams/mine/leave": {
+            "post": {
+                "description": "Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleme yetkisi de olan kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa başkalarının teslimini okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.",
+                "operationId": "leaveCompetitionTeam",
+                "parameters": [
+                    {
+                        "description": "Yarışma",
+                        "in": "path",
+                        "name": "id",
+                        "required": true,
+                        "schema": {
+                            "format": "uuid",
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/competition.MyTeam"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "id geçersiz (invalid_id)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "403": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor (own_entrant)"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi bir takımda değil (not_in_team), kayıt açık değil (competition_status), takımı düzenleyici kurdu (team_by_organizer), takım yarışmadan çıkmış (entrant_status)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Dakikada 10 istek aşıldı (team_signup_rate_limited; retryAfterSeconds)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Takımımdan ayrıl",
                 "tags": [
                     "Yarışmalar"
                 ]

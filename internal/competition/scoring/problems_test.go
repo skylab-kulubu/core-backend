@@ -840,7 +840,7 @@ func TestProblemsICPCItemsHaveNoPoints(t *testing.T) {
 // the strategy takes: its presets, and a schema of the settings it knows.
 func TestDescriptionsMatchTheStrategies(t *testing.T) {
 	t.Parallel()
-	if got := Keys(); !slices.Equal(got, []string{"ctf", "manual", "problems", "rubric"}) {
+	if got := Keys(); !slices.Equal(got, []string{"ctf", "manual", "metric", "problems", "rubric"}) {
 		t.Fatalf("Keys() = %v", got)
 	}
 	for _, key := range Keys() {

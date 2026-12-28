@@ -423,6 +423,10 @@ func main() {
 		obslog.Fatal(err)
 	}
 	log.Printf("competition judging: %s (COMPETITION_JUDGING)", onOffWord(judgingOn))
+	if authzPolicy.CompetitionMetric, err = onOff(os.Getenv, "COMPETITION_METRIC"); err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition metric: %s (COMPETITION_METRIC)", onOffWord(authzPolicy.CompetitionMetric))
 	flagKey, err := competitionFlagsOn(os.Getenv, log.Printf)
 	if err != nil {
 		obslog.Fatal(err)
@@ -432,9 +436,17 @@ func main() {
 	if !judgingOn {
 		unscored = append(unscored, scoring.StrategyRubric)
 	}
+	if !authzPolicy.CompetitionMetric {
+		unscored = append(unscored, scoring.StrategyMetric)
+	}
 	if flagKey == nil {
 		unscored = append(unscored, scoring.StrategyCTF)
 	}
+	teamSignupOn, err := onOff(os.Getenv, "COMPETITION_TEAM_SIGNUP")
+	if err != nil {
+		obslog.Fatal(err)
+	}
+	log.Printf("competition team signup: %s (COMPETITION_TEAM_SIGNUP)", onOffWord(teamSignupOn))
 	authzRoleMetrics := authz.NewRoleMetrics(log.Default(), time.Now)
 	// The Team code rule every Group create and rename passes
 	// (docs/team-codes.md), over the same roots.
@@ -491,6 +503,9 @@ func main() {
 			privateConfig.Transit.Mount, privateConfig.Transit.Key, privateConfig.Bucket.Bucket, privateConfig.LinkOrigin)
 	} else {
 		log.Printf("private media: off (%s is not true); private purposes are refused", media.PrivateEnabledEnv)
+	}
+	if authzPolicy.CompetitionMetric && !privateConfig.Enabled {
+		obslog.Fatalf("COMPETITION_METRIC=on needs %s=true: answer keys and predictions are private files", media.PrivateEnabledEnv)
 	}
 	// Work that deletes by object key alone reaches the private bucket for
 	// a private object through blobs.
@@ -1454,6 +1469,7 @@ func main() {
 		ProblemReportImages: reportImages,
 		ProblemReportPeople: screenshotUploaders,
 		ProblemReportApps:   screenshotApps,
+		CompetitionMetric:   authzPolicy.CompetitionMetric,
 	})
 	certSvc := certificate.NewServiceWithOptions(certs, tickets, events, users, az, render, sky, certificate.Options{
 		PublicAPIOrigin:  os.Getenv("PUBLIC_API_ORIGIN"),
@@ -1769,11 +1785,26 @@ func main() {
 		competitionJudging = competition.NewJudging(competitionSubmissions, judges, clubMembers, users)
 		scored = append(scored, competition.WithJudging(judges))
 	}
+	// The files of predictions core scores (docs/competition-predictions.md).
+	var competitionPredictions *competition.Predictions
+	if authzPolicy.CompetitionMetric {
+		predictions := competition.NewPostgresPredictions(pool)
+		files := competition.PredictionMedia{Store: mediaStore, Linker: media.NewLinker(mediaStore), Objects: privateStorage}
+		competitionPredictions = competition.NewPredictions(competitions, events, az, predictions, files)
+		scored = append(scored, competition.WithPredictions())
+		worker("competition predictions", competition.NewPredictionScorer(predictions, files).Run(workers, log.Printf))
+	}
 	// The tasks solved by their flags (docs/competition-flags.md).
 	var competitionFlags *competition.Flags
 	if flagKey != nil {
 		competitionFlags = competition.NewFlags(competitions, events, az, competition.NewPostgresFlags(pool, flagKey))
 		scored = append(scored, competition.WithFlags())
+	}
+	// The teams the competitors make themselves
+	// (docs/competition-team-signup.md).
+	var competitionTeamSignup *competition.TeamSignup
+	if teamSignupOn {
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, competition.NewPostgresTeamSignup(pool))
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service
@@ -2049,6 +2080,8 @@ func main() {
 		PublicCompetitions:     publicResults,
 		CompetitionSubmissions: competitionSubmissions,
 		CompetitionJudging:     competitionJudging,
+		CompetitionPredictions: competitionPredictions,
+		CompetitionTeamSignup:  competitionTeamSignup,
 		CompetitionFlags:       competitionFlags,
 		FeedbackInvites:        feedbackInvites,
 		FeedbackSender:         feedbackInvites,

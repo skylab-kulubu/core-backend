@@ -131,7 +131,7 @@ func (s *PostgresStore) ChangeStages(ctx context.Context, competitionID uuid.UUI
 		if err != nil {
 			return err
 		}
-		w, err := change(list[0], l, past)
+		w, err := change(list[0], l.organizers(), past)
 		if err != nil || w.Kind == "" {
 			return err
 		}
