@@ -38,7 +38,7 @@ Every call gives the **same pass** (the same `serialNumber` and code) with the c
 
 ### `DELETE /v1/skypass/wallet/apple`
 
-Ends the person's pass, for a lost or replaced phone: its code stops opening the door at once (`410 skypass_apple_pass_revoked`). The next `POST` makes a new pass with a new code. `204`, also when there was none. The ended pass stays on the phone until the person removes it there. `401`, `404`, `429` and `503` as above, except that an expired certificate does not stop it.
+Ends the person's pass, for a lost or replaced phone: its code stops opening the door at once (`410 skypass_apple_pass_revoked`). The next `POST` makes a new pass with a new code. `204`, also when there was none. The ended pass stays on the phone until the person removes it there. `401`, `404`, `429` and `503` as above, except that an expired certificate does not stop it. While Apple Wallet is off it answers `503`, and the door reads no Apple Wallet code either.
 
 ## The code
 
@@ -103,7 +103,7 @@ With `true`, all are required. A missing or malformed one, a key that is not the
 
 ### The certificate
 
-It lasts a year. **An expired certificate does not stop core.** It stops new passes: `available` turns false and `POST` answers `503`. Passes already added [keep working on the phone](https://developer.apple.com/support/certificates/), and the door keeps taking them, since the code is signed with core's key and not with the certificate. Renew it for the same Pass Type ID and replace the certificate (and the key, if the request was made with a new one); nobody has to add their pass again.
+It lasts a year. **An expired certificate does not stop core.** It stops new passes: `available` turns false and `POST` answers `503`. Passes already added [keep working on the phone](https://developer.apple.com/support/certificates/), and the door keeps taking them, since the code is signed with core's key and not with the certificate. Renew it for the same Pass Type ID and replace the certificate (and the key, if the request was made with a new one); nobody has to add their pass again. Do not revoke the old certificate: Apple says the passes on phones keep working when it expires, and stop working properly when it is revoked.
 
 `skylab_skypass_apple_wallet_certificate_remaining_seconds` says how long is left.
 
@@ -127,7 +127,7 @@ What matches:
 
 Deviations:
 
-- **A code that does not change.** Google Wallet's rotates every minute and the in-app one is new each minute. Apple offers no such barcode; its answer is a pass read over NFC, which needs a separate Apple certificate and certified terminals. Boarding passes and event tickets in Wallet carry a static code too.
+- **A code that does not change.** Google Wallet's rotates every minute and the in-app one is new each minute. Apple offers no such barcode; its answer is a pass read over NFC, which needs a separate Apple certificate and certified terminals. Boarding passes and event tickets in Wallet carry a static code too. A copied code (a screenshot) counts as its person's until they end the pass, within one Check-in a Session and one entry a day; `sharingProhibited` only removes the share button.
 - **No `exp`.** The pass has no way to get a new one, so whether it counts is asked at each scan instead.
 - **Online only, no Queued check-in**, as with a Google Wallet code ([ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)).
 - **No update service.** Apple's optional one would bring a changed name to the pass by itself; here it comes when the person asks for the pass again.

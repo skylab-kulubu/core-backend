@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -134,6 +136,29 @@ func TestAppleWalletPassShowsNameAndNumberAndASignedCode(t *testing.T) {
 	again, _ := f.appleFace(ada)
 	if again.SerialNumber != face.SerialNumber || again.Barcodes[0].Message != code || again.Generic.PrimaryFields[0].Value != "Augusta Lovelace" {
 		t.Fatalf("again %+v", again)
+	}
+}
+
+// A code already on a phone keeps opening the door: the derived key, the kid
+// and the signed bytes of one fixed SkyPass key never change.
+func TestAppleWalletKeyAndCodeStayTheSame(t *testing.T) {
+	t.Parallel()
+	d := big.NewInt(424242)
+	x, y := elliptic.P256().ScalarBaseMult(d.FillBytes(make([]byte, 32)))
+	pass := &ecdsa.PrivateKey{PublicKey: ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}, D: d}
+	apple := NewAppleWallet(AppleWalletConfig{}, pass, nil, nil, AppleWalletOptions{})
+	if got := apple.key.D.Text(16); got != "9b017c1b7a3c57ad0e511fea0f7916901bfd263b663185039c827c908fc53297" {
+		t.Fatalf("derived key %s", got)
+	}
+	code, err := mintAppleCode(apple.key, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "eyJhbGciOiJFUzI1NiIsImtpZCI6ImF3LWUxIiwidHlwIjoiSldUIn0." +
+		"eyJzdWIiOiJBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWiJ9." +
+		"-PfBshRZumfqofxZyZprWdHncN0x3hKcUOPfhHILsOuWGdBBlMFkJe1ObX7WrdN-weafZ0CSrXhIK7LLv3PuPQ"
+	if code != want {
+		t.Fatalf("code %s", code)
 	}
 }
 
