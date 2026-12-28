@@ -613,12 +613,7 @@ func TestPostgresTaskValuesFollowTheTable(t *testing.T) {
 	web := s.task(t, "web-1", `{}`)
 	s.solve(t, "Ada", web, "sky{web-1}")
 	s.solve(t, "Grace", web, "sky{web-1}")
-	s.earlier(t, "10 minutes")
-	// The Stage was one of tasks, with this one, long before that.
-	if _, err := s.pool.Exec(t.Context(), `UPDATE competition_stage_past_settings SET replaced_at = replaced_at - interval '1 hour'`); err != nil {
-		t.Fatal(err)
-	}
-	freeze := time.Now().Add(-5 * time.Minute)
+	freeze := pause()
 	s.shown(t, competition.StageInput{Visibility: new(competition.VisibilityParticipants)})
 	if got := s.worth(t, "Alan"); got != "web-1 480" {
 		t.Errorf("live: %s", got)
