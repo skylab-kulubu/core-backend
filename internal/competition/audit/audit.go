@@ -40,7 +40,8 @@ const (
 	SeriesAttached Kind = "series_attached"
 	SeriesDetached Kind = "series_detached"
 	// MemberJoined and MemberLeft are a Ticket put into a team, or taken out
-	// of it, after the team was made; EntrantRenamed is a team's new name.
+	// of it, after an organizer made the team; one its own people made has
+	// a row for the first of them too. EntrantRenamed is a team's new name.
 	MemberJoined   Kind = "member_joined"
 	MemberLeft     Kind = "member_left"
 	EntrantRenamed Kind = "entrant_renamed"

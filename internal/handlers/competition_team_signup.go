@@ -41,6 +41,7 @@ var teamRefusals = map[competition.TeamRefusal]struct {
 	competition.TeamRefusedOrganizers: {fiber.StatusConflict, "Bu takımı düzenleyici kurdu. Ayrılmak için düzenleyiciye başvurun."},
 	competition.TeamRefusedInactive:   {fiber.StatusConflict, "Takım yarışmadan çıkmış."},
 	competition.TeamRefusedCaptain:    {fiber.StatusForbidden, "Davet kodunu yalnız takım kaptanı yönetir."},
+	competition.TeamRefusedOwn:        {fiber.StatusForbidden, "Bu yarışmayı siz de düzenliyorsunuz. Takımınızdan sizi başka bir düzenleyici çıkarır."},
 }
 
 func teamSignupError(c fiber.Ctx, err error) error {
@@ -106,7 +107,7 @@ func (h *CompetitionTeamSignupHandler) onCompetition(c fiber.Ctx, status int, do
 // Mine is GET /v1/competitions/my-teams.
 //
 //	@Summary		Takımla katılabileceğim yarışmaları ve takımlarımı al
-//	@Description	Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: oturum açmış her kişi.
+//	@Description	Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.
 //	@ID				listMyCompetitionTeams
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -136,7 +137,7 @@ type competitionTeamOpenBody struct {
 // Open is POST /v1/competitions/{id}/teams.
 //
 //	@Summary		Yarışmada takım aç
-//	@Description	Çağıranı tek üye ve kaptan olarak içine koyduğu yeni bir takım açar. teamName 1–100 karakterdir ve yarışmada tektir (büyük küçük harf farkı sayılmaz). Yarışmanın kaydı açık (open) olmalı, takım almalı ve kişi yarışmada başka bir yerde olmamalıdır. Bir kişi bir yarışmada, ayrıldıkları dahil en çok 5 takım açar. Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.
+//	@Description	Çağıranı tek üye ve kaptan olarak içine koyduğu yeni bir takım açar. teamName 1–100 karakterdir ve yarışmada tektir (büyük küçük harf farkı sayılmaz). Yarışmanın kaydı açık (open) olmalı, takım almalı ve kişi yarışmada başka bir yerde olmamalıdır. Bir kişi bir yarışmada, ayrıldıkları dahil en çok 5 takım açar. Açma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.
 //	@ID				openCompetitionTeam
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -172,7 +173,7 @@ type competitionTeamJoinBody struct {
 // Join is POST /v1/competitions/{id}/teams/join.
 //
 //	@Summary		Davet koduyla takıma katıl
-//	@Description	Çağıranı davet kodunun açtığı takıma ekler. Kodda büyük küçük harf, boşluk ve tire farkı sayılmaz. Yanlış, süresi dolmuş, geri alınmış, başka yarışmanın ya da yarışmadan çıkmış takımın kodu hep aynı 404 invite_not_found yanıtını alır. Kişi zaten o takımdaysa hiçbir şey değişmez, 200 döner. Takım, yarışmanın teamMax sayısında (yoksa 100 üyede) dolar; puanı ya da cezası olan takıma kodla katılınmaz. Katılma yarışmanın geçmişine yazılır (member_joined, basis entrant). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 not_found alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.
+//	@Description	Çağıranı davet kodunun açtığı takıma ekler. Kodda büyük küçük harf, boşluk ve tire farkı sayılmaz. Yanlış, süresi dolmuş, geri alınmış, başka yarışmanın ya da yarışmadan çıkmış takımın kodu hep aynı 404 invite_not_found yanıtını alır. Kişi zaten o takımdaysa hiçbir şey değişmez, 200 döner. Takım, yarışmanın teamMax sayısında (yoksa 100 üyede) dolar; puanı ya da cezası olan takıma kodla katılınmaz. Katılma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 not_found alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.
 //	@ID				joinCompetitionTeam
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -203,7 +204,7 @@ func (h *CompetitionTeamSignupHandler) Join(c fiber.Ctx) error {
 // Leave is POST /v1/competitions/{id}/teams/mine/leave.
 //
 //	@Summary		Takımımdan ayrıl
-//	@Description	Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.
+//	@Description	Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleme yetkisi de olan kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa başkalarının teslimini okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.
 //	@ID				leaveCompetitionTeam
 //	@Tags			Yarışmalar
 //	@Security		keycloak
@@ -212,7 +213,7 @@ func (h *CompetitionTeamSignupHandler) Join(c fiber.Ctx) error {
 //	@Success		200	{object}	competition.MyTeam
 //	@Failure		400	{object}	openapi.Problem	"id geçersiz (invalid_id)"
 //	@Failure		401	{object}	openapi.Problem	"Token yok ya da geçersiz"
-//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi"
+//	@Failure		403	{object}	openapi.Problem	"Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor (own_entrant)"
 //	@Failure		404	{object}	openapi.Problem	"Yarışma yok, taslak ya da arşivde, ya da çağıranın etkinlikte etkin bileti yok"
 //	@Failure		409	{object}	openapi.Problem	"Kişi bir takımda değil (not_in_team), kayıt açık değil (competition_status), takımı düzenleyici kurdu (team_by_organizer), takım yarışmadan çıkmış (entrant_status)"
 //	@Failure		413	{object}	openapi.Problem	"Gövde 16 KiB'den büyük (body_too_large, max)"

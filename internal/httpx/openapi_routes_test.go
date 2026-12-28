@@ -125,7 +125,7 @@ func openAPIDeps(t *testing.T) httpx.Deps {
 	deps.MapRegions = &mapregion.Service{}
 	deps.CompetitionSubmissions = &competition.Submissions{}
 	deps.CompetitionJudging = &competition.Judging{}
-	deps.CompetitionTeamSignup = competition.NewTeamSignup(nil)
+	deps.CompetitionTeamSignup = &competition.TeamSignup{}
 	deps.TicketPage = ticketpage.New(ticket.NewMemoryStore(), event.NewMemoryStore(), user.NewMemoryStore(), nil, nil, nil, ticketpage.Config{})
 	deps.AttendanceDisplays = &attendancedisplay.Service{}
 	deps.SelfDeletion = unusedSelfDeletion{}

@@ -6,11 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
+	"github.com/skylab-kulubu/core-backend/internal/event"
 )
 
 // The teams competitors make themselves: one opens a team, which makes them
@@ -57,7 +60,10 @@ const (
 	TeamRefusedOrganizers TeamRefusal = "team_by_organizer"
 	// TeamRefusedInactive is a team that was withdrawn or disqualified.
 	TeamRefusedInactive TeamRefusal = "entrant_status"
-	TeamRefusedCaptain  TeamRefusal = "not_team_captain"
+	// TeamRefusedOwn is one who runs the Competition too: out of their team
+	// they would read what the others handed in (ErrOwnEntrant).
+	TeamRefusedOwn     TeamRefusal = "own_entrant"
+	TeamRefusedCaptain TeamRefusal = "not_team_captain"
 )
 
 // MyTeam is a Competition that takes teams, of an Event the caller has an
@@ -105,9 +111,18 @@ type OwnTeam struct {
 	InviteExpiresAt *time.Time `json:"inviteExpiresAt"`
 	// CanLeave is whether the caller may leave now, LeaveRefusal why not.
 	CanLeave     bool        `json:"canLeave"`
-	LeaveRefusal TeamRefusal `json:"leaveRefusal,omitempty" enums:"competition_status,team_by_organizer,entrant_status"`
+	LeaveRefusal TeamRefusal `json:"leaveRefusal,omitempty" enums:"competition_status,team_by_organizer,entrant_status,own_entrant"`
 
 	openedByMember bool
+}
+
+// changedBy is m for whoever changes their team as by: an organizer of the
+// Competition does not leave the team they are in.
+func (m MyTeam) changedBy(by audit.Actor) MyTeam {
+	if m.Team != nil && m.Team.CanLeave && by.Basis != audit.BasisEntrant {
+		m.Team.CanLeave, m.Team.LeaveRefusal = false, TeamRefusedOwn
+	}
+	return m
 }
 
 // TeamMate is a member of the caller's team.
@@ -172,26 +187,47 @@ func (m MyTeam) inviteRefusal() TeamRefusal {
 // TeamSignupStore keeps the teams competitors make. Every call is one
 // person's: ErrNotFound for a Competition they hold no active Ticket of the
 // Event of, or that Mine would not show, as for one that does not exist. What
-// it refuses is a TeamRefusal, read under the lock it writes with.
+// it refuses is a TeamRefusal, read under the lock it writes with. by is the
+// person, on the right the record keeps: audit.BasisEntrant, or an organizer's
+// basis for one who runs the Competition too (MyTeam.changedBy).
 type TeamSignupStore interface {
 	MyTeams(ctx context.Context, person uuid.UUID) ([]MyTeam, error)
-	OpenTeam(ctx context.Context, competitionID, person uuid.UUID, name string) (MyTeam, error)
+	OpenTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, name string) (MyTeam, error)
 	// JoinTeam puts them into the team codeHash opens; nothing changes when
 	// they are in it already.
-	JoinTeam(ctx context.Context, competitionID, person uuid.UUID, codeHash string) (MyTeam, error)
-	LeaveTeam(ctx context.Context, competitionID, person uuid.UUID) (MyTeam, error)
+	JoinTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor, codeHash string) (MyTeam, error)
+	LeaveTeam(ctx context.Context, competitionID uuid.UUID, by audit.Actor) (MyTeam, error)
 	// InviteToTeam replaces the team's code and answers when the new one ends.
 	InviteToTeam(ctx context.Context, competitionID, person uuid.UUID, codeHash string, ttl time.Duration) (time.Time, error)
 	DropTeamInvite(ctx context.Context, competitionID, person uuid.UUID) error
 }
 
 // TeamSignup lets the competitors make their own teams. No organizer's right is
-// asked: a person's Ticket says what they may do, and only about themselves.
+// needed: a person's Ticket says what they may do, and only about themselves.
+// One who has it as well is still an organizer in what they do here.
 type TeamSignup struct {
-	store TeamSignupStore
+	competitions *service
+	store        TeamSignupStore
 }
 
-func NewTeamSignup(store TeamSignupStore) *TeamSignup { return &TeamSignup{store: store} }
+func NewTeamSignup(competitions Store, events event.Store, az authz.Authorizer, store TeamSignupStore) *TeamSignup {
+	return &TeamSignup{competitions: &service{store: competitions, events: events, authz: az}, store: store}
+}
+
+// changer is who the caller changes their team as: a competitor on no right but
+// their own, or an organizer of the Competition on the right that makes them
+// one.
+func (s *TeamSignup) changer(ctx context.Context, p authz.Principal, id uuid.UUID) (audit.Actor, error) {
+	person, err := ownID(p)
+	if err != nil {
+		return audit.Actor{}, err
+	}
+	_, by, err := s.competitions.loadToChange(ctx, p, id, authz.Update, false)
+	if errors.Is(err, ErrForbidden) || errors.Is(err, ErrNotFound) {
+		return competitorActor(person), nil
+	}
+	return by, err
+}
 
 // Mine are the Competitions the caller may enter with a team, and those they
 // are in one of.
@@ -200,37 +236,53 @@ func (s *TeamSignup) Mine(ctx context.Context, p authz.Principal) ([]MyTeam, err
 	if err != nil {
 		return nil, err
 	}
-	return s.store.MyTeams(ctx, person)
+	list, err := s.store.MyTeams(ctx, person)
+	if err != nil {
+		return nil, err
+	}
+	for i, m := range list {
+		if m.Team == nil || !m.Team.CanLeave {
+			continue
+		}
+		by, err := s.changer(ctx, p, m.Competition.ID)
+		if err != nil {
+			return nil, err
+		}
+		list[i] = m.changedBy(by)
+	}
+	return list, nil
 }
 
 // Open makes a team with the caller alone in it, its captain.
 func (s *TeamSignup) Open(ctx context.Context, p authz.Principal, id uuid.UUID, name string) (MyTeam, error) {
-	person, err := ownID(p)
+	by, err := s.changer(ctx, p, id)
 	if err != nil {
 		return MyTeam{}, err
 	}
 	if name, err = cleanTeamName(name); err != nil {
 		return MyTeam{}, err
 	}
-	return s.store.OpenTeam(ctx, id, person, name)
+	return s.store.OpenTeam(ctx, id, by, name)
 }
 
 // Join puts the caller into the team code opens.
 func (s *TeamSignup) Join(ctx context.Context, p authz.Principal, id uuid.UUID, code string) (MyTeam, error) {
-	person, err := ownID(p)
+	by, err := s.changer(ctx, p, id)
 	if err != nil {
 		return MyTeam{}, err
 	}
-	return s.store.JoinTeam(ctx, id, person, teamInviteHash(code))
+	return s.store.JoinTeam(ctx, id, by, teamInviteHash(code))
 }
 
-// Leave takes the caller out of their team. The last one out withdraws it.
+// Leave takes the caller out of their team. The last one out withdraws it. An
+// organizer of the Competition is refused, however they came into the team and
+// whenever they became one (TeamRefusedOwn).
 func (s *TeamSignup) Leave(ctx context.Context, p authz.Principal, id uuid.UUID) (MyTeam, error) {
-	person, err := ownID(p)
+	by, err := s.changer(ctx, p, id)
 	if err != nil {
 		return MyTeam{}, err
 	}
-	return s.store.LeaveTeam(ctx, id, person)
+	return s.store.LeaveTeam(ctx, id, by)
 }
 
 // Invite makes a new code for the caller's team; the one before opens nothing

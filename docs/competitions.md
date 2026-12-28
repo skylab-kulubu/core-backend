@@ -20,8 +20,9 @@ competitor there (a plain member withdraws only themselves:
 
 ## Who
 
-Every route but `GET /v1/competitions/me` and `/mine-staff` needs a signed-in
-organizer of the Competition, or its **staff** (below): a Leader
+Every route but `GET /v1/competitions/me`, `/mine-staff` and the ones for a
+competitor's own team ([competition-team-signup.md](competition-team-signup.md))
+needs a signed-in organizer of the Competition, or its **staff** (below): a Leader
 (`LIDERLER`, `KOORDINATORLER`) of the Event's Owner team or of a Team above
 it, or a holder of `competition:manage` ([authz-roles.md](authz-roles.md)).
 Membership of the team alone manages nothing, unless the Team's own setting
@@ -220,7 +221,8 @@ differ only in case, every Turkish i (`İ`, `I`, `ı`, `i`) being the same, so
 While `COMPETITION_TEAM_SIGNUP` is on the competitors also make teams
 themselves, with a code for their members
 ([competition-team-signup.md](competition-team-signup.md)). An organizer
-changes those teams as any other.
+changes those teams as any other; `openedByMember` in `GET …/entrants` says
+which they are.
 
 `PATCH …/entrants/{entrantId}` with
 `{teamName?, addTicketIds?, removeTicketIds?, reason?}` renames a team and
@@ -237,8 +239,9 @@ moves members, all or none:
   after it was made, when, by whom and why stays in the **History**, whose
   rows are never deleted.
 - Nobody changes a team they are in, nor puts their own Ticket into one that
-  is there (`403 own_entrant`). A score, an adjustment and a status of the
-  team follow the same rule.
+  is there (`403 own_entrant`), but with its captain's code, as a competitor
+  does ([competition-team-signup.md](competition-team-signup.md)). A score, an
+  adjustment and a status of the team follow the same rule.
 
 A person who was in a published team has that team and its place in their own
 list (`GET /v1/competitions/me`) until the next version, wherever they went
@@ -1160,7 +1163,7 @@ that lapsed.
 | `archived`, `restored` | | `{}` |
 | `entrant_status` | an Entrant was withdrawn, disqualified or reinstated | `entrantId`, `from`, `to`, `reason` |
 | `published` | a version of the result was published | `version`; `reason` when it has one |
-| `member_joined`, `member_left` | a Ticket was put into a team, or taken out of it, after the team was made | `entrantId`, `ticketId`; `reason` when it has one |
+| `member_joined`, `member_left` | a Ticket was put into a team, or taken out of it, after an organizer made the team; for one a competitor opened, its first member too | `entrantId`, `ticketId`; `reason` when it has one |
 | `entrant_renamed` | a team got another name | `entrantId`; `reason` when it has one |
 | `name_hidden` | an Entrant's name was hidden in the published results | `entrantId`, `reason`; `ticketId` when it is one member's of a team |
 | `award_created`, `award_updated`, `award_deleted`, `award_archived`, `award_restored` | an Award was | `awardId`, `award`: its title after the change, a deleted one's last; `fields` of `award_updated` |
@@ -1335,7 +1338,7 @@ names its `entrantIds`. The others come only with an Award
 | `ranks_without_award` | the Entrants on a place no range covers, before the last one a range does |
 | `awards_without_entrant` | none; `awardIds` are the Awards nobody in the result gets |
 | `recipients_not_in_result` | the Entrants given a manual Award who are not in the result |
-| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, its staff, or a Co-organizer person of its Event; not who only opened, joined or left their own team ([competition-team-signup.md](competition-team-signup.md#the-record)). They may win; the organizer sees it before publishing |
+| `organizer_awards` | the Entrants with an Award and a member who ran the Competition: who added an Entrant, scored, adjusted or changed anything in it, its staff, or a Co-organizer person of its Event; not a competitor who only opened, joined or left their own team ([competition-team-signup.md](competition-team-signup.md#the-record)). They may win; the organizer sees it before publishing |
 
 `basedOn` is a digest of what the result comes from: the Stage, every score
 and adjustment (tiebreaks too) and whether it is live, what the judges gave, every Entrant, its

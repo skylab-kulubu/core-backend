@@ -1765,7 +1765,7 @@ func main() {
 	// (docs/competition-team-signup.md).
 	var competitionTeamSignup *competition.TeamSignup
 	if teamSignupOn {
-		competitionTeamSignup = competition.NewTeamSignup(competition.NewPostgresTeamSignup(pool))
+		competitionTeamSignup = competition.NewTeamSignup(competitions, events, az, competition.NewPostgresTeamSignup(pool))
 	}
 	workspaceStore := workspace.NewPostgresStore(pool)
 	var workspaceSvc *workspace.Service

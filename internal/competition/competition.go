@@ -165,6 +165,10 @@ type Entrant struct {
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// OpenedByMember is whether one of its own people opened the team
+	// (TeamSignup): it has a captain, and its members leave on their own.
+	// Absent on every other Entrant.
+	OpenedByMember bool `json:"openedByMember,omitempty"`
 	// addedBy is the organizer who added it, for the organizers' Awards
 	// (ranOwn); nil on a team one of its own people opened.
 	addedBy *uuid.UUID

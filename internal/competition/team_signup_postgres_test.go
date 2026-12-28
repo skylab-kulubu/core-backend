@@ -29,7 +29,7 @@ type signup struct {
 func newSignup(t *testing.T) signup {
 	t.Helper()
 	f, pool := postgresFixture(t)
-	s := signup{fixture: f, pool: pool, teams: competition.NewTeamSignup(competition.NewPostgresTeamSignup(pool))}
+	s := signup{fixture: f, pool: pool, teams: competition.NewTeamSignup(f.store, f.events, authz.NewAuthorizer(authz.DefaultPolicy()), competition.NewPostgresTeamSignup(pool))}
 	s.id = f.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam, TeamMin: 2, TeamMax: 3}).ID
 	if _, err := f.svc.Open(t.Context(), agcLeader, s.id); err != nil {
 		t.Fatal(err)
@@ -178,7 +178,7 @@ func TestPostgresTeamSignup(t *testing.T) {
 	// An organizer's removal ends it too.
 	code = s.code(t, grace)
 	entrants, err := s.svc.Entrants(ctx, agcLeader, s.id)
-	if err != nil || len(entrants) != 1 || len(entrants[0].Members) != 2 {
+	if err != nil || len(entrants) != 1 || len(entrants[0].Members) != 2 || !entrants[0].OpenedByMember {
 		t.Fatalf("entrants %+v, %v", entrants, err)
 	}
 	if _, err := s.svc.ChangeTeam(ctx, agcLeader, s.id, entrants[0].ID, competition.TeamInput{RemoveTicketIDs: ids(entrants[0].Members[1].TicketID)}); err != nil {
@@ -203,6 +203,7 @@ func TestPostgresTeamSignup(t *testing.T) {
 		"member_left entrant",
 		"member_left leader",
 		"member_left entrant",
+		"member_joined entrant",
 		"member_joined entrant",
 		"member_joined entrant",
 	}
@@ -286,10 +287,16 @@ func TestPostgresTeamSignupIsRefused(t *testing.T) {
 	teamRefused(t, "a judge opens", err, competition.TeamRefusedJudge)
 	_, err = s.teams.Join(ctx, judge, s.id, code)
 	teamRefused(t, "a judge joins", err, competition.TeamRefusedJudge)
+	if _, err := s.pool.Exec(ctx, `UPDATE competition_judges SET revoked_at = now() WHERE user_id = $1`, judge.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.opened(t, judge, "Eski jüri")
 
 	// An organizer's team is theirs to change, and has no captain.
 	theirs, hired := s.registered(t, "Katherine", "Işık"), s.registered(t, "Dorothy", "Işık")
-	s.team(t, s.id, "Uzay", theirs.ID, hired.ID)
+	if made := s.team(t, s.id, "Uzay", theirs.ID, hired.ID); made.OpenedByMember {
+		t.Errorf("an organizer's team: %+v", made)
+	}
 	member := authz.Principal{ID: theirs.OwnerID.String()}
 	mine, err := s.teams.Mine(ctx, member)
 	if err != nil || len(mine) != 2 {
@@ -411,10 +418,16 @@ func TestPostgresTheCaptainsAccountGoes(t *testing.T) {
 	if err != nil || !mine[0].Team.Captain || mine[0].Team.Members[0].DisplayName != user.DeletedDisplayName {
 		t.Fatalf("their team: %+v, %v", mine, err)
 	}
+	// Whose account is gone takes no place: three more people are the most.
+	code := s.code(t, grace)
+	s.joined(t, s.someone(t, "Linus"), code)
+	s.joined(t, s.someone(t, "Ken"), code)
+	_, err = s.teams.Join(ctx, s.someone(t, "Dennis"), s.id, code)
+	teamRefused(t, "a fourth", err, competition.TeamRefusedFull)
 }
 
-// A competitor's own changes of their team run nothing; an organizer who
-// competes still is one.
+// A competitor's own changes of their team run nothing; an organizer who opens
+// or joins one does it as an organizer.
 func TestPostgresAwardsOfTeamsCompetitorsMade(t *testing.T) {
 	s := newSignup(t)
 	ctx := t.Context()
@@ -428,22 +441,20 @@ func TestPostgresAwardsOfTeamsCompetitorsMade(t *testing.T) {
 	s.joined(t, linus, s.code(t, ada))
 	s.owned(t, ykMember)
 	yk := s.opened(t, ykMember, "Yönetim").Team.ID
-	for _, id := range ids(kediler, yk) {
-		if _, err := s.svc.SetScore(ctx, agcLeader, s.id, competition.ScoreInput{EntrantID: id, Points: pts(5)}); err != nil {
+	ken := s.someone(t, "Ken")
+	mixed := s.opened(t, ken, "Karma").Team.ID
+	s.owned(t, agcLeader)
+	s.joined(t, agcLeader, s.code(t, ken))
+	// An organizer who is in none of them.
+	scorer := authz.Principal{ID: agcMember.ID, Groups: agcLeader.Groups}
+	for _, id := range ids(kediler, yk, mixed) {
+		if _, err := s.svc.SetScore(ctx, scorer, s.id, competition.ScoreInput{EntrantID: id, Points: pts(5)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.ranged(t, s.id, "Birincilik", 1, 1)
-	if got := warned(s.preview(t, s.id), competition.WarningOrganizerAwards); got != nil {
-		t.Fatalf("their own teams: %v", got)
-	}
-	one := pts(1)
-	// One of them scored somebody: they ran it, whoever opened their team.
-	if _, err := s.svc.Adjust(ctx, ykMember, s.id, competition.AdjustmentInput{EntrantID: kediler, Kind: competition.AdjustmentBonus, Points: &one, Reason: "Ek"}); err != nil {
-		t.Fatal(err)
-	}
 	s.ranged(t, s.id, "Katılım", 1, 10)
-	if got := warned(s.preview(t, s.id), competition.WarningOrganizerAwards); !slices.Equal(got, ids(yk)) {
-		t.Fatalf("who scored: %v, want %v", got, yk)
+	got := warned(s.preview(t, s.id), competition.WarningOrganizerAwards)
+	if len(got) != 2 || !slices.Contains(got, yk) || !slices.Contains(got, mixed) {
+		t.Fatalf("warned of %v, want the organizers' %v and %v, not the competitors' %v", got, yk, mixed, kediler)
 	}
 }

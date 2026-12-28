@@ -8904,6 +8904,10 @@
                         "description": "NameHiddenInSeries is whether the public results do not show the name\nbecause the person's is hidden in the Series\n(Service.HideSeriesName).",
                         "type": "boolean"
                     },
+                    "openedByMember": {
+                        "description": "OpenedByMember is whether one of its own people opened the team\n(TeamSignup): it has a captain, and its members leave on their own.\nAbsent on every other Entrant.",
+                        "type": "boolean"
+                    },
                     "status": {
                         "type": "string"
                     },
@@ -9950,7 +9954,8 @@
                         "enum": [
                             "competition_status",
                             "team_by_organizer",
-                            "entrant_status"
+                            "entrant_status",
+                            "own_entrant"
                         ]
                     },
                     "members": {
@@ -11576,6 +11581,7 @@
                     "not_in_team",
                     "team_by_organizer",
                     "entrant_status",
+                    "own_entrant",
                     "not_team_captain"
                 ],
                 "type": "string",
@@ -11591,6 +11597,7 @@
                     "TeamRefusedNoTeam",
                     "TeamRefusedOrganizers",
                     "TeamRefusedInactive",
+                    "TeamRefusedOwn",
                     "TeamRefusedCaptain"
                 ]
             },
@@ -29447,7 +29454,7 @@
         },
         "/competitions/my-teams": {
             "get": {
-                "description": "Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: oturum açmış her kişi.",
+                "description": "Çağıranın etkin bileti olan etkinliklerin, kaydı açık (open) ve takım alan yarışmaları ile içinde olduğu takımlar; başlangıcı en geç olan etkinlik önce. canEnter şu an takım açıp katılabileceğini söyler; hayır ise enterRefusal nedenidir ve istek aynı kodu alır: competition_status, ticket_taken (yarışmada zaten yer alıyor), judge_assigned (yarışmanın jürisinde). team null ise kişi o yarışmada bir takımda değil. Kaptan, üyelerin kendi açtığı takımda en eski hesaplı üyedir; ayrılınca sıradaki olur. Düzenleyicinin kurduğu takımın kaptanı yoktur. inviteExpiresAt yalnız kaptana gelir; kodun kendisi yalnız üretildiğinde görünür. Taslak ve arşivdeki yarışmalar ile taslak etkinliğinkiler gelmez. Yanıt saklanmaz (no-store). Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken yol bir yarışma kimliği diye okunur: 400 invalid_id). Yetki: oturum açmış her kişi.",
                 "operationId": "listMyCompetitionTeams",
                 "responses": {
                     "200": {
@@ -38020,7 +38027,7 @@
         },
         "/competitions/{id}/teams": {
             "post": {
-                "description": "Çağıranı tek üye ve kaptan olarak içine koyduğu yeni bir takım açar. teamName 1–100 karakterdir ve yarışmada tektir (büyük küçük harf farkı sayılmaz). Yarışmanın kaydı açık (open) olmalı, takım almalı ve kişi yarışmada başka bir yerde olmamalıdır. Bir kişi bir yarışmada, ayrıldıkları dahil en çok 5 takım açar. Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
+                "description": "Çağıranı tek üye ve kaptan olarak içine koyduğu yeni bir takım açar. teamName 1–100 karakterdir ve yarışmada tektir (büyük küçük harf farkı sayılmaz). Yarışmanın kaydı açık (open) olmalı, takım almalı ve kişi yarışmada başka bir yerde olmamalıdır. Bir kişi bir yarışmada, ayrıldıkları dahil en çok 5 takım açar. Açma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
                 "operationId": "openCompetitionTeam",
                 "parameters": [
                     {
@@ -38141,7 +38148,7 @@
         },
         "/competitions/{id}/teams/join": {
             "post": {
-                "description": "Çağıranı davet kodunun açtığı takıma ekler. Kodda büyük küçük harf, boşluk ve tire farkı sayılmaz. Yanlış, süresi dolmuş, geri alınmış, başka yarışmanın ya da yarışmadan çıkmış takımın kodu hep aynı 404 invite_not_found yanıtını alır. Kişi zaten o takımdaysa hiçbir şey değişmez, 200 döner. Takım, yarışmanın teamMax sayısında (yoksa 100 üyede) dolar; puanı ya da cezası olan takıma kodla katılınmaz. Katılma yarışmanın geçmişine yazılır (member_joined, basis entrant). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 not_found alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
+                "description": "Çağıranı davet kodunun açtığı takıma ekler. Kodda büyük küçük harf, boşluk ve tire farkı sayılmaz. Yanlış, süresi dolmuş, geri alınmış, başka yarışmanın ya da yarışmadan çıkmış takımın kodu hep aynı 404 invite_not_found yanıtını alır. Kişi zaten o takımdaysa hiçbir şey değişmez, 200 döner. Takım, yarışmanın teamMax sayısında (yoksa 100 üyede) dolar; puanı ya da cezası olan takıma kodla katılınmaz. Katılma yarışmanın geçmişine yazılır (member_joined; basis entrant, yarışmayı da düzenleyebilen kişide kendi dayanağı). Etkinlikte etkin bileti olmayan herkes yarışma yokmuş gibi 404 not_found alır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: etkinlikte kendi adına etkin bileti olan kişi.",
                 "operationId": "joinCompetitionTeam",
                 "parameters": [
                     {
@@ -38471,7 +38478,7 @@
         },
         "/competitions/{id}/teams/mine/leave": {
             "post": {
-                "description": "Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.",
+                "description": "Çağıranı takımından çıkarır; başka bir takım açabilir ya da katılabilir. Takımın davet kodu geçersiz olur. Kaptan ayrılırsa sıradaki en eski hesaplı üye kaptandır. Son üye ayrılınca takım yarışmadan çekilmiş (withdrawn) olur, adı alınmış kalır. Ayrılma yarışmanın geçmişine yazılır (member_left, basis entrant). Yalnız yarışmanın kaydı açıkken (open) ve üyelerin kendi açtığı takımda; düzenleyicinin kurduğu takımdan düzenleyici çıkarır. Yarışmayı düzenleme yetkisi de olan kişi takımından kendisi ayrılamaz (403 own_entrant): ayrılsa başkalarının teslimini okuyabilirdi. Yanıttaki team null'dır. Kişi başına dakikada 10 istek. Rota yalnız COMPETITION_TEAM_SIGNUP on iken var (off iken 404). Yetki: takımın kendi üyesi.",
                 "operationId": "leaveCompetitionTeam",
                 "parameters": [
                     {
@@ -38524,7 +38531,7 @@
                                 }
                             }
                         },
-                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi"
+                        "description": "Servis hesabı ya da hesabı silinmekte olan kişi, ya da çağıran yarışmayı düzenleyebiliyor (own_entrant)"
                     },
                     "404": {
                         "content": {

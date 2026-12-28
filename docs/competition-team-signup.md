@@ -6,8 +6,9 @@ organizers make teams ([competitions.md](competitions.md#teams)), as before.
 Organizers still change every team, whoever opened it.
 
 `COMPETITION_TEAM_SIGNUP` is `off` (default) or `on`; any other value stops
-startup. Off, the routes below are not there. Teams opened while it was on stay,
-and an organizer goes on with them.
+startup. Off, the routes below are not there: `404`, and `400 invalid_id` for
+`my-teams`, which is then read as a Competition's id. Teams opened while it was
+on stay, and an organizer goes on with them.
 
 ## Routes
 
@@ -19,7 +20,7 @@ All signed in, `Cache-Control: no-store`. Codes:
 | `GET /v1/competitions/my-teams` | any person | the open Competitions that take teams, of the Events they hold an active Ticket of, and every one they are in a team of; with the team, its members' names and what they may do now (`canEnter`, `canLeave`, and why not) |
 | `POST /v1/competitions/{id}/teams` `{teamName}` | who has the Ticket | `201`, a team with them alone in it |
 | `POST /v1/competitions/{id}/teams/join` `{code}` | who has the Ticket | `200`, in the team the code opens. In it already: `200`, nothing changes |
-| `POST /v1/competitions/{id}/teams/mine/leave` | a member | `200`, in no team |
+| `POST /v1/competitions/{id}/teams/mine/leave` | a member who does not run the Competition | `200`, in no team |
 | `POST /v1/competitions/{id}/teams/mine/invite` | the captain | `201 {code, expiresAt}`. The code before it opens nothing any more |
 | `DELETE /v1/competitions/{id}/teams/mine/invite` | the captain | `204`, with or without a code |
 
@@ -34,15 +35,23 @@ account, so an organizer puts a guest into a team. A service account is `403`.
   `409 competition_status`, for leaving too. Once it runs an organizer still
   changes a team.
 - **One place.** Who is in the Competition already, alone or in a team, opens
-  and joins none (`409 ticket_taken`). Neither does one of its judges
-  (`409 judge_assigned`).
+  and joins none (`409 ticket_taken`). Neither does one of its judges, nor one
+  taken off whose scores still count (`409 judge_assigned`).
+- **An organizer who competes stays.** Whoever may change the Competition, its
+  staff included, does not leave their team (`403 own_entrant`): out of it they
+  would read what the others hand in, which one who competes does not
+  ([competition-submissions.md](competition-submissions.md)). It is asked when
+  they leave, so also of one who became an organizer after they came in. Another
+  organizer takes them out.
 - **The name** follows the rules of an organizer's (`409 team_name_taken`).
 - **The size.** A team with `teamMax` members takes nobody
-  (`409 team_full`); without a limit it is 100. `teamMin` stops nothing: a team
+  (`409 team_full`); without a limit it is 100. A member whose account was
+  deleted does not count. `teamMin` stops nothing: a team
   below it is a warning in the result preview. An organizer still goes past
   both.
-- **No code opens a score.** Nobody joins a team with something in the ledger
-  (`409 team_scored`): an organizer puts them in.
+- **No code opens a score.** Nobody joins a team that has a score of any kind,
+  a judge's and a penalty included, and not taken back (`409 team_scored`): an
+  organizer puts them in.
 - **At most five** teams opened by one person in a Competition, the ones they
   left included (`409 team_limit`): a team is never deleted.
 - **The last one out** withdraws the team. It keeps its name, and nobody comes
@@ -78,15 +87,16 @@ which an organizer does.
 
 ## The record
 
-Joining and leaving are in the Competition's
+Opening, joining and leaving are in the Competition's
 [history](competitions.md#history) as `member_joined` and `member_left` with the
 `basis` `entrant`: the person did it on nobody's right but their own. The last
-one out adds `entrant_status`. Who opened a team is `created_by` of the Entrant,
-as for one an organizer made; opening leaves no row of its own.
+one out adds `entrant_status`. In `GET …/entrants` a team one of its own people
+opened has `openedByMember: true`.
 
 None of it makes a person one of who ran the Competition: the preview's
-`organizer_awards` counts neither those rows nor who opened their own team. An
-organizer who competes in one is still counted by what they did as an organizer.
+`organizer_awards` counts neither those rows nor who opened their own team. What
+an organizer does here is on their own `basis`, as `leader`, and counts: a team
+they opened or joined is in that warning from the start.
 
 ## Data
 

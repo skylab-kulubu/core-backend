@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/skylab-kulubu/core-backend/internal/authz"
 	"github.com/skylab-kulubu/core-backend/internal/competition"
+	"github.com/skylab-kulubu/core-backend/internal/competition/audit"
 	"github.com/skylab-kulubu/core-backend/internal/event"
 	"github.com/skylab-kulubu/core-backend/internal/handlers"
 	"github.com/skylab-kulubu/core-backend/internal/httpx"
@@ -29,16 +30,16 @@ func (s *teamSignupStore) MyTeams(context.Context, uuid.UUID) ([]competition.MyT
 	return []competition.MyTeam{s.mine}, s.refusal
 }
 
-func (s *teamSignupStore) OpenTeam(_ context.Context, _, _ uuid.UUID, name string) (competition.MyTeam, error) {
+func (s *teamSignupStore) OpenTeam(_ context.Context, _ uuid.UUID, _ audit.Actor, name string) (competition.MyTeam, error) {
 	s.name = name
 	return s.mine, s.refusal
 }
 
-func (s *teamSignupStore) JoinTeam(context.Context, uuid.UUID, uuid.UUID, string) (competition.MyTeam, error) {
+func (s *teamSignupStore) JoinTeam(context.Context, uuid.UUID, audit.Actor, string) (competition.MyTeam, error) {
 	return s.mine, s.refusal
 }
 
-func (s *teamSignupStore) LeaveTeam(context.Context, uuid.UUID, uuid.UUID) (competition.MyTeam, error) {
+func (s *teamSignupStore) LeaveTeam(context.Context, uuid.UUID, audit.Actor) (competition.MyTeam, error) {
 	out := s.mine
 	out.Team = nil
 	return out, s.refusal
@@ -75,7 +76,8 @@ func TestOpenAPISampleCompetitionTeamSignup(t *testing.T) {
 	}}
 	deps := memoryDeps()
 	deps.ParseToken = keys.Parse()
-	deps.CompetitionTeamSignup = competition.NewTeamSignup(store)
+	events, tickets, users := event.NewMemoryStore(), ticket.NewMemoryStore(), user.NewMemoryStore()
+	deps.CompetitionTeamSignup = competition.NewTeamSignup(competition.NewMemoryStore(events, tickets, users), events, authz.NewAuthorizer(authz.DefaultPolicy()), store)
 	app := httpx.New(deps)
 	const get, post, del = fiber.MethodGet, fiber.MethodPost, fiber.MethodDelete
 	teams := "/v1/competitions/" + store.mine.Competition.ID.String() + "/teams"
@@ -140,6 +142,7 @@ func TestOpenAPISampleCompetitionTeamSignup(t *testing.T) {
 		{competition.TeamRefusedNoTeam, 409, "not_in_team", post, teamLeavePath, teams + "/mine/leave", ""},
 		{competition.TeamRefusedOrganizers, 409, "team_by_organizer", post, teamLeavePath, teams + "/mine/leave", ""},
 		{competition.TeamRefusedInactive, 409, "entrant_status", post, teamLeavePath, teams + "/mine/leave", ""},
+		{competition.TeamRefusedOwn, 403, "own_entrant", post, teamLeavePath, teams + "/mine/leave", ""},
 		{competition.TeamRefusedCaptain, 403, "not_team_captain", post, teamInvitePath, teams + "/mine/invite", ""},
 		{competition.TeamRefusedCaptain, 403, "not_team_captain", del, teamInvitePath, teams + "/mine/invite", ""},
 	} {
