@@ -307,6 +307,11 @@ type Deps struct {
 	// routes unserved and the key out.
 	CompetitionJudging *competition.Judging
 
+	// CompetitionTeamSignup serves the teams competitors make themselves
+	// (docs/competition-team-signup.md). Nil (COMPETITION_TEAM_SIGNUP off)
+	// leaves its routes unserved.
+	CompetitionTeamSignup *competition.TeamSignup
+
 	// ProblemReports serves a person's own reports when PROBLEM_REPORTS is on.
 	ProblemReports *problemreport.Service
 	// ProblemReportTeams shares the same switch. It also supplies the
@@ -1565,6 +1570,16 @@ func New(deps Deps) *fiber.App {
 	app.Delete("/v1/competitors/:id", body16K, competitors.Delete)
 	app.Post("/v1/competitors/:id/reinstate", body16K, competitors.Reinstate)
 
+	// Ahead of /v1/competitions/:id, which would read "my-teams" as an id.
+	if deps.CompetitionTeamSignup != nil {
+		teams := handlers.NewCompetitionTeamSignupHandler(deps.CompetitionTeamSignup)
+		app.Get("/v1/competitions/my-teams", teams.Mine)
+		app.Post("/v1/competitions/:id/teams", body16K, handlers.LimitTeamSignup(), teams.Open)
+		app.Post("/v1/competitions/:id/teams/join", body16K, handlers.LimitTeamSignup(), teams.Join)
+		app.Post("/v1/competitions/:id/teams/mine/leave", body16K, handlers.LimitTeamSignup(), teams.Leave)
+		app.Post("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.Invite)
+		app.Delete("/v1/competitions/:id/teams/mine/invite", body16K, handlers.LimitTeamSignup(), teams.DropInvite)
+	}
 	// The competition module (ADR-0068, docs/competitions.md); nil serves
 	// none of its routes.
 	if deps.Competitions != nil {

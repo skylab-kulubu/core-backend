@@ -635,7 +635,7 @@ func (s *PostgresStore) Entrants(ctx context.Context, competitionID uuid.UUID) (
 
 func queryEntrants(ctx context.Context, q querier, competitionID uuid.UUID) ([]Entrant, error) {
 	rows, err := q.Query(ctx, `
-		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at, e.created_by,
+		SELECT e.id, e.competition_id, e.kind, e.team_name, e.status, e.status_reason, e.created_at, CASE WHEN NOT e.opened_by_member THEN e.created_by END,
 			e.status_changed_at, e.status_changed_by, COALESCE(e.status_basis, ''), e.name_hidden,
 			m.ticket_id, t.ticket_type, u.account_state, COALESCE(u.first_name, ''), COALESCE(u.last_name, ''),
 			t.guest_first_name, t.guest_last_name, t.owner_id,

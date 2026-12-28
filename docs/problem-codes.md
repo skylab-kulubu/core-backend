@@ -375,12 +375,20 @@ one that is not a UUID or comes with a `period`.
 | 409 | `staff_expired` | | The Event ended more than 30 days ago, so staff of its Competitions have no right any more and nobody is assigned. Correct the Event's date if it is wrong. |
 | 404 | `staff_not_found` | | The person is not the Competition's staff now. |
 | 429 | `staff_search_rate_limited` | `retryAfterSeconds` | More than 30 searches for a person to assign in a minute, counted per server instance. The `Retry-After` header gives the same wait. |
-| 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)); or a judge's scores are to be left out who was not taken off. |
+| 409 | `judge_assigned` | | The person already judges the Competition ([competition-judging.md](competition-judging.md)); or a judge's scores are to be left out who was not taken off; or a judge opens or joins a team of it. |
 | 404 | `judge_not_found` | | The judge is not the Competition's, or was taken off. |
 | 409 | `judging_ended` | | The Event ended more than 30 days ago: nobody is assigned to judge its Competitions, and no judge scores any more. Correct the Event's date if it is wrong. |
 | 409 | `result_published` | | A judge's score or recusal, or their scores left out or taken back in, once a result of the Competition is published. |
 | 403 | `judges_here` | | An organizer who judges a Stage asks for its table or file, the preview of a result it is part of, an advancement from it by rank or score, or a tiebreak in it, with a submission left to score. They score it, recuse themselves from it, or leave the judges. |
 | 409 | `pick_taken` | | The judge gave that place to another submission of the Stage. They take that one back first (`pick: null`). One that is not in their queue any more had its content removed and keeps the place: they give another. |
+| 404 | `invite_not_found` | | The code opens no team of the Competition ([competition-team-signup.md](competition-team-signup.md#the-code)). The answer does not say whether it is wrong, ended, was taken back or is another's. |
+| 409 | `team_limit` | | The person opened five teams in the Competition, the most one may. |
+| 409 | `team_full` | | The team has as many members as the Competition's `teamMax`, or 100. An organizer still adds one. |
+| 409 | `team_scored` | | The team has something in the ledger; nobody joins it with a code. An organizer puts them in. |
+| 409 | `not_in_team` | | The caller is in no team of the Competition. |
+| 409 | `team_by_organizer` | | An organizer made the team; its members do not leave it on their own. |
+| 403 | `not_team_captain` | | Only the team's captain gives its code and takes it back. |
+| 429 | `team_signup_rate_limited` | `retryAfterSeconds` | More than 10 requests of one person in a minute. The `Retry-After` header gives the same wait in seconds. |
 | 503 | `directory_unavailable` | | Core could not read who is a Member, on the staff and judge search and an assignment of staff. With `Retry-After`. |
 | 400 | `request_key_too_long` | | The `Idempotency-Key` is longer than 128 characters. |
 
