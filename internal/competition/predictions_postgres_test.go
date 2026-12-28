@@ -98,6 +98,15 @@ func (p predicting) change(t *testing.T, config string) (competition.Competition
 	return p.svc.UpdateStage(t.Context(), agcLeader, p.id, p.first, competition.StageInput{Strategy: new("metric"), Config: json.RawMessage(config), Reason: "Ölçü"})
 }
 
+// alone is p with the first Stage the only one, so the result is its.
+func (p predicting) alone(t *testing.T) predicting {
+	t.Helper()
+	if _, err := p.svc.ArchiveStage(t.Context(), agcLeader, p.id, p.final, "Tek aşama"); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // upload is a file somebody uploaded for the purpose.
 func (p predicting) upload(t *testing.T, who authz.Principal, purpose, data string) uuid.UUID {
 	t.Helper()
@@ -197,7 +206,7 @@ func wantRefusal(t *testing.T, what string, err error, want competition.Predicti
 // but the organizers learns what a file is worth on the private rows, of any of
 // what an Entrant reads.
 func TestPostgresPredictionsFromTheKeyToTheResult(t *testing.T) {
-	p := newPredicting(t, "Ada", "Grace", "Alan")
+	p := newPredicting(t, "Ada", "Grace", "Alan").alone(t)
 	ctx := t.Context()
 	if mine := p.mine(t, "Ada"); mine.Settings != nil || mine.CanSubmit || mine.CanSelect || mine.SubmitRefusal != competition.PredictionsNotTaken || len(mine.Predictions) != 0 {
 		t.Fatalf("without a key: %+v", mine)
@@ -576,7 +585,7 @@ func TestPostgresTheAnswerKey(t *testing.T) {
 // An organizer who competes neither sets the key nor reads what anybody's
 // predictions are worth before a result is published.
 func TestPostgresPredictionsOfAnOrganizerWhoCompetes(t *testing.T) {
-	p := newPredicting(t, "Ada").keyed(t)
+	p := newPredicting(t, "Ada").alone(t).keyed(t)
 	ctx := t.Context()
 	tk, err := p.tickets.Create(ctx, ticket.Ticket{EventID: p.event.ID, TicketType: ticket.Registered, OwnerID: new(uuid.MustParse(agcLeader.ID))})
 	if err != nil {
