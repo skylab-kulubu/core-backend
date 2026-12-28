@@ -704,10 +704,12 @@ and [news-workflow.md](news-workflow.md).
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `skypass_invalid` | the scanned value is not a pass, a card or a Wallet code core reads; which one is wrong is not told |
-| 409 | `skypass_conflict` | the card is another person's, or the Google Wallet pass has ended |
+| 409 | `skypass_conflict` | the card is another person's, or the Wallet pass ended while it was being made |
+| 503 | `skypass_apple_wallet_off` | Apple Wallet is off, or its certificate expired ([skypass-apple-wallet.md](skypass-apple-wallet.md)) |
 
 `skypass_qr_expired`, `skypass_wallet_code_used`,
-`skypass_wallet_rate_limited`, `skypass_google_wallet_off` and
+`skypass_wallet_rate_limited`, `skypass_wallet_link_rate_limited` (both
+Wallets), `skypass_google_wallet_off` and
 `skypass_google_wallet_unavailable` are unchanged.
 
 ## Media

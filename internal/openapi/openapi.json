@@ -19051,6 +19051,19 @@
                 },
                 "type": "object"
             },
+            "skypass.AppleWalletStatus": {
+                "properties": {
+                    "available": {
+                        "description": "Available is false while core issues no pass (off, or its\ncertificate expired): hide the button.",
+                        "type": "boolean"
+                    },
+                    "issued": {
+                        "description": "Issued is true when the person has a pass that opens the door. It\ndoes not say whether a phone added it.",
+                        "type": "boolean"
+                    }
+                },
+                "type": "object"
+            },
             "skypass.GoogleWalletStatus": {
                 "properties": {
                     "available": {
@@ -19140,6 +19153,9 @@
             },
             "skypass.WalletStatus": {
                 "properties": {
+                    "apple": {
+                        "$ref": "#/components/schemas/skypass.AppleWalletStatus"
+                    },
                     "google": {
                         "$ref": "#/components/schemas/skypass.GoogleWalletStatus"
                     }
@@ -43826,7 +43842,7 @@
         },
         "/events/{eventId}/entries/scan": {
             "post": {
-                "description": "Oturum seçmeden etkinliğin kapısı: tarayıcının okuttuğu değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur. Kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır (403 event_closed, reason). Yalnız etkin bilet girer; bugün girmiş kişi 409 already_entered (name). scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce; kapı o ana göre yargılanır): zaten yazılmış bir girişi yeniden gönderirse 200 duplicate true ve var olan giriş. Gövdenin checkIn alanı burada yok sayılır. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited, retryAfterSeconds). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "description": "Oturum seçmeden etkinliğin kapısı: tarayıcının okuttuğu değerle günün mekân girişini yazar (source scan): bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır), Apple Wallet kodu (kid aw-e1; sabittir, kart iptal edilince geçmez) ya da öğrenci kartı UID'i kişinin etkinlikteki biletine. Önce kapı yetkisi ve kapının açık olduğu denetlenir, sonra değer okunur. Kapı taslak, iptal edilmiş, arşivlenmiş ya da bitişinden bir gün geçmiş etkinlikte kapalıdır (403 event_closed, reason). Yalnız etkin bilet girer; bugün girmiş kişi 409 already_entered (name). scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce; kapı o ana göre yargılanır): zaten yazılmış bir girişi yeniden gönderirse 200 duplicate true ve var olan giriş. Gövdenin checkIn alanı burada yok sayılır. Yanlış Google Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited, retryAfterSeconds). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
                 "operationId": "scanEventEntry",
                 "parameters": [
                     {
@@ -67805,7 +67821,7 @@
         },
         "/sessions/{sessionId}/check-in/scan": {
             "post": {
-                "description": "Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "description": "Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır), Apple Wallet kodu (kid aw-e1; sabittir, kart iptal edilince geçmez) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Google Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
                 "operationId": "scanCheckIn",
                 "parameters": [
                     {
@@ -67957,7 +67973,7 @@
         "/sessions/{sessionId}/check-in/skypass": {
             "post": {
                 "deprecated": true,
-                "description": "POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
+                "description": "POST /sessions/{sessionId}/check-in/scan'in eski adı: yayımlanmış sky-app bunu çağırıyor; yeni istemci check-in/scan kullanır. Davranış aynı. Kapı tarayıcısının okuttuğu değerle oturumda yoklama alır: bilet QR'ı (kid tk-e1) biletine, SkyPass QR'ı (kid sp-e1), Google Wallet kodu (harcanır), Apple Wallet kodu (kid aw-e1; sabittir, kart iptal edilince geçmez) ya da öğrenci kartı UID'i kişinin biletine. Önce kapı yetkisi denetlenir, sonra değer okunur. Mekân girişi kipinde (venue) günün mekân girişini yazar (kind entry); checkIn true oturumun yoklamasını da ister. scannedAt çevrimdışı tarananın tarama anıdır (RFC 3339, en çok 72 saat önce): zaten alınmış bir kaydı yeniden gönderirse 200 duplicate true ve var olan kayıt. Yanlış Google Wallet kodları tarayıcı ve pas başına bütçelidir (429 skypass_wallet_rate_limited). Yetki: etkinliğin kapısında yoklama alabilen: ticket:validate (ya da ADMIN, YK grubu), etkinliğin kapı görevlileri, düzenleyici ekiplerden birinin Lideri ya da Ortak düzenleyici kişi; ekibin kapı taraması (Team door scan) açıksa o ekibin üyeleri.",
                 "operationId": "checkInBySkyPass",
                 "parameters": [
                     {
@@ -68736,7 +68752,7 @@
         },
         "/skypass/verify": {
             "post": {
-                "description": "Okutulan SkyPass QR token'ının ya da Google Wallet kodunun sahibini döner; yoklama almaz, Wallet kodunu harcamaz. Tarayıcı başına ve pas başına yanlış Wallet kodları bütçelidir: aşılınca 429 (skypass_wallet_rate_limited, retryAfterSeconds). Yetki: ticket:validate (ya da ADMIN, YK grubu).",
+                "description": "Okutulan SkyPass QR token'ının (kid sp-e1), Google Wallet kodunun ya da Apple Wallet kodunun (kid aw-e1) sahibini döner; yoklama almaz, Google Wallet kodunu harcamaz. Tarayıcı başına ve pas başına yanlış Google Wallet kodları bütçelidir: aşılınca 429 (skypass_wallet_rate_limited, retryAfterSeconds). Yetki: ticket:validate (ya da ADMIN, YK grubu).",
                 "operationId": "verifySkyPass",
                 "requestBody": {
                     "content": {
@@ -68845,7 +68861,7 @@
         },
         "/skypass/wallet": {
             "get": {
-                "description": "Uygulamaya \"Google Wallet'a ekle\" düğmesini gösterip göstermeyeceğini söyler: google.available Google Wallet kapalıyken false, google.issued kişinin kapıyı açan bir pası varken true (telefona kaydedildiğini söylemez). Yetki: etkin kaydı olan girişli her kişi.",
+                "description": "Uygulamaya \"Google Wallet'a ekle\" ve \"Apple Wallet'a ekle\" düğmelerini gösterip göstermeyeceğini söyler: google.available ve apple.available o Wallet kapalıyken false; google.issued ve apple.issued kişinin o Wallet'ta kapıyı açan bir pası varken true (telefona kaydedildiğini söylemez). Yetki: etkin kaydı olan girişli her kişi.",
                 "operationId": "getSkyPassWallet",
                 "responses": {
                     "200": {
@@ -68894,7 +68910,183 @@
                         "keycloak": []
                     }
                 ],
-                "summary": "Google Wallet durumunu al",
+                "summary": "Wallet durumunu al",
+                "tags": [
+                    "SkyPass"
+                ]
+            }
+        },
+        "/skypass/wallet/apple": {
+            "delete": {
+                "description": "Kişinin Apple Wallet pasını bitirir: kodu hemen geçmez; sonraki istek yeni bir pastır (kayıp telefon). Pas telefonda kalır, kişi oradan siler. Pas yoksa da 204. Kişi başına dakikada 10 istek (pas almayla ortak); aşılınca 429 (skypass_wallet_link_rate_limited). Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "revokeAppleWallet",
+                "responses": {
+                    "204": {
+                        "description": "İptal edildi"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Apple Wallet kapalı (skypass_apple_wallet_off)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Apple Wallet pasını iptal et",
+                "tags": [
+                    "SkyPass"
+                ]
+            },
+            "post": {
+                "description": "Kişinin pasını güncel adı ve SKY numarasıyla imzalı .pkpass dosyası olarak döner (yoksa yeni pas). İptal edilene kadar her çağrı aynı pası verir (serialNumber ve kod aynı); telefondaki kopyanın yerine geçer. Kişi başına dakikada 10 istek (iptalle ortak); aşılınca 429 (skypass_wallet_link_rate_limited, retryAfterSeconds). Yetki: etkin kaydı olan girişli her kişi.",
+                "operationId": "createAppleWalletPass",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/vnd.apple.pkpass": {
+                                "schema": {
+                                    "format": "binary",
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token'ın öznesi kimlik değil"
+                    },
+                    "401": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Token yok ya da geçersiz"
+                    },
+                    "404": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişinin etkin kaydı yok"
+                    },
+                    "409": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Pas bu sırada iptal edildi; yeniden iste (skypass_conflict)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Gövde 16 KiB'den büyük (body_too_large, max)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Kişi başına bütçe aşıldı (skypass_wallet_link_rate_limited)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "description": "Apple Wallet kapalı ya da sertifikasının süresi dolmuş (skypass_apple_wallet_off)"
+                    }
+                },
+                "security": [
+                    {
+                        "keycloak": []
+                    }
+                ],
+                "summary": "Apple Wallet pasını al",
                 "tags": [
                     "SkyPass"
                 ]
@@ -85577,7 +85769,7 @@
             "name": "Genel bakış"
         },
         {
-            "description": "Kişinin dijital SKY LAB kartı: QR, öğrenci kartı bağlama, Google Wallet ve kapının doğruladığı anahtarlar.",
+            "description": "Kişinin dijital SKY LAB kartı: QR, öğrenci kartı bağlama, Google ve Apple Wallet ve kapının doğruladığı anahtarlar.",
             "name": "SkyPass"
         },
         {

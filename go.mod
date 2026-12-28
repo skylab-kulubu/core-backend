@@ -20,6 +20,7 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/skylab-kulubu/skykit-go v0.7.0
+	github.com/smallstep/pkcs7 v0.3.0
 	github.com/valyala/fasthttp v1.84.0
 	github.com/xuri/excelize/v2 v2.11.1
 	go.opentelemetry.io/otel/trace v1.48.0

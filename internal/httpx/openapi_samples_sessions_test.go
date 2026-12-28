@@ -191,6 +191,9 @@ func TestOpenAPISampleSkyPass(t *testing.T) {
 	// Google Wallet is not set up here.
 	sessionsSampleStatus(t, fiber.MethodPost, "/skypass/wallet/google", sessionsSampleCall(t, app, yk, fiber.MethodPost, "/v1/skypass/wallet/google", ""), fiber.StatusServiceUnavailable)
 	sessionsSampleStatus(t, fiber.MethodDelete, "/skypass/wallet/google", sessionsSampleCall(t, app, yk, fiber.MethodDelete, "/v1/skypass/wallet/google", ""), fiber.StatusServiceUnavailable)
+	// Nor is Apple Wallet.
+	sessionsSampleStatus(t, fiber.MethodPost, "/skypass/wallet/apple", sessionsSampleCall(t, app, yk, fiber.MethodPost, "/v1/skypass/wallet/apple", ""), fiber.StatusServiceUnavailable)
+	sessionsSampleStatus(t, fiber.MethodDelete, "/skypass/wallet/apple", sessionsSampleCall(t, app, yk, fiber.MethodDelete, "/v1/skypass/wallet/apple", ""), fiber.StatusServiceUnavailable)
 }
 
 // sampleTermStore holds one open term; every other Store method is unused.

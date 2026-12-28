@@ -133,7 +133,7 @@ func newWalletHTTP(t *testing.T, enabled bool) *walletHTTP {
 		api = w.google
 	}
 	wallet := skypass.NewWallet(config, api, skypass.NewMemoryWalletStore(), w.users, skypass.WalletOptions{})
-	w.pass = skypass.NewServiceWithWallet(w.users, az, skypass.NewSigner(key, time.Minute), wallet)
+	w.pass = skypass.NewServiceWithWallets(w.users, az, skypass.NewSigner(key, time.Minute), wallet, nil)
 	w.tickets = ticket.NewService(ticket.NewMemoryStore(), w.events, az, w.users)
 	if _, _, err := user.NewService(w.users).Ensure(context.Background(), w.holder.ID, user.Profile{
 		Email: "ada@example.com", FirstName: "Ada", LastName: "Lovelace",

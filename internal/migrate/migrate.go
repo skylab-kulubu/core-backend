@@ -3864,6 +3864,18 @@ $guard$)
 		  AND EXISTS (
 			SELECT 1 FROM pg_index
 			WHERE indexrelid = to_regclass('public.certificate_mail_resends_request_key') AND indisunique AND indisvalid)`,
+	// The Apple Wallet passes: the table, one pass a person, and the account
+	// reference guard.
+	20261228120000: `
+		SELECT 1
+		WHERE to_regclass('public.skypass_apple_wallet_passes') IS NOT NULL
+		  AND EXISTS (
+			SELECT 1 FROM pg_index
+			WHERE indexrelid = to_regclass('public.skypass_apple_wallet_passes_user_key') AND indisunique AND indisvalid)
+		  AND EXISTS (
+			SELECT 1 FROM pg_trigger
+			WHERE tgrelid = to_regclass('public.skypass_apple_wallet_passes')
+			  AND tgname = 'skypass_apple_wallet_passes_require_active_subject')`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

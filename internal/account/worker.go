@@ -42,8 +42,8 @@ type ContactConsentEraser interface {
 	EraseSubject(ctx context.Context, userID uuid.UUID, addresses []string) (int64, error)
 }
 
-// SkyPassWalletEraser withdraws every SkyPass Wallet pass of a person: its
-// codes stop and Google's copy loses their name and skyNumber
+// SkyPassWalletEraser ends every SkyPass Wallet pass of a person: its codes
+// stop, and Google's copy loses their name and skyNumber; Apple keeps none
 // (internal/skypass).
 type SkyPassWalletEraser interface {
 	EraseSubject(ctx context.Context, userID uuid.UUID) (int64, error)
@@ -84,7 +84,7 @@ type WorkerConfig struct {
 	// erase_contact_consents step. Nil fails the step: a person is never
 	// reported erased while their consents may remain.
 	ContactConsents ContactConsentEraser
-	// SkyPassWallet withdraws the person's Google Wallet passes in the
+	// SkyPassWallet ends the person's Google and Apple Wallet passes in the
 	// erase_skypass_wallet step. Nil fails the step, as above.
 	SkyPassWallet SkyPassWalletEraser
 	// CommunicationPreferences deletes the person's communication preferences in the
@@ -260,8 +260,8 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 }
 
 // coreSaga is the erasure order (ADR-0051, spec §4): block the identity, erase
-// the person's contact consents (ADR-0062), withdraw their SkyPass from
-// Google Wallet, delete their communication preferences (ADR 0067), have
+// the person's contact consents (ADR-0062), end their SkyPass in
+// Google and Apple Wallet, delete their communication preferences (ADR 0067), have
 // every service erase the person, erase core and its guest data, then
 // media, and delete the identity last.
 //

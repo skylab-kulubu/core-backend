@@ -293,7 +293,7 @@ most:
 | Tickets and the door | `/v1/events/{id}/applications…`, `/v1/tickets`, `/v1/door`, `/v1/public/tickets/{key}`, `/v1/attendance-displays/{displayKey}/current` | [ticket-page](docs/ticket-page.md), [venue-entry](docs/venue-entry.md), [guest-apply](docs/guest-apply.md) |
 | Certificates | `/v1/certificates`, `/v1/certificate-templates`, `/v1/certificate-template-bindings`, `/v1/certificate-assets`, `/v1/certificate-fonts`, `/v1/certificate-batches`, `/v1/public/certificates/{serial}` | [certificate-rule](docs/certificate-rule.md), [mobile-certificates-v2](docs/mobile-certificates-v2.md) |
 | Competitions | `/v1/competitions`, `/v1/series`, `/v1/competitors` | [competitions](docs/competitions.md), [mobile-competitions](docs/mobile-competitions.md) |
-| SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md) |
+| SkyPass | `/v1/skypass` (card, QR, verify, wallet, `jwks`), `/v1/door/jwks` | [skypass-card](docs/skypass-card.md), [skypass-google-wallet](docs/skypass-google-wallet.md), [skypass-apple-wallet](docs/skypass-apple-wallet.md) |
 | People and Teams | `/v1/users`, `/v1/groups`, `/v1/teams`, `/v1/management-memberships`, `/v1/access-reviews`, `/v1/apps`, `/v1/client-roles`, `/v1/team-audit-records` | [user-accounts](docs/user-accounts.md), [team-delegation](docs/team-delegation.md), [app-assignments](docs/app-assignments.md) |
 | Team workspace | `/v1/workspaces` | [team-workspace](docs/team-workspace.md) |
 | News | `/v1/news` | [news-workflow](docs/news-workflow.md) |
@@ -558,6 +558,7 @@ Two workflows ([docs/ci.md](docs/ci.md)):
 [offline-door](docs/offline-door.md) ·
 [skypass-card](docs/skypass-card.md) ·
 [skypass-google-wallet](docs/skypass-google-wallet.md) ·
+[skypass-apple-wallet](docs/skypass-apple-wallet.md) ·
 [ticket-access-key-and-code](docs/ticket-access-key-and-code.md) ·
 [ticket-cancellation](docs/ticket-cancellation.md) ·
 [ticket-created-notification](docs/ticket-created-notification.md) ·

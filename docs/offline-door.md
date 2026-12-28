@@ -32,8 +32,9 @@ refused whenever the scan was taken), the Ticket's status (a Ticket
 cancelled since is `409 ticket_cancelled`), the QR version (a renewed code
 is `410 ticket_qr_superseded`: the door let the person in, the record is
 not written; [ADR 0022](https://github.com/skylab-kulubu/e-skylab/blob/main/docs/adr/0022-door-qr-on-device-verify-online-settle.md)'s accepted cost), and the holder behind a card UID.
-A Google Wallet code (`SPW1:…`) is a one-time code core checks online
-only: the door cannot queue it.
+Wallet codes are for core online only, and the door does not queue them: a
+Google Wallet code (`SPW1:…`) is a one-time code, and an Apple Wallet code
+(`kid` `aw-…`) has no expiry, so core asks whether its pass still counts.
 
 The record keeps both moments: `created_at` is when core wrote it,
 `scanned_at` (migration `20261126102700`, on `ticket_checkins` and
