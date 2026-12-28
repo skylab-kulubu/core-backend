@@ -225,7 +225,7 @@ func TestPostgresTeamSignupIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancelled := s.registered(t, "Eski", "Bilet")
-	if _, err := s.pool.Exec(ctx, `UPDATE tickets SET status = 'cancelled' WHERE id = $1`, cancelled.ID); err != nil {
+	if _, err := s.pool.Exec(ctx, `UPDATE tickets SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'operator' WHERE id = $1`, cancelled.ID); err != nil {
 		t.Fatal(err)
 	}
 	draft := s.createMode(t, competition.CreateInput{EntrantMode: competition.ModeTeam})
