@@ -52,13 +52,13 @@ var ctfTies = []TieRule{LastAccepted, Shared}
 
 var ctfPresets = []ruleset{
 	{
-		key: PresetCTFdStatic, title: "Sabit değerli görevler (CTFd)",
+		key: PresetCTFdStatic, title: "CTFd, varsayılan değer sabit",
 		config: `{"preset": "ctfd-static", "firstBloodBonus": 0, "wrongPerMinute": 10, "tieChain": ["last_accepted"]}`,
 		item:   "Değeri verilmeyen görev 100 puandır.", items: []string{"value", "maxAttempts"},
 		ties: ctfTies,
 	},
 	{
-		key: PresetCTFdDynamic, title: "Çözüldükçe değeri düşen görevler (CTFd)",
+		key: PresetCTFdDynamic, title: "CTFd, varsayılan değer düşen",
 		config: `{"preset": "ctfd-dynamic", "firstBloodBonus": 0, "wrongPerMinute": 10, "tieChain": ["last_accepted"]}`,
 		item:   "Değeri verilmeyen görev 500 puandan başlar, ilkinden sonraki her çözümde 20 puan düşer ve 100'ün altına inmez.", items: []string{"value", "maxAttempts"},
 		ties: ctfTies,
