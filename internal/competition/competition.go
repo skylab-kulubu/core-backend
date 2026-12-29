@@ -165,7 +165,12 @@ type Entrant struct {
 	DisplayName string    `json:"displayName"`
 	Members     []Member  `json:"members"`
 	CreatedAt   time.Time `json:"createdAt"`
-	// addedBy is who added it, for the organizers' Awards (ranOwn).
+	// OpenedByMember is whether one of its own people opened the team
+	// (TeamSignup): it has a captain, and its members leave on their own.
+	// Absent on every other Entrant.
+	OpenedByMember bool `json:"openedByMember,omitempty"`
+	// addedBy is the organizer who added it, for the organizers' Awards
+	// (ranOwn); nil on a team one of its own people opened.
 	addedBy *uuid.UUID
 }
 
@@ -308,8 +313,8 @@ type HistoryEvent struct {
 	// ActorName is their name now, "Silinmiş kullanıcı" without an account.
 	ActorName string `json:"actorName" example:"Ayşe Işık"`
 	// Basis is what their right rested on (privileged, leader,
-	// member_setting, staff, judge); absent for a change made with the
-	// Event's.
+	// member_setting, staff, judge, entrant); absent for a change made with
+	// the Event's.
 	Basis string `json:"basis,omitempty" example:"leader"`
 	// PersonName is who was assigned as staff or as a judge, or taken back, by
 	// their name now (staff_granted, staff_revoked, judge_*); absent once the
