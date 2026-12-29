@@ -213,6 +213,8 @@ services:
       COMMUNICATION_PREFERENCE_KEY_V2: ${COMMUNICATION_PREFERENCE_KEY_V2:-}
       COMMUNICATION_PREFERENCE_KEY_CURRENT: ${COMMUNICATION_PREFERENCE_KEY_CURRENT:-}
       COMMUNICATION_PREFERENCE_ACCOUNT_CENTER_URL: ${COMMUNICATION_PREFERENCE_ACCOUNT_CENTER_URL:-}
+      # The phone's switches beyond the Events: off unless on.
+      COMMUNICATION_PREFERENCE_PHONE: ${COMMUNICATION_PREFERENCE_PHONE:-}
       # App preferences (docs/app-preferences.md): off while unset; app:client pairs.
       APP_PREFERENCE_CLIENTS: ${APP_PREFERENCE_CLIENTS:-}
       # Open and click tracking: opt_out unless set; the withdrawal's SkyNotify address.

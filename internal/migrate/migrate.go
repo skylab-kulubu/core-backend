@@ -3957,6 +3957,16 @@ $guard$)
 				(to_regclass('public.competition_flag_attempts'), 'competition_flag_attempts_entrant_fkey'),
 				(to_regclass('public.competition_flag_counts'), 'competition_flag_counts_pkey'))
 		  ) = 6`,
+	// The phone's switches beyond the Events (docs/communication-preferences.md
+	// "Phone notifications"), and their check validated.
+	20261229100000: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.communication_preferences') AND conname = 'communication_preferences_category_check'
+		  AND pg_get_constraintdef(oid) LIKE '%''account''%'`,
+	20261229100100: `
+		SELECT 1 FROM pg_constraint
+		WHERE conrelid = to_regclass('public.communication_preferences') AND conname = 'communication_preferences_category_check'
+		  AND convalidated AND pg_get_constraintdef(oid) LIKE '%''account''%'`,
 }
 
 // concurrentIndexes are the migrations that build one index with CREATE

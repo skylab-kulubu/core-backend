@@ -106,11 +106,10 @@ func pushMaster(settings []Setting) Cell {
 // eventCell is the switch of kind k on ch. Push's master switch turns every
 // push off; the e-mail one is News' and turns no Event notification off.
 func eventCell(settings []Setting, ch Channel, k Kind) Cell {
-	out := onUnlessOff(ExplicitOf(settings, ch), Event(k))
 	if ch == ChannelPush {
-		out.Effective = out.Enabled && pushMaster(settings).Effective
+		return pushCell(settings, Event(k))
 	}
-	return out
+	return onUnlessOff(ExplicitOf(settings, ch), Event(k))
 }
 
 func onUnlessOff(e Explicit, c Category) Cell {
@@ -164,10 +163,15 @@ func (s *Service) EventChannels(ctx context.Context, k Kind, people []uuid.UUID)
 	return out, nil
 }
 
-// NotificationChannels adapts EventChannels to SkyNotify's string keys.
+// NotificationChannels adapts EventChannels, and the account notifications'
+// channels (phone.go), to SkyNotify's string keys.
 // Keep an explicit empty list when a person turned every channel off.
 func (s *Service) NotificationChannels(ctx context.Context, kind string, people []uuid.UUID) (map[uuid.UUID][]string, error) {
-	allowed, err := s.EventChannels(ctx, Kind(kind), people)
+	channelsOf := s.EventChannels
+	if slices.Contains(AccountKinds, Kind(kind)) {
+		channelsOf = s.accountChannels
+	}
+	allowed, err := channelsOf(ctx, Kind(kind), people)
 	if err != nil {
 		return nil, err
 	}
@@ -197,5 +201,7 @@ func (s *Service) readOrPartial(ctx context.Context, person uuid.UUID) (Screen, 
 			return s.screen(tree, tree.Membership(identity.GroupPaths(groups)), settings, closed()), nil
 		}
 	}
-	return partialScreen(s.TrackingMode(), settings), nil
+	out := partialScreen(s.TrackingMode(), settings)
+	s.addPhone(&out, settings)
+	return out, nil
 }
